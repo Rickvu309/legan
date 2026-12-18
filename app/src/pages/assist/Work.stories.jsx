@@ -258,6 +258,25 @@ export const WorkEndedRunsShowEndedMarks = {
   },
 }
 
+export const WorkNoCollapseTip = {
+  ...page('/workbench/email'),
+  name: 'Work, a long run brings no tip; Display options holds Collapse running work',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    await expect(nav.getByRole('link', { name: /^Check the 248 active recipients/ })).toHaveAccessibleName(/Working/)
+    await new Promise(done => setTimeout(done, 3600))
+    const c = within(canvasElement)
+    await expect(c.queryByRole('region', { name: 'Collapse running work' })).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Turn on' })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Display options' }))
+    const options = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await expect(options.getByRole('switch', { name: 'Collapse running work' })).toHaveAttribute('aria-checked', 'false')
+    await expect(options.queryByRole('switch', { name: 'Show suggestions' })).toBeNull()
+    await userEvent.click(options.getByRole('switch', { name: 'Collapse running work' }))
+    await waitFor(() => expect(c.getByRole('region', { name: 'Running' })).toBeInTheDocument())
+  },
+}
+
 export const WorkRunningFoldCount = {
   ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
   name: 'Work, the Running fold says how many chats are running',

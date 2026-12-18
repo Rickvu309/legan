@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Collapse, DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
-  WorkSessionTip, WorkSessionTree, statusLabel, useArrived, useDelayedPending, useFlip, useHotkey, usePopover,
+  DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
+  WorkSessionTree, statusLabel, useArrived, useFlip, useHotkey, usePopover,
 } from '../../../design-system'
 import { hrefTo, navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -21,7 +21,6 @@ const ICON_LABEL = { documents: 'Works on a document', server: 'Runs on this com
 const AUTO_ARCHIVE = [['never', 'Never'], ['12h', '12 hours'], ['1d', '1 day'], ['1w', '1 week']]
 const PROPERTIES = [['where', 'Where it runs'], ['summary', 'Summary'], ['time', 'Timestamp']]
 const DONE_SIZE = 216
-const TIP_WAIT = { delay: 3000, minDuration: 3000 }
 
 const setView = changes => update(s => ({ workView: { ...s.workView, ...changes } }))
 const opts = list => list.map(([value, label]) => ({ value, label }))
@@ -134,7 +133,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const navRef = useRef(null)
   useFlip(navRef, [orderOf(list, closed)], { skipOnKey: true })
   const unread = sessions.filter(isUnread)
-  const tipOpen = useDelayedPending(fresh.live > 0, TIP_WAIT)
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
   const placed = inDone || inRunning || holds(list.loose, selectedId) || list.groups.some(g => holds(g.items, selectedId))
@@ -210,7 +208,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
             onOrderingChange={o => setView({ ordering: o })}
             toggles={[
               { id: 'collapseRunning', label: 'Collapse running work', checked: collapseRunning },
-              { id: 'tip', label: 'Show suggestions', checked: view.tip !== false },
               { id: 'autoArchive', label: 'Auto-archive after', value: autoArchive, options: opts(AUTO_ARCHIVE) },
               { id: 'show', label: 'Show', value: show, options: opts(SHOW) },
             ]}
@@ -243,12 +240,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
           <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>
         )}
       </nav>
-      {!archived && !collapseRunning && view.tip !== false && (
-        <Collapse open={tipOpen}>
-          <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you"
-            onAccept={() => setView({ collapseRunning: true })} onDismiss={() => setView({ tip: false })} />
-        </Collapse>
-      )}
       {list.running.length > 0 && (
         <WorkSessionFold label="Running" count={chatCount(list.running)} open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
       )}
