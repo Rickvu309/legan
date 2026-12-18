@@ -9,6 +9,8 @@ import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
 import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
+import { createHeld } from './email/held.ts'
+import { answerStrangers } from './email/stranger.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
@@ -74,6 +76,8 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, onSettledLate: settleLater })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+    answerStrangers(platform)
+    const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     platform.outbox.on<Say>(SAY_TOPIC, async message => {
       const { accountId, botId, chatId, what } = message.payload
@@ -120,6 +124,15 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
           const accountId = await signedIn.requireAccount(ctx)
           const { address } = senderBody.parse(await ctx.req.json())
           return ctx.json({ sender: await accounts.addSender(accountId, address) }, 201)
+        })
+
+        app.get('/channels/email/held', async ctx => ctx.json({ held: await held.list(await signedIn.requireAccount(ctx)) }))
+
+        app.post('/channels/email/held/:id/allow', async ctx => {
+          const accountId = await signedIn.requireAccount(ctx)
+          const allowed = await held.allow(accountId, ctx.req.param('id'))
+          if (!allowed) throw NOT_FOUND()
+          return ctx.json({ sender: allowed }, 201)
         })
 
         app.delete('/channels/email/senders/:address', async ctx => {
