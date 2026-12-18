@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
@@ -99,7 +99,9 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
   const request = useRequest(session, showRequest)
   const known = useRef(null)
   known.current ??= { activities: new Set(session.activities.map(keyOf)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
-  const fresh = key => known.current.activities.has(key) ? '' : 'ses-new'
+  const seenLive = useRef(new Set())
+  const fresh = key => known.current.activities.has(key) ? '' : 'arrived'
+  const late = key => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run.id
   const retry = () => retryReply(session.id)
   return (
@@ -110,20 +112,27 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
         const ended = activities.filter(a => ENDED.has(a.type))
+        const running = run && live && run === last
+        if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
+        const after = [
+          ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} />),
+        ]
+        const ending = run && seenLive.current.has(run.id)
         return (
           <div key={key ?? keyOf(run)} className="ses-seg">
             {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}
             {!run
               ? <RunWork items={[]} live reply={activities[0].reply} onRetry={retry} />
-              : live && run === last
-              ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} />
-              : work.length > 0 && (
-                <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} className={known.current.ended.has(run.id) ? '' : 'ses-new'}>
-                  <RunWork items={work} run={run} />
-                </WorkedFor>
+              : running
+              ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} after={after} />
+              : (
+                <RunWork run={run} after={after} fold={work.length > 0 && (
+                  <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} ending={ending} arrived={!ending && !known.current.ended.has(run.id)}>
+                    <RunWork items={work} run={run} />
+                  </WorkedFor>
+                )} />
               )}
-            {run && made.byRun.get(run.id)?.map(item => <DocumentTurn key={item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
-            {ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={fresh(keyOf(a))} />)}
           </div>
         )
       })}
@@ -190,7 +199,23 @@ function runLine(run, now, computer) {
   return { text: now ? now.label : 'Thinking…', detail: now?.detail || null, moving: true }
 }
 
-function RunWork({ items, run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, onRetry }) {
+const STATUS_EXIT = [[null, [{ opacity: 1 }, { opacity: 0 }]]]
+
+function useStatusExit(live) {
+  const box = useRef(null)
+  const status = useRef(null)
+  const shown = useRef(null)
+  useLayoutEffect(() => {
+    if (live) { shown.current = status.current; return }
+    const gone = shown.current
+    shown.current = null
+    if (gone) exitGhost(gone, STATUS_EXIT, DURATION.fast, { place: ghost => box.current?.append(ghost) })
+  })
+  return { box, status }
+}
+
+function RunWork({ items = [], run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, onRetry, fold = null, after = [] }) {
+  const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
   for (const a of items) {
@@ -203,13 +228,17 @@ function RunWork({ items, run = null, live = false, fresh = () => '', waiting = 
   const now = active.at(-1)?.action
   const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer) : null
   return (
-    <div className="ses-work">
-      {parts.map(p => Array.isArray(p)
-        ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} className={fresh(p[0].id)} />
-        : <Activity key={p.id} a={p} className={fresh(p.id)} />)}
+    <div ref={exit.box} className="ses-work">
+      {fold}
+      {[
+        ...parts.map(p => Array.isArray(p)
+          ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} className={fresh(p[0].id)} />
+          : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
+        ...after,
+      ]}
       {live && waiting && <Waiting waiting={waiting} onStop={onStop} />}
       {live && !waiting && (
-        <div className="ses-status">
+        <div ref={exit.status} className="ses-status">
           <Shimmer still={!line.moving} detail={line.detail} className={reply === 'failed' ? 'is-failed' : run?.state === 'stopping' ? 'is-stopping' : ''}>{line.text}</Shimmer>
           {reply === 'failed' && <Button size="sm" variant="ghost" className="ses-retry" onClick={onRetry}>Try again</Button>}
         </div>

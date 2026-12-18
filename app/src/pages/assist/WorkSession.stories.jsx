@@ -5,10 +5,12 @@ import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { retryStart } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { toast } from '../../design-system'
+import { DURATION, toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
+import { applyEvent } from '../../lib/agent/agentSession.js'
+import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
 export default {
   title: 'Pages/Work session',
@@ -197,6 +199,40 @@ export const SessionPendingStop = {
     await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopped\b/))
+  },
+}
+const LAST_THOUGHT = 'The section is called **Appearance** now, as on the other settings pages.'
+const playRun = (...events) => update(s => ({
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? events.reduce((next, event) => applyEvent(next, 'run-story-2', event), x) : x),
+}))
+const settled = el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running')
+  .map(a => `${a.effect.target.className} ${a.animationName ?? a.transitionProperty} ${a.playState} ${Math.round(a.currentTime)}`)
+
+export const SessionRunningThenDone = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session running then done',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ses-status')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    playRun({ type: 'stepDone', id: 's2', ok: true }, { type: 'text', text: LAST_THOUGHT })
+    const thought = await waitFor(() => {
+      const found = [...canvasElement.querySelectorAll('.ses-thought')].find(node => node.textContent.startsWith('The section is called'))
+      expect(found).toBeTruthy()
+      return found
+    })
+    await waitFor(() => expect(settled(thought)).toEqual([]))
+    await expectNoReplay(thought, async () => {
+      playRun({ type: 'done', text: LAST_THOUGHT })
+      await waitFor(() => expect(thought).toHaveClass('ses-response'))
+    })
+    await expect([...canvasElement.querySelectorAll('.ses-response')].at(-1)).toBe(thought)
+    const fold = thought.closest('.ses-seg').querySelector('.as-worked')
+    await expectMotion(fold.querySelector('.collapse'), { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
+    await expect(canvasElement.querySelector('.ses-status:not(.exit-ghost)')).toBeNull()
+    await waitFor(() => expect(within(fold).getByRole('button', { name: /^Worked for/ })).toHaveAttribute('aria-expanded', 'false'))
+    await waitFor(() => expect(settled(canvasElement)).toEqual([]))
+    await waitFor(() => expect(canvasElement.querySelector('.exit-ghost')).toBeNull())
+    await expect(getComputedStyle(within(fold).getByRole('button', { name: /^Worked for/ })).opacity).toBe('1')
+    await expect(thought).not.toHaveClass('ses-late')
   },
 }
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
@@ -799,6 +835,44 @@ export const SessionStopping = {
     const details = within(await screen.findByRole('complementary', { name: 'Session details' }))
     await waitFor(() => expect(details.getByText('Stopping')).toBeVisible())
     await expect(c.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
+  },
+}
+
+const endStopped = () => update(s => ({
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, state: 'stopped', endedAt: new Date().toISOString() } : r),
+    activities: [
+      ...x.activities.map(a => a.action?.state === 'active' ? { ...a, action: { ...a.action, state: 'failed' } } : a),
+      { id: 'run-story-2-end', runId: 'run-story-2', at: new Date().toISOString(), type: 'response', signal: 'stop', body: 'Stopped before finishing.' },
+    ],
+  } : x),
+}))
+
+export const SessionStoppingThenStopped = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, stopping: true }) }),
+  name: 'Session stopping then stopped',
+  play: async ({ canvasElement }) => {
+    const live = await waitFor(() => {
+      const node = canvasElement.querySelector('.ses-status')
+      expect(node).toHaveTextContent('Stopping…')
+      return node
+    })
+    await expect(live.querySelector('.is-stopping')).not.toBeNull()
+    const ghosts = []
+    const watch = new MutationObserver(records => {
+      for (const node of records.flatMap(r => [...r.addedNodes])) {
+        if (node.classList?.contains('exit-ghost')) ghosts.push({ text: node.textContent, hidden: node.getAttribute('aria-hidden'), inert: node.inert, timing: node.getAnimations().map(a => a.effect.getTiming().duration) })
+      }
+    })
+    watch.observe(canvasElement, { childList: true, subtree: true })
+    endStopped()
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: /^Stopped after/ })).toBeVisible())
+    await waitFor(() => expect(canvasElement.querySelector('.exit-ghost')).toBeNull())
+    watch.disconnect()
+    await expect(ghosts).toEqual([{ text: 'Stopping…', hidden: 'true', inert: true, timing: [DURATION.fast] }])
+    await expect(live.isConnected).toBe(false)
+    await expect(canvasElement.querySelector('.ses-status')).toBeNull()
   },
 }
 

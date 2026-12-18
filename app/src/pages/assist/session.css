@@ -26,7 +26,9 @@
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }
 .ses-request-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ses-work { display: flex; flex-direction: column; gap: var(--space-2); }
+.ses-work { display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
+.ses-work:empty { display: none; }
+.ses-work > .exit-ghost { position: absolute; top: calc(100% + var(--space-2)); inset-inline-start: 0; }
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 .ses-seg .as-shimmer.is-still.is-stopping { color: var(--muted); }
@@ -34,7 +36,7 @@
 .ses-status > .as-shimmer { min-width: 0; }
 .as-shimmer.is-still.is-failed { color: var(--error-text); }
 .ses-status .ses-retry { margin-block: -8px; }
-.ses-new { animation: enter var(--duration-slow) var(--ease-quart-out); }
+.ses-late, .as-worked.is-ending > .as-fold-head { animation-delay: var(--duration-fast); animation-fill-mode: backwards; }
 .ses-seg .as-worked { margin: 0; }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 

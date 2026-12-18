@@ -83,6 +83,6 @@ export const SessionLiveHosted = {
       server.stored('done')
       await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
     })
-    await expect(canvas.queryByText('Thinking…')).toBeNull()
+    await waitFor(() => expect(canvas.queryByText('Thinking…')).toBeNull())
   },
 }
