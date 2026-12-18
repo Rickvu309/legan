@@ -280,7 +280,7 @@ export const WorkHomeIssueBusy = {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' }))
     const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByText('Recent')).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Selected')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     const line = c.getByText('Legan is working on MKT-84. Open it to follow along.')
@@ -820,5 +820,65 @@ export const WorkHomeNoAgentReady = {
     await userEvent.click(await c.findByRole('button', { name: 'No agent ready' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Set up an agent…' }))
     await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+  },
+}
+
+const manyIssues = () => update(s => {
+  const base = s.issues.find(i => i.id === 'MKT-84')
+  const extra = Array.from({ length: 300 }, (_, n) => ({ ...base, id: `MKT-${1000 + n}`, number: 1000 + n, title: `Check launch region ${n + 1}`, assignee: n % 3 ? null : s.session.me }))
+  return { issues: [...s.issues, ...extra] }
+})
+
+export const WorkHomeManyIssues = {
+  ...page('/workbench', { setup: manyIssues }),
+  name: 'Work home, 300 more issues in the pickers',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Issue' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
+    const radios = () => menu.queryAllByRole('menuitemradio')
+    await waitFor(() => expect(radios().length).toBeGreaterThan(0))
+    await expect(radios().length).toBeLessThanOrEqual(56)
+    await expect(menu.getByRole('menuitem', { name: 'Type to search all issues' })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), 'launch region')
+    await waitFor(() => expect(radios()).toHaveLength(50))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), ' 299')
+    await waitFor(() => expect(radios()).toHaveLength(1))
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByRole('button', { name: 'Issue: MKT-1298 Check launch region 299' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-1298 Check launch region 299' }))
+    const again = within(await screen.findByRole('menu', { name: 'Issue' }))
+    await expect(again.getByRole('menuitemradio', { name: /^MKT-1298 / })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
+    const attach = await screen.findByRole('menu')
+    await waitFor(() => expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeGreaterThan(0))
+    await expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeLessThanOrEqual(60)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Add to chat…' }), 'region 299')
+    await waitFor(() => expect(within(attach).getAllByRole('menuitemcheckbox')).toHaveLength(1))
+  },
+}
+
+function OpensIssueMenu({ Story }) {
+  useEffect(() => {
+    const open = setInterval(() => {
+      const button = [...document.querySelectorAll('button[aria-haspopup=menu]')].find(b => b.getAttribute('aria-label') === 'Issue')
+      if (!button) return
+      button.click()
+      clearInterval(open)
+    }, 20)
+    return () => clearInterval(open)
+  }, [])
+  return <Story />
+}
+
+export const WorkHomeManyIssuesMenu = {
+  ...page('/workbench', { setup: manyIssues }),
+  decorators: [Story => <OpensIssueMenu Story={Story} />],
+  name: 'Work home, the issue menu with 300 more issues',
+  play: async () => {
+    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
+    await waitFor(() => expect(menu.getByText('Other issues')).toBeVisible())
+    await expect(menu.queryAllByRole('menuitemradio').length).toBeLessThanOrEqual(56)
   },
 }

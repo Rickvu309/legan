@@ -3,6 +3,8 @@ import { IconButton, Menu, ResourceLink, usePopover } from '../../design-system'
 import { agentDocument, agentIssue } from './access.js'
 import { useStore } from '../../lib/store.js'
 
+const PER_KIND = 30
+
 export function useSources(ids, onChange, { onFiles } = {}) {
   const settings = useStore(s => s.settings)
   const people = useStore(s => s.people)
@@ -31,13 +33,22 @@ export function useSources(ids, onChange, { onFiles } = {}) {
         aria-haspopup="menu" disabled={!onFiles && !issues.length && !docs.length} onClick={menu.toggle} />
       {onFiles && <input ref={picker} type="file" multiple hidden aria-label="Upload files" onChange={e => { onFiles([...e.target.files]); e.target.value = '' }} />}
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} search side="top" align="end"
-        className="as-attach" width={280} placeholder="Add to chat…" items={[
-          ...(onFiles ? [{ id: 'upload', label: 'Upload files…', icon: 'attach', onSelect: () => picker.current?.click() }] : []),
-          ...(docs.length ? [{ header: 'Documents' }] : []),
-          ...docs.map(d => item(d.id, d.title, 'docLink')),
-          ...(issues.length ? [{ header: 'Issues' }] : []),
-          ...issues.map(i => item(i.id, i.id + ' ' + i.title, 'issues')),
-        ]} />}
+        className="as-attach" width={280} placeholder="Add to chat…" items={query => {
+          const words = query.toLowerCase()
+          const pick = (list, text) => {
+            const found = list.filter(x => text(x).toLowerCase().includes(words))
+            return [...found.filter(x => ids.includes(x.id)), ...found.filter(x => !ids.includes(x.id))].slice(0, PER_KIND)
+          }
+          const shownDocs = pick(docs, d => d.title)
+          const shownIssues = pick(issues, i => i.id + ' ' + i.title)
+          return [
+            ...(onFiles && 'upload files…'.includes(words) ? [{ id: 'upload', label: 'Upload files…', icon: 'attach', onSelect: () => picker.current?.click() }] : []),
+            ...(shownDocs.length ? [{ header: 'Documents' }] : []),
+            ...shownDocs.map(d => item(d.id, d.title, 'docLink')),
+            ...(shownIssues.length ? [{ header: 'Issues' }] : []),
+            ...shownIssues.map(i => item(i.id, i.id + ' ' + i.title, 'issues')),
+          ]
+        }} />}
     </>
   )
   const chips = ids.length > 0 && ids.map(id => {
