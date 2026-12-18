@@ -132,7 +132,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'type': await page.cdp.send('Input.insertText', { text: step.text }); return
       case 'press': await page.press(step.keys); await page.quiet(); return
-      case 'upload': await page.setFiles(step.files.map(f => resolve(f))); await page.quiet(); return
+      case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
       case 'see-no': await waitFor(async () => !(await page.text()).includes(step.text), `"${step.text}" to leave the page`); return
       case 'value': {

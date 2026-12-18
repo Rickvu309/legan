@@ -21,7 +21,7 @@ export const GRAMMAR = [
   ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
   ['type <text>', 'type into the focused field'],
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
-  ['upload <file>[, <file>]', 'set files on the last file input on the page'],
+  ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
   ['see <text>', 'wait until the page text holds it'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
@@ -105,7 +105,10 @@ const PARSERS = {
   },
   type: rest => ({ text: needs('type', rest, 'type <text>') }),
   press: rest => ({ keys: needs('press', rest, 'press <keys>') }),
-  upload: rest => ({ files: needs('upload', rest, 'upload <file>[, <file>]').split(/,\s*/) }),
+  upload: rest => {
+    const [, files, label = null] = /^(.+?)(?: to (.+))?$/.exec(needs('upload', rest, 'upload <file>[, <file>] [to <label>]'))
+    return { files: files.split(/,\s*/), label }
+  },
   see: rest => {
     const text = needs('see', rest, 'see <text>')
     return text.startsWith('no ') ? { verb: 'see-no', text: text.slice(3).trim() } : { text }
