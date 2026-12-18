@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -34,6 +34,28 @@ export function json(cwd, ...args) {
 
 export function fails(cwd, pattern, ...args) {
   const { status, stdout, stderr } = run(cwd, ...args, '--json')
+  assert.equal(status, 1, args.join(' '))
+  assert.equal(stdout, '')
+  assert.match(JSON.parse(stderr).error, pattern)
+}
+
+export function runAsync(cwd, ...args) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', maxBuffer: 2 ** 26 }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number') reject(error)
+      else resolve({ status: child.exitCode, stdout, stderr })
+    })
+  })
+}
+
+export async function jsonAsync(cwd, ...args) {
+  const { status, stdout, stderr } = await runAsync(cwd, ...args, '--json')
+  assert.equal(status, 0, stderr)
+  return JSON.parse(stdout)
+}
+
+export async function failsAsync(cwd, pattern, ...args) {
+  const { status, stdout, stderr } = await runAsync(cwd, ...args, '--json')
   assert.equal(status, 1, args.join(' '))
   assert.equal(stdout, '')
   assert.match(JSON.parse(stderr).error, pattern)

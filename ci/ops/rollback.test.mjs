@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 import { run } from './rollback.mjs'
@@ -33,194 +33,196 @@ async function setup(t, { tools = {}, message = 'the bad release', change = { 'a
   return { platform, repo, fakes, good, bad, rollback, call, worktrees }
 }
 
-test('--previous rolls the site back to the release before it and the backend to the deployment before it, site first', async t => {
-  const { platform, fakes, good, bad, rollback, worktrees } = await setup(t)
-  const { code, text } = await rollback('--previous')
-  assert.equal(code, 0, text)
-  assert.match(text, new RegExp(`^site {9}${bad.slice(0, 7)} \\(/version\\.json\\) -> ${good.slice(0, 7)}, the previous release in /version\\.json$`, 'm'))
-  assert.match(text, new RegExp(`^backend {6}${bad.slice(0, 7)} \\(/api/health\\) -> ${good.slice(0, 7)}, the previous deployment in Railway's list$`, 'm'))
-  assert.match(text, /^Plan: site, then backend \(the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has\)\.$/m)
-  assert.match(text, /^ {2}backend {2}railway api deploymentRollback for deployment dep-1, which ran \w{7} \(Railway restores its image and variables\)$/m)
-  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
-    'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
-    'railway api mutation($id: String!) { deploymentRollback(id: $id) } --var id=dep-1',
-  ])
-  const build = fakes.calls().find(c => c.args.join(' ') === '--prefix site run build')
-  assert.match(build.cwd, /legan-rollback-/)
-  assert.match(text, /^ok {6}Carried 0 files \(0 KB\) from \w{7}; 0 hashed files in this release$/m)
-  assert.match(text, /^All 6 checks passed\.$/m)
-  assert.match(text, new RegExp(`^live {4}site {5}${good.slice(0, 7)}$`, 'm'))
-  assert.match(text, new RegExp(`^live {4}backend {2}${good.slice(0, 7)}$`, 'm'))
-  assert.match(text, new RegExp(`^Rolled back the site to ${good.slice(0, 7)} and the backend to ${good.slice(0, 7)}\\.$`, 'm'))
-  assert.deepEqual(platform.state.site, { commit: good, dirty: false })
-  assert.equal(platform.state.backend, good)
-  assert.equal(platform.state.siteHistory[0].commit, bad, 'the carry step records the bad release as the one before')
-  assert.equal(worktrees(), 1, 'the worktree is removed')
+describe('ops rollback', { concurrency: 4 }, () => {
+  test('--previous rolls the site back to the release before it and the backend to the deployment before it, site first', async t => {
+    const { platform, fakes, good, bad, rollback, worktrees } = await setup(t)
+    const { code, text } = await rollback('--previous')
+    assert.equal(code, 0, text)
+    assert.match(text, new RegExp(`^site {9}${bad.slice(0, 7)} \\(/version\\.json\\) -> ${good.slice(0, 7)}, the previous release in /version\\.json$`, 'm'))
+    assert.match(text, new RegExp(`^backend {6}${bad.slice(0, 7)} \\(/api/health\\) -> ${good.slice(0, 7)}, the previous deployment in Railway's list$`, 'm'))
+    assert.match(text, /^Plan: site, then backend \(the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has\)\.$/m)
+    assert.match(text, /^ {2}backend {2}railway api deploymentRollback for deployment dep-1, which ran \w{7} \(Railway restores its image and variables\)$/m)
+    assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
+      'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
+      'railway api mutation($id: String!) { deploymentRollback(id: $id) } --var id=dep-1',
+    ])
+    const build = fakes.calls().find(c => c.args.join(' ') === '--prefix site run build')
+    assert.match(build.cwd, /legan-rollback-/)
+    assert.match(text, /^ok {6}Carried 0 files \(0 KB\) from \w{7}; 0 hashed files in this release$/m)
+    assert.match(text, /^All 6 checks passed\.$/m)
+    assert.match(text, new RegExp(`^live {4}site {5}${good.slice(0, 7)}$`, 'm'))
+    assert.match(text, new RegExp(`^live {4}backend {2}${good.slice(0, 7)}$`, 'm'))
+    assert.match(text, new RegExp(`^Rolled back the site to ${good.slice(0, 7)} and the backend to ${good.slice(0, 7)}\\.$`, 'm'))
+    assert.deepEqual(platform.state.site, { commit: good, dirty: false })
+    assert.equal(platform.state.backend, good)
+    assert.equal(platform.state.siteHistory[0].commit, bad, 'the carry step records the bad release as the one before')
+    assert.equal(worktrees(), 1, 'the worktree is removed')
 
-  const before = fakes.calls().length
-  const again = await rollback('--previous')
-  assert.equal(again.code, 0, again.text)
-  assert.match(again.text, new RegExp(`^skip {4}the site was already rolled back from ${bad.slice(0, 7)} to ${good.slice(0, 7)}\\. To go further back, use --to <sha>$`, 'm'))
-  assert.match(again.text, new RegExp(`^skip {4}the backend was already rolled back from ${bad.slice(0, 7)} to ${good.slice(0, 7)}\\.`, 'm'))
-  assert.match(again.text, /^Nothing to roll back: the site and the backend already serve what was asked\.$/m)
-  assert.deepEqual(fakes.calls().slice(before).filter(MUTATING), [])
-})
-
-test('after a rollback, status names it and deploy says it moves forward past the rolled-back commit', async t => {
-  const { platform, good, bad, rollback, call } = await setup(t)
-  assert.equal((await rollback('--previous')).code, 0)
-  const status = await call(statusRun)
-  assert.match(status.text, new RegExp(`^rolled back  the site was rolled back: it serves ${good.slice(0, 7)}, older than ${bad.slice(0, 7)}, which it served before\\. A deploy puts ${bad.slice(0, 7)} or newer live again: fix it on main first\\.$`, 'm'))
-  assert.match(status.text, new RegExp(`^rolled back  the backend was rolled back: it serves ${good.slice(0, 7)}, older than ${bad.slice(0, 7)}`, 'm'))
-  const deploy = await call(deployRun, '--backup-taken', BACKUP, '--settle-answers', '3', '--settle-gap', '0.02')
-  assert.equal(deploy.code, 0, deploy.text)
-  assert.match(deploy.text, new RegExp(`^note {4}the site was rolled back from ${bad.slice(0, 7)}; this deploy moves it forward to ${bad.slice(0, 7)}, the commit it was rolled back from$`, 'm'))
-  assert.match(deploy.text, new RegExp(`^note {4}the backend was rolled back from ${bad.slice(0, 7)};`, 'm'))
-  assert.equal(platform.state.backend, bad)
-  const settled = await call(statusRun)
-  assert.doesNotMatch(settled.text, /rolled back/)
-})
-
-test('--to an ancestor with a runner change rolls the backend back first, and redeploys it when Railway no longer keeps the image', async t => {
-  const { platform, fakes, good, rollback, worktrees } = await setup(t, { change: { 'runner/package.json': JSON.stringify({ version: '0.2.3' }), 'server/src/main.ts': 'export const s = 3\n' } })
-  for (const d of platform.state.deployments) d.canRollback = false
-  const { code, text } = await rollback('--to', good.slice(0, 9))
-  assert.equal(code, 0, text)
-  assert.match(text, /^Plan: backend, then site \(the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it\)\.$/m)
-  assert.match(text, /^ {2}backend {2}Railway no longer keeps the image of deployment dep-1, so redeploy \w{7} as deploy does$/m)
-  assert.match(text, /^ {2}site {5}wait until .*\/runner\/manifest\.json answers the version in runner\/package\.json at \w{7}$/m)
-  const mutating = fakes.calls().filter(MUTATING)
-  assert.deepEqual(mutating.map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up', 'npm ci', 'npm ci', 'npm --prefix', 'npx --yes'])
-  assert.ok(mutating.slice(0, 2).every(c => c.args.join(' ').includes('--project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api')))
-  assert.match(mutating[1].cwd, /legan-rollback-/)
-  assert.equal(mutating[1].args.at(-1), good)
-  assert.match(text, /^ok {6}the site serves runner 0\.2\.2 after \d+s$/m)
-  assert.equal(platform.state.backend, good)
-  assert.equal(platform.state.runner, '0.2.2')
-  assert.equal(worktrees(), 1)
-})
-
-test('a migration added after the target that drops, renames or is marked destructive refuses, and says to restore instead', async t => {
-  const { fakes, good, rollback } = await setup(t, {
-    message: 'the bad release\n\nDestructive-migration: server/src/platform/migrations/009_x.sql',
-    change: {
-      'server/src/modules/files/migrations/002_drop.sql': 'alter table files drop column id;\n',
-      'server/src/modules/files/migrations/003_rename.sql': 'alter table files rename to stored_files;\n',
-      'server/src/platform/migrations/009_x.sql': 'create table x (id int);\n',
-      'server/src/modules/files/migrations/004_add.sql': 'alter table files add column n int;\n',
-      'server/src/modules/files/migrations/005_need.sql': 'alter table files add column m int not null;\n',
-    },
+    const before = fakes.calls().length
+    const again = await rollback('--previous')
+    assert.equal(again.code, 0, again.text)
+    assert.match(again.text, new RegExp(`^skip {4}the site was already rolled back from ${bad.slice(0, 7)} to ${good.slice(0, 7)}\\. To go further back, use --to <sha>$`, 'm'))
+    assert.match(again.text, new RegExp(`^skip {4}the backend was already rolled back from ${bad.slice(0, 7)} to ${good.slice(0, 7)}\\.`, 'm'))
+    assert.match(again.text, /^Nothing to roll back: the site and the backend already serve what was asked\.$/m)
+    assert.deepEqual(fakes.calls().slice(before).filter(MUTATING), [])
   })
-  const { code, text } = await rollback('--previous', '--backend')
-  assert.equal(code, 1)
-  assert.match(text, new RegExp(`^refuse {2}server/src/modules/files/migrations/002_drop\\.sql was added after ${good.slice(0, 7)} and drops a column: the old backend cannot run on that schema\\. Restore the database from a backup instead \\(docs/LEGAN-DEPLOY\\.md section 4\\.4\\)$`, 'm'))
-  assert.match(text, /^refuse {2}server\/src\/modules\/files\/migrations\/003_rename\.sql was added after \w{7} and renames a table or column: /m)
-  assert.match(text, /^refuse {2}server\/src\/platform\/migrations\/009_x\.sql was added after \w{7} and is marked Destructive-migration: /m)
-  assert.match(text, /^note {4}2 migrations added after \w{7} stay applied: server\/src\/modules\/files\/migrations\/004_add\.sql server\/src\/modules\/files\/migrations\/005_need\.sql\. The old backend runs on the newer schema, which the add-only rule makes safe \(docs\/LEGAN-DEPLOY\.md section 2\)$/m)
-  assert.match(text, /^note {4}server\/src\/modules\/files\/migrations\/005_need\.sql adds a NOT NULL column with no default: the old backend's inserts into that table fail until the column gets a default$/m)
-  assert.match(text, /^refuse {2}the rollback crosses a migration: take one with node ci\/ops\.mjs backup db, then pass --backup-taken <the dump name it printed>$/m)
-  assert.match(text, /^Not rolled back: 4 checks refused\.$/m)
-  assert.deepEqual(fakes.calls().filter(MUTATING), [])
-})
 
-test('an additive migration needs a fresh backup named, then rolls back with it applied', async t => {
-  const { platform, repo, fakes, good, rollback } = await setup(t, { change: { 'server/src/modules/files/migrations/002_more.sql': 'alter table files add column n int;\n' } })
-  let { code, text } = await rollback('--previous', '--backend')
-  assert.equal(code, 1)
-  assert.match(text, /^refuse {2}the rollback crosses a migration: take one with node ci\/ops\.mjs backup db/m)
-  ;({ code, text } = await rollback('--previous', '--backend', '--backup-taken', 'legan-20261216T220405Z.dump'))
-  assert.match(text, /^refuse {2}--backup-taken legan-20261216T220405Z\.dump is more than 24 hours old: take a new backup$/m)
-  assert.deepEqual(fakes.calls().filter(MUTATING), [])
-  ;({ code, text } = await rollback('--previous', '--backend', '--backup-taken', BACKUP))
-  assert.equal(code, 0, text)
-  assert.match(text, /^note {4}1 migration added after \w{7} stays applied: server\/src\/modules\/files\/migrations\/002_more\.sql\./m)
-  assert.equal(platform.state.backend, good)
-  assert.equal(platform.state.site.commit, repo.git('rev-parse', 'HEAD'), '--backend leaves the site alone')
-})
+  test('after a rollback, status names it and deploy says it moves forward past the rolled-back commit', async t => {
+    const { platform, good, bad, rollback, call } = await setup(t)
+    assert.equal((await rollback('--previous')).code, 0)
+    const status = await call(statusRun)
+    assert.match(status.text, new RegExp(`^rolled back  the site was rolled back: it serves ${good.slice(0, 7)}, older than ${bad.slice(0, 7)}, which it served before\\. A deploy puts ${bad.slice(0, 7)} or newer live again: fix it on main first\\.$`, 'm'))
+    assert.match(status.text, new RegExp(`^rolled back  the backend was rolled back: it serves ${good.slice(0, 7)}, older than ${bad.slice(0, 7)}`, 'm'))
+    const deploy = await call(deployRun, '--backup-taken', BACKUP, '--settle-answers', '3', '--settle-gap', '0.02')
+    assert.equal(deploy.code, 0, deploy.text)
+    assert.match(deploy.text, new RegExp(`^note {4}the site was rolled back from ${bad.slice(0, 7)}; this deploy moves it forward to ${bad.slice(0, 7)}, the commit it was rolled back from$`, 'm'))
+    assert.match(deploy.text, new RegExp(`^note {4}the backend was rolled back from ${bad.slice(0, 7)};`, 'm'))
+    assert.equal(platform.state.backend, bad)
+    const settled = await call(statusRun)
+    assert.doesNotMatch(settled.text, /rolled back/)
+  })
 
-test('a commit not on main, an unknown commit, and a commit newer than the live one are refused, and nothing changes', async t => {
-  const { repo, fakes, bad, rollback } = await setup(t)
-  repo.git('switch', '--quiet', '-c', 'side')
-  const side = repo.commit({ 'docs/notes.md': 'side\n' }, 'side')
-  repo.git('reset', '--quiet', '--hard', bad)
-  repo.git('push', '--quiet', '--force', 'origin', `${bad}:main`)
-  repo.git('switch', '--quiet', 'main')
-  let { code, text } = await rollback('--to', side)
-  assert.equal(code, 1)
-  assert.match(text, new RegExp(`^refuse {2}${side.slice(0, 7)} is not on origin/main$`, 'm'))
-  ;({ code, text } = await rollback('--to', 'f'.repeat(40)))
-  assert.equal(code, 1)
-  assert.match(text, /^refuse {2}f{40} is not a commit this checkout knows: run git fetch origin$/m)
-  const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 9\n' })
-  ;({ code, text } = await rollback('--to', newer, '--site'))
-  assert.equal(code, 1)
-  assert.match(text, new RegExp(`^refuse {2}the site serves ${bad.slice(0, 7)}, older than ${newer.slice(0, 7)}: rollback never moves forward\\. Use node ci/ops\\.mjs deploy --commit ${newer} --site$`, 'm'))
-  ;({ code, text } = await rollback('--to', newer))
-  assert.equal(code, 0)
-  assert.match(text, /^skip {4}the site serves \w{7}, older than \w{7}: rollback never moves forward\./m)
-  assert.deepEqual(fakes.calls().filter(MUTATING), [])
-})
+  test('--to an ancestor with a runner change rolls the backend back first, and redeploys it when Railway no longer keeps the image', async t => {
+    const { platform, fakes, good, rollback, worktrees } = await setup(t, { change: { 'runner/package.json': JSON.stringify({ version: '0.2.3' }), 'server/src/main.ts': 'export const s = 3\n' } })
+    for (const d of platform.state.deployments) d.canRollback = false
+    const { code, text } = await rollback('--to', good.slice(0, 9))
+    assert.equal(code, 0, text)
+    assert.match(text, /^Plan: backend, then site \(the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it\)\.$/m)
+    assert.match(text, /^ {2}backend {2}Railway no longer keeps the image of deployment dep-1, so redeploy \w{7} as deploy does$/m)
+    assert.match(text, /^ {2}site {5}wait until .*\/runner\/manifest\.json answers the version in runner\/package\.json at \w{7}$/m)
+    const mutating = fakes.calls().filter(MUTATING)
+    assert.deepEqual(mutating.map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up', 'npm ci', 'npm ci', 'npm --prefix', 'npx --yes'])
+    assert.ok(mutating.slice(0, 2).every(c => c.args.join(' ').includes('--project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api')))
+    assert.match(mutating[1].cwd, /legan-rollback-/)
+    assert.equal(mutating[1].args.at(-1), good)
+    assert.match(text, /^ok {6}the site serves runner 0\.2\.2 after \d+s$/m)
+    assert.equal(platform.state.backend, good)
+    assert.equal(platform.state.runner, '0.2.2')
+    assert.equal(worktrees(), 1)
+  })
 
-test('a part already at the target is skipped, and a second --to run does nothing', async t => {
-  const { fakes, good, rollback } = await setup(t)
-  assert.equal((await rollback('--to', good)).code, 0)
-  const before = fakes.calls().length
-  const { code, text } = await rollback('--to', good)
-  assert.equal(code, 0)
-  assert.match(text, new RegExp(`^skip {4}the site already serves ${good.slice(0, 7)}$`, 'm'))
-  assert.match(text, new RegExp(`^skip {4}the backend already serves ${good.slice(0, 7)}$`, 'm'))
-  assert.match(text, /^Nothing to roll back: the site and the backend already serve what was asked\.$/m)
-  assert.deepEqual(fakes.calls().slice(before).filter(MUTATING), [])
-})
+  test('a migration added after the target that drops, renames or is marked destructive refuses, and says to restore instead', async t => {
+    const { fakes, good, rollback } = await setup(t, {
+      message: 'the bad release\n\nDestructive-migration: server/src/platform/migrations/009_x.sql',
+      change: {
+        'server/src/modules/files/migrations/002_drop.sql': 'alter table files drop column id;\n',
+        'server/src/modules/files/migrations/003_rename.sql': 'alter table files rename to stored_files;\n',
+        'server/src/platform/migrations/009_x.sql': 'create table x (id int);\n',
+        'server/src/modules/files/migrations/004_add.sql': 'alter table files add column n int;\n',
+        'server/src/modules/files/migrations/005_need.sql': 'alter table files add column m int not null;\n',
+      },
+    })
+    const { code, text } = await rollback('--previous', '--backend')
+    assert.equal(code, 1)
+    assert.match(text, new RegExp(`^refuse {2}server/src/modules/files/migrations/002_drop\\.sql was added after ${good.slice(0, 7)} and drops a column: the old backend cannot run on that schema\\. Restore the database from a backup instead \\(docs/LEGAN-DEPLOY\\.md section 4\\.4\\)$`, 'm'))
+    assert.match(text, /^refuse {2}server\/src\/modules\/files\/migrations\/003_rename\.sql was added after \w{7} and renames a table or column: /m)
+    assert.match(text, /^refuse {2}server\/src\/platform\/migrations\/009_x\.sql was added after \w{7} and is marked Destructive-migration: /m)
+    assert.match(text, /^note {4}2 migrations added after \w{7} stay applied: server\/src\/modules\/files\/migrations\/004_add\.sql server\/src\/modules\/files\/migrations\/005_need\.sql\. The old backend runs on the newer schema, which the add-only rule makes safe \(docs\/LEGAN-DEPLOY\.md section 2\)$/m)
+    assert.match(text, /^note {4}server\/src\/modules\/files\/migrations\/005_need\.sql adds a NOT NULL column with no default: the old backend's inserts into that table fail until the column gets a default$/m)
+    assert.match(text, /^refuse {2}the rollback crosses a migration: take one with node ci\/ops\.mjs backup db, then pass --backup-taken <the dump name it printed>$/m)
+    assert.match(text, /^Not rolled back: 4 checks refused\.$/m)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
 
-test('a failed step in the middle stops with what each part serves, removes the worktree, and a second run finishes', async t => {
-  const { platform, fakes, good, bad, rollback, worktrees } = await setup(t, { tools: { upFails: true } })
-  for (const d of platform.state.deployments) d.canRollback = false
-  let { code, text } = await rollback('--previous')
-  assert.equal(code, 1)
-  assert.match(text, /^failed {2}railway up exited 1, its output is in .*backend-up\.log$/m)
-  assert.match(text, new RegExp(`^Rollback stopped at the backend: the site serves ${good.slice(0, 7)} \\(rolled back\\); the backend serves ${bad.slice(0, 7)} \\(not rolled back, ${good.slice(0, 7)} was wanted\\)\\. Logs are in .+\\.$`, 'm'))
-  assert.match(text, /^Run the same command again to finish: parts already rolled back are skipped\.$/m)
-  assert.match(text, /^ok {6}removed the worktree .*legan-rollback-/m)
-  assert.equal(worktrees(), 1)
-  fakes.set({ upFails: false })
-  const before = fakes.calls().length
-  ;({ code, text } = await rollback('--previous'))
-  assert.equal(code, 0, text)
-  assert.match(text, /^skip {4}the site was already rolled back/m)
-  assert.deepEqual(fakes.calls().slice(before).filter(MUTATING).map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up'])
-  assert.equal(platform.state.backend, good)
-})
+  test('an additive migration needs a fresh backup named, then rolls back with it applied', async t => {
+    const { platform, repo, fakes, good, rollback } = await setup(t, { change: { 'server/src/modules/files/migrations/002_more.sql': 'alter table files add column n int;\n' } })
+    let { code, text } = await rollback('--previous', '--backend')
+    assert.equal(code, 1)
+    assert.match(text, /^refuse {2}the rollback crosses a migration: take one with node ci\/ops\.mjs backup db/m)
+    ;({ code, text } = await rollback('--previous', '--backend', '--backup-taken', 'legan-20261216T220405Z.dump'))
+    assert.match(text, /^refuse {2}--backup-taken legan-20261216T220405Z\.dump is more than 24 hours old: take a new backup$/m)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    ;({ code, text } = await rollback('--previous', '--backend', '--backup-taken', BACKUP))
+    assert.equal(code, 0, text)
+    assert.match(text, /^note {4}1 migration added after \w{7} stays applied: server\/src\/modules\/files\/migrations\/002_more\.sql\./m)
+    assert.equal(platform.state.backend, good)
+    assert.equal(platform.state.site.commit, repo.git('rev-parse', 'HEAD'), '--backend leaves the site alone')
+  })
 
-test('a dry run prints the plan and every refusal, and changes nothing', async t => {
-  const { platform, fakes, rollback, worktrees } = await setup(t, { tools: { wrangler: false } })
-  const { code, text } = await rollback('--previous', '--dry-run')
-  assert.equal(code, 2)
-  assert.match(text, /^ {2}site {5}git worktree add --detach <worktree of \w{7}> \w{40}$/m)
-  assert.match(text, /^ {2}cleanup {2}git worktree remove, for each worktree it made, also when a step fails$/m)
-  assert.match(text, /^refuse {2}wrangler is not signed in: /m)
-  fakes.set({ wrangler: true })
-  const ok = await rollback('--previous', '--dry-run')
-  assert.equal(ok.code, 0, ok.text)
-  assert.match(ok.text, /^Dry run: nothing was changed\.$/m)
-  assert.deepEqual(fakes.calls().filter(MUTATING), [])
-  assert.deepEqual(platform.state.controls, [])
-  assert.deepEqual(platform.state.writes, [])
-  assert.equal(worktrees(), 1)
-})
+  test('a commit not on main, an unknown commit, and a commit newer than the live one are refused, and nothing changes', async t => {
+    const { repo, fakes, bad, rollback } = await setup(t)
+    repo.git('switch', '--quiet', '-c', 'side')
+    const side = repo.commit({ 'docs/notes.md': 'side\n' }, 'side')
+    repo.git('reset', '--quiet', '--hard', bad)
+    repo.git('push', '--quiet', '--force', 'origin', `${bad}:main`)
+    repo.git('switch', '--quiet', 'main')
+    let { code, text } = await rollback('--to', side)
+    assert.equal(code, 1)
+    assert.match(text, new RegExp(`^refuse {2}${side.slice(0, 7)} is not on origin/main$`, 'm'))
+    ;({ code, text } = await rollback('--to', 'f'.repeat(40)))
+    assert.equal(code, 1)
+    assert.match(text, /^refuse {2}f{40} is not a commit this checkout knows: run git fetch origin$/m)
+    const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 9\n' })
+    ;({ code, text } = await rollback('--to', newer, '--site'))
+    assert.equal(code, 1)
+    assert.match(text, new RegExp(`^refuse {2}the site serves ${bad.slice(0, 7)}, older than ${newer.slice(0, 7)}: rollback never moves forward\\. Use node ci/ops\\.mjs deploy --commit ${newer} --site$`, 'm'))
+    ;({ code, text } = await rollback('--to', newer))
+    assert.equal(code, 0)
+    assert.match(text, /^skip {4}the site serves \w{7}, older than \w{7}: rollback never moves forward\./m)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
 
-test('--previous refuses a site whose /version.json lists no earlier release, and a backend Railway cannot list', async t => {
-  const { platform, fakes, rollback } = await setup(t, { tools: { railwayListFails: true } })
-  platform.state.siteHistory = []
-  const { code, text } = await rollback('--previous')
-  assert.equal(code, 1)
-  assert.match(text, /^refuse {2}no commit before \w{7} is known for the site: \/version\.json lists no earlier release \(releases before the history was added list none\)\. Use --to <sha>$/m)
-  assert.match(text, /^refuse {2}the backend's earlier commits are unknown: railway deployment list exited 1\. Use --to <sha>$/m)
-  assert.deepEqual(fakes.calls().filter(MUTATING), [])
-})
+  test('a part already at the target is skipped, and a second --to run does nothing', async t => {
+    const { fakes, good, rollback } = await setup(t)
+    assert.equal((await rollback('--to', good)).code, 0)
+    const before = fakes.calls().length
+    const { code, text } = await rollback('--to', good)
+    assert.equal(code, 0)
+    assert.match(text, new RegExp(`^skip {4}the site already serves ${good.slice(0, 7)}$`, 'm'))
+    assert.match(text, new RegExp(`^skip {4}the backend already serves ${good.slice(0, 7)}$`, 'm'))
+    assert.match(text, /^Nothing to roll back: the site and the backend already serve what was asked\.$/m)
+    assert.deepEqual(fakes.calls().slice(before).filter(MUTATING), [])
+  })
 
-test('it needs exactly one of --to and --previous', async t => {
-  const { rollback } = await setup(t)
-  assert.equal((await rollback()).code, 2)
-  assert.equal((await rollback('--previous', '--to', 'abc')).code, 2)
+  test('a failed step in the middle stops with what each part serves, removes the worktree, and a second run finishes', async t => {
+    const { platform, fakes, good, bad, rollback, worktrees } = await setup(t, { tools: { upFails: true } })
+    for (const d of platform.state.deployments) d.canRollback = false
+    let { code, text } = await rollback('--previous')
+    assert.equal(code, 1)
+    assert.match(text, /^failed {2}railway up exited 1, its output is in .*backend-up\.log$/m)
+    assert.match(text, new RegExp(`^Rollback stopped at the backend: the site serves ${good.slice(0, 7)} \\(rolled back\\); the backend serves ${bad.slice(0, 7)} \\(not rolled back, ${good.slice(0, 7)} was wanted\\)\\. Logs are in .+\\.$`, 'm'))
+    assert.match(text, /^Run the same command again to finish: parts already rolled back are skipped\.$/m)
+    assert.match(text, /^ok {6}removed the worktree .*legan-rollback-/m)
+    assert.equal(worktrees(), 1)
+    fakes.set({ upFails: false })
+    const before = fakes.calls().length
+    ;({ code, text } = await rollback('--previous'))
+    assert.equal(code, 0, text)
+    assert.match(text, /^skip {4}the site was already rolled back/m)
+    assert.deepEqual(fakes.calls().slice(before).filter(MUTATING).map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up'])
+    assert.equal(platform.state.backend, good)
+  })
+
+  test('a dry run prints the plan and every refusal, and changes nothing', async t => {
+    const { platform, fakes, rollback, worktrees } = await setup(t, { tools: { wrangler: false } })
+    const { code, text } = await rollback('--previous', '--dry-run')
+    assert.equal(code, 2)
+    assert.match(text, /^ {2}site {5}git worktree add --detach <worktree of \w{7}> \w{40}$/m)
+    assert.match(text, /^ {2}cleanup {2}git worktree remove, for each worktree it made, also when a step fails$/m)
+    assert.match(text, /^refuse {2}wrangler is not signed in: /m)
+    fakes.set({ wrangler: true })
+    const ok = await rollback('--previous', '--dry-run')
+    assert.equal(ok.code, 0, ok.text)
+    assert.match(ok.text, /^Dry run: nothing was changed\.$/m)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    assert.deepEqual(platform.state.controls, [])
+    assert.deepEqual(platform.state.writes, [])
+    assert.equal(worktrees(), 1)
+  })
+
+  test('--previous refuses a site whose /version.json lists no earlier release, and a backend Railway cannot list', async t => {
+    const { platform, fakes, rollback } = await setup(t, { tools: { railwayListFails: true } })
+    platform.state.siteHistory = []
+    const { code, text } = await rollback('--previous')
+    assert.equal(code, 1)
+    assert.match(text, /^refuse {2}no commit before \w{7} is known for the site: \/version\.json lists no earlier release \(releases before the history was added list none\)\. Use --to <sha>$/m)
+    assert.match(text, /^refuse {2}the backend's earlier commits are unknown: railway deployment list exited 1\. Use --to <sha>$/m)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+
+  test('it needs exactly one of --to and --previous', async t => {
+    const { rollback } = await setup(t)
+    assert.equal((await rollback()).code, 2)
+    assert.equal((await rollback('--previous', '--to', 'abc')).code, 2)
+  })
 })

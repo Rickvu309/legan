@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { planFeature, writeFeature } from '../create.js'
+import { checkout, fails, json, run } from './checkout.js'
+
+test('audit catches every craft violation and exits nonzero on errors or strict warnings', t => {
+  const { root, pages } = checkout(t)
+  const dir = join(pages, 'qa-audit-target')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'styles.css'), [
+    '.qa-box {',
+    '  padding: 12px;',
+    '  font-size: 13px;',
+    '  border-radius: 6px;',
+    '  transition: opacity 500ms ease;',
+    '}',
+    '.qa-box:hover { background: #eeeeee; }',
+    '.qa-box:focus { outline: 2px solid var(--accent); }',
+  ].join('\n') + '\n')
+  writeFileSync(join(dir, 'index.jsx'), [
+    "import { Button, EmptyState, IconButton, PrefixInput, Row, Select } from '../../design-system'",
+    "import { insert } from '../../lib/store.js'",
+    'export const routes = [{ path: "/qa-audit", Component: QaAuditPage }]',
+    'export function QaAuditPage({ items }) {',
+    '  const add = () => insert("items", { id: "1" })',
+    '  return (',
+    '    <div style={{ padding: 16, fontSize: 14, borderRadius: 8, maxWidth: 680, color: "#111111" }}>',
+    '      <a href={"#/issue/" + items[0]?.id}>Open</a>',
+    '      <Button variant="primary" onClick={add}>Add</Button>',
+    '      <IconButton variant="ghost" icon="plus" label="Add" />',
+    '      <Select aria-label="Status" options={[]} />',
+    '      <PrefixInput ariaLabel="Search" />',
+    '      <EmptyState title="Nothing here" description="Add one to start." />',
+    '      <Row label="Item" />',
+    '      <table><tbody>{items.map(i => <tr key={i.id}><td><button>{i.name}</button></td></tr>)}</tbody></table>',
+    '    </div>',
+    '  )',
+    '}',
+  ].join('\n') + '\n')
+
+  const res = run(root, 'audit', 'qa-audit-target', '--json')
+  assert.equal(res.status, 1)
+  const report = JSON.parse(res.stdout)
+  assert.equal(report.passed, false)
+  const rules = new Set(report.findings.map(f => f.rule))
+  for (const expected of [
+    'css/raw-spacing', 'css/raw-font-size', 'css/raw-radius',
+    'css/bare-focus-outline', 'css/raw-hover-color', 'css/motion-duration-cap',
+    'routing/raw-hash-link', 'ds/raw-primitive', 'ds/prop-trap', 'ds/inline-style', 'craft/missing-states',
+  ]) {
+    assert.ok(rules.has(expected), `Expected audit to flag ${expected}, got: ${[...rules].join(', ')}`)
+  }
+  const propTraps = report.findings.filter(f => f.rule === 'ds/prop-trap')
+  assert.deepEqual(propTraps.map(f => f.message.match(/^<(\w+ [\w-]+)=/)[1]).sort(), ['EmptyState description', 'PrefixInput ariaLabel', 'Row label'])
+  assert.ok(propTraps.some(f => f.fix === 'Replace description with text on EmptyState.'))
+  assert.ok(report.findings.some(f => f.rule === 'css/raw-spacing' && f.fix.includes('var(--space-3)')))
+  assert.ok(report.findings.some(f => f.rule === 'css/raw-radius' && f.fix.includes('var(--r-md)')))
+  assert.ok(report.findings.some(f => f.rule === 'routing/raw-hash-link' && f.fix.includes('hrefTo')))
+
+  writeFileSync(join(dir, 'warn-only.css'), '.qa-warn { gap: 8px; }\n')
+  const warnRes = run(root, 'audit', join(dir, 'warn-only.css'), '--json')
+  assert.equal(warnRes.status, 0)
+  const strictRes = run(root, 'audit', join(dir, 'warn-only.css'), '--strict', '--json')
+  assert.equal(strictRes.status, 1)
+})
+
+test('audit points hand-rolled more menus and confirmations to ActionMenu and confirmDialog', t => {
+  const { root, pages } = checkout(t)
+  const dir = join(pages, 'qa-hand-rolled')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'Rolled.jsx'), [
+    "import { Button, Dialog, IconButton, Menu, openDialog, usePopover } from '../../design-system'",
+    'export function RowActions({ items }) {',
+    '  const p = usePopover()',
+    '  return (',
+    '    <>',
+    '      <IconButton ref={p.ref} icon="more" label="More actions" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} />',
+    '      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} />}',
+    '    </>',
+    '  )',
+    '}',
+    'export function confirmRemove(onConfirm, danger) {',
+    '  openDialog(close => (',
+    '    <Dialog title="Remove?" onClose={close} footer={<>',
+    '      <Button kind="ghost" onClick={close}>Cancel</Button>',
+    "      <Button kind={danger ? 'danger' : 'primary'} onClick={() => { close(); onConfirm() }}>Remove</Button>",
+    '    </>}>Gone for good.</Dialog>',
+    '  ))',
+    '}',
+  ].join('\n') + '\n')
+  writeFileSync(join(dir, 'Fine.jsx'), [
+    "import { ActionMenu, Button, Dialog, IconButton, confirmDialog } from '../../design-system'",
+    'export function Fine({ items, close, save, id }) {',
+    '  return (',
+    '    <>',
+    '      <ActionMenu items={items} label="More actions" />',
+    '      <ActionMenu items={items} label="Documents menu">',
+    '        {({ ref, open, onClick }) => <IconButton ref={ref} icon="more" label="Documents menu" aria-haspopup="menu" aria-expanded={open} onClick={onClick} />}',
+    '      </ActionMenu>',
+    '      <IconButton icon="more" label="Open details" onClick={close} />',
+    '      <Dialog title="Rename" onClose={close} footer={<>',
+    '        <Button kind="ghost" onClick={close}>Cancel</Button>',
+    '        <Button form={id} type="submit" kind="primary">Save</Button>',
+    '      </>}>Name</Dialog>',
+    '      <Button onClick={() => confirmDialog({ title: "Remove?", onConfirm: save })}>Remove</Button>',
+    '    </>',
+    '  )',
+    '}',
+  ].join('\n') + '\n')
+
+  const rolledRun = run(root, 'audit', join(dir, 'Rolled.jsx'), '--json')
+  assert.equal(rolledRun.status, 1)
+  const rolled = JSON.parse(rolledRun.stdout)
+  const found = rolled.findings.map(f => f.rule)
+  assert.deepEqual(found.filter(rule => rule.startsWith('craft/hand-rolled')).sort(), ['craft/hand-rolled-confirm', 'craft/hand-rolled-menu'])
+  assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-menu' && f.fix.includes('ActionMenu')))
+  assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-confirm' && f.fix.includes('confirmDialog')))
+  assert.ok(rolled.findings.filter(f => f.rule.startsWith('craft/hand-rolled')).every(f => f.severity === 'error'))
+  assert.equal(run(root, 'audit', join(dir, 'Rolled.jsx'), '--strict', '--json').status, 1)
+  const quiet = run(root, 'audit', join(dir, 'Rolled.jsx'), '--quiet')
+  assert.equal(quiet.status, 1)
+  assert.match(quiet.stdout, /craft\/hand-rolled-menu/)
+  assert.doesNotMatch(quiet.stdout, /\swarning\s/)
+
+  const fine = json(root, 'audit', join(dir, 'Fine.jsx'))
+  assert.deepEqual(fine.findings.filter(f => f.rule.startsWith('craft/hand-rolled')), [])
+})
+
+test('dry run previews the exact output, including safe JSX and a custom route', t => {
+  const { root, app, pages } = checkout(t)
+  const label = 'Client’s "Q2" notes $& __ID__'
+  const args = ['create', 'q2-notes', '--title', label, '--item', 'note', '--icon', 'bell', '--route', '/q2/notes']
+  const plan = json(tmpdir(), ...args, '--root', root, '--dry-run')
+  const dir = join(pages, 'q2-notes')
+  assert.equal(plan.dryRun, true)
+  assert.equal(existsSync(dir), false)
+  assert.deepEqual(plan.feature, { key: 'q2-notes', label, item: 'note', icon: 'bell', to: '/q2/notes' })
+  assert.match(plan.sources['index.jsx'], /function Q2NotesPage\(\)/)
+  assert.ok(plan.sources['Feature.stories.jsx'].includes(JSON.stringify('Pages/Features/' + label)))
+  const result = json(pages, ...args)
+  assert.equal(result.dryRun, false)
+  assert.equal(result.sources, undefined)
+  assert.equal(result.files.length, 5)
+  for (const [file, expected] of Object.entries(plan.sources)) {
+    assert.equal(readFileSync(join(dir, file), 'utf8'), expected)
+  }
+  assert.ok(result.storyUrl.endsWith('pages-feature-q2-notes--page'))
+  assert.deepEqual(json(app, 'routes', 'q2-notes'), [{ area: 'q2-notes', path: '/q2/notes' }])
+  fails(root, /already exists/, ...args)
+  fails(root, /already in the sidebar/, 'create', 'other', '--title', label)
+  fails(root, /conflicts/, 'create', 'other', '--route', '/q2/notes')
+  assert.equal(existsSync(join(pages, 'other')), false)
+})
+
+test('rejects invalid inputs, unsafe directory names and existing routes before writing', t => {
+  const { root, pages } = checkout(t)
+  const original = readdirSync(pages)
+  for (const [pattern, ...args] of [
+    [/lowercase/, '../other'], [/lowercase/, 'two--words'], [/lowercase/, 'BadName'],
+    [/already exists/, 'org'], [/--template/, 'qa', '--template', 'constructor'],
+    [/--item/, 'qa', '--template', 'settings', '--item', 'task'],
+    [/--title/, 'qa', '--title', 'two\nlines'], [/slash/, 'qa', '--title', 'a/b'],
+    [/sidebar/, 'home'], [/sidebar/, 'qa', '--title', 'Issues'], [/Unknown icon/, 'qa', '--icon', 'noSuchIcon'],
+    [/product name/, 'qa', '--title', 'Workbench'], [/middle dots/, 'qa', '--item', 'one\u00b7two'],
+    [/static path/, 'qa', '--route', '/a/../b'], [/static path/, 'qa', '--route', '/foo?tab=2'],
+    ...['/auth/start', '/signup', '/login', '/design-system'].map(path => [/reserved/, 'qa', '--route', path]),
+    ...['/issues', '/views', '/project/launch', '/team/mkt/issues'].map(path => [/conflicts/, 'qa', '--route', path]),
+  ]) fails(root, pattern, 'create', ...args)
+  assert.deepEqual(readdirSync(pages), original)
+  symlinkSync(root, join(pages, 'symlink'), 'junction')
+  fails(root, /already exists/, 'create', 'symlink')
+  assert.equal(existsSync(join(root, 'feature.json')), false)
+})
+
+test('explains broken manifests and missing design system exports before writing', t => {
+  const { root, app, pages } = checkout(t)
+  const index = join(app, 'src/design-system/index.js')
+  const original = readFileSync(index, 'utf8')
+  writeFileSync(index, original.replace('export { Collection }', 'export { Collection as NewCollection }'))
+  fails(root, /Missing design system export Collection/, 'create', 'qa-collection')
+  assert.equal(existsSync(join(pages, 'qa-collection')), false)
+  writeFileSync(index, original)
+  json(root, 'create', 'qa-collection')
+  const manifest = join(pages, 'qa-collection', 'feature.json')
+  writeFileSync(manifest, '{')
+  fails(root, /qa-collection.*feature.json/, 'routes')
+  writeFileSync(manifest, JSON.stringify({ key: 'other' }))
+  fails(root, /folder name/, 'check', 'qa-collection')
+  writeFileSync(manifest, JSON.stringify({ key: 'qa-collection', label: 'Reports', icon: 'file', to: '/issues' }))
+  fails(root, /conflicts/, 'check', 'qa-collection')
+})
+
+test('a racing creator keeps its files and an interrupted write leaves no partial feature', async t => {
+  const { app, pages } = checkout(t)
+  const plan = await planFeature(app, 'racing-creator')
+  const dir = join(pages, 'racing-creator')
+  mkdirSync(dir)
+  const path = join(dir, 'index.jsx')
+  writeFileSync(path, '// existing work')
+  assert.throws(() => writeFeature(app, plan), { code: 'EEXIST' })
+  assert.equal(readFileSync(path, 'utf8'), '// existing work')
+  const partial = await planFeature(app, 'partial-write')
+  partial.sources['index.jsx'] = null
+  assert.throws(() => writeFeature(app, partial), { code: 'ERR_INVALID_ARG_TYPE' })
+  assert.equal(existsSync(join(pages, 'partial-write')), false)
+})

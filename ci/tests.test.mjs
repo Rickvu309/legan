@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import { TEST_GLOBS, selectTests, testMap } from './tests.mjs'
+
+const root = resolve(import.meta.dirname, '..')
+const pick = (...paths) => selectTests(root, paths)
+const at = (top, rest) => `${top}/${rest}`
+
+test('an app or server change reaches no ci or skill test unless one imports or names the file', () => {
+  for (const path of [at('app', 'src/pages/settings/data.js'), at('server', 'src/main.ts')]) {
+    assert.deepEqual(pick(path), { tests: [], why: [] }, path)
+  }
+  assert.ok(pick(at('site', 'worker/index.js')).tests.includes('ci/local-site.test.mjs'), 'local-site imports the Worker')
+  assert.ok(pick(at('app', '.storybook/main.js')).tests.includes('ci/stories.test.mjs'), 'stories.test reads the story globs')
+})
+
+test('a ci file runs its own test and the tests of every file that imports or names it', () => {
+  const { tests, why } = pick('ci/title.mjs')
+  assert.deepEqual(why, [])
+  assert.ok(tests.includes('ci/title.test.mjs'))
+  assert.ok(tests.includes('ci/dev/land.test.mjs'), 'land imports the title check')
+  assert.ok(!tests.includes('ci/ops/deploy.test.mjs'))
+  assert.ok(pick('ci/failing-lines.mjs').tests.includes('ci/quick.test.mjs'), 'quick.test copies and runs run.mjs, which imports failing-lines')
+  assert.ok(pick('ci/verify/journeys/sign-in.steps').tests.includes('ci/journeys.test.mjs'), 'journeys reads the steps folder')
+  assert.ok(pick('app/scripts/heavy-slot.mjs').tests.includes('ci/quick.test.mjs'), 'quick.test copies heavy-slot.mjs')
+  assert.deepEqual(pick(at('ci/ops', 'release/harness.mjs')).tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), [])
+})
+
+test('a ci or skill file that no test maps runs that whole group and says why', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-tests-'))
+  try {
+    mkdirSync(join(dir, 'ci/checks'), { recursive: true })
+    mkdirSync(join(dir, '.agents/skills/tool/bin'), { recursive: true })
+    writeFileSync(join(dir, 'ci/a.mjs'), "export const a = 1\n")
+    writeFileSync(join(dir, 'ci/a.test.mjs'), "import { a } from './a.mjs'\n")
+    writeFileSync(join(dir, 'ci/checks/b.test.mjs'), "import '../../app/scripts/b.mjs'\n")
+    writeFileSync(join(dir, 'ci/orphan.mjs'), "export const o = 1\n")
+    writeFileSync(join(dir, '.agents/skills/tool/bin/tool.test.mjs'), "import './tool.mjs'\n")
+    writeFileSync(join(dir, '.agents/skills/tool/bin/tool.mjs'), '')
+    assert.deepEqual(selectTests(dir, ['ci/a.mjs']), { tests: ['ci/a.test.mjs'], why: [] })
+    assert.deepEqual(selectTests(dir, ['ci/orphan.mjs']), { tests: ['ci/a.test.mjs', 'ci/checks/b.test.mjs'], why: ["ci/orphan.mjs is in no ci test's map, so every ci test runs"] })
+    assert.deepEqual(selectTests(dir, ['.agents/skills/tool/SKILL.md']), { tests: ['.agents/skills/tool/bin/tool.test.mjs'], why: [] })
+    assert.deepEqual(selectTests(dir, ['.agents/skills/other/SKILL.md']).why, ["/.agents/skills/other/SKILL.md is in no skills test's map, so every skills test runs".slice(1)])
+    assert.deepEqual(selectTests(dir, ['app/src/x.js']), { tests: [], why: [] })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('every test file the globs find maps at least itself, and the globs are the ones the static lane runs', () => {
+  const map = testMap(root)
+  const all = map.flatMap(group => group.tests)
+  assert.ok(all.length > 30)
+  for (const { test: file, covers } of all) assert.ok(covers.includes(file), file)
+  assert.deepEqual(TEST_GLOBS, map.flatMap(group => group.globs))
+})
