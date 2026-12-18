@@ -620,3 +620,31 @@ export const NewInitiativeNameRequired = {
     await userEvent.keyboard('{Escape}')
   },
 }
+export const InsightsNarrow = {
+  ...page('/team/mkt/issues'),
+  name: 'Insights fits a 320px page',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const page = await waitFor(() => {
+      const el = canvasElement.querySelector('.collection')
+      expect(el).toBeTruthy()
+      return el
+    })
+    page.style.maxWidth = '320px'
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const side = await c.findByRole('complementary', { name: 'Insights' })
+    await waitFor(() => {
+      const room = page.getBoundingClientRect()
+      const box = side.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(room.left)
+      expect(box.right).toBeLessThanOrEqual(room.right)
+      expect(side.scrollWidth).toBeLessThanOrEqual(side.clientWidth)
+    })
+    for (const name of ['Measure', 'Slice', 'Segment']) {
+      const pick = within(side).getByRole('button', { name: new RegExp('^' + name + ':') })
+      expect(pick.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+    }
+    const more = within(side).getByRole('button', { name: 'More' })
+    expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+  },
+}
