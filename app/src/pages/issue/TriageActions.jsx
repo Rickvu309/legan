@@ -46,7 +46,7 @@ export function TriageActions({ issue }) {
   return (
     <div className="tri-actions" role="group" aria-label="Triage">
       <Tooltip label="Accept into the team’s issues" keys="1"><Button variant="secondary" icon="checkCircle" aria-label="Accept" onClick={() => acceptIssues([issue.id])}><span className="tri-label">Accept</span></Button></Tooltip>
-      <Tooltip label="Decline and move to Canceled" keys="2"><Button variant="secondary" icon="statusCanceled" aria-label="Decline" onClick={() => openDecline([issue.id])}><span className="tri-label">Decline</span></Button></Tooltip>
+      <Tooltip label="Decline and move to Canceled" keys="2"><Button variant="secondary" icon="xCircle" aria-label="Decline" onClick={() => openDecline([issue.id])}><span className="tri-label">Decline</span></Button></Tooltip>
     </div>
   )
 }
