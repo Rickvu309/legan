@@ -1,5 +1,5 @@
 import type { AccountId, FileId, Platform } from '../../platform/index.ts'
-import { FILE_FOR, type DocumentsHandle } from '../documents/index.ts'
+import { FILE_FOR, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -59,6 +59,31 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     return rowCount === 1
   }
 
+  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results']): Promise<{ files: ReplyFile[]; note: string }> {
+    const files = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
+    let note = ''
+    for (const [i, result] of results.entries()) {
+      const working = run.files.filter(f => f.path === result.file).map(fileOf)
+      if (result.document === null) {
+        files.push(...working)
+        continue
+      }
+      if (!result.applied) {
+        files.push(...working)
+        note = '\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.'
+        continue
+      }
+      const exported = await docs.exportFor(accountId, result.document)
+      if (!exported) {
+        files.push(...working)
+        continue
+      }
+      const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', idempotencyKey: i === 0 ? `channels:export:${run.id}` : `channels:export:${run.id}:${i + 1}` })
+      files.push({ fileId: file.id, name: exported.fileName })
+    }
+    return { files, note }
+  }
+
   async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<{ files: ReplyFile[]; note: string } | null> {
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
     if (!working.length || !run.issueId) return null
@@ -70,6 +95,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
       log.warn('channels.document_not_ready', { runId: run.id, accountId })
       return { ...raw, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
+    if (taken.results.length > 1) return eachResult(accountId, run, taken.results)
     const documentId = taken.document
     if (documentId === null) return raw
     if (!taken.applied) {

@@ -5,7 +5,7 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { SETTLED_TOPIC, agentOutcome, createAgentWork, type AgentOutcome } from './agent.ts'
+import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
@@ -70,7 +70,7 @@ export const documents: Module<DocumentsHandle> = {
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
 
-    const handle: DocumentsHandle = { exportFor, agentOutcome: (accountId, runId) => agentOutcome(records, accountId, runId) }
+    const handle: DocumentsHandle = { exportFor, agentOutcome: (accountId, runId) => work.outcome(accountId, runId) }
 
     return {
       ...handle,
