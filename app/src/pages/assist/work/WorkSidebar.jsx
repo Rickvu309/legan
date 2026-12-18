@@ -89,8 +89,10 @@ function intoView(item) {
   const shift = style === 'none' ? 0 : new DOMMatrixReadOnly(style).m42
   const at = item.getBoundingClientRect(), view = box.getBoundingClientRect()
   const top = at.top - shift, bottom = at.bottom - shift
-  if (top < view.top) box.scrollTop -= view.top - top
-  else if (bottom > view.bottom) box.scrollTop += bottom - view.bottom
+  const fade = side => parseFloat(getComputedStyle(box, side).height) || 0
+  const from = view.top + fade('::before'), to = view.bottom - fade('::after')
+  if (top < from) box.scrollTop -= from - top
+  else if (bottom > to) box.scrollTop += bottom - to
 }
 
 const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.id === id) || i.children.some(has) })
