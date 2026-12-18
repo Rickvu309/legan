@@ -191,7 +191,7 @@ export function WorkSessionTree({ items, activeId }) {
   return <div className="wsess-tree" ref={ref} onFocus={onFocus}>{rows}</div>
 }
 
-export function WorkSessionGroup({ label, hint, flipKey, arriving = false, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
+export function WorkSessionGroup({ label, suffix, hint, flipKey, arriving = false, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
   const [own, setOwn] = useState(defaultOpen)
   const open = controlled ?? own
   const toggle = () => (onToggle ? onToggle(!open) : setOwn(o => !o))
@@ -204,7 +204,9 @@ export function WorkSessionGroup({ label, hint, flipKey, arriving = false, icon 
     <div className="wsess-group-row" data-flip-key={flipKey}>
       <button type="button" className="wsess-group-head" aria-expanded={open} onClick={toggle}>
         <span className="wsess-group-icon"><Icon name={icon} /></span>
-        <span className="wsess-group-label">{label}</span>
+        {suffix ? (
+          <span className="wsess-group-name"><span className="wsess-group-label">{label}</span><span className="wsess-group-suffix">{'\u00a0' + suffix}</span></span>
+        ) : <span className="wsess-group-label">{label}</span>}
         {hint && <span className="wsess-group-hint"><span className="sr-only">, </span>{hint}</span>}
         <Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
       </button>
@@ -212,7 +214,7 @@ export function WorkSessionGroup({ label, hint, flipKey, arriving = false, icon 
     </div>
   )
   return (
-    <div ref={group} className="wsess-group" role="group" aria-label={hint ? label + ', ' + hint : label}>
+    <div ref={group} className="wsess-group" role="group" aria-label={[suffix ? label + ' ' + suffix : label, hint].filter(Boolean).join(', ')}>
       {menu ? <ContextMenu items={menu}>{head}</ContextMenu> : head}
       {open && children}
     </div>

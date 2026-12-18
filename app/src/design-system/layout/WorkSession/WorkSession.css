@@ -80,6 +80,8 @@
 .wsess-group-head:hover { background: var(--hover-row); color: var(--body); transition-duration: var(--speed-highlight-in); }
 .wsess-group-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .wsess-group-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wsess-group-name { display: flex; min-width: 0; }
+.wsess-group-suffix { flex: none; white-space: pre; }
 .wsess-group-hint { flex: none; font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wsess-group-head .wsess-caret { flex: none; margin-left: 5px; color: var(--wsess-faint); }
 .wsess-tip, .wsess-fold { position: relative; flex: none; }
