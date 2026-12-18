@@ -18,7 +18,7 @@
     "check:boundaries": "ts-packwerk check",
     "check:a11y": "node scripts/check-stories.mjs storybook-static --a11y",
     "check:parity": "node scripts/check-linear-parity.mjs storybook-static",
-    "deploy": "npm run build-storybook && npx --yes wrangler@4.173.1 deploy",
+    "deploy": "LEGAN_LOCAL=\"${LEGAN_LOCAL:-release build of the Storybook being shipped}\" LEGAN_HEAVY_WAIT=\"${LEGAN_HEAVY_WAIT:-1800}\" npm run build-storybook && npx --yes wrangler@4.173.1 deploy",
     "lint": "oxlint",
     "lint:baseline": "OUTTRUE_BASELINE=off oxlint -f json . | outtrue-baseline lint/outtrue-baseline.json"
   },

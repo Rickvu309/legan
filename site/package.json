@@ -8,7 +8,7 @@
     "check:browser": "node scripts/check-browser.mjs",
     "check": "npm run build && npm test && npm run check:browser",
     "preview": "npm run build && npx --yes wrangler@4.173.1 dev",
-    "deploy": "npm run check && node scripts/carry.mjs && npx --yes wrangler@4.173.1 deploy"
+    "deploy": "LEGAN_LOCAL=\"${LEGAN_LOCAL:-release build checks the exact files being shipped}\" LEGAN_HEAVY_WAIT=\"${LEGAN_HEAVY_WAIT:-1800}\" npm run check && node scripts/carry.mjs && npx --yes wrangler@4.173.1 deploy"
   },
   "devDependencies": {
     "axe-core": "4.14.1"
