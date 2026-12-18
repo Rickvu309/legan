@@ -8,7 +8,7 @@ import { update, useStore } from '../../../lib/store.js'
 import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
-import { COMPUTER_LINK, markSeen } from '../sessions.js'
+import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.js'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
@@ -99,7 +99,7 @@ const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.
 
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
-  const pending = useStore(s => s.pendingWork)
+  const pending = useStore(pendingStarts)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)

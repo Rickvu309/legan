@@ -5,7 +5,7 @@ import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
-import { followUp, markSeen, setSessionModel, stopWork } from '../sessions.js'
+import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.js'
 import { AGENTS, AGENT_IDS, modelOf, workTarget } from '../../../lib/agent/computer.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
@@ -146,7 +146,6 @@ export function SessionPage({ session }) {
   const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
   const live = isLive(run)
   const waiting = useWaiting(session)
-  const note = run?.state === 'stopping' ? 'Stopping…' : null
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   const name = sessionName(session, issue)
   useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
@@ -175,7 +174,7 @@ export function SessionPage({ session }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
-      <span className="as-sess-mark">{live && !waiting ? <WorkSpinner /> : <Icon name={docs.length ? 'documents' : 'server'} />}</span>
+      <span className="as-sess-mark">{live && !waiting && run.state !== 'stopping' ? <WorkSpinner /> : <Icon name={docs.length ? 'documents' : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
@@ -194,13 +193,12 @@ export function SessionPage({ session }) {
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)} />
-            {note && <p className="ses-note" role="status">{note}</p>}
             <SessionFiles session={session} />
           </div>
         </div>
         <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}>
           <LatestPill follow={follow} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} sending={sending} model={model} inputRef={reply} />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} />
         </div>
       </Panel>
     </SplitView>

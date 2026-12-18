@@ -5,7 +5,11 @@ const TRANSITIONS = {
 
 export const TERMINAL = new Set(['done', 'failed', 'stopped'])
 export const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex' }
-export const STATE_LABEL = { pending: 'Pending', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Stale', stopped: 'Stopped' }
+export const STATE_LABEL = { pending: 'Pending', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Stale', stopping: 'Stopping', stopped: 'Stopped' }
+export const DOING = {
+  pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding',
+  stopping: 'is stopping', stopped: 'was stopped',
+}
 
 export const isLive = run => run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
 export const latestRun = session => session.runs[session.runs.length - 1]
@@ -18,7 +22,7 @@ export function createSession({ id, issue = null, document = null, project = nul
 export function sessionState(session) {
   const run = latestRun(session)
   const last = session.activities.at(-1)
-  if (isLive(run)) return run.state === 'queued' ? 'pending' : 'active'
+  if (isLive(run)) return run.state === 'queued' ? 'pending' : run.state === 'stopping' ? 'stopping' : 'active'
   if (!last) return 'pending'
   if (last.type === 'elicitation') return 'awaitingInput'
   if (last.type === 'response') return last.signal === 'stop' ? 'stopped' : 'complete'
@@ -48,6 +52,7 @@ export function statusLine(session, waiting = null) {
   const run = latestRun(session)
   if (isLive(run)) {
     if (run.state === 'queued') return waiting?.label ?? 'Starting…'
+    if (run.state === 'stopping') return 'Stopping…'
     const step = session.activities.findLast(a => a.runId === run.id && (a.type === 'action' || a.type === 'thought'))
     return (step?.type === 'action' ? step.action.label : firstLine(step?.body)) || 'Working…'
   }

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.js'
+import { readFileSync } from 'node:fs'
+import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.js'
 import { createRunner } from './agentRunner.js'
+import { MARK, workList } from './workList.js'
+import { clearStart, pendingOf, pendingStarts, stopStart, stoppedStart } from './pendingWork.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const REQUEST = 'MKT-24: Viết bản ghi nhớ\n\nLưu vào memo.md'
@@ -271,4 +274,57 @@ test('stopping a run this page never followed stops it here, as after a reload',
   assert.equal(box.sessions[0].runs[0].state, 'stopped')
   assert.equal(sessionState(box.sessions[0]), 'stopped')
   assert.deepEqual(box.settled, ['old-run'])
+})
+
+const ENDINGS = {
+  done: { type: 'response', body: 'Done.' },
+  failed: { type: 'error', body: 'It broke.' },
+  stopped: { type: 'response', signal: 'stop', body: 'Stopped before finishing.' },
+  waiting_input: { type: 'elicitation', body: 'Which date?' },
+}
+const serverRunStates = () => {
+  const source = readFileSync(new URL('../../../../server/src/modules/runs/states.ts', import.meta.url), 'utf8')
+  return [...source.match(/RUN_STATES = \[([^\]]+)\]/)[1].matchAll(/'([a-z_]+)'/g)].map(m => m[1])
+}
+
+test('every run state the server can send has a label, a doing phrase and a row mark', () => {
+  const states = serverRunStates()
+  assert.ok(states.includes('stopping'))
+  for (const state of states) {
+    const run = { id: 'r1', state, startedAt: NOW, agent: 'claude' }
+    const ending = ENDINGS[state] ? [{ id: 'r1-end', runId: 'r1', at: NOW, ...ENDINGS[state] }] : []
+    const session = { ...memo(), runs: [run], activities: [{ id: 'r1-ask', runId: 'r1', at: NOW, type: 'prompt', body: 'Viết memo' }, ...ending] }
+    const shown = sessionState(session)
+    assert.ok(STATE_LABEL[shown], `${state} → ${shown} has a label`)
+    assert.ok(DOING[shown], `${state} → ${shown} has a doing phrase`)
+    assert.ok(MARK[shown], `${state} → ${shown} has a row mark`)
+  }
+})
+
+test('a stopping run says Stopping in the thread, the card and the badge', () => {
+  const running = fold(addRun(memo(), 'r1', { ask: 'Viết memo', now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, { type: 'text', text: 'Đang soạn.' }])
+  const stopping = { ...running, runs: running.runs.map(r => ({ ...r, state: 'stopping' })) }
+  assert.equal(sessionState(stopping), 'stopping')
+  assert.equal(STATE_LABEL.stopping, 'Stopping')
+  assert.equal(DOING.stopping, 'is stopping')
+  assert.equal(statusLine(stopping), 'Stopping…')
+})
+
+test('Stop on a pending start says Stopping, then Stopped once the server agrees, and clears both maps when the session arrives', () => {
+  const input = { title: 'Weekly stock report', message: 'Write it' }
+  let state = { pendingWork: { 'ses-1': { input, at: NOW, sent: true } }, stoppedWork: {} }
+  const apply = change => { state = { ...state, ...change(state) } }
+  const row = () => workList({ pending: pendingStarts(state) }).loose[0]
+  apply(stopStart('ses-1'))
+  assert.equal(state.pendingWork['ses-1'], undefined)
+  assert.equal(pendingOf(state, 'ses-1').stopping, true)
+  assert.deepEqual([row().id, row().status, row().subtitle], ['ses-1', 'stopping', 'Stopping…'])
+  assert.equal(pendingStarts(state), pendingStarts({ ...state }))
+  apply(stoppedStart('ses-1', NOW))
+  assert.equal(pendingOf(state, 'ses-1').stoppedAt, NOW)
+  assert.deepEqual([row().status, row().subtitle], ['stopped', 'Stopped'])
+  state = { pendingWork: { 'ses-1': { input, at: NOW } }, stoppedWork: { 'ses-1': { input, at: NOW, stoppedAt: NOW } } }
+  apply(clearStart('ses-1'))
+  assert.deepEqual([state.pendingWork, state.stoppedWork], [{}, {}])
+  assert.equal(pendingOf(state, 'ses-1'), null)
 })

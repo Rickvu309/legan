@@ -6,9 +6,9 @@ import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
-import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
+import { AGENT_NAME, DOING, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.js'
-import { COMPUTER_LINK, followUp, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
+import { COMPUTER_LINK, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
@@ -19,13 +19,13 @@ import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
 import './session.css'
 
-const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopped: 'neutral' }
+const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopping: 'neutral', stopped: 'neutral' }
 
 const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1)
 
 export function useSessionOrPending(id) {
   const session = useStore(s => (id ? s.agentSessions.find(x => x.id === id) : null))
-  const pending = useStore(s => (id ? s.pendingWork?.[id] ?? null : null))
+  const pending = useStore(s => (id ? pendingOf(s, id) : null))
   return session ?? (pending ? pendingSession(id, pending) : null)
 }
 
@@ -185,6 +185,7 @@ function useRunComputer(run) {
 
 function runLine(run, now, computer) {
   if (run.sending) return { text: 'Sending…' }
+  if (run.state === 'stopping') return { text: 'Stopping…' }
   if (run.state === 'queued') return { text: computer ? `Sent to ${computer}` : run.requestId ? 'Sent' : 'Starting…' }
   return { text: now ? now.label : 'Thinking…', detail: now?.detail || null, moving: true }
 }
@@ -209,7 +210,7 @@ function RunWork({ items, run = null, live = false, fresh = () => '', waiting = 
       {live && waiting && <Waiting waiting={waiting} onStop={onStop} />}
       {live && !waiting && (
         <div className="ses-status">
-          <Shimmer still={!line.moving} detail={line.detail} className={reply === 'failed' ? 'is-failed' : ''}>{line.text}</Shimmer>
+          <Shimmer still={!line.moving} detail={line.detail} className={reply === 'failed' ? 'is-failed' : run?.state === 'stopping' ? 'is-stopping' : ''}>{line.text}</Shimmer>
           {reply === 'failed' && <Button size="sm" variant="ghost" className="ses-retry" onClick={onRetry}>Try again</Button>}
         </div>
       )}
@@ -242,8 +243,6 @@ function Activity({ a, answered = false, className = '' }) {
     default: return null
   }
 }
-
-const DOING = { pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding', stopped: 'was stopped' }
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
