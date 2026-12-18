@@ -183,6 +183,21 @@ export const WorkFoldCounts = {
   },
 }
 
+export const WorkDoneChildStaysUnderParent = {
+  ...page('/workbench/email'),
+  name: 'Work, a done child of an open chat stays under it, with no copy in Done',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const parent = nav.getByRole('link', { name: /^Draft the Q1 launch email/ })
+    const child = nav.getByRole('link', { name: /^Write three subject lines/ })
+    await expect(parent.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(child.closest('.wsess-tree')).toBe(parent.closest('.wsess-tree'))
+    const done = within(canvasElement).getByRole('region', { name: 'Done' })
+    await expect(done.querySelector('.wsess-item.faded')).toBeNull()
+    await expect(within(done).queryByText('Draft the Q1 launch email')).toBeNull()
+  },
+}
+
 export const WorkRunningFoldCount = {
   ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
   name: 'Work, the Running fold says how many chats are running',

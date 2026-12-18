@@ -184,7 +184,8 @@ const SEED = [
 ]
 
 function tree(rows, inDone, decorate) {
-  const here = rows.filter(r => !!r.done === inDone)
+  const settled = r => !!r.done && (!r.parent || !rows.some(p => p.id === r.parent) || settled(rows.find(p => p.id === r.parent)))
+  const here = rows.filter(r => settled(r) === inDone)
   const ids = new Set(here.map(r => r.id))
   const ghosts = new Map()
   const top = []
@@ -256,7 +257,12 @@ export const Sidebar = {
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
     const done = within(c.getByRole('region', { name: 'Done' }))
     await waitFor(() => expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible())
-    await expect(done.getByRole('button', { name: /^Check the 248 active recipients/ })).toBeVisible()
+    await expect(done.queryByRole('button', { name: /^Check the 248 active recipients/ })).not.toBeInTheDocument()
+    await expect(done.queryByRole('button', { name: /^Count last month’s bounces/ })).not.toBeInTheDocument()
+    const parent = c.getByRole('button', { name: /^Check the 248 active recipients/ })
+    const child = c.getByRole('button', { name: /^Count last month’s bounces/ })
+    await expect(child.closest('.wsess-tree')).toBe(parent.closest('.wsess-tree'))
+    await expect(parent.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const edge = c.getByRole('separator', { name: 'Resize Done panel' })
     edge.focus()
     await userEvent.keyboard('{ArrowUp}')
