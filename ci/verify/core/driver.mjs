@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -35,7 +35,23 @@ export const SETTLED_RUN = ['done', 'failed', 'stopped', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
 const BROWSER_TODAY = "(d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'))(new Date())"
 
-export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, note = () => {}, timeout = 8000 }) {
+export function agentCallsSince(scratch, since) {
+  if (!scratch) return []
+  const runners = join(scratch, 'runners')
+  const files = [join(scratch, 'agent-calls.jsonl'), ...(existsSync(runners) ? readdirSync(runners).map(id => join(runners, id, 'agent-calls.jsonl')) : [])]
+  return files.filter(existsSync).flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => {
+    try {
+      return JSON.parse(line)
+    } catch {
+      return null
+    }
+  })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
+}
+
+export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, note = () => {}, timeout = 8000 }) {
+  const began = new Date().toISOString()
+  let baseline = null
+  let runsSeen = null
   let shotCount = 0
   let marks = []
   let downloadDir = null
@@ -164,7 +180,17 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
     return `${base}.png`
   }
-  const snapshot = () => page.js(`fetch('/api/sync/snapshot', { credentials: 'same-origin' }).then(async r => r.ok ? (await r.json()).records.filter(x => !x.deleted).map(x => ({ collection: x.collection, data: x.data })) : { status: r.status })`)
+  const snapshot = () => page.js(`fetch('/api/sync/snapshot', { credentials: 'same-origin' }).then(async r => r.ok ? (await r.json()).records.filter(x => !x.deleted).map(x => ({ collection: x.collection, id: x.id, rev: x.rev, data: x.data })) : { status: r.status })`)
+  const revs = rows => new Map(rows.map(r => [`${r.collection}/${r.id}`, r.rev]))
+  const takeBaseline = async () => {
+    if (baseline) return
+    const answer = await page.js('location.origin').then(origin => origin === site ? snapshot() : null).catch(() => null)
+    if (Array.isArray(answer)) {
+      baseline = revs(answer)
+      runsSeen = baseline
+    }
+  }
+  const changed = (seen, row) => seen.get(`${row.collection}/${row.id}`) !== row.rev
   const signIn = async email => {
     const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
     await page.clearSession(site)
@@ -200,6 +226,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   const run = async step => {
     picked = ''
     const out = await act(step)
+    if (['sign-in', 'open', 'go', 'reload'].includes(step.verb)) await takeBaseline()
     return picked ? { ...(out ?? {}), picked } : out
   }
 
@@ -241,6 +268,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'url': await waitFor(async () => (await page.js('location.href')).includes(step.text), `the address to hold ${step.text}`); return
       case 'server': {
+        if (step.fresh && !baseline) throw new Error('server new needs a page of the site opened earlier in this drive, to know which records were there before')
         let rows = []
         const words = step.words.includes('{today}') ? step.words.replaceAll('{today}', await page.js(BROWSER_TODAY)) : step.words
         const holds = row => JSON.stringify(row.data ?? {}).toLowerCase().includes(words.toLowerCase())
@@ -248,25 +276,32 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
           await waitFor(async () => {
             const answer = await snapshot()
             if (!Array.isArray(answer)) throw new Error(`the server copy answered ${answer.status}; is the page signed in?`)
-            rows = answer.filter(r => r.collection === step.collection)
+            rows = answer.filter(r => r.collection === step.collection && (!step.fresh || changed(baseline, r)))
             return step.absent ? !rows.some(holds) : rows.some(holds)
-          }, `the server's ${step.collection} to ${step.absent ? 'lose' : 'hold'} "${words}"`)
+          }, `the server's ${step.fresh ? 'new ' : ''}${step.collection} to ${step.absent ? 'lose' : 'hold'} "${words}"`)
         } catch (error) {
           const names = rows.map(r => String(r.data?.title ?? r.data?.name ?? r.data?.state ?? '').slice(0, 60)).filter(Boolean)
-          throw new Error(`${error.message}; ${rows.length} live ${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`)
+          throw new Error(`${error.message}; ${rows.length} live ${step.fresh ? 'new ' : ''}${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`)
         }
-        return { records: rows.length }
+        const hits = rows.filter(holds)
+        const of = `${rows.length}${step.fresh ? ' new' : ''} ${step.collection}`
+        return { records: rows.length, matched: hits.length, id: hits[0]?.id ?? null, picked: hits.length ? `${hits.length} of ${of} hold it; one is ${hits[0].id}` : `none of ${of} hold it` }
       }
       case 'wait-run': {
-        let last = null
+        if (!runsSeen) throw new Error('wait run settled needs a page of the site opened earlier in this drive, to know which runs were there before')
+        const since = runsSeen === baseline ? 'since the drive began' : 'since the last wait run settled'
+        const end = Date.now() + timeout
+        let run = null
+        let answer = null
         await waitFor(async () => {
-          const answer = await snapshot()
+          answer = await snapshot()
           if (!Array.isArray(answer)) return false
-          const runs = answer.filter(r => r.collection === 'agentRuns').sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? '')))
-          last = runs.at(-1)?.data?.state ?? null
-          return SETTLED_RUN.includes(last)
-        }, `the newest run to settle (last state ${last ?? 'none'})`, Math.max(timeout, 120_000))
-        return { state: last }
+          run = answer.filter(r => r.collection === 'agentRuns' && changed(runsSeen, r)).sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? ''))).at(-1) ?? null
+          if (!run && Date.now() > end) throw new Error(`no new run was started ${since}; ${answer.filter(r => r.collection === 'agentRuns').length} older runs left alone`)
+          return SETTLED_RUN.includes(run?.data?.state)
+        }, `run ${run?.id ?? '(none yet)'} to settle (last state ${run?.data?.state ?? 'none'})`, Math.max(timeout, 120_000))
+        runsSeen = revs(answer)
+        return { state: run.data.state, run: run.id, picked: `run ${run.id} ${run.data.state}` }
       }
       case 'drawn': {
         const DRAWN = `(() => { const main = document.querySelector('main, [role=main]'); if (!main) return { main: false, root: (document.getElementById('root')?.childElementCount ?? 0) > 0 }; const r = main.getBoundingClientRect(); const missing = [...main.querySelectorAll('h1, h2, h3, [role=heading]')].map(h => h.innerText.trim()).find(t => /\\bnot found$/i.test(t)) ?? null; return { main: true, text: main.innerText.trim().length, parts: main.querySelectorAll('img, svg, input, textarea, canvas, [role=img]').length, area: r.width * r.height, missing, at: location.pathname } })()`
@@ -301,6 +336,23 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         return ask('/runner', { code, name: step.name })
       }
       case 'stop-computer': return ask('/runner/stop', {})
+      case 'agent-started': {
+        if (live) throw new Error(`agent-started reads the local stand-in's log, which a live drive cannot see; on legan.app check the run record instead: server new agentRuns has "requestedModel":"${step.model}"`)
+        let calls = []
+        try {
+          await waitFor(async () => (calls = agentCallsSince(scratch, began)).length > 0, 'an agent started since the drive began')
+        } catch {
+          throw new Error(`no agent started since the drive began${scratch ? '' : '; this drive has no local run to read'}`)
+        }
+        const call = calls.at(-1)
+        const files = call.filesAtStart.map(f => f.path)
+        const problems = [
+          ...(call.model === step.model ? [] : [`it got --model ${call.model ?? '(none)'}, not ${step.model}`]),
+          ...(!step.file || files.some(f => f === step.file || f.endsWith(`/${step.file}`)) ? [] : [`its folder held ${files.length ? files.slice(0, 8).join(', ') : 'no files'}, not ${step.file}`]),
+        ]
+        if (problems.length) throw new Error(`the newest of ${calls.length} agent starts since the drive began: ${problems.join('; ')}`)
+        return { picked: `newest of ${calls.length} agent starts: --model ${call.model}${step.file ? `, ${files.length} files at start` : ''}` }
+      }
       case 'telegram-start': {
         const id = await onScreen('link', step.name)
         const href = await page.onNode(id, 'function () { return this.href }')
