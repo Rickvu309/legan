@@ -56,3 +56,6 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-blank { color: var(--muted); font: var(--type-reading); }
 .dr-add { margin-top: var(--space-8); }
 .dr-add > .btn { margin-inline-start: calc(-1 * var(--space-1-5)); }
+.dr-ask { margin-inline-start: auto; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.dr-slide:is(:hover, :focus-within) .dr-ask { opacity: 1; transition-duration: var(--speed-highlight-in); }
+@media (hover: none) { .dr-ask { opacity: 1; } }

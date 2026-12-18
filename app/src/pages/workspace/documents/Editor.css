@@ -86,3 +86,4 @@
 .ws-slash-item .ico:has(svg[width="18"]) { width: 18px; margin-left: -2px; }
 .ws-slash-item.active { background: var(--hover-raised); }
 .ws-slash-foot { padding: 8px 12px 10px; font-size: 12px; font-weight: 400; color: var(--caption); border-top: .5px solid var(--rule); margin-top: 8px; }
+.ed-ask { position: absolute; z-index: 10; }

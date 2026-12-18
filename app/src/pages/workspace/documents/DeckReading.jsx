@@ -6,7 +6,7 @@ import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
 
-export function DeckReading({ slides, onChange, onOpenSlide, changed }) {
+export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed }) {
   const editable = !!onChange
   const root = useRef(null)
   const added = useRef(null)
@@ -24,7 +24,7 @@ export function DeckReading({ slides, onChange, onOpenSlide, changed }) {
     <div className="dr" ref={root}>
       {slides.length === 0 && <p className="dr-blank">This deck has no slides.</p>}
       {slides.map((slide, i) => (
-        <SlideSection key={slide.id} slide={slide} number={i + 1} changed={!!changed?.has(slide.id)} onOpen={onOpenSlide}
+        <SlideSection key={slide.id} slide={slide} number={i + 1} changed={!!changed?.has(slide.id)} onOpen={onOpenSlide} onAsk={onAsk}
           set={editable ? changes => onChange(withSlide(slides, slide.id, changes)) : undefined} />
       ))}
       {editable && <div className="dr-add"><Button kind="ghost" size="sm" icon="plus" onClick={add}>Add slide</Button></div>}
@@ -32,7 +32,7 @@ export function DeckReading({ slides, onChange, onOpenSlide, changed }) {
   )
 }
 
-function SlideSection({ slide, number, changed, onOpen, set }) {
+function SlideSection({ slide, number, changed, onOpen, onAsk, set }) {
   const name = `Slide ${number}`
   const Body = BODIES[slide.layout] || ActionText
   return (
@@ -44,6 +44,7 @@ function SlideSection({ slide, number, changed, onOpen, set }) {
           : <span className="dr-num">{name}</span>}
         <span className="dr-layout">{layoutLabel(slide.layout)}</span>
         {changed && <span className="sr-only">Changed</span>}
+        {onAsk && <span className="dr-ask"><Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
       </div>
       <h2 className="dr-title">
         <span className="sr-only">{name}: </span>

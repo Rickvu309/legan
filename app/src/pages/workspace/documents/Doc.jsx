@@ -93,6 +93,8 @@ export function DocPage({ params, query, documentId }) {
     else navigate('/workbench')
   }
 
+  const askAbout = quote => actions.askLegan(undefined, { type: 'document', id: quote.documentId, quote })
+
   const deck = isDeck(doc)
   const history = preferences?.history !== false && query.v === 'history' && doc
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
@@ -185,7 +187,7 @@ export function DocPage({ params, query, documentId }) {
 
   return (
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
-      onAskLegan={askLegan} onOpenPage={navigate} newDocument={newDocument}>
+      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={navigate} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
         <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{body}</Panel>
       )}
