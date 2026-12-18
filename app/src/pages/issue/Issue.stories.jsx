@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
@@ -266,3 +266,16 @@ export const TriageButtons = {
 }
 
 export const TriageButtonsDark = { ...page('/issue', { setup: channelRequest }), name: 'Accept and Decline read as buttons, dark', globals: { theme: 'dark' } }
+
+export const IssueNotFound = {
+  ...page('/issue/ZZZ-999'),
+  name: 'Issue not found',
+  play: async () => {
+    const empty = (await screen.findByText('Issue not found')).closest('.empty')
+    expect(within(empty).getAllByRole('button')).toHaveLength(1)
+    await userEvent.click(within(empty).getByRole('button', { name: 'Search issues' }))
+    await waitFor(() => expect(getRoute().path).toBe('/search'))
+    expect(getRoute().query.q).toBe('ZZZ-999')
+  },
+}
+export const IssueNotFoundDark = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
