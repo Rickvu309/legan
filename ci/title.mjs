@@ -27,6 +27,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   }
   const problems = checkTitle(title)
   for (const p of problems) console.log(p)
-  console.log(problems.length ? 'Fix the title with gh pr edit <n> --title "<type(scope): subject>", then rerun the failed jobs with gh run rerun <run-id> --failed.' : `"${title}" follows type(scope): subject.`)
+  console.log(problems.length ? 'Fix the title with gh pr edit <n> --title "<type(scope): subject>" (or gh api -X PATCH repos/Rickvu309/legan/pulls/<n> -f title="<type(scope): subject>" when gh pr edit fails), then rerun the failed jobs with gh run rerun <run-id> --failed.' : `"${title}" follows type(scope): subject.`)
   process.exit(problems.length ? 1 : 0)
 }
