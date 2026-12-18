@@ -1,11 +1,13 @@
 metadata:
   purpose: Workspace home, documents, initiatives, projects and updates.
 layer: feature
-public: [data.js, index.jsx]
+public:
+  runtime: [data.js, index.jsx]
+  site: [documents/documentWord.js]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/remote
   - app/src/shell
-max_public_names: 4
+max_public_names: 5

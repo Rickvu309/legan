@@ -3,5 +3,6 @@ metadata:
 layer: design
 public:
   runtime: [index.js]
-  docs: [docs/Composition.jsx, docs/Specimens.jsx]
+  docs: [docs/Composition.jsx, docs/Guide.jsx, docs/Specimens.jsx]
+  tooling: [foundations/brand.js, icons/icons.js, tokens/contrast.js, tokens/palette.js]
 dependencies: []
