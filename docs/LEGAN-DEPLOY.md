@@ -302,12 +302,13 @@ If `railway ssh` cannot run a command (it fails or hangs), open a shell with `ra
 ## 5. Smoke check
 
 ```sh
-node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <commit>] [--timeout <ms>]
+node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <commit>] [--site-version <commit>] [--timeout <ms>]
 ```
 
 | Check | Passes when | A failure means |
 | --- | --- | --- |
 | `landing` | `GET /` on the site is 200 HTML | The Worker or its assets are down |
+| `site version` | Only with `--site-version`. `GET /version.json` on the site is 200 with that `commit`, built from a clean checkout. The site build writes the commit into `dist/version.json` and the Worker serves it uncached | Another Worker build is live, the publish has not reached this edge yet, or the build had uncommitted changes |
 | `site health` | `GET /api/health` through the site is 200 with `ok: true` and, with `--version`, that version | The backend is down, the database is unreachable, another build answered, or the Worker has no `BACKEND_ORIGIN` |
 | `site edge secret` | A `POST /api/edge-probe` from a foreign origin through the site gets 403 `origin_refused` | The Worker's `EDGE_SECRET` is missing or differs from the backend's: the backend answered 404 |
 | `backend health` | `GET /api/health` on the backend origin is 200 | Railway's health check would fail too |

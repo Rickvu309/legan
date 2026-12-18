@@ -12,6 +12,7 @@ const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
 const PUBLIC_LANDING = { 'cache-control': 'public, max-age=300, stale-while-revalidate=86400', vary: 'cookie' }
 const PRIVATE_REDIRECT = { 'cache-control': 'private, no-store', vary: 'cookie' }
 const INSTALL_SCRIPTS = new Set(['/install.sh', '/install.ps1'])
+const VERSION = '/version.json'
 const RUNNER = '/runner'
 const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
 const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
@@ -28,6 +29,8 @@ export default {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
 
     if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
+
+    if (url.pathname === VERSION) return version(env, url)
 
     if (INSTALL_SCRIPTS.has(url.pathname) || url.pathname === RUNNER || url.pathname.startsWith(RUNNER + '/')) return download(request, env, url)
 
@@ -171,6 +174,12 @@ async function appAsset(env, url) {
   if (!asset.ok) return notFound()
   const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
   return withHeaders(asset, { ...APP_HEADERS, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+}
+
+async function version(env, url) {
+  const file = await env.ASSETS.fetch(new URL(VERSION, url))
+  if (!file.ok) return notFound()
+  return new Response(file.body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
 }
 
 async function download(request, env, url) {
