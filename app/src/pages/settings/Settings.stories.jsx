@@ -107,6 +107,19 @@ export const SettingsTeam = {
   },
 }
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
+export const SettingsNewLabelGroup = {
+  ...page('/settings/labels'),
+  name: 'New label group',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New group' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New group' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    const d = within(dialog)
+    await expect(d.getByRole('textbox', { name: /Group name/ })).not.toHaveAccessibleDescription()
+    await expect(d.queryByText(/edit dialog/)).toBeNull()
+  },
+}
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsDocumentTemplate = { ...page('/settings/templates/cong-van'), name: 'Document template' }
 export const SettingsImport = { ...page('/settings/import'), name: 'Import' }
