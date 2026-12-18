@@ -110,11 +110,12 @@ export function completedWindow(value, team) {
   return value === true || team ? 'all' : 'none'
 }
 export const completedDay = (i, day = todayDay()) => i.completedSort ?? Math.min(i.dueSort ?? day, day)
-function keepClosed(i, window) {
-  if (window === 'all') return true
+function keepClosed(window) {
+  if (window === 'all') return () => true
   const days = COMPLETED_WINDOWS.find(w => w.id === window)?.days
+  if (days == null) return () => false
   const day = todayDay()
-  return days != null && day - completedDay(i, day) <= days
+  return i => day - completedDay(i, day) <= days
 }
 
 export function useReviewIndex() {
@@ -124,14 +125,15 @@ export function useReviewIndex() {
   return useMemo(() => reviewIndex(reviews, sessions, me), [reviews, sessions, me])
 }
 
-export function dueBucket(i, day) {
+export const dueBounds = () => ({ today: todayDay(), weekEnd: weekEnd() })
+export function dueBucket(i, bounds = dueBounds()) {
   if (i.dueSort == null) return 'none'
-  if (i.dueSort < todayDay(day)) return isClosed(i) ? 'earlier' : 'overdue'
-  if (i.dueSort <= weekEnd(day)) return 'week'
+  if (i.dueSort < bounds.today) return isClosed(i) ? 'earlier' : 'overdue'
+  if (i.dueSort <= bounds.weekEnd) return 'week'
   return 'later'
 }
 
-function valuesMatch(f, i, review) {
+function valuesMatch(f, i, review, bounds) {
   const v = f.values
   switch (f.field) {
     case 'status': return v.includes(i.status)
@@ -142,12 +144,16 @@ function valuesMatch(f, i, review) {
     case 'review': return v.some(r => review?.states.has(r))
     case 'labels': return (i.labels || []).some(l => v.includes(l))
     case 'project': return v.includes(i.project ?? 'none')
-    case 'due': { const b = dueBucket(i); return v.includes(b === 'earlier' ? 'overdue' : b) }
+    case 'due': { const b = dueBucket(i, bounds); return v.includes(b === 'earlier' ? 'overdue' : b) }
     case 'text': return v.every(t => (i.id + ' ' + i.title).toLowerCase().includes(String(t).toLowerCase()))
     default: return true
   }
 }
-export const applyFilters = (issues, filters, index) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i, index?.get(i.id)) !== !!f.not)) : issues
+export function applyFilters(issues, filters, index) {
+  if (!filters.length) return issues
+  const bounds = dueBounds()
+  return issues.filter(i => filters.every(f => valuesMatch(f, i, index?.get(i.id), bounds) !== !!f.not))
+}
 
 export function filterLabel(f, state) {
   const names = f.values.map(v => valueLabel(f.field, v, state))
@@ -210,10 +216,12 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
       defs = [...state.labels.map(l => make(l.id, l.name, { labelId: l.id, dot: l.color })), make('none', 'No label')]
       pick = i => (i.labels && i.labels[0]) || 'none'
       break
-    case 'due':
+    case 'due': {
       defs = [make('overdue', 'Overdue'), make('week', 'Due this week'), make('later', 'Later'), make('none', 'No due date'), make('earlier', 'Earlier')]
-      pick = i => dueBucket(i)
+      const bounds = dueBounds()
+      pick = i => dueBucket(i, bounds)
       break
+    }
     default:
       return [make('all', null, { items: list })].map(g => ({ ...g, count: g.items.length }))
   }
@@ -309,11 +317,12 @@ export function teamIssuesFor(tab, issues, teamId) {
 
 export function visibleIssues(base, { filters, prefs, team, index }) {
   let list = applyFilters(base, filters, index)
-  const window = completedWindow(prefs.completed, team)
-  list = list.filter(i => !isClosed(i) || keepClosed(i, window))
+  const keep = keepClosed(completedWindow(prefs.completed, team))
+  list = list.filter(i => !isClosed(i) || keep(i))
   let sorted = prefs.orderDirection === 'desc' ? sortIssues([...list].reverse(), prefs.ordering).reverse() : sortIssues(list, prefs.ordering)
   if (prefs.completedByRecency) {
-    const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b) - completedDay(a))
+    const day = todayDay()
+    const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b, day) - completedDay(a, day))
     sorted = sorted.map(i => isClosed(i) ? recent.shift() : i)
   }
   return sorted
@@ -336,12 +345,19 @@ export function listedIssues(list, showSub) {
   return list.filter(i => !(i.parent && ids.has(i.parent)))
 }
 
+const idMaps = new WeakMap()
+function idMap(list) {
+  let map = idMaps.get(list)
+  if (!map) idMaps.set(list, map = new Map(list.map(i => [i.id, i])))
+  return map
+}
+
 export function treeRows(items, { listed, all, nested = 'matching', extra = [] }) {
-  const byId = new Map(all.map(i => [i.id, i]))
+  const byId = idMap(all)
   const parentTitle = i => (i.parent && byId.get(i.parent)?.title) || undefined
   if (nested === 'hide') return items.map(issue => ({ issue, depth: 0, last: false, parentTitle: parentTitle(issue) }))
   const own = new Set(items.map(i => i.id))
-  const listedById = new Map(listed.map(i => [i.id, i]))
+  const listedById = idMap(listed)
   const nodes = new Map()
   const order = new Map()
   items.forEach((issue, n) => {
