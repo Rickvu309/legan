@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
-import { update } from '../../src/lib/store.js'
+import { getState, update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Search', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -78,9 +78,10 @@ export const SameTitledDocumentsSayWhereTheyCameFrom = {
   },
 }
 
+const weeksAgo = n => new Date(Date.now() - n * 7 * 24 * 3600000).toISOString()
 const chat = me => ({
-  id: 'stock-chat', issue: null, document: null, project: null, title: 'Cần hỏi kho', creator: me, createdAt: new Date().toISOString(), agent: 'claude',
-  sessionId: null, plan: null, runs: [], activities: [{ id: 'stock-ask', at: new Date().toISOString(), type: 'prompt', body: 'Đếm lại hàng tồn kho của Hòa Phát ở kho Bình Dương trước thứ Sáu' }],
+  id: 'stock-chat', issue: null, document: null, project: 'q1-launch', title: 'Cần hỏi kho', creator: me, createdAt: weeksAgo(3), agent: 'claude',
+  sessionId: null, plan: null, runs: [], activities: [{ id: 'stock-ask', at: weeksAgo(3), type: 'prompt', body: 'Đếm lại hàng tồn kho của Hòa Phát ở kho Bình Dương trước thứ Sáu' }],
 })
 const hitRow = (canvasElement, title) => rowsOf(canvasElement).find(row => row.querySelector('.as-s-name')?.textContent === title)
 
@@ -100,6 +101,10 @@ export const SearchFindsWorkChatsWithoutMarks = {
     const row = await waitFor(() => { const found = hitRow(canvasElement, 'Cần hỏi kho'); expect(found).toBeTruthy(); return found })
     await expect(row.querySelector('.as-s-kind').textContent).toBe('Chat')
     await expect([...row.querySelectorAll('.as-s-match mark')].map(m => m.textContent)).toEqual(['Hòa', 'Phát'])
+    const s = getState()
+    const team = s.teams.find(t => t.id === s.projects.find(p => p.id === 'q1-launch').team)
+    await expect(row.querySelector('.as-s-team').textContent).toBe(team.name)
+    await expect(row.querySelector('.as-s-time').textContent).toBe('3w')
     await userEvent.click(row)
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench/stock-chat'))
   },

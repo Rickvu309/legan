@@ -69,6 +69,11 @@ const known = v => (v === Infinity ? null : v)
 const written = b => typeof b?.text === 'string' && b.text.trim()
 const bodyLines = body => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(' | ')) : written(b) ? b.text.split('\n') : []))
 const slideLines = slides => (slides ?? []).flatMap(sl => [sl.title, sl.body, ...(sl.columns ?? []).flatMap(c => [c.heading, c.text]), ...(sl.table?.rows ?? []).map(r => r.join(' | '))]).filter(line => typeof line === 'string' && line.trim())
+const sinceStamp = (...stamps) => {
+  const at = Math.max(0, ...stamps.filter(x => typeof x === 'string' && ISO.test(x)).map(Date.parse))
+  return at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null
+}
+const chatTeam = (state, item) => state.projects.find(p => p.id === item.project)?.team ?? state.issues.find(i => i.id === item.issue)?.team ?? null
 const promptsOf = session => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter(line => typeof line === 'string' && line.trim())
 const firstLine = body => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text.trim()
 
@@ -112,8 +117,8 @@ function entries(state) {
     const title = r.title || asked[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: null,
-      lead: null, creator: null, updated: minutesSince(null, r.updatedAt ?? r.createdAt), created: minutesSince(null, r.createdAt),
+      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: chatTeam(state, r),
+      lead: null, creator: null, updated: sinceStamp(r.updatedAt, r.askedAt, r.createdAt), created: sinceStamp(r.createdAt),
       hay: [title], lines: asked,
     })
   }
@@ -122,8 +127,8 @@ function entries(state) {
     const title = c.title || promptsOf(c)[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: null,
-      lead: c.creator, creator: c.creator, updated: minutesSince(null, c.updatedAt ?? c.createdAt), created: minutesSince(null, c.createdAt),
+      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: chatTeam(state, c),
+      lead: c.creator, creator: c.creator, updated: sinceStamp(c.updatedAt, c.createdAt, ...(c.activities ?? []).map(a => a.at)), created: sinceStamp(c.createdAt),
       hay: [title], lines: promptsOf(c),
     })
   }
