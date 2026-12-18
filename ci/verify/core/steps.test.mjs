@@ -14,6 +14,8 @@ const EXAMPLES = {
   'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
   'upload <file>[, <file>] [to <label>]': ['upload a.csv, b.csv to Attach files to the description', { verb: 'upload', files: ['a.csv', 'b.csv'], label: 'Attach files to the description' }],
   'find <role> <name>': ['find dialog Add computer', { verb: 'find', role: 'dialog', name: 'Add computer' }],
+  'find-no <role> <name>': ['find-no button ~change role for', { verb: 'find-no', role: 'button', name: '~change role for' }],
+  'in <role> <name>: <step>': ['in dialog Create team: click button Create team', { verb: 'click', role: 'button', name: 'Create team', scope: { role: 'dialog', name: 'Create team' } }],
   'see <text>': ['see Wrote report.md', { verb: 'see', text: 'Wrote report.md' }],
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
   'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
@@ -89,4 +91,12 @@ test('the nearest names put the full name that holds the asked words first', () 
   const near = nearest('Save', ['link Home', 'button Save version', 'button Cancel', 'heading Settings'])
   assert.equal(near[0], 'button Save version')
   assert.equal(nearest('~Add comp', ['button Done', 'menuitem Add computer…'])[0], 'menuitem Add computer…')
+})
+
+test('in <role> <name>: scopes only control steps, and says the form when the colon is missing', () => {
+  assert.deepEqual(parseStep('in complementary Legan agent: fill textbox Reply = Yes: send it'), { verb: 'fill', role: 'textbox', name: 'Reply', text: 'Yes: send it', scope: { role: 'complementary', name: 'Legan agent' }, said: 'in complementary Legan agent: fill textbox Reply = Yes: send it' })
+  assert.deepEqual(parseStep('in dialog Team: find-no button ~delete').scope, { role: 'dialog', name: 'Team' })
+  assert.throws(() => parseStep('in dialog Team: see Saved'), /scopes click, find, find-no, fill, value, mark steps, not see/)
+  assert.throws(() => parseStep('in dialog Team click button Save'), /reads as in <role> <name>: <step>/)
+  assert.throws(() => parseStep('find-no button'), StepError)
 })
