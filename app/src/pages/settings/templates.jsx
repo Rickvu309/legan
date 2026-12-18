@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, update, insert, remove, uid } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { stamped, whenText } from '../../lib/when.js'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
@@ -90,22 +91,26 @@ export function Templates() {
     { separator: true },
     { id: 'del', label: 'Delete template', icon: 'trash', danger: true, onSelect: () => del(t) },
   ]
-  const groups = [['draft', 'Draft templates'], ['issue', 'Issue templates']].map(([type, label]) => [label, type, templates.filter(t => t.type === type)])
+  const groups = [...available('reviews') ? [['draft', 'Draft templates']] : [], ['issue', 'Issue templates']].map(([type, label]) => [label, type, templates.filter(t => t.type === type)])
 
   return (
-    <Page wide title="Templates" sub="Starting points for issues, drafts and documents."
+    <Page wide title="Templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
       actions={<>
         <Button ref={newMenu.ref} kind="primary" style={{ width: 115 }} onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200} items={[
-          { id: 'draft', label: 'Draft template', icon: 'file', onSelect: () => navigate('/settings/templates/new?type=draft') },
+          available('reviews') && { id: 'draft', label: 'Draft template', icon: 'file', onSelect: () => navigate('/settings/templates/new?type=draft') },
           { id: 'issue', label: 'Issue template', icon: 'issue', onSelect: () => navigate('/settings/templates/new?type=issue') },
           { id: 'document', label: 'Document template', icon: 'libTemplate', onSelect: () => navigate('/settings/templates/new?type=document') },
-        ]} />}
+        ].filter(Boolean)} />}
       </>}>
-      {templates.length === 0 ? (
+      {groups.every(([, , rows]) => !rows.length) ? available('reviews') ? (
         <EmptyState title="No issue or draft templates yet" text="A template fills in a new issue or draft with the same title, fields and text, so repeat work starts from the same place.">
           <Button kind="primary" onClick={() => navigate('/settings/templates/new?type=issue')}>New issue template</Button>
           <Button onClick={() => navigate('/settings/templates/new?type=draft')}>New draft template</Button>
+        </EmptyState>
+      ) : (
+        <EmptyState title="No issue templates yet" text="A template fills in a new issue with the same title, fields and text, so repeat work starts from the same place.">
+          <Button kind="primary" onClick={() => navigate('/settings/templates/new?type=issue')}>New issue template</Button>
         </EmptyState>
       ) : <SettingsTable label="Templates" className="s-templates" rowActions={menu}
         onRowClick={t => navigate('/settings/templates/' + t.id)}
@@ -138,7 +143,7 @@ function EditWorkTemplate({ id, type }) {
   const teams = useStore(s => s.teams)
   const existing = templates.find(t => t.id === id)
   const isNew = id === 'new'
-  const tType = existing?.type ?? (type === 'issue' ? 'issue' : 'draft')
+  const tType = existing?.type ?? (type === 'issue' || !available('reviews') ? 'issue' : 'draft')
   const [name, setName] = useState(existing?.name ?? '')
   const [subject, setSubject] = useState(existing?.subject ?? '')
   const [body, setBody] = useState(existing?.body ?? '')

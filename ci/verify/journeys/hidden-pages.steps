@@ -38,3 +38,9 @@ find switch Agent needs input
 see-no Digest
 go /settings/project-updates
 url /issues
+go /settings/teams/ver
+find link ~Email intake
+see-no Private teams are hidden
+go /settings/templates
+find button New template
+see-no New draft template

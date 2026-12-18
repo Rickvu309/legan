@@ -18,9 +18,12 @@ kbd { font-family: inherit; }
 .in-badge .ico { color: var(--raised); }
 .in-row.selected .in-badge { box-shadow: 0 0 0 1.5px var(--current); }
 .in-id { color: var(--muted); font-weight: 400; margin-right: 2px; }
-.in-meta { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.in-meta > .ico { height: 16px; }
-.in-time { font-size: 12px; font-weight: 400; line-height: 15px; color: var(--caption); display: inline-flex; align-items: center; }
+.in-top, .in-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.in-bottom { margin-top: 4px; }
+.in-top > .as-row-title, .in-bottom > .as-row-line { flex: 1; min-width: 0; }
+.in-bottom > .as-row-line { margin-top: 0; }
+.in-bottom > .ico { flex: none; height: 15px; }
+.in-time { flex: none; font-size: 12px; font-weight: 400; line-height: 15px; color: var(--caption); display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; }
 .in-row.read .as-row-title { color: var(--muted); font-weight: 400; }
 .in-row.read .as-row-line { color: var(--caption); }
 .in-issue { flex: 1; min-width: 0; display: flex; position: relative; }
