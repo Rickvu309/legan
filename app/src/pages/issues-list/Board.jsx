@@ -3,7 +3,7 @@ import {
   Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system'
 import { useStore } from '../../lib/store.js'
-import { HiddenByDisplay } from './Parts.jsx'
+import { HiddenByDisplay, NeedsInput, useNeedsInput } from './Parts.jsx'
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -18,12 +18,14 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   const done = kids.filter(k => k.status === 'done').length
   const prop = kind => e => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
   const myLabels = props.labels ? (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean) : []
+  const asking = useNeedsInput(issue.id)
   const chips = [
     props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
     project && <Chip key="pr" as="button" onClick={prop('project')}><Icon name="project" className="il-bproj" /><span>{project.name}</span></Chip>,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
     ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}><span>{l.name}</span></Chip>),
     props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
+    asking && <NeedsInput key="ask" />,
   ].filter(Boolean)
   return (
     <div ref={cardRef} className="il-drag" draggable data-id={issue.id}

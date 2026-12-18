@@ -26,7 +26,7 @@
 .s-up .ico { color: var(--muted); }
 .s-panel { position: relative; container: settings / inline-size; scrollbar-gutter: stable; }
 .s-page { position: static; }
-.s-backlink { position: absolute; top: 17px; left: 38px; display: inline-flex; align-items: center; gap: var(--space-1); height: 20px; padding-right: var(--space-1); font-size: 13px; font-weight: 500; color: var(--muted); cursor: default; }
+.s-backlink { display: inline-flex; margin: 0 0 var(--space-3) var(--space-4); align-items: center; gap: var(--space-1); height: 20px; padding-right: var(--space-1); font-size: 13px; font-weight: 500; color: var(--muted); cursor: default; }
 .s-backlink:hover { color: var(--heading); }
 .s-strongval { font-size: 13px; font-weight: 450; color: var(--heading); overflow-wrap: anywhere; }
 .s-avatar-btn { display: flex; border-radius: 50%; box-shadow: 0 0 0 1px var(--hairline); cursor: default; }
@@ -38,6 +38,8 @@
 .s-theme-chip:is(.is-dark, .is-system) { background: var(--raised); color: var(--body); }
 .sel.field:has(> .s-theme-chip) { gap: 5px; padding-left: var(--space-1); }
 .s-page .s-meta-gap, .s-restored .s-meta-gap { margin: 0 9px; }
+.s-page:has(> .s-backlink) { padding-top: var(--space-8); }
+.s-page .setlist-page-head.has-icon { padding-inline: var(--space-4); }
 .s-page .setlist-page-desc .s-meta-gap { margin: 0 var(--space-2-5); }
 .s-user + .setlist-section { margin-top: 16px; }
 .s-bigsearch + .setlist-section { margin-top: var(--space-8); }
@@ -98,10 +100,10 @@
 .s-label-dot { flex: none; width: var(--space-2); height: var(--space-2); border-radius: 50%; }
 .s-note { padding: 25px var(--space-4) 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
 .s-online { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-right: 8px; vertical-align: 1px; }
-.s-form { margin-top: 26px; }
+.s-form { margin-top: 26px; padding-inline: var(--space-4); }
 .s-form .s-fl { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--heading); margin-bottom: 9px; display: flex; align-items: center; justify-content: space-between; }
 .s-form .grp { margin-bottom: 24px; }
-.s-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 21px; }
+.s-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 21px; padding-inline: var(--space-4); }
 .s-editor { min-height: 160px; padding: 15px 80px 15px 16px; border-radius: 10px; background: var(--raised); box-shadow: inset 0 0 0 .7px var(--separator); font-size: 14px; line-height: 24px; font-weight: 400; color: var(--body); outline: none; }
 .s-editor p { margin: 0 0 16px; min-height: 24px; }
 .s-editor p:last-child { margin-bottom: 0; }
@@ -247,8 +249,6 @@
 
 @container settings (max-width: 740px) {
   .s-page { padding: var(--space-12) var(--space-4) var(--space-10); }
-  .s-page:has(> .s-backlink) { padding-top: 76px; }
-  .s-backlink { top: var(--space-4); left: var(--space-4); }
   .s-tools { height: auto; flex-wrap: wrap; gap: var(--space-2); }
   .s-tools .s-searchbox, .s-tools .s-searchfield, .s-fieldbox { width: 100%; }
   .s-tools .s-searchfield { flex-basis: 100%; }

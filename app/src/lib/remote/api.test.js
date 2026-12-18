@@ -28,6 +28,8 @@ test('every route goes to its path with its method and body, and unwraps its ans
     if (url === '/api/documents/doc%201/versions/1/restore') return json(200, { status: 'restored', rev: 3, version: { n: 2 } })
     if (url === '/api/documents/doc%201/ask') return json(200, { run })
     if (url === '/api/channels') return json(200, { email: { available: false }, telegram: { available: false } })
+    if (url === '/api/channels/email/held') return json(200, { held: [{ id: 'held_1', from: { address: 'x@y.co', name: null }, subject: 'Hi', at: 'now', reason: 'unknown_sender' }] })
+    if (url === '/api/channels/email/held/held%201/allow') return json(201, { sender: { address: 'x@y.co', status: 'pending' } })
     if (url === '/api/channels/email/senders') return json(201, { sender: { address: 'a@b.co', status: 'pending' } })
     if (url === '/api/channels/telegram/bot') return json(201, { bot: { username: 'MyBot', connectedAt: 'now', linked: null, startUrl: 'https://t.me/MyBot?start=x' } })
     if (url === '/api/files/file_1/text') return json(200, { status: 'ok', lines: [{ text: 'hi' }], truncated: false })
@@ -53,6 +55,8 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.equal(api.documents.exportUrl('doc 1'), '/api/documents/doc%201/export')
   assert.equal((await api.channels.state()).email.available, false)
   assert.equal((await api.channels.addSender('a@b.co')).status, 'pending')
+  assert.equal((await api.channels.held())[0].id, 'held_1')
+  assert.equal((await api.channels.allowHeld('held 1')).address, 'x@y.co')
   assert.equal(await api.channels.removeSender('a+x@b.co'), undefined)
   assert.equal((await api.channels.connectTelegram('123:abc')).startUrl, 'https://t.me/MyBot?start=x')
   assert.equal(await api.channels.disconnectTelegram(), undefined)
@@ -66,7 +70,7 @@ test('every route goes to its path with its method and body, and unwraps its ans
     'POST /api/runs/run_1/answer', 'POST /api/runs/run_1/rerun',
     'POST /api/documents/doc%201/save', 'GET /api/documents/doc%201/versions', 'GET /api/documents/doc%201/versions/1',
     'POST /api/documents/doc%201/versions/1/restore', 'POST /api/documents/doc%201/ask',
-    'GET /api/channels', 'POST /api/channels/email/senders', 'DELETE /api/channels/email/senders/a%2Bx%40b.co',
+    'GET /api/channels', 'POST /api/channels/email/senders', 'GET /api/channels/email/held', 'POST /api/channels/email/held/held%201/allow', 'DELETE /api/channels/email/senders/a%2Bx%40b.co',
     'POST /api/channels/telegram/bot', 'DELETE /api/channels/telegram/bot', 'GET /api/files/file_1/text',
   ])
   assert.ok(calls.every(c => c.credentials === 'same-origin'))
