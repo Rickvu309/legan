@@ -128,3 +128,41 @@ export const LatestKeepsFocus = {
     await waitFor(() => expect(gapOf(el)).toBeLessThanOrEqual(1), { timeout: 1000 })
   },
 }
+
+function workedChat() {
+  chatId = newRun({ prompt: 'Which issues are blocking the Q1 launch email?' })
+  patchRun(chatId, {
+    messages: [
+      { id: 'story-u1', role: 'user', text: 'Which issues are blocking the Q1 launch email?', at: new Date().toISOString() },
+      { id: 'story-a1', role: 'agent', worked: 90, text: PARAGRAPH, steps: [{ title: 'Searched your work' }, { title: 'Looked at issues' }] },
+      { id: 'story-u2', role: 'user', text: 'And the legal review?', at: new Date().toISOString() },
+      { id: 'story-a2', role: 'agent', worked: 16, text: 'Legal signs off on Thursday.', steps: [{ title: 'Searched your work' }] },
+    ],
+  })
+  return '/workbench/' + chatId
+}
+
+export const CopyAcrossMessages = {
+  ...page('/workbench', { setup: workedChat }),
+  name: 'Thread: a selection across messages copies no controls',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    let thread = null
+    await waitFor(() => {
+      thread = doc.querySelector('.as-sess-scroll .as-thread')
+      expect(thread?.querySelectorAll('.as-msg').length).toBe(4)
+    })
+    expect(thread).toHaveTextContent('Worked for 1 minute')
+    const range = doc.createRange()
+    range.setStartBefore(thread.firstChild)
+    range.setEndAfter(thread.lastChild)
+    const selection = doc.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const copied = selection.toString()
+    selection.removeAllRanges()
+    expect(copied).toContain('Legal signs off on Thursday.')
+    expect(copied).not.toContain('Worked for')
+    expect(copied).not.toContain('Today')
+  },
+}
