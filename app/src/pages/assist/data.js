@@ -1,6 +1,6 @@
 export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
 
-export const unreadCount = inbox => inbox.filter(n => !n.read && !n.archived && !n.snoozed).length
+export { unreadCount } from '../../lib/inbox.js'
 
 function demoSessions() {
   const at = minutesAgo => new Date(Date.now() - minutesAgo * 60000).toISOString()
