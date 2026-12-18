@@ -18,7 +18,7 @@ export default {
     htmlFor: { description: 'Optional id. A child with its own id takes precedence.' },
   },
   decorators: [Story => <div style={{ width: 'min(320px, 85vw)' }}><Story /></div>],
-  render: args => <Field {...args}><Input defaultValue="Minh Corp" /></Field>,
+  render: args => <Field {...args}><Input defaultValue="Kestrel Co" /></Field>,
 }
 
 export const Playground = {}

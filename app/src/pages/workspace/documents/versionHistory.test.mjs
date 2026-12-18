@@ -30,11 +30,11 @@ test('the header claims a saved version only when one exists, and says edited on
 
 test('each reason reads as what happened, and the author is Legan, the person or unknown', () => {
   assert.equal(reasonText(v(1)), 'Saved')
-  assert.equal(reasonText(v(1), 'Minh Quân Vũ'), 'Minh Quân Vũ')
-  assert.equal(reasonText(v(4, { reason: 'restore', restoredFrom: 2 }), 'Minh Quân Vũ'), 'Restored version 2')
+  assert.equal(reasonText(v(1), 'Tuấn Đỗ'), 'Tuấn Đỗ')
+  assert.equal(reasonText(v(4, { reason: 'restore', restoredFrom: 2 }), 'Tuấn Đỗ'), 'Restored version 2')
   assert.equal(reasonText(v(2, { reason: 'agent', by: 'legan' })), 'Legan')
   assert.equal(reasonText(v(2, { reason: 'agent_not_applied', by: 'legan' })), 'Legan, not applied')
-  assert.equal(reasonText(v(2, { reason: 'conflict' }), 'Minh Quân Vũ'), 'Not applied: edited elsewhere')
+  assert.equal(reasonText(v(2, { reason: 'conflict' }), 'Tuấn Đỗ'), 'Not applied: edited elsewhere')
   assert.equal(authorOf(v(1, { by: 'legan' }), 'mv'), 'legan')
   assert.equal(authorOf(v(1), 'mv'), 'mv')
   assert.equal(authorOf(v(1, { by: null }), 'mv'), null)

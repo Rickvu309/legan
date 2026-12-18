@@ -187,7 +187,7 @@ The card menu matches the row menu, with three differences:
 - It **drops "Unsubscribe"**, because the user is the assignee here.
 - Its Assignee submenu (`62`) reads:
   - "Assign to…"
-  - No assignee 0, Minh Quân Vũ ✓ 1, Linear 2
+  - No assignee 0, [signed-in person] ✓ 1, Linear 2
   - *Other agents*: Build, GitHub Copilot, Warp
   - *New user*: Invite and assign…
 
@@ -229,7 +229,7 @@ Its Labels submenu (`63`) reads "Add labels…", then *Team labels* (Agent, Feed
   - The two form one pill with a hairline border.
 - Below it are ghost rows: "☁ Automatic" (environment) and "⟨⟩ Auto" (model).
 - Then sections, each with a 13px muted header:
-  - **Properties**: Todo, AirDesign (team), Set priority, Minh Quân Vũ.
+  - **Properties**: Todo, AirDesign (team), Set priority, [assignee].
   - **Labels**: Add label.
   - **Project**: AirDesign.
 - Each value is a **28px ghost pill**: radius 9999px, padding `0 10px 0 6px`, 13px/500, icon + text. A grey fill appears on hover or when open.

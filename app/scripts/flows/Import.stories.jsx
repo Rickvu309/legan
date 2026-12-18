@@ -15,7 +15,7 @@ export const FixOwnersOnce = {
     const c = within(canvasElement)
     await upload(c, [
       'Title,Description,Owner,Priority,Due date,Team',
-      '"Review report, part A",Brief,lan@minhcorp.vn,High,2027-02-01,CL',
+      '"Review report, part A",Brief,lan@kestrel.example,High,2027-02-01,CL',
       'Write a proposal,Follow-up,,Urgent,2027-02-03,Client work',
       'Wrong date,Check the month,ln,Low,2027-02-31,cl',
     ].join('\n'))

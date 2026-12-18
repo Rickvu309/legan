@@ -187,7 +187,7 @@ export const IssueMention = {
   name: 'Issue asked @Legan in a comment',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const thread = within(await c.findByRole('article', { name: /^Comment by Minh/ }))
+    const thread = within(await c.findByRole('article', { name: /^Comment by Tuấn/ }))
     await waitFor(() => expect(thread.getByText('finished')).toBeVisible(), { timeout: 15000 })
     await expect(c.queryByRole('article', { name: 'Comment by Legan' })).toBeNull()
     await expect(thread.getAllByText(/draft five survey questions/)).toHaveLength(1)

@@ -1,6 +1,6 @@
 # Linear 2026 — Projects, DatePicker, Document editor, New View: UX flow spec
 
-Captured 2026-12-15 from the live signed-in workspace `quanvm` (light theme) with headless Chromium at 1440×900, DPR 1. All measurements are computed styles or bounding boxes read over CDP. Screenshots referenced as `NN-*.png` live next to this file.
+Captured 2026-12-15 from the owner's live signed-in workspace (light theme) with headless Chromium at 1440×900, DPR 1. All measurements are computed styles or bounding boxes read over CDP. Screenshots referenced as `NN-*.png` live next to this file.
 
 Nothing was created or saved. Every modal was closed with Esc, Cancel or navigation. The project's dates, the Demo document's content and AIR-82 were verified unchanged afterwards. The view list is still empty and there is still one project with no updates.
 
@@ -109,7 +109,7 @@ Screens: `11-update-composer.png`, `12-update-health-menu.png`, `14-composer-com
 - **Footer**: `✦ Write with Agent` outline pill on the left. 📎 attach icon and `Post update` (outline until there is content) on the right.
 
 ### 3.2 Activity tab (`/activity`) — `15-activity-tab.png`
-The composer sits on top, then a vertical feed of 13px system events: `[project-icon] Minh Quân Vũ created the project · Dec 2`. The right panel persists.
+The composer sits on top, then a vertical feed of 13px system events: `[project-icon] [owner] created the project · Dec 2`. The right panel persists.
 
 ### 3.3 Issues tab (`/issues`) — `18-issues-tab.png`
 A full issue list scoped to the project, **grouped by status** with tinted 36px group headers (`● In Review 1`, `In Progress 1`, `Todo 2`) and a `+` on hover-right. Rows are 44px: `···` priority, ID (muted), status icon, title, then on the right a sub-issue progress pill `◌ 0/3`, avatar and date. **Sub-issues nest under parents with L-shaped tree connectors** and repeat in context (muted when out of group). The toolbar gains filter and display-options icons. The right panel persists.
@@ -121,7 +121,7 @@ A full issue list scoped to the project, **grouped by status** with tinted 36px 
 Screens: `20-document.png`, `21-doc-share.png`, `22-doc-options.png`, `24-doc-created.png`, `26-doc-slash-menu.png`, `26b-doc-slash-arrow.png`, `27/28-doc-slash-menu-*.png`, `29b-doc-slash-nomatch.png`, `31-doc-title-selection.png`
 
 ### 4.1 Layout
-- Breadcrumb `[ws-avatar] quanvm › Documents › [doc-icon] Demo` + ☆ + ···. Top right: `[building-icon] Share` (ghost, 75×28) + link icon + bell. `Agent` pill floats below on the right.
+- Breadcrumb `[ws-avatar] [workspace] › Documents › [doc-icon] Demo` + ☆ + ···. Top right: `[building-icon] Share` (ghost, 75×28) + link icon + bell. `Agent` pill floats below on the right.
 - **Single ProseMirror surface** 828px wide (content 800px), centered at x 448–1276. The title lives *inside* the editor: a 32px doc icon button, then **title** `Demo` (≈24px bold) with **`+ Add page`** ghost button on the far right of the title row, then a meta chip `[avatar] Created 2d ago`. Body paragraphs are 15px/24px. A drag handle (16×20) appears in the left gutter at x 462.
 - **Meta chip popover** (`24`): `Owned by [avatar] Name ▾` / `Created by [avatar] Name  Dec 13, 4:54 PM`.
 - Selecting title text shows **no** formatting toolbar; the title is plain text.

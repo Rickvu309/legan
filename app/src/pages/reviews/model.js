@@ -255,7 +255,7 @@ export function returnToOwner(id, note) {
   activity(r.issue, 'ln', note, 'comment', time)
   notify(r, 'ln', 'Lan requested changes to the audience', note, 'Changes requested')
   setAs('mv')
-  toast('Returned to Quân')
+  toast('Returned to Tuấn')
 }
 
 export function sendBlock(s, review) {
@@ -278,7 +278,7 @@ export function approveAndSend(id) {
   if (!canSend(r, 'audience-approved') || !r.audience || !r.reviewers.some(p => p.decision === 'approved')) return
   const s = recipientStats(r)
   const t1 = stamp()
-  const approve = { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${r.rev}`, sub: `${s.included} recipients from quan@minhcorp.vn`, time: t1, who: 'mv' }
+  const approve = { id: uid('l'), state: 'ok', title: `Tuấn Đỗ approved revision ${r.rev}`, sub: `${s.included} recipients from tuan@kestrel.example`, time: t1, who: 'mv' }
   if (r.gmail === 'ok') {
     const t2 = stamp()
     commit(id, x => ({
@@ -340,7 +340,7 @@ export function sendSingle(id) {
   const to = r.email.to
   commit(id, x => ({
     ...x, status: 'sent', sentAt: withDate(t, 'Jan 15'),
-    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${x.rev}`, sub: `1 recipient from quan@minhcorp.vn`, time: t }, { id: uid('l'), state: 'ok', title: `Gmail accepted 1 message`, sub: `${r.issue} marked done automatically`, time: stamp() }],
+    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: `Tuấn Đỗ approved revision ${x.rev}`, sub: `1 recipient from tuan@kestrel.example`, time: t }, { id: uid('l'), state: 'ok', title: `Gmail accepted 1 message`, sub: `${r.issue} marked done automatically`, time: stamp() }],
   }))
   finishIssue(r, `approved and sent the message to ${to.name}`, 'Gmail accepted 1 message')
   toast(r.id === 'FIN-32' ? 'Invoice reminder sent' : 'Meeting follow-up sent')

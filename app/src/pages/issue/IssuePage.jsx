@@ -421,7 +421,7 @@ function fileFromDoc(name, documents, teams, projects) {
   const owner = d?.project ? projects.find(p => p.id === d.project)?.name : teams.find(t => t.id === d?.team)?.name
   return {
     name: name + '.pdf', title: name,
-    meta: [owner || 'Minh Corp', d?.revision ? `Revision ${d.revision}` : 'Revision 1', d?.updated || ''].filter(Boolean),
+    meta: [owner || 'Kestrel Co', d?.revision ? `Revision ${d.revision}` : 'Revision 1', d?.updated || ''].filter(Boolean),
     sections: [{ h: 'Summary', p: d ? `${name} is linked to this issue.` : 'No preview is available for this file.' }],
   }
 }

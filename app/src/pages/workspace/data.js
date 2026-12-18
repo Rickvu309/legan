@@ -14,7 +14,7 @@ const briefBlocks = (audience, rev) => [
   h(`${rev}-5`, 'What changed'),
   p(`${rev}-6`, 'Customers can check work in one list, ask for changes and approve a revision. Sending a message still requires a separate decision.'),
   h(`${rev}-7`, 'Delivery'),
-  p(`${rev}-8`, 'Send Jan 15 at 9:00 AM ICT. Lan checks the audience. Quân approves and sends one email per customer.'),
+  p(`${rev}-8`, 'Send Jan 15 at 9:00 AM ICT. Lan checks the audience. Tuấn approves and sends one email per customer.'),
 ]
 
 const sections = (id, pairs) => pairs.flatMap(([title, text], i) => [h(`${id}-h${i}`, title), p(`${id}-p${i}`, text)])
@@ -23,7 +23,7 @@ const docBodies = {
   'brand-voice': [['Voice', 'Plain, warm and direct. Write the way a trusted advisor speaks to a client.'], ['Words to use', 'Say "review" and "approve". Avoid "synergy", "leverage" and exclamation marks.']],
   'customer-notes': [['List', '260 contacts on the list. 12 have unsubscribed.'], ['Open questions', 'Confirm the segment for customers who joined after Dec 1.']],
   'webinar-outline': [['Goal', 'Show customers how to review a task in the Jan 19 webinar.'], ['Agenda', 'Welcome, a live walkthrough of one review, questions.']],
-  'review-notes': [['Notes', 'Lan checked the audience. The introduction should be one sentence.'], ['Next', 'Quân reads revision 2 before approving.']],
+  'review-notes': [['Notes', 'Lan checked the audience. The introduction should be one sentence.'], ['Next', 'Tuấn reads revision 2 before approving.']],
   'invoice-guide': [['Tone', 'Polite on the first reminder. Firm and specific on the third.'], ['Timing', 'Send the first reminder 3 days after the due date.']],
   'onboarding-checklist': [['Before kickoff', 'Contract signed. Billing contact confirmed. Shared folder created.'], ['After kickoff', 'Send the meeting summary within one working day.']],
   'q4-report': [['Results', 'Four campaigns sent. Open rate held at 41 percent.'], ['Lessons', 'Short subject lines worked best. Send on Tuesday mornings.']],
@@ -47,7 +47,7 @@ export const data = state => {
 
   const q1 = extend('q1-brief', {
     team: 'mkt', revision: 3, issue: 'MKT-1',
-    props: [['Audience', '248 active customers'], ['Excluded', '12 unsubscribed'], ['Send', 'Jan 15, 9:00 AM ICT'], ['Approver', 'Minh Quân Vũ'], ['Owner', 'Lan Nguyen']],
+    props: [['Audience', '248 active customers'], ['Excluded', '12 unsubscribed'], ['Send', 'Jan 15, 9:00 AM ICT'], ['Approver', 'Tuấn Đỗ'], ['Owner', 'Lan Nguyen']],
     usedBy: { title: 'Q1 launch email', revision: 2, note: 'Legan read this brief before drafting.' },
     access: [{ person: 'ln', role: 'Owner' }, { person: 'mv', role: 'Can edit' }],
     body: briefBlocks('260 contacts on the list. Exclude 12 who unsubscribed. Send to 248 active customers.', 'r3'),
@@ -89,7 +89,7 @@ export const data = state => {
   const projectExtra = {
     'q1-launch': {
       summary: 'Introduce Reviews to 248 active customers on Jan 15.',
-      description: 'Lan leads the launch. Legan drafts the email from the approved brief, and Minh Quân Vũ approves every message before it is sent.',
+      description: 'Lan leads the launch. Legan drafts the email from the approved brief, and Tuấn Đỗ approves every message before it is sent.',
       members: ['mv', 'ln', 'hp', 'tn'], resources: ['q1-brief', 'customer-notes'],
       milestones: [
         { id: 'm1', name: 'Brief and budget', date: 'Jan 12', done: true, count: 2, total: 2 },
@@ -98,7 +98,7 @@ export const data = state => {
         { id: 'm4', name: 'Report shared', date: 'Jan 22', done: false, count: 0, total: 2 },
       ],
       activity: [
-        { id: 'pa1', text: 'Minh Quân Vũ moved MKT-1 to In Review', time: 'Today, 8:54 AM', who: 'mv' },
+        { id: 'pa1', text: 'Tuấn Đỗ moved MKT-1 to In Review', time: 'Today, 8:54 AM', who: 'mv' },
         { id: 'pa2', text: 'Legan prepared revision 2 of the launch email', time: 'Today, 8:54 AM', who: 'legan' },
         { id: 'pa3', text: 'Lan posted a project update', time: 'Jan 13', who: 'ln' },
         { id: 'pa4', text: 'Lan linked Q1 launch brief, revision 3', time: 'Jan 12', who: 'ln' },
@@ -135,7 +135,7 @@ export const data = state => {
     'q1-growth': {
       summary: 'Grow active customers through the launch, the webinar and a clearer brand voice.',
       description: 'Every project here ships customer-facing work. Drafts are prepared by Legan and approved by a named person before anything is sent.',
-      activity: [{ id: 'ia1', who: 'mv', text: 'Quân posted an initiative update', time: 'Jan 13' }, { id: 'ia2', who: 'ln', text: 'Lan added Q1 launch', time: 'Jan 5' }, { id: 'ia3', who: 'hp', text: 'Hai added Q1 webinar', time: 'Jan 5' }],
+      activity: [{ id: 'ia1', who: 'mv', text: 'Tuấn posted an initiative update', time: 'Jan 13' }, { id: 'ia2', who: 'ln', text: 'Lan added Q1 launch', time: 'Jan 5' }, { id: 'ia3', who: 'hp', text: 'Hai added Q1 webinar', time: 'Jan 5' }],
     },
     collections: { summary: 'Get every open invoice paid sooner.', description: 'Reminders go out on a schedule and Hai approves each one.', activity: [{ id: 'ia1', who: 'hp', text: 'Hai added Invoice follow-ups', time: 'Jan 6' }] },
     'client-experience': { status: 'active', summary: 'Make the first month with a client easy.', description: 'One onboarding guide and one weekly summary.', activity: [{ id: 'ia1', who: 'tn', text: 'Thao added Client onboarding guide', time: 'Jan 4' }] },
@@ -143,14 +143,14 @@ export const data = state => {
   const initiatives = state.initiatives.map(i => ({ ...i, ...initiativeExtra[i.id] }))
 
   const updates = [
-    { id: 'u-1', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 13', health: 'On track', style: 'plain', lines: ['The brief is final. Quân will prepare the email on launch day.', 'Quân plans to send it manually on Jan 15 at 9:00 AM ICT.'], summary: 'Quân plans to send it manually on Jan 15 at 9:00 AM ICT.', links: [] },
+    { id: 'u-1', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 13', health: 'On track', style: 'plain', lines: ['The brief is final. Tuấn will prepare the email on launch day.', 'Tuấn plans to send it manually on Jan 15 at 9:00 AM ICT.'], summary: 'Tuấn plans to send it manually on Jan 15 at 9:00 AM ICT.', links: [] },
     { id: 'u-2', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 11', health: 'On track', style: 'plain', lines: ['Brief revision 2 is out for comments. Budget approved.', 'Customer list export is in progress.'], summary: 'Brief revision 2 is out for comments. Budget approved.', links: [] },
     { id: 'u-3', kind: 'project', target: 'onboarding', who: 'tn', date: 'Jan 11', health: 'At risk', style: 'plain', lines: ['Two contracts wait for signature. Kickoff may move a week.'], summary: 'Two contracts wait for signature. Kickoff may move a week.', links: [] },
     { id: 'u-4', kind: 'project', target: 'invoices', who: 'hp', date: 'Jan 10', health: 'At risk', style: 'plain', lines: ['Twelve of fourteen invoices are paid. Reminders are drafted.'], summary: 'Twelve of fourteen invoices are paid. Reminders are drafted.', links: [] },
     { id: 'u-5', kind: 'initiative', target: 'q1-growth', who: 'mv', date: 'Jan 13', health: 'On track', style: 'plain', lines: ['Launch and webinar are on schedule. Brand voice is in final review.', 'No blockers. Next review on Jan 20.'], summary: 'Launch and webinar are on schedule.', links: [] },
   ]
   const drafts = {
-    'q1-launch': { health: 'On track', by: 'legan', author: 'ln', lines: ['Brief revision 3 was approved Jan 12.', 'I’m checking the list of 248 recipients. We excluded 12 who unsubscribed.', 'Quân will review revision 2 and send it at 9:00 AM ICT on Jan 15.'], links: [{ type: 'issue', id: 'MKT-1' }, { type: 'doc', id: 'q1-brief' }] },
+    'q1-launch': { health: 'On track', by: 'legan', author: 'ln', lines: ['Brief revision 3 was approved Jan 12.', 'I’m checking the list of 248 recipients. We excluded 12 who unsubscribed.', 'Tuấn will review revision 2 and send it at 9:00 AM ICT on Jan 15.'], links: [{ type: 'issue', id: 'MKT-1' }, { type: 'doc', id: 'q1-brief' }] },
   }
 
   return {
@@ -160,8 +160,8 @@ export const data = state => {
     homeDocumentViews: {}, workspaceSnapshots: {},
     ...templateData(),
     workspaces: [
-      { id: 'minhcorp', name: 'Minh Corp', initials: 'MC', note: 'Admin, 4 people' },
-      { id: 'personal', name: 'Personal', initials: 'MV', note: 'Only you' },
+      { id: 'kestrelco', name: 'Kestrel Co', initials: 'KC', note: 'Admin, 4 people' },
+      { id: 'personal', name: 'Personal', initials: 'TD', note: 'Only you' },
     ],
   }
 }

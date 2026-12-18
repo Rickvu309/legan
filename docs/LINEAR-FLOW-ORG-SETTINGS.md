@@ -1,6 +1,6 @@
 # Linear 2026 — Reviews, Automations, Global Nav, Settings flows
 
-Captured 2026-12-15 from the live signed-in workspace `quanvm` with headless Chromium at 1440×900 in the light theme. The screenshots (`NN-*.png`) are in this folder.
+Captured 2026-12-15 from the owner's live signed-in workspace with headless Chromium at 1440×900 in the light theme. The screenshots (`NN-*.png`) are in this folder.
 
 ## Side effects during capture (read first)
 
@@ -132,7 +132,7 @@ A single centred column (~670px) of white section cards on grey:
 - Breadcrumb `Automations › [icon] Product Director Plan ☆ ⋯`. On the right: copy link and a 🔔 inbox-notifications button.
 - Pills **Overview | Run history**. On the right: `👁 Dry run`, `▶ Run now`, and `Agent`.
 - Overview uses the same column as the builder, filled in:
-  - Big title, description, an **Enabled** toggle, and "Owned by [avatar] Minh Quân Vũ · Last update 4mo ago". The "Last update" text is a button that opens published versions.
+  - Big title, description, an **Enabled** toggle, and "Owned by [avatar] [owner] · Last update 4mo ago". The "Last update" text is a button that opens published versions.
   - Trigger: "An issue is updated in [Select teams…]", with a filter-chip row `Project | is | Deleted project` and "+ add filter".
   - Instructions: rendered rich text with an **Expand** fade button and a "Configure with Agent" pill.
   - Connectors: a GitHub card ("44 tools · https://api.githubcopilot.com/mcp") with `⋯`, plus a note: "Adding an MCP connector with personal credentials allows this automation to access your personal data".

@@ -33,7 +33,7 @@ export function startStore(areaModules) {
   if (remoteMode()) return
   const qs = new URLSearchParams(location.search)
   if (qs.has('in')) state = { ...state, session: { ...state.session, signedIn: true } }
-  if (qs.has('fresh')) startFresh({ name: 'Minh Quân Vũ', workspace: 'Minh Corp', email: 'quan@minhcorp.vn' })
+  if (qs.has('fresh')) startFresh({ name: 'Tuấn Đỗ', workspace: 'Kestrel Co', email: 'tuan@kestrel.example' })
 }
 
 export const getState = () => state

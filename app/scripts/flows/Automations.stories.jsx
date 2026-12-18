@@ -57,7 +57,7 @@ export const DocumentOnly = {
     await c.findByRole('heading', { name: 'Digest sent' })
     navigate('/automation/team-notes')
     await userEvent.click(await c.findByRole('button', { name: 'View receipt' }))
-    await expect(await c.findByText('Minh Quân Vũ approved the digest')).toBeVisible()
+    await expect(await c.findByText('Tuấn Đỗ approved the digest')).toBeVisible()
   },
 }
 
