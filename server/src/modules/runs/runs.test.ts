@@ -647,3 +647,21 @@ test('the runner resending a finished run after a server restart adds no second 
   assert.deepEqual(await second.changes(accountId), before)
   assert.deepEqual((await second.records.list(accountId, 'inbox')).map(r => [r.id, r.data?.['read']]), [['ses-restart', true]])
 })
+
+test('a run keeps the model the person picked as requestedModel, even after the agent reports the model it ran', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const picked = await s.start(accountId, { sessionId: 'ses-picked', model: 'sonnet' })
+  const plain = await s.start(accountId, { sessionId: 'ses-plain' })
+  assert.deepEqual([picked.model, picked.requestedModel], ['sonnet', 'sonnet'])
+  assert.deepEqual([plain.model, plain.requestedModel], [null, null])
+  const specs = await s.claim(token)
+  for (const spec of specs) {
+    await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', model: 'claude-sonnet-5-5' }, { seq: 2, type: 'done', text: 'Xong.' }])
+  }
+  const record = (id: string) => s.record(accountId, 'agentRuns', id)
+  assert.deepEqual([(await record(picked.id))?.['model'], (await record(picked.id))?.['requestedModel']], ['claude-sonnet-5-5', 'sonnet'])
+  assert.deepEqual([(await record(plain.id))?.['model'], (await record(plain.id))?.['requestedModel']], ['claude-sonnet-5-5', null])
+  assert.equal((await s.runs.get(accountId, picked.id))?.requestedModel, 'sonnet')
+})
