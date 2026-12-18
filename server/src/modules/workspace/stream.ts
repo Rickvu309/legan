@@ -91,7 +91,7 @@ export function changeStream(
         log.warn('workspace.stream_subscribe_failed', { accountId, error })
         return close()
       }
-      heartbeat = setInterval(() => send(': heartbeat\n\n'), LIMITS.heartbeatMs)
+      heartbeat = setInterval(() => send('event: ping\ndata: {}\n\n'), LIMITS.heartbeatMs)
       heartbeat.unref()
       void pump()
     },

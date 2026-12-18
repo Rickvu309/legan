@@ -1190,3 +1190,110 @@ test('after a failed send, the status returns to live only once a stream has sai
   await waitFor(() => store.getState().remote.status === 'live')
   client.stop()
 })
+
+function fakeClock() {
+  let at = 1_000_000
+  let tick = null
+  let period = 0
+  let wake = null
+  return {
+    now: () => at,
+    every: (fn, ms) => ((tick = fn), (period = ms), () => (tick = null)),
+    visible: fn => ((wake = fn), () => (wake = null)),
+    advance(ms) {
+      const end = at + ms
+      while (tick && at + period <= end) {
+        at += period
+        tick()
+      }
+      at = end
+    },
+    sleep(ms) {
+      at += ms
+    },
+    wake: () => wake?.(),
+  }
+}
+
+test('a stream that stays open but silent for 45 seconds leaves live and reconnects from its cursor', async () => {
+  const server = fakeServer()
+  const clock = fakeClock()
+  const { client, store } = open(server, fakeStore(base()), clock)
+  await client.start()
+  await settled(client)
+  const first = server.EventSource.opened.at(-1)
+  assert.equal(client.status, 'live')
+  clock.advance(40_000)
+  assert.equal(client.status, 'live')
+  assert.equal(server.EventSource.opened.at(-1), first)
+  clock.advance(5_000)
+  assert.equal(client.status, 'connecting')
+  assert.equal(first.closed, true)
+  await waitFor(() => client.status === 'live')
+  const second = server.EventSource.opened.at(-1)
+  assert.notEqual(second, first)
+  assert.equal(second.after, client.cursor)
+  assert.deepEqual(statusesOf(store).slice(-2), ['connecting', 'live'])
+  client.stop()
+})
+
+test('a stream that pings every 15 seconds stays live for five minutes on one connection', async () => {
+  const server = fakeServer()
+  const clock = fakeClock()
+  const { client, store } = open(server, fakeStore(base()), clock)
+  await client.start()
+  await settled(client)
+  const first = server.EventSource.opened.at(-1)
+  const before = statusesOf(store).length
+  for (let i = 0; i < 20; i++) {
+    clock.advance(15_000)
+    first.emit('ping', {})
+  }
+  assert.equal(client.status, 'live')
+  assert.equal(server.EventSource.opened.at(-1), first)
+  assert.equal(statusesOf(store).length, before)
+  client.stop()
+})
+
+test('a tab back from the background checks the stream at once instead of waiting for the timer', async () => {
+  const server = fakeServer()
+  const clock = fakeClock()
+  const { client } = open(server, fakeStore(base()), clock)
+  await client.start()
+  await settled(client)
+  const first = server.EventSource.opened.at(-1)
+  clock.wake()
+  assert.equal(client.status, 'live')
+  clock.sleep(10 * 60_000)
+  clock.wake()
+  assert.equal(client.status, 'connecting')
+  assert.equal(first.closed, true)
+  await waitFor(() => client.status === 'live')
+  client.stop()
+})
+
+test('an older build with no ping listener drops ping events with no error and no change', async () => {
+  const server = fakeServer()
+  class Older extends server.EventSource {
+    addEventListener(type, fn) {
+      if (type !== 'ping') super.addEventListener(type, fn)
+    }
+    emit(type, data, id) {
+      if (type === 'message') this.onmessage?.({ data: JSON.stringify(data) })
+      super.emit(type, data, id)
+    }
+  }
+  const logged = []
+  const { client, store } = open({ ...server, EventSource: Older }, fakeStore(base()), { log: (...args) => logged.push(args) })
+  await client.start()
+  await settled(client)
+  const stream = server.EventSource.opened.at(-1)
+  const before = store.updates.length
+  for (let i = 0; i < 3; i++) stream.emit('ping', {})
+  await settled(client)
+  assert.equal(client.status, 'live')
+  assert.equal(store.updates.length, before)
+  assert.deepEqual(logged, [])
+  assert.equal(stream.onmessage, undefined)
+  client.stop()
+})

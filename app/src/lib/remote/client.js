@@ -6,8 +6,24 @@ const MAX_BACKOFF = 30_000
 const OWN_LIMIT = 2000
 const CACHE_DELAY = 1500
 const MAX_TIMER = 2 ** 31 - 1
+const SILENT_MS = 45_000
+const WATCH_MS = 5_000
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null }) {
+function everyInterval(fn, ms) {
+  const timer = setInterval(fn, ms)
+  timer.unref?.()
+  return () => clearInterval(timer)
+}
+
+function onVisible(fn) {
+  const page = globalThis.document
+  if (!page?.addEventListener) return () => {}
+  const check = () => page.visibilityState === 'visible' && fn()
+  page.addEventListener('visibilitychange', check)
+  return () => page.removeEventListener('visibilitychange', check)
+}
+
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, now = Date.now, every = everyInterval, visible = onVisible }) {
   const server = new Map()
   const pending = []
   const pendingByRk = new Map()
@@ -29,6 +45,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let sending = false
   let source = null
   let streaming = false
+  let heardAt = 0
+  let unwatch = null
   let streamFailures = 0
   let unsubscribe = null
   let dirty = new Set()
@@ -463,9 +481,18 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
     streaming = false
-    es.addEventListener('change', event => apply(JSON.parse(event.data)))
+    heardAt = now()
+    const heard = () => {
+      if (source === es) heardAt = now()
+    }
+    es.addEventListener('ping', heard)
+    es.addEventListener('change', event => {
+      heard()
+      apply(JSON.parse(event.data))
+    })
     es.addEventListener('ready', () => {
       if (source !== es) return
+      heard()
       streaming = true
       streamFailures = 0
       if (status !== 'offline') setStatus('live')
@@ -477,13 +504,19 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (status !== 'offline') setStatus('connecting')
       void resync()
     })
-    es.onerror = () => {
-      if (source !== es) return
-      es.close()
-      source = null
-      streaming = false
-      void reconnect()
-    }
+    es.onerror = () => dropStream(es)
+  }
+
+  function dropStream(es) {
+    if (source !== es) return
+    es.close()
+    source = null
+    streaming = false
+    void reconnect()
+  }
+
+  function watch() {
+    if (source && now() - heardAt >= SILENT_MS) dropStream(source)
   }
 
   async function reconnect() {
@@ -518,6 +551,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     rebuild(Object.keys(SYNCED).filter(key => key in state || byKey.has(key)))
     unsubscribe = store.subscribe(onStoreChange)
     scheduleDerived()
+    const stopEvery = every(watch, WATCH_MS)
+    const stopVisible = visible(watch)
+    unwatch = () => {
+      stopEvery()
+      stopVisible()
+    }
   }
 
   async function revalidate(known) {
@@ -563,6 +602,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       source?.close()
       source = null
       streaming = false
+      unwatch?.()
       unsubscribe?.()
       setStatus('stopped')
     },
