@@ -34,7 +34,7 @@ test('the lane stops its stack even when a journey fails, and exits 1', async ()
   })
   assert.equal(code, 1)
   assert.deepEqual(downs, ['v-fake01'])
-  assert.match(lines.join('\n'), /the main region is blank\n\s*FAIL pages-draw in \d+ s[\s\S]*1 of 8 journeys failed: pages-draw/)
+  assert.match(lines.join('\n'), /the main region is blank\n\s*FAIL pages-draw in \d+ s[\s\S]*1 of 9 journeys failed: pages-draw/)
 })
 
 test('a stack that does not come up is a setup problem, and an unknown journey is refused', async () => {

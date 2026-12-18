@@ -206,11 +206,11 @@ export function Person({ params }) {
         <div className="operson-main">
           <Avatar person={p} size={32} />
           <h1 style={{ fontSize: 24, fontWeight: 600, lineHeight: '29px', marginTop: 18, letterSpacing: '-.01em' }}>{p.name}</h1>
-          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{p.title}, {p.email}</div>
-          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', minHeight: 16 }}>
+          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{[p.title, p.email].filter(Boolean).join(', ')}</div>
+          {available('presence') && <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', minHeight: 16 }}>
             <Icon name="orgDot" style={{ color: p.online ? 'var(--body)' : 'var(--status)', marginRight: 8 }} />{p.online ? 'Online' : `Last seen ${p.lastSeen.toLowerCase()}`}
             , {p.localTime} in Ho Chi Minh City
-          </div>
+          </div>}
           <div className="operson-actions">
             <Button style={{ width: 114 }} onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
             <Button kind="ghost" onClick={copy}>Copy email</Button>

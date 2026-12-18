@@ -1,0 +1,40 @@
+sign-in
+go /person/mv
+drawn
+see-no Ho Chi Minh City
+see-no Founder
+shot person
+go /settings/labels
+drawn
+see Invoices, payments and receipts
+see-no Payment reminders and receipts
+see-no Oct 12
+server labelMeta has Invoices, payments and receipts
+shot labels
+go /projects
+drawn
+click button New project
+fill textbox Project name = Reminder check
+click button Create project
+url /project/
+drawn
+click button Project actions
+find menuitem ~Favorite
+see-no Remind me
+press Escape
+go /documents
+drawn
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+click textbox Title
+type Reminder doc
+click textbox Text
+type Saved so its menu is full
+server documents has Saved so its menu is full
+reload
+drawn
+click button Document options
+find menuitem ~Move to
+see-no Remind me
