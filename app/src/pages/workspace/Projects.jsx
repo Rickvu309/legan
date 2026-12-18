@@ -352,7 +352,7 @@ export function Projects({ team }) {
 
   if (!projects.length) {
     return (
-      <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
+      <Collection title={title} label="Projects" create={create} tools={tools}>
         <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
           text="Group the issues and documents for one outcome, like a launch, and follow its progress to a target date.">
           <Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
@@ -400,7 +400,7 @@ export function Projects({ team }) {
   )
 
   return (
-    <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools} filters={filterStrip} contained={view.layout === 'board'}>
+    <Collection title={title} label="Projects" create={create} tools={tools} filters={filterStrip} contained={view.layout === 'board'}>
       {body}
       {overlays}
     </Collection>
