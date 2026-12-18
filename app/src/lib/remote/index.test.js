@@ -5,7 +5,8 @@ globalThis.location ??= { pathname: '/linh-law', search: '', hash: '' }
 globalThis.history ??= { state: null, replaceState() {} }
 
 const { getState, startStore, update } = await import('../store.js')
-const { LOGIN, currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.js')
+const { LOGIN } = await import('../address.js')
+const { currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.js')
 
 const response = (status, body = {}) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 

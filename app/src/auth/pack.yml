@@ -5,3 +5,4 @@ public: [Auth.jsx, Login.jsx]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+max_public_names: 3
