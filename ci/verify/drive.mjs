@@ -28,8 +28,9 @@ and writes the base side into before/ beside them, with compare.json. A step tha
 this change is the proof of a fix. --base-run reuses a stack you started with stack up --ref; otherwise drive starts
 one and stops it afterwards. Exit 0 when every step passed on <run>, 1 when one failed, 2 for a setup problem.
 
-On a deployed site (lead only) the cookie comes from the file and is never printed or saved. sign-in,
-email, email-reply, telegram, telegram-start and {bot-token} need the local stand-ins. connect-computer pairs a throwaway runner
+On a deployed site (lead only) the cookie comes from the file and is never printed or saved, and a bare
+sign-in passes because the cookie is the signed-in account. sign-in <email>, email, email-reply, mail-sent,
+telegram, telegram-start, telegram-sent and {bot-token} need the local stand-ins. connect-computer pairs a throwaway runner
 there (real Claude Code with --agent real), which node ci/verify.mjs runner down <id> --cookie-file <path> removes.
 
 ${stepHelp()}`

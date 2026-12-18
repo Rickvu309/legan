@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
-import { runnerBack, runnerLose, runnerUp } from './runners.mjs'
+import { runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
 const PLACE = `function () {
@@ -37,10 +37,11 @@ export const SETTLED_RUN = ['done', 'failed', 'stopped', 'lost', 'waiting_input'
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
 const BROWSER_TODAY = "(d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'))(new Date())"
 
-export function agentCallsSince(scratch, since) {
+export function agentCallsSince(scratch, since, runner = null) {
   if (!scratch) return []
   const runners = join(scratch, 'runners')
-  const files = [join(scratch, 'agent-calls.jsonl'), ...(existsSync(runners) ? readdirSync(runners).map(id => join(runners, id, 'agent-calls.jsonl')) : [])]
+  const ids = runner ? [runner] : existsSync(runners) ? readdirSync(runners) : []
+  const files = [...(runner ? [] : [join(scratch, 'agent-calls.jsonl')]), ...ids.map(id => join(runners, id, 'agent-calls.jsonl'))]
   return files.filter(existsSync).flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => {
     try {
       return JSON.parse(line)
@@ -236,6 +237,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
 
   const act = async step => {
+    if (live && step.verb === 'sign-in' && !step.email) return { picked: 'live: the cookie file is the signed-in account' }
     if (live && LOCAL_ONLY.includes(step.verb)) throw new Error(`${step.verb} needs the local stack; the live site keeps its secrets on the server`)
     switch (step.verb) {
       case 'sign-in': return signIn(step.email)
@@ -361,10 +363,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         return runnerBack(liveRunner.id)
       }
       case 'agent-started': {
-        if (live) throw new Error(`agent-started reads the local stand-in's log, which a live drive cannot see; on legan.app check the run record instead: server new agentRuns has "requestedModel":"${step.model}"`)
+        if (live && !liveRunner) throw new Error('agent-started on a live site reads the log of the runner that connect-computer paired in this drive; run connect-computer first')
+        const from = live ? [dirname(runnerRoot(null)), began, liveRunner.id] : [scratch, began]
         let calls = []
         try {
-          await waitFor(async () => (calls = agentCallsSince(scratch, began)).length > 0, 'an agent started since the drive began')
+          await waitFor(async () => (calls = agentCallsSince(...from)).length > 0, 'an agent started since the drive began')
         } catch {
           throw new Error(`no agent started since the drive began${scratch ? '' : '; this drive has no local run to read'}`)
         }
