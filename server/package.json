@@ -44,7 +44,8 @@
     "outtrue": "1.1.1",
     "oxlint": "1.98.0",
     "ts-packwerk": "0.3.1",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
   },
   "allowScripts": {
     "@embedded-postgres/linux-x64@19.0.0-beta.20": true
