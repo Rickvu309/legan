@@ -15,7 +15,7 @@ const NO_SERVER = {
   localRunner: [],
   localFiles: [],
   localChannels: [],
-  localWorkspace: [],
+  localWorkspace: ['/settings/workspace/delete'],
 }
 
 export const available = feature => !remoteMode() || !(feature in NO_SERVER)
