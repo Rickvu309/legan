@@ -1,14 +1,7 @@
 import { useState } from 'react'
-import { FormDialog, Field, Icon, LeganLogo, Menu, Textarea, openDialog, toast } from '../design-system'
-import { navigate } from '../lib/router.js'
+import { FormDialog, Field, Icon, Menu, Textarea, openDialog, toast } from '../design-system'
 import { available } from '../lib/available.js'
 import { actions } from './actions.js'
-
-export const WHATS_NEW = [
-  { id: 'computer', label: 'Run on this computer', to: '/settings/agents/computer' },
-  { id: 'deleted', label: 'Recently deleted', to: '/documents/recently-deleted' },
-  { id: 'telegram', label: 'Telegram requests', to: '/settings/connections/telegram' },
-]
 
 function ContactDialog({ close }) {
   const [text, setText] = useState('')
@@ -28,29 +21,12 @@ function ContactDialog({ close }) {
 }
 export const openContact = () => openDialog(close => <ContactDialog close={close} />)
 
-function Dot({ at }) {
-  const y1 = at === 'first' ? 16 : 0, y2 = at === 'last' ? 16 : 32
-  return (
-    <svg className="help-dot" viewBox="0 0 16 32" width="16" height="32" aria-hidden="true">
-      {at !== 'only' && <line x1="8" x2="8" y1={y1} y2={y2} strokeWidth="2" strokeDasharray="4 4" strokeDashoffset="2" />}
-      <circle cx="8" cy="16" r="3" />
-    </svg>
-  )
-}
-
 export function HelpMenu({ anchor, onClose }) {
-  const last = WHATS_NEW.length - 1
   return (
-    <Menu anchor={anchor} onClose={onClose} side="top" width={225} className="help-menu" label="Help and changelog" items={[
+    <Menu anchor={anchor} onClose={onClose} side="top" width={225} className="help-menu" label="Help" items={[
       { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
       ...available('supportInbox') ? [{ id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: openContact }] : [],
       { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => actions.shortcuts?.() },
-      { id: 'ask', label: 'Ask Legan…', iconNode: <LeganLogo size={16} />, onSelect: () => actions.askLegan?.() },
-      { separator: true },
-      ...WHATS_NEW.map((entry, i) => ({
-        id: entry.id, label: entry.label, iconNode: <Dot at={last === 0 ? 'only' : i === 0 ? 'first' : i === last ? 'last' : 'middle'} />,
-        onSelect: () => navigate(entry.to),
-      })),
     ]} />
   )
 }
