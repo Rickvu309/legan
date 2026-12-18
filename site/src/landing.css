@@ -9,6 +9,7 @@ html { scroll-padding-top: var(--header); }
 .wrap { width: min(100% - 2 * var(--gutter), var(--wrap)); margin-inline: auto; }
 .eyebrow {
   display: block;
+  font-family: var(--font-caps);
   font-size: .75rem;
   font-weight: 515;
   line-height: 1.4;
@@ -67,6 +68,7 @@ html { scroll-padding-top: var(--header); }
   box-shadow: inset 0 1px 0 1px rgb(255 255 255 / 16%), 0 2px 4px rgb(4 36 14 / 8%);
 }
 .header-row a, .site-footer a {
+  font-family: var(--font-label);
   display: inline-flex;
   align-items: center;
   min-height: 38px;
@@ -203,6 +205,7 @@ html { scroll-padding-top: var(--header); }
 }
 
 h1, .display-2 {
+  font-family: var(--font-display);
   font-weight: var(--display-weight);
   font-variation-settings: "opsz" 32;
   letter-spacing: -.043em;
@@ -216,6 +219,7 @@ h1 {
 
 h1 span, .features h2 span { display: block; }
 .hero__copy p {
+  font-family: var(--font-lead);
   max-width: 29em;
   margin: clamp(18px, 2.7svh, 30px) auto clamp(24px, 3.4svh, 38px);
   color: rgb(255 255 255 / 93%);
@@ -421,6 +425,7 @@ h1 span, .features h2 span { display: block; }
 }
 
 .closing__wordmark {
+  font-family: var(--font-caps);
   font-size: clamp(2.75rem, 6.6vw, 6.4rem);
   font-weight: 445;
   line-height: 1;

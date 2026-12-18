@@ -18,6 +18,27 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 let missing = () => false
 let unreachable = () => false
+let fontDelay = 0
+const LATE_FONT = 1500
+const SHIFT_ON_LOAD = `(async () => {
+  await document.fonts.ready
+  await new Promise(ok => setTimeout(ok, 400))
+  let total = 0
+  const shifted = []
+  const box = r => r ? Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) : '?'
+  const describe = node => !node ? 'a removed node' : node.nodeType !== 1 ? '#text in ' + describe(node.parentElement)
+    : node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + (typeof node.className === 'string' && node.className.trim() ? '.' + node.className.trim().split(/\\s+/).slice(0, 3).join('.') : '')
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries()) {
+      if (e.hadRecentInput) continue
+      total += e.value
+      for (const source of e.sources || []) shifted.push(describe(source.node) + ' ' + box(source.previousRect) + ' -> ' + box(source.currentRect) + ' (' + e.value.toFixed(4) + ')')
+    }
+  }).observe({ type: 'layout-shift', buffered: true })
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  const font = performance.getEntriesByType('resource').find(e => e.name.endsWith('.woff2'))
+  return { total, shifted: shifted.slice(0, 6), fontAt: font ? font.responseEnd : -1, paintAt: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1 }
+})()`
 const served = []
 const ASSETS = {
   async fetch(input) {
@@ -37,7 +58,9 @@ const ASSETS = {
 
 let backendOrigin = ''
 const server = createServer(async (req, res) => {
-  if (unreachable(new URL(req.url, 'http://x').pathname)) return req.socket.destroy()
+  const path = new URL(req.url, 'http://x').pathname
+  if (unreachable(path)) return req.socket.destroy()
+  if (fontDelay && path.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
@@ -58,6 +81,7 @@ const fail = (where, message) => failures.push(`${where}: ${message}`)
 const cdp = await launch()
 try {
   const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
+    ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
     ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew]]
   for (const [name, check] of checks) {
     const before = failures.length
@@ -84,28 +108,13 @@ console.log(`Site checks passed at ${WIDTHS.join(', ')} px.`)
 async function checkLanding(width) {
   const where = `/ at ${width}px`
   await cdp.open(origin + '/', { width, height: 900 })
-  const result = await cdp.evaluate(`(async () => {
-    await document.fonts.ready
-    await new Promise(ok => setTimeout(ok, 400))
-    let shift = 0
-    const shifted = []
-    const box = r => r ? Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) : '?'
-    const describe = node => !node ? 'a removed node' : node.nodeType !== 1 ? '#text in ' + describe(node.parentElement)
-      : node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + (typeof node.className === 'string' && node.className.trim() ? '.' + node.className.trim().split(/\s+/).slice(0, 3).join('.') : '')
-    new PerformanceObserver(list => {
-      for (const e of list.getEntries()) {
-        if (e.hadRecentInput) continue
-        shift += e.value
-        for (const source of e.sources || []) shifted.push(describe(source.node) + ' ' + box(source.previousRect) + ' -> ' + box(source.currentRect) + ' (' + e.value.toFixed(4) + ')')
-      }
-    }).observe({ type: 'layout-shift', buffered: true })
-    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+  if (shift.total > 0.001) fail(where, shiftMessage(shift))
+  const result = await cdp.evaluate(`(() => {
     const actions = [...document.querySelectorAll('a')].filter(a => /^(Get started|Log in)$/.test(a.textContent.trim()))
     return {
       scroll: document.documentElement.scrollWidth,
       view: document.documentElement.clientWidth,
-      shift,
-      shifted: shifted.slice(0, 6),
       font: document.fonts.check('500 16px "Inter Variable"') && [...document.fonts].some(f => f.family === 'Inter Variable' && f.status === 'loaded'),
       bodyFont: getComputedStyle(document.body).fontFamily,
       primary: [...document.querySelectorAll('[data-primary]')].map(a => new URL(a.href).pathname),
@@ -114,7 +123,6 @@ async function checkLanding(width) {
     }
   })()`)
   if (result.scroll > result.view) fail(where, `scrolls horizontally (${result.scroll} > ${result.view})`)
-  if (result.shift > 0.001) fail(where, `layout shift ${result.shift.toFixed(4)} on load: ${result.shifted.join('; ') || 'no sources reported'}`)
   if (!result.font || !result.bodyFont.startsWith('"Inter Variable"')) fail(where, 'Inter Variable did not load')
   if (!result.primary.length || result.primary.some(p => p !== '/login')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
   for (const [label, path] of result.actions) if (path !== '/login') fail(where, `${label} leads to ${path}`)
@@ -123,6 +131,23 @@ async function checkLanding(width) {
     await axe(where)
     if (width === 1440) await checkAutoplay(where)
     await checkDemos(where)
+  }
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkLateFont(width) {
+  const where = `/ at ${width}px with the font ${LATE_FONT}ms late`
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  fontDelay = LATE_FONT
+  try {
+    await cdp.open(origin + '/', { width, height: 900 })
+    const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (!(shift.paintAt > 0 && shift.fontAt > shift.paintAt)) fail(where, `the font arrived at ${Math.round(shift.fontAt)}ms, not after the first paint at ${Math.round(shift.paintAt)}ms, so the page was never drawn in the fallback`)
+    if (shift.total > 0.001) fail(where, shiftMessage(shift))
+  } finally {
+    fontDelay = 0
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
   for (const error of cdp.takeErrors()) fail(where, error)
 }
@@ -320,6 +345,10 @@ async function startBackend() {
       stub.close()
     },
   }
+}
+
+function shiftMessage({ total, shifted }) {
+  return `layout shift ${total.toFixed(4)} on load: ${shifted.join('; ') || 'no sources reported'}`
 }
 
 async function until(where, expression, timeout = 5000) {
