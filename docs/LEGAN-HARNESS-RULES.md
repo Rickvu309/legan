@@ -243,6 +243,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 | `.toast` | `overlays/OverlayHost/OverlayHost.css` |
 | `.tip` | `overlays/Tooltip/Tooltip.css` |
 | `.halo` | `foundations/utilities.css` |
+| `.scroll-fade` | `foundations/scroll-fade.css` |
 
 ```css
 /* Bad: in pages/issue/issue.css, restyles every popover in the app */
@@ -250,6 +251,19 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 /* Good: compound with an own, prefixed class */
 .popover.lm { padding: 0; }
 .il-chips .chip { … }   /* scoped by a parent, also fine */
+```
+
+#### `css/edge-fade-owner` (error)
+
+**Why:** a fade of the surface color drawn over the edge of a list washes out whatever sits there. If it is always on, it does so at rest: an 8px gradient under the Home sidebar header lay over the top of the selected Issues row. `.scroll-fade` in `foundations/scroll-fade.css` is the one way to fade a scroll edge. Put it on the scroll container. Its top fade shows once the list has scrolled under the edge, and its bottom fade shows while more is below. Both are driven by `@container scroll-state()`, with no animation. Set `--scroll-fade-inset` to move the top fade below a sticky header inside the scroller, `--scroll-fade-end` to turn on the bottom fade, and `--scroll-fade-bg` to the surface color.
+
+The rule reads every CSS file in `src/` except the owner and `docs/`. It flags a `background` or `background-image` whose `linear-gradient()` mixes a surface token (`--shell`, `--panel`, `--raised`, `--paper`, `--field`, `--viewer-bar`, `--side-bg`, `--scroll-fade-bg`) with `transparent`. A rule with a negative `z-index` paints behind the content and is skipped.
+
+```css
+/* Bad: on at rest, over the first row */
+.side-head::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; background: linear-gradient(var(--side-bg, var(--shell)), transparent); }
+/* Good: Sidebar.jsx puts .scroll-fade on the scroller, and the sidebar only says where its header ends */
+.side:has(> .side-inner > .side-head) { --scroll-fade-inset: var(--side-head-height); }
 ```
 
 #### `icons/valid-icon-references` (error)
@@ -326,6 +340,7 @@ This script builds the app to `/tmp/legan-check-ui` and opens every main route s
 | `edge` | A control sits 2px or more inside the rounded surface (radius 6px or more) that holds it. Place it with the surface's padding, never a negative margin. | `.list-add { margin-right: -13px }` |
 | `missing-icon` | Every rendered `span.ico` has a drawing. | A renamed `railSettingsOld` |
 | `centered` | An icon-only round control keeps its icon within 1px of center. Scope parent rules with `>`. | `.list-head .ico { margin-right: 10px }` |
+| `selected-edge` | Nothing paints over a selected row at rest. For each `[aria-current]` or `[aria-selected=true]` element with a fill, a 1px strip 2px inside its top edge must match one 3px inside its bottom edge, away from its corners and content. It runs on every route in light, and on Home, Inbox, Reviews, Work and Settings in dark. | The Home sidebar header's always-on fade over the selected Issues row, and Settings' floating Help button over a selected Billing row |
 | Narrow layout | At 390×844, profile fields and table controls stay within the screen. Stacked tables stay within their containers. | Unreachable actions, hidden inputs and clipped table rows |
 | Mobile editors | At 390px, long Vietnamese and English titles wrap in issues, documents, projects and initiatives. Toolbar actions stay within the viewport. | A one-line editor hiding the end of a title or a toolbar squeezing its content |
 | Document round trip | A long edit survives the page breaks in Layout view, zoom does not change pagination, and Reading keeps the latest edit. | Lost text at a page break |

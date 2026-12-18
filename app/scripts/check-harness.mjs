@@ -296,7 +296,7 @@ const RESERVED = {
   btn: 'components/actions/Button/Button.css', 'icon-btn': 'components/actions/IconButton/IconButton.css', chip: 'components/data-display/Chip/Chip.css',
   side: 'layout/Sidebar/Sidebar.css', panel: 'layout/Panel/Panel.css', row: 'layout/Row/Row.css', 'group-head': 'layout/List/List.css',
   popover: 'overlays/Popover/Popover.css', menu: 'overlays/Menu/Menu.css', dialog: 'overlays/Dialog/Dialog.css', toast: 'overlays/OverlayHost/OverlayHost.css',
-  tip: 'overlays/Tooltip/Tooltip.css', halo: 'foundations/utilities.css',
+  tip: 'overlays/Tooltip/Tooltip.css', halo: 'foundations/utilities.css', 'scroll-fade': 'foundations/scroll-fade.css',
 }
 rule('css/no-global-class-collision', 'error', 'Shared classes (.btn, .side, .row …) are defined once by their owner. Redefining one at top level elsewhere restyles it in every screen; scope it with an own class (.btn.ws-btn) instead.', report => {
   for (const f of all.filter(f => f.endsWith('.css'))) {
@@ -308,6 +308,24 @@ rule('css/no-global-class-collision', 'error', 'Shared classes (.btn, .side, .ro
         if (!m || !(m[1] in RESERVED)) continue
         if (f === join(DS, ...RESERVED[m[1]].split('/'))) continue
         report(f, r.line, `"${sel}" redefines the shared .${m[1]} (owned by ${RESERVED[m[1]]}); add an own class: .${m[1]}.<prefix>-name`)
+      }
+    }
+  }
+})
+
+const FADE_OWNER = join(DS, 'foundations', 'scroll-fade.css')
+const SURFACE = /var\(--(?:shell|panel|raised|paper|field|viewer-bar|side-bg|scroll-fade-bg)\b/
+rule('css/edge-fade-owner', 'error', 'A fade of the surface color over content is drawn only by .scroll-fade (foundations/scroll-fade.css), which shows it once content has scrolled past the edge. A hand-made one stays on at rest and washes out the row next to it.', report => {
+  for (const f of all.filter(f => f.endsWith('.css') && f !== FADE_OWNER && !under(f, join(DS, 'docs')))) {
+    for (const r of cssRules(read(f))) {
+      if (r.at.some(a => a.startsWith('@keyframes'))) continue
+      const body = declarations(r.body)
+      if (body.some(d => d.prop === 'z-index' && /^-\d/.test(d.value))) continue
+      for (const d of body) {
+        if (!/^background(?:-image)?$/.test(d.prop)) continue
+        for (const g of d.value.match(/linear-gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g) || []) {
+          if (/\btransparent\b/.test(g) && SURFACE.test(g)) report(f, r.line, `${r.selector.replace(/\s+/g, ' ')} fades the surface over the content next to it; put .scroll-fade on the scroll container (src/design-system/foundations/scroll-fade.css) and set --scroll-fade-inset or --scroll-fade-end on it`)
+        }
       }
     }
   }
