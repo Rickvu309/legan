@@ -406,7 +406,6 @@ function IssueView({ issue, headerActions, as }) {
           ] },
           { separator: true },
           { id: 'fav', label: starred ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: toggleStar },
-          { id: 'subscribe', label: subscribed ? FOLLOW.off : FOLLOW.on, icon: 'bell', shortcut: '⇧ S', onSelect: toggleSub },
           { separator: true },
           { id: 'del', label: 'Delete', icon: 'trash', onSelect: deleteIssue },
         ]} />
@@ -502,7 +501,9 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   return (
     <ActivityTimeline className="iss-activity"
       actions={<>
-        <button className="iss-unsub" onClick={onSub}>{subscribed ? FOLLOW.off : FOLLOW.on}</button>
+        <Tooltip label={subscribed ? 'Stop notifications for this issue' : 'Get notified about this issue'} keys="⇧ S">
+          <button className="iss-unsub" onClick={onSub}>{subscribed ? FOLLOW.off : FOLLOW.on}</button>
+        </Tooltip>
         {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
       </>}
       footer={<>

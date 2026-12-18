@@ -232,3 +232,22 @@ export const AgentWithoutSession = {
     expect(panel.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask Legan…')
   },
 }
+
+const FOLLOW_NAME = /^(un)?(subscribe|follow)\b/i
+const followControls = () => [...screen.queryAllByRole('button', { name: FOLLOW_NAME }), ...screen.queryAllByRole('menuitem', { name: FOLLOW_NAME })]
+
+export const OneFollowControl = {
+  ...page('/issue/MKT-1'),
+  name: 'One follow control',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Issue options' }))
+    await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
+    const [follow] = followControls()
+    expect(followControls()).toHaveLength(1)
+    expect(follow.closest('[role=menu]')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    const before = follow.textContent
+    await userEvent.click(follow)
+    await waitFor(() => expect(followControls()[0].textContent).not.toBe(before))
+  },
+}
