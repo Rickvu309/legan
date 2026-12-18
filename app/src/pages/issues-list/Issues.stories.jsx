@@ -215,3 +215,47 @@ export const IssueNoComputer = {
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/settings/agents/computer'))
   },
 }
+
+const urgentView = () => {
+  insert('savedViews', {
+    id: 'urgent-work', name: 'Urgent work', kind: 'issues', team: 'mkt', tab: 'all', owner: 'mv', shared: 'Only me', favorite: false,
+    filters: ['Priority is Urgent'], spec: [{ field: 'priority', values: ['urgent'] }], prefs: { view: 'list' },
+  }, true)
+  return '/view/urgent-work'
+}
+const urgentRecord = () => getState().savedViews.find(v => v.id === 'urgent-work')
+
+export const SavedViewEdited = {
+  ...page('/views', { setup: urgentView }),
+  name: 'Saved view with unsaved changes',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    await userEvent.click(await c.findByRole('button', { name: 'Display options' }))
+    const options = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await userEvent.click(options.getByRole('radio', { name: 'Board' }))
+    await userEvent.keyboard('{Escape}')
+    await expect(await c.findByText('Unsaved changes')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Reset' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument())
+    await expect(urgentRecord().prefs.view).toBe('board')
+    await expect(getState().issuesList.prefs['view:urgent-work']).toBeUndefined()
+  },
+}
+
+export const SavedViewReset = {
+  ...page('/views', { setup: urgentView }),
+  name: 'Saved view reset',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Save as new view' })
+    update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'high'] }] } } }))
+    await expect(await c.findByText('Unsaved changes')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Reset' }))
+    await waitFor(() => expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument())
+    await expect(urgentRecord().spec).toEqual([{ field: 'priority', values: ['urgent'] }])
+  },
+}
+

@@ -337,13 +337,18 @@ play: async ({ canvasElement }) => {
 
 #### `stories/overlay-visible-waits` (error)
 
-**Why:** menus, popovers, dialogs and toasts enter with an animation that starts at opacity 0. `toBeVisible` fails when any ancestor's computed opacity is exactly 0, so a check made the moment overlay content appears passes or fails with frame timing: under load, the first frame of the animation can land between the part appearing and the check. The rule flags `expect(await screen.findBy…(…)).toBeVisible()` in any story, including `scripts/flows/`. Content found through `screen` lives in an overlay; wait for it to be visible instead.
+**Why:** menus, popovers, dialogs and toasts enter with an animation that starts at opacity 0. `toBeVisible` fails when any ancestor's computed opacity is exactly 0, so a check made the moment overlay content appears passes or fails with frame timing: under load, the first frame of the animation can land between the part appearing and the check. The rule flags `expect(await screen.findBy…(…)).toBeVisible()` in any story, including `scripts/flows/`. It also flags a single `expect(x).toBeVisible()` or `expect(x.getBy…(…)).toBeVisible()` when `x` came from `await screen.find…` or `within(await screen.find…)` in the same story. Content found through `screen` lives in an overlay; wait for it to be visible instead.
 
 ```jsx
 // Bad
 await expect(await screen.findByText('No results')).toBeVisible()
 // Good
 await waitFor(() => expect(screen.getByText('No results')).toBeVisible())
+// Bad
+const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+await expect(menu.getByText('Claude Code')).toBeVisible()
+// Good
+await waitFor(() => expect(menu.getByText('Claude Code')).toBeVisible())
 ```
 
 #### `harness/exception-registry` (error)
