@@ -953,7 +953,7 @@ export const WorkHomeManyIssues = {
     await expect(menu.getByRole('menuitem', { name: 'Type to search all issues' })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), 'launch region')
     await waitFor(() => expect(radios()).toHaveLength(50))
-    await expect(menu.getByRole('menuitem', { name: 'Showing 50 of 300. Keep typing to narrow.' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(menu.getByRole('menuitem', { name: 'Showing 50 of 300. Type to narrow.' })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), ' 299')
     await waitFor(() => expect(radios()).toHaveLength(1))
     await expect(menu.queryByRole('menuitem', { name: /^Showing / })).toBeNull()
@@ -967,7 +967,7 @@ export const WorkHomeManyIssues = {
     const attach = await screen.findByRole('menu')
     await waitFor(() => expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeGreaterThan(0))
     await expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeLessThanOrEqual(60)
-    await expect(within(attach).getByRole('menuitem', { name: /^Showing 30 of \d+\. Keep typing to narrow\.$/ })).toHaveAttribute('aria-disabled', 'true')
+    await expect(within(attach).getByRole('menuitem', { name: /^Showing 30 of \d+\. Type to narrow\.$/ })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.type(screen.getByRole('textbox', { name: 'Add to chat…' }), 'region 299')
     await waitFor(() => expect(within(attach).getAllByRole('menuitemcheckbox')).toHaveLength(1))
   },
@@ -1028,6 +1028,6 @@ export const WorkHomeIssueSearchCut = {
   name: 'Work home, an issue search with more matches than it shows',
   play: async () => {
     const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Showing 50 of 300. Keep typing to narrow.' })).toBeInTheDocument())
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Showing 50 of 300. Type to narrow.' })).toBeInTheDocument())
   },
 }
