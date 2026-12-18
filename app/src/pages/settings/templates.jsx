@@ -94,7 +94,7 @@ export function Templates() {
   const groups = [...available('reviews') ? [['draft', 'Draft templates']] : [], ['issue', 'Issue templates']].map(([type, label]) => [label, type, templates.filter(t => t.type === type)])
 
   return (
-    <Page wide title="Templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
+    <Page title="Templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
       actions={<>
         <Button ref={newMenu.ref} kind="primary" style={{ width: 115 }} onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200} items={[
@@ -116,16 +116,16 @@ export function Templates() {
         onRowClick={t => navigate('/settings/templates/' + t.id)}
         groups={groups.map(([label, id, rows]) => ({ label, id, rows }))}
         columns={[
-          { key: 'name', label: 'Name', width: 360, render: t => (
+          { key: 'name', label: 'Name', render: t => (
             <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
               <Icon name={t.type === 'draft' ? 'file' : 'issue'} /><span>{t.name}</span>
             </a>
           ) },
-          { key: 'team', label: 'Team', width: 200, render: t => teamName(t.team) },
-          { key: 'owner', label: 'Owner', width: 240, render: t => (
+          { key: 'team', label: 'Team', width: 120, render: t => teamName(t.team) },
+          { key: 'owner', label: 'Owner', width: 150, render: t => (
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
           ) },
-          { key: 'updated', label: 'Updated', render: t => whenText(t.updated, { day: true }) },
+          { key: 'updated', label: 'Updated', width: 106, render: t => whenText(t.updated, { day: true }) },
         ]} />}
       <DocumentTemplateTable />
     </Page>
