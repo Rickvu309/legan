@@ -146,3 +146,21 @@ export const NewIssueChipWords = {
     await expect(words.every(Boolean)).toBe(true)
   },
 }
+
+export const NewIssueCodeModel = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Code uses the composer model chip',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.click(dialog.getByRole('tab', { name: 'Code' }))
+    const chip = await dialog.findByRole('button', { name: 'Model: Claude Opus' })
+    expect(chip).toHaveTextContent('Opus')
+    expect(dialog.queryByText(/default/i)).toBeNull()
+    await userEvent.click(chip)
+    const menu = within(await screen.findByRole('menu'))
+    expect(menu.queryByText(/default/i)).toBeNull()
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
+    expect(await dialog.findByRole('button', { name: 'Model: Claude Sonnet' })).toBeInTheDocument()
+    expect(getState().computer.models).toEqual(expect.not.objectContaining({ claude: 'sonnet' }))
+  },
+}
