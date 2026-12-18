@@ -3,8 +3,9 @@ import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, 
 import { useStore, getState, insert, update, uid } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from '../assist/access.js'
-import { MODELS } from '../assist/data.js'
 import { availableTeam } from '../../lib/teamState.js'
+import { available } from '../../lib/available.js'
+import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.js'
 import { documentRole } from '../workspace/documents/documentState.js'
 import { issueDefaults } from './creation.js'
 import { actions } from '../../shell/actions.js'
@@ -60,11 +61,9 @@ function NewIssue({ opts, chosen, close }) {
   const session = useStore(s => s.session)
   const allDocuments = useStore(s => s.documents)
   const allConnections = useStore(s => s.connections)
-  const agentModel = useStore(s => s.agentModel)
-  const state = { teams, people, labels, projects, templates, issues, settings, session, documents: allDocuments, connections: allConnections, agentModel }
+  const state = { teams, people, labels, projects, templates, issues, settings, session, documents: allDocuments, connections: allConnections }
   const documents = state.documents.filter(doc => agentDocument(state, doc))
   const connections = state.connections.filter(c => c.status === 'connected')
-  const model = state.agentModel || MODELS[0]
   const enabled = canAssign(state)
   const [mode, setMode] = useState(enabled ? opts.mode || 'issue' : 'issue')
   const [d, setD] = useState(() => startForm(getState(), opts, chosen))
@@ -85,6 +84,9 @@ function NewIssue({ opts, chosen, close }) {
   const [files, setFiles] = useState([])
   const [sources, setSources] = useState([])
   const [connection, setConnection] = useState(null)
+  const [runsWith, setRunsWith] = useState(null)
+  const localFiles = available('localFiles')
+  const modelLabel = runsWith ? AGENTS[runsWith.agent].models.find(m => m.value === runsWith.model).label : 'Legan Default'
   const [error, setError] = useState(false)
   const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
   const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null), moreChip = useRef(null), tplButton = useRef(null), subRefs = useRef([])
@@ -145,11 +147,12 @@ function NewIssue({ opts, chosen, close }) {
   const send = () => {
     const t = text.trim()
     if (!t) { prompt.current?.focus(); return }
-    const context = { project, sources, files, connection, model }
+    const context = { project, sources, files: localFiles ? files : [], connection }
     if (mode === 'chat') {
       if (actions.askLegan?.(t, { type: 'compose', ...context })) close()
     } else {
-      const run = actions.startWork?.({ prompt: t, ...context })
+      if (actions.canStartWork?.() === false) return
+      const run = actions.startWork?.({ prompt: t, ...context, ...runsWith })
       if (!run) return toast('Legan doesn’t have access here')
       close()
       navigate('/workbench/' + run)
@@ -173,7 +176,7 @@ function NewIssue({ opts, chosen, close }) {
   const selectedConnection = connections.find(c => c.id === connection)
   const toggleSource = id => setSources(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
   const ctxChips = [
-    ...files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
+    ...(localFiles ? files : []).map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
     ...documents.filter(d => sources.includes(d.id)).map(d => ({ key: d.id, label: d.title, icon: 'docLink', rm: () => toggleSource(d.id) })),
     ...(mode === 'chat' && selectedConnection ? [{ key: 'conn', label: selectedConnection.name, icon: 'connection', rm: () => setConnection(null) }] : []),
   ]
@@ -299,7 +302,7 @@ function NewIssue({ opts, chosen, close }) {
                 {mode === 'action' && (
                   <>
                     <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>
-                    <button className="ni-drop" aria-label="Model" onClick={e => open('agent', e)}><Icon name="isCAgent" />{model === MODELS[0] ? 'Legan Default' : model}<Icon name="isCCaret" /></button>
+                    <button className="ni-drop" aria-label="Model" onClick={e => open('agent', e)}><Icon name="isCAgent" />{modelLabel}<Icon name="isCCaret" /></button>
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
@@ -353,7 +356,7 @@ function NewIssue({ opts, chosen, close }) {
       )}
       {pop?.kind === 'add' && (
         <Menu anchor={pop.el} onClose={shut} align="end" side="top" width={184} className="add-menu" items={[
-          { id: 'file', label: 'File', icon: 'attach', onSelect: () => file.current?.click() },
+          ...(localFiles ? [{ id: 'file', label: 'File', icon: 'attach', onSelect: () => file.current?.click() }] : []),
           { id: 'ctx', label: 'Context', icon: 'isAddContext', disabled: !documents.length, submenu: documents.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', checked: sources.includes(doc.id), onSelect: () => toggleSource(doc.id) })), submenuWidth: 240 },
           { id: 'conn', label: 'Connections', icon: 'connection', disabled: !connections.length, submenu: connectionItems, submenuWidth: 200 },
         ]} />
@@ -364,9 +367,16 @@ function NewIssue({ opts, chosen, close }) {
           ...connectionItems,
         ]} />
       )}
-      {pop?.kind === 'agent' && <Menu anchor={pop.el} onClose={shut} width={200} items={MODELS.map(m => ({
-        id: m, label: m, radio: true, checked: m === model, onSelect: () => update({ agentModel: m }),
-      }))} />}
+      {pop?.kind === 'agent' && <Menu anchor={pop.el} onClose={shut} width={200} label="Model" items={[
+        { id: 'default', label: 'Legan Default', radio: true, checked: !runsWith, onSelect: () => setRunsWith(null) },
+        ...AGENT_IDS.flatMap(id => [
+          { header: AGENTS[id].label },
+          ...AGENTS[id].models.map(m => ({
+            id: `${id}-${m.value}`, label: m.label, radio: true, checked: runsWith?.agent === id && runsWith.model === m.value,
+            onSelect: () => setRunsWith({ agent: id, model: m.value }),
+          })),
+        ]),
+      ]} />}
     </Dialog>
   )
 }

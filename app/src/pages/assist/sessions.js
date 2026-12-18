@@ -140,7 +140,11 @@ export function canStartWork() {
   return false
 }
 
-const failure = error => error?.network ? 'Legan can’t be reached. Check your connection and try again.' : error?.message || 'Legan couldn’t start this work.'
+function failure(error) {
+  if (error?.network) return 'Legan can’t be reached. Check your connection and try again.'
+  if (error?.code === 'invalid_request' || !error?.message) return 'Legan couldn’t start this work.'
+  return error.message
+}
 const setPending = (id, fn) => update(s => {
   const next = { ...s.pendingWork }
   const value = fn(next[id])

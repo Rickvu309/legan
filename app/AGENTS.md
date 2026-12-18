@@ -130,6 +130,12 @@ Before you push, run `node ci/run.mjs changed` from the repository root. It is t
 `npm run demo` runs tokens, icons and `check:ui` first and refuses to export when one fails.
 `npm run lint` (oxlint with [outtrue](https://github.com/jakubkrehel/outtrue)'s interface rules, about 4 seconds) must exit 0 too: errors such as an undefined name, a hook called conditionally, a raw `<button>` where the design system has `Button`, or a `className` that restyles a design-system part fail it, and warnings only print. Comments are banned. `node ci/comments.mjs` fails on any comment except tool directives such as `oxlint-disable`. Name things so the code reads without one, and put the reason for a change in its commit message. Rules live in `oxlint.config.ts`. `lint/outtrue-baseline.json` counts the outtrue violations each file already had, so only new ones fail. When you remove one, lint asks you to lower that count: run `npm run lint:baseline` and commit the smaller file. Never raise a count to get a new violation through.
 
+## Measuring speed
+
+Run `node scripts/bench.mjs` before and after a change that claims to make the app faster, and put its table in the PR. `node scripts/bench.mjs build /tmp/<you>/main.html` builds a checkout in bench mode, where `?bench=N` loads N issues, N/10 documents and 3N/20 inbox items. Build your base and your branch, then run `node scripts/bench.mjs main=/tmp/<you>/main.html branch=/tmp/<you>/branch.html` (2,000 issues and 10 rounds by default; `--issues 0` for the default data). It opens the issue list in one Chrome pinned to 4 cores with 4x CPU throttling, alternates the builds round by round, prints median and p95 for load, `j`, status change and scroll, and writes every sample to JSON. It takes a heavy-check slot and is not a CI gate: shared runners are too noisy for timing.
+
+Read the spread column first: it is how much the base's per-round medians move between rounds. A difference no larger than the spread is noise, and the last column calls it `equal`.
+
 ## Rules and what enforces them
 
 | Rule | Enforced by |

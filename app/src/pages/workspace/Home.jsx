@@ -1,12 +1,12 @@
 import { ActionMenu, Avatar, Button, Textarea } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { update, useStore } from '../../lib/store.js'
+import { getState, update, useStore } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { Health } from './common.jsx'
 import { HomePage } from './home/HomePage.jsx'
 import { HomeSection } from './home/Section.jsx'
-import { openSwitchWorkspace } from './WorkspaceMenu.jsx'
+import { canSwitchWorkspace, openSwitchWorkspace } from './WorkspaceMenu.jsx'
 import { whenSort, whenText } from '../../lib/when.js'
 
 function ProjectUpdates() {
@@ -48,7 +48,7 @@ export function WorkspaceHome({ query }) {
     <ActionMenu label="Workspace options" align="start" width={232} items={() => [
         { id: 'settings', label: 'Workspace settings', icon: 'railSettings', onSelect: () => navigate('/settings/workspace') },
         { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/settings/members') },
-      { id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace },
+      ...(canSwitchWorkspace(getState()) ? [{ id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace }] : []),
     ]} />
   )
   const description = admin

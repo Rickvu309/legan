@@ -4,3 +4,4 @@
 .halo::before { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 50%; transition: background .12s ease; }
 .halo:hover::before, .halo[aria-expanded=true]::before { background: var(--hover-control); }
 .halo.sq::before { border-radius: var(--r-md); }
+.skip-offscreen { content-visibility: auto; contain-intrinsic-block-size: auto var(--row-height); }
