@@ -239,7 +239,7 @@ function ProjectBody({ p, tab, compose }) {
   const actionsRight = (
     <>
       <IconButton icon="link" label="Copy project link" onClick={() => copyWithToast(link, 'Link copied')} />
-      <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />
+      {available('members') && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
     </>
   )
   const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }]
