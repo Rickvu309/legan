@@ -557,3 +557,47 @@ export const WorkTipOpen = {
     await waitFor(() => expect(fold).toHaveAttribute('data-open'), { timeout: 5000 })
   },
 }
+
+const settledStyle = async (el, prop, not) => {
+  await waitFor(() => expect(getComputedStyle(el)[prop]).not.toBe(not))
+  return getComputedStyle(el)[prop]
+}
+
+export const WorkHomeFocusShows = {
+  ...page('/workbench'),
+  name: 'Work home, the card shows focus',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const input = c.getByRole('textbox', { name: 'Ask Legan…' })
+    const card = input.closest('.composer-card')
+    input.blur()
+    await waitFor(() => expect(input).not.toHaveFocus())
+    const style = getComputedStyle(card)
+    await expect(style.transitionProperty).toBe('box-shadow, border-color')
+    await expect(style.transitionDuration).toBe('0.15s, 0.15s')
+    await expect(style.transitionTimingFunction).toBe('cubic-bezier(0.23, 1, 0.32, 1), cubic-bezier(0.23, 1, 0.32, 1)')
+    await new Promise(resolve => setTimeout(resolve, 200))
+    const blurred = { shadow: style.boxShadow, border: style.borderColor }
+    await userEvent.click(input)
+    await expect(await settledStyle(card, 'boxShadow', blurred.shadow)).not.toBe(blurred.shadow)
+    await expect(await settledStyle(card, 'borderColor', blurred.border)).not.toBe(blurred.border)
+  },
+}
+
+export const WorkHomeReplyShowsFocus = {
+  ...page('/workbench'),
+  name: 'Work home, the reply shows focus',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.type(c.getByRole('textbox', { name: 'Ask Legan…' }), 'Summarize the launch notes{Enter}')
+    const reply = await c.findByRole('textbox', { name: 'Reply' })
+    const pill = reply.closest('.as-reply')
+    reply.blur()
+    const style = getComputedStyle(pill)
+    await expect(style.transitionTimingFunction).toBe('cubic-bezier(0.23, 1, 0.32, 1)')
+    await new Promise(resolve => setTimeout(resolve, 200))
+    const blurred = style.boxShadow
+    await userEvent.click(reply)
+    await expect(await settledStyle(pill, 'boxShadow', blurred)).not.toBe(blurred)
+  },
+}
