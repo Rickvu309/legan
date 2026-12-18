@@ -185,7 +185,8 @@ function SettingsSidebar({ section, id }) {
     const list = nav.current, item = list?.querySelector('[aria-current=page]')
     if (!item) return
     const top = item.offsetTop - list.offsetTop
-    if (top < list.scrollTop || top + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2
+    const fade = parseFloat(getComputedStyle(list, '::after').height) || 0
+    if (top < list.scrollTop + fade || top + item.offsetHeight > list.scrollTop + list.clientHeight - fade) list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2
   }, [cur])
   return (
     <Sidebar id="settings" navigation className="s-side" label="Settings">

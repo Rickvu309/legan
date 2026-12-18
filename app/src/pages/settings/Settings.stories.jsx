@@ -228,6 +228,8 @@ export const SettingsNavFooter = {
     const fade = parseFloat(getComputedStyle(nav, '::after').height)
     await expect(fade).toBeGreaterThan(0)
     await expect(help.getBoundingClientRect().top).toBeGreaterThanOrEqual(nav.getBoundingClientRect().bottom)
+    const current = nav.querySelector('[aria-current=page]').getBoundingClientRect()
+    await expect(current.bottom).toBeLessThanOrEqual(nav.getBoundingClientRect().bottom - fade)
     nav.scrollTop = nav.scrollHeight
     const last = [...nav.querySelectorAll('.s-item')].at(-1)
     await waitFor(() => expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(nav.getBoundingClientRect().bottom - fade / 2))
