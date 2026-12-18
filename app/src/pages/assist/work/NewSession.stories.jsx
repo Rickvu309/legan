@@ -126,6 +126,23 @@ export const WorkHomeIssueKeyboard = {
   },
 }
 
+export const WorkHomeStartWithoutOpening = {
+  ...page('/workbench'),
+  name: 'Work home, start without opening',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const input = c.getByRole('textbox', { name: 'Ask Legan…' })
+    await userEvent.type(input, 'Summarize the launch notes')
+    await userEvent.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}')
+    const started = await screen.findByText('Chat started')
+    await expect(input).toHaveValue('')
+    await expect(input).toHaveFocus()
+    await expect(getRoute().path).toBe('/workbench')
+    await userEvent.click(within(started.closest('.toast')).getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(getRoute().path).toMatch(/^\/workbench\/.+/))
+  },
+}
+
 export const WorkHomeIssueBusy = {
   ...page('/workbench?issue=MKT-84', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),
