@@ -301,7 +301,7 @@ function PanelBody({ st }) {
         <Tooltip label="Open in Work"><Button kind="ghost" icon="railWorkbench" className="ap-open" to={workPath} aria-label="Open in Work" onClick={openInWork} /></Tooltip>
         <IconButton icon="close" label="Close agent" keys="Esc" onClick={closeAgentPanel} />
       </header>
-      {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
+      {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} room="calc(min(388px, 100vw - 16px) - 2 * var(--space-2-5))" label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
       <div className="ap-body">
         {!started && suggestions.length > 0 && (
           <div className="ap-start" role="group" aria-label="Suggestions">

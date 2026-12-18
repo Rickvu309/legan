@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { page, pageParameters } from '../StoryPage.jsx'
@@ -413,3 +414,36 @@ export const AgentPanelHistory = {
 }
 
 export const AgentPanelHistoryDark = { ...AgentPanelHistory, name: 'Agent panel history, dark', globals: { theme: 'dark' } }
+
+const until = async find => {
+  for (let i = 0; i < 400; i++) {
+    const found = find()
+    if (found) return found
+    await new Promise(ok => setTimeout(ok, 25))
+  }
+  return null
+}
+
+function OpenHistory() {
+  useEffect(() => {
+    void until(() => document.querySelector('#legan-agent .ap-current[aria-haspopup="menu"]')).then(button => button?.click())
+  }, [])
+  return null
+}
+
+const historyPage = page(PATH, { setup: withHistory })
+
+export const AgentPanelHistoryOpen = {
+  render: () => <>{historyPage.render()}<OpenHistory /></>,
+  name: 'Agent panel history menu, open',
+  play: async () => {
+    const menu = await screen.findByRole('menu', { name: 'Chat history' })
+    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
+    const box = (await panel()).getBoundingClientRect()
+    const shown = menu.closest('.popover').getBoundingClientRect()
+    expect(shown.left).toBeGreaterThanOrEqual(box.left)
+    expect(shown.right).toBeLessThanOrEqual(box.right)
+  },
+}
+
+export const AgentPanelHistoryOpenDark = { ...AgentPanelHistoryOpen, name: 'Agent panel history menu, open, dark', globals: { theme: 'dark' } }

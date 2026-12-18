@@ -23,7 +23,7 @@ export function panelHistory(state, { issue = null, document = null, current = n
     const item = itemFor(state, s.id)
     if (!item) continue
     if ((issue && s.issue === issue) || (document && (s.document === document || s.documents?.includes(document)))) about.add(s.id)
-    rows.push({ ...item, icon: s.document ? 'documents' : 'server' })
+    rows.push({ ...item, icon: 'server' })
   }
   for (const r of state.runs ?? []) {
     if (r.kind !== 'chat' || !r.messages?.length || r.id === current || r.archivedAt) continue
