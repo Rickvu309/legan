@@ -102,8 +102,8 @@ export const WorkedForOpensTools = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const worked = await waitFor(() => c.getByRole('button', { name: /^Worked for/ }), { timeout: 9000 })
-    await expect(worked).toHaveAttribute('aria-expanded', 'false')
-    await expect(c.queryByRole('button', { name: /^Used \d+ tools?$/ })).toBeNull()
+    await waitFor(() => expect(worked).toHaveAttribute('aria-expanded', 'false'))
+    await waitFor(() => expect(c.queryByRole('button', { name: /^Used \d+ tools?$/ })).toBeNull())
     await userEvent.click(worked)
     await expect(worked).toHaveAttribute('aria-expanded', 'true')
     const tools = c.getAllByRole('button', { name: /^Used \d+ tools?$/ })[0]

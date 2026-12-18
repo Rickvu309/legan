@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Collapse, copyText, copyWithToast, Icon, IconButton, reduced, Select, Textarea, toast, Tooltip } from '../../design-system'
+import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, reduced, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { answer } from './match.js'
@@ -113,13 +113,25 @@ export const Shimmer = ({ children, detail = null, still = false, className = ''
 
 export { duration, stampOf }
 
-function Fold({ head, className = '', children }) {
-  const [open, setOpen] = useState(false)
-  const [shown, setShown] = useState(false)
-  const toggle = () => { setShown(true); setOpen(o => !o) }
+function Fold({ head, className = '', headClass = '', defaultOpen = false, closeOnMount = false, children }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const [shown, setShown] = useState(defaultOpen)
+  const box = useRef(null)
+  const opened = useRef(defaultOpen)
+  const toggle = () => { opened.current = !open; setShown(true); setOpen(o => !o) }
+  useEffect(() => {
+    if (!closeOnMount || box.current?.closest('[data-away]')) return
+    let later
+    const frame = requestAnimationFrame(() => {
+      opened.current = false
+      setOpen(false)
+      later = setTimeout(() => { if (!opened.current) setShown(false) }, DURATION.shift)
+    })
+    return () => { cancelAnimationFrame(frame); clearTimeout(later) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={'as-fold ' + className}>
-      <button type="button" className="as-fold-head" aria-expanded={open} onClick={toggle}>
+    <div ref={box} className={'as-fold ' + className}>
+      <button type="button" className={'as-fold-head ' + headClass} aria-expanded={open} onClick={toggle}>
         {head}<Icon name="caretRight" className={open ? 'open' : ''} />
       </button>
       <Collapse open={open}>{shown && <div className="as-fold-body">{children}</div>}</Collapse>
@@ -127,8 +139,13 @@ function Fold({ head, className = '', children }) {
   )
 }
 
-export function WorkedFor({ seconds, stopped, children, className = '' }) {
-  return <Fold className={'as-worked ' + className} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
+export function WorkedFor({ seconds, stopped, children, className = '', ending = false, arrived = false }) {
+  return (
+    <Fold className={'as-worked ' + className + (ending ? ' is-ending' : '')} headClass={ending || arrived ? 'fade-in' : ''} defaultOpen={ending} closeOnMount={ending}
+      head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>
+      {children}
+    </Fold>
+  )
 }
 
 const TOOLS_SHOWN = 50
