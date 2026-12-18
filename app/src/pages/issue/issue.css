@@ -145,6 +145,8 @@
 .iss-unsub:hover { color: var(--heading); }
 .ev-link { margin-left: 10px; color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
 .ev-link:hover { color: var(--heading); }
+.ev-delivery.is-not_sent { color: var(--error); }
+.ev-delivery.is-unknown { color: var(--pending); }
 .ev-files { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; vertical-align: middle; }
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 0; }
