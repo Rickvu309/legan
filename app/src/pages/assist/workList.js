@@ -87,20 +87,20 @@ const dayOf = value => {
 
 const filled = value => typeof value === 'string' ? value.trim() || null : value ?? null
 
-function tellApart(set, ways, parts) {
+function tellApart(set, ways, parts, numbers) {
   if (set.length < 2) return
   const [way, ...rest] = ways
   if (!way) {
-    set.forEach((p, i) => { if (i) parts.get(p).push(String(i + 1)) })
+    set.forEach((p, i) => { if (i) numbers.set(p, i + 1) })
     return
   }
   const bySame = new Map()
   for (const p of set) bySame.set(way(p), [...(bySame.get(way(p)) ?? []), p])
   if (bySame.size > 1) for (const p of set) if (way(p) != null) parts.get(p).push(way(p))
-  for (const same of bySame.values()) tellApart(same, rest, parts)
+  for (const same of bySame.values()) tellApart(same, rest, parts, numbers)
 }
 
-export function projectHints(projects, teams = []) {
+export function projectNames(projects, teams = []) {
   const ways = [
     p => filled(teams.find(t => t.id === p.team)?.key ?? p.team?.toUpperCase()),
     p => filled(dayOf(filled(p.target))),
@@ -111,20 +111,22 @@ export function projectHints(projects, teams = []) {
     const name = p.name.trim().toLowerCase()
     byName.set(name, [...(byName.get(name) ?? []), p])
   }
-  const hints = new Map()
+  const names = new Map()
   for (const same of byName.values()) {
     if (same.length < 2) continue
     const parts = new Map(same.map(p => [p, []]))
-    tellApart(same, ways, parts)
+    const numbers = new Map()
+    tellApart(same, ways, parts, numbers)
     const seen = new Set()
     for (const p of same) {
-      let label = parts.get(p).join(', ')
-      for (let n = 2; seen.has(label); n++) label = [...parts.get(p), String(n)].join(', ')
-      seen.add(label)
-      hints.set(p.id, label || null)
+      const hint = parts.get(p).join(', ')
+      let n = numbers.get(p) ?? null
+      while (seen.has(hint + '|' + n)) n = (n ?? 1) + 1
+      seen.add(hint + '|' + n)
+      names.set(p.id, { name: n ? p.name.trim() + ' (' + n + ')' : p.name, hint: hint || null })
     }
   }
-  return hints
+  return names
 }
 
 export const projectLabel = (name, hint) => hint ? name + ', ' + hint : name
@@ -157,8 +159,8 @@ export function workList({
     if (!group) groups.push(group = { id: project.id, name: project.name, items: [] })
     group.items.push(item)
   }
-  const hints = projectHints(projects.filter(p => groups.some(g => g.id === p.id)), teams)
-  for (const group of groups) group.hint = hints.get(group.id) ?? null
+  const names = projectNames(projects.filter(p => groups.some(g => g.id === p.id)), teams)
+  for (const group of groups) Object.assign(group, names.get(group.id) ?? { hint: null })
   return {
     groups,
     loose,
