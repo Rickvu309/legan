@@ -4,7 +4,6 @@ css/enter-needs-exit | src/design-system/overlays/SelectionBar/SelectionBar.css 
 css/entrance-on-arrival | src/pages/assist/assist.css | animation: enter var(--duration-slow) var(--ease-quart-out)
 css/entrance-on-arrival | src/pages/assist/session.css | animation: enter var(--duration-slow) var(--ease-quart-out)
 css/entrance-on-arrival | src/pages/assist/work/session-page.css | animation: enter var(--duration-slow) var(--ease-quart-out)
-css/entrance-on-arrival | src/pages/assist/work/session-page.css | animation: enter var(--duration-slow) var(--ease-quart-out)
 css/entrance-on-arrival | src/pages/issue/issue.css | animation: fade .15s ease
 css/highlight-in-zero | src/design-system/components/data-display/CodeBlock/CodeBlock.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/components/data-display/CodeBlock/CodeBlock.css | transition: opacity var(--duration-fast), background var(--duration-fast), color var(--duration-fast), transform var(--duration-base) var(--ease-out)

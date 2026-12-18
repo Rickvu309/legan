@@ -1,6 +1,6 @@
 import { useDisplayPeople } from '../../../lib/presentation.js'
-import { useEffect, useMemo, useRef } from 'react'
-import { ActionMenu, Avatar, Icon, IconButton, Panel, PriorityIcon, SplitView, StatusIcon, WorkSpinner, priorityLabel, statusLabel, useHotkey } from '../../../design-system'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ActionMenu, Avatar, DURATION, EASE, Icon, IconButton, Panel, PriorityIcon, SplitView, StatusIcon, WorkSpinner, flyFrom, priorityLabel, reduced, statusLabel, useHotkey } from '../../../design-system'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
@@ -15,9 +15,28 @@ import { itemFor, sessionName } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
+import { sendOrigin, takeSendOrigin } from './NewSession.jsx'
 import './session-page.css'
 
 const NO_COMPUTER = {}
+const SENT_WITHIN = 500
+const sentJustNow = () => sendOrigin && performance.now() - sendOrigin.at < SENT_WITHIN ? sendOrigin : null
+
+function useArrivalFromHome(column, reply) {
+  const [origin] = useState(sentJustNow)
+  useLayoutEffect(() => {
+    if (!origin) return
+    takeSendOrigin()
+    reply.current?.focus({ preventScroll: true })
+    const bubble = column.current?.querySelector('.ses-prompt:not(.ses-request) .as-bubble')
+    if (!bubble) return
+    const motion = reduced()
+      ? bubble.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.base, easing: EASE.out })
+      : flyFrom(origin, bubble)
+    return () => motion?.cancel()
+  }, [origin, column, reply])
+  return !!origin
+}
 
 function IssueWidget({ issue }) {
   const people = useDisplayPeople()
@@ -93,6 +112,8 @@ export function SessionPage({ session }) {
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const toggle = useRef(null)
   const reply = useRef(null)
+  const column = useRef(null)
+  const arrived = useArrivalFromHome(column, reply)
   const [text, setText] = useDraft(`session:${session.id}`)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
@@ -131,7 +152,7 @@ export function SessionPage({ session }) {
   } : undefined
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
-    <span className="as-sess-title">
+    <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
       <span className="as-sess-mark">{live && !waiting ? <WorkSpinner /> : <Icon name={docs.length ? 'documents' : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
@@ -148,14 +169,14 @@ export function SessionPage({ session }) {
       <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={title} bodyClassName="as-sess-body"
         actions={<IconButton ref={toggle} icon="asSideRight" label={paneLabel} aria-expanded={pane.open} pressed={pane.open} onClick={() => (pane.open ? closePane() : pane.show())} />}>
         <div ref={follow.ref} className="as-sess-scroll">
-          <div className="as-sess-col as-ses-col">
+          <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)} />
             {note && <p className="ses-note" role="status">{note}</p>}
             <SessionFiles session={session} />
           </div>
         </div>
-        <div className="as-sess-col foot">
+        <div className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}>
           <LatestPill follow={follow} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} model={model} inputRef={reply} />
         </div>

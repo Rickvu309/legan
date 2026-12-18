@@ -25,6 +25,12 @@ const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', la
 const short = label => label.replace(/^Claude /, '')
 const NO_COMPUTER = {}
 const NO_PICK = {}
+export let sendOrigin = null
+export const takeSendOrigin = () => {
+  const origin = sendOrigin
+  sendOrigin = null
+  return origin
+}
 
 export function NewSession({ issue: linked = null }) {
   useLocalComputer()
@@ -106,7 +112,14 @@ export function NewSession({ issue: linked = null }) {
   const onReason = reason?.action === 'choose' ? () => destinations.current?.click() : addComputer
 
   const opened = (id, background) => {
-    if (!background) return navigate('/workbench/' + id)
+    if (!background) {
+      const box = wrap.current?.querySelector('textarea')
+      if (box) {
+        const { left, top } = box.getBoundingClientRect()
+        sendOrigin = { x: left + parseFloat(getComputedStyle(box).paddingLeft), y: top, at: performance.now() }
+      }
+      return navigate('/workbench/' + id)
+    }
     toast(code ? (issue ? `Legan started working on ${issue.id}` : 'Legan started working') : 'Chat started', { action: 'Open', onAction: () => navigate('/workbench/' + id) })
     if (issue) pickIssue(null)
   }
