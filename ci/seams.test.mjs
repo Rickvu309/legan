@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { compare, findSeams } from './seams.mjs'
+import { execFileSync } from 'node:child_process'
+import { check } from './checks/seams.mjs'
+import { findSeams } from './seams.mjs'
 
 const BASE = {
   'packwerk.yml': 'include:\n  - "app/src/**/*.{js,jsx}"\nexclude:\n  - "**/*.stories.jsx"\n',
@@ -11,13 +13,18 @@ const BASE = {
   'app/src/pages/a/index.jsx': 'export const A = 1\n',
   'app/src/pages/a/inner.js': 'export const inner = 1\n',
   'app/src/pages/a/a.css': '.a {}\n',
-  'app/src/pages/b/pack.yml': 'layer: feature\npublic:\n  runtime: [index.jsx]\n  site: [word.js]\n',
+  'app/src/pages/b/pack.yml': 'layer: feature\npublic:\n  runtime: [index.jsx]\n  site: [word.js]\n  testing: [testing/fake.js]\n',
+  'app/src/pages/b/testing/fake.js': "export { word } from '../word.js'\n",
   'app/src/pages/b/index.jsx': 'export const B = 1\n',
   'app/src/pages/b/word.js': 'export const word = 1\n',
   'app/src/lib/mode.js': 'export const remoteMode = () => false\n',
   'server/src/modules/m/pack.yml': 'public: [index.ts]\n',
   'server/src/modules/m/index.ts': 'export const m = 1\n',
   'server/src/modules/m/rules.json': '{}\n',
+  'server/src/modules/t/pack.yml': 'public:\n  runtime: [index.ts]\n  testing: [testing/rule.ts]\n',
+  'server/src/modules/t/index.ts': 'export const t = 1\n',
+  'server/src/modules/t/rule.ts': 'export const rule = 1\n',
+  'server/src/modules/t/testing/rule.ts': "export { rule } from '../rule.ts'\n",
   'runner/cli.mjs': 'export const run = 1\n',
 }
 
@@ -69,12 +76,38 @@ test('only the data layer calls /api and only lib and the entry ask remoteMode',
   assert.deepEqual(scan({ 'app/src/areas.js': "import { remoteMode } from './lib/mode.js'\nexport const x = remoteMode()\n" }), [])
 })
 
-test('the todo passes what it lists, fails what is new and flags what was fixed', () => {
-  const found = [{ rule: 'mode', file: 'a.js' }, { rule: 'mode', file: 'a.js' }, { rule: 'privacy', file: 'b.js' }]
-  const { fresh, stale, listed, lowered } = compare(found, { mode: { 'a.js': 2, 'c.js': 1 } })
-  assert.deepEqual(fresh, [{ rule: 'privacy', file: 'b.js' }])
-  assert.deepEqual(stale, [{ rule: 'mode', file: 'c.js', listed: 1, now: 0 }])
-  assert.equal(listed, 2)
-  assert.deepEqual(lowered, { mode: { 'a.js': 2 } })
-  assert.deepEqual(compare(found, { mode: { 'a.js': 1 } }).fresh.length, 3)
+test('a testing interface opens only to tests, stories and testing/ files', () => {
+  const door = '../server/src/modules/t/testing/rule.ts'
+  assert.deepEqual(scan({ 'site/rule.test.mjs': `import { rule } from '${door}'\n` }), [])
+  assert.deepEqual(scan({ 'site/testing/fake.mjs': `import { rule } from '.${door}'\n` }), [])
+  assert.deepEqual(scan({ 'app/src/pages/a/A.stories.jsx': "import { word } from '../b/testing/fake.js'\n" }), [])
+  assert.deepEqual(scan({ 'app/scripts/seed.js': "import { word } from '../src/pages/b/testing/fake.js'\n" }), ['app/scripts/seed.js:1 privacy'])
+  assert.deepEqual(scan({ 'site/worker.js': `import { rule } from '${door}'\n` }), ['site/worker.js:1 privacy'])
+  assert.deepEqual(scan({ 'site/rule.test.mjs': "import { rule } from '../server/src/modules/t/rule.ts'\n" }), ['site/rule.test.mjs:1 privacy'])
 })
+
+const PLANTED = {
+  part: ['runner/up.mjs', "import { m } from '../server/src/modules/m/index.ts'\n"],
+  privacy: ['site/worker.js', "import rules from '../server/src/modules/m/rules.json' with { type: 'json' }\n"],
+  'server-call': ['app/src/pages/a/load.js', "export const load = () => fetch('/x')\n"],
+  mode: ['app/src/pages/a/mode.js', "import { remoteMode } from '../../lib/mode.js'\nexport const x = remoteMode()\n"],
+}
+
+for (const [rule, [file, body]] of Object.entries(PLANTED)) {
+  test(`the gate fails a planted ${rule} crossing, and no allow-list file can pass it`, () => {
+    const root = mkdtempSync(join(tmpdir(), 'seams-gate-'))
+    try {
+      const todo = JSON.stringify({ [rule]: { [file]: 1 } })
+      for (const [path, text] of Object.entries({ ...BASE, [file]: body, 'ci/seams-todo.json': todo, 'pack_todo.yml': todo })) {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), text)
+      }
+      execFileSync('git', ['init', '-q'], { cwd: root })
+      const lines = check({ root })
+      assert.equal(lines.length, 1, lines.join('\n'))
+      assert.match(lines[0], new RegExp(`^${file}:\\d+  ${rule}  `))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+}
