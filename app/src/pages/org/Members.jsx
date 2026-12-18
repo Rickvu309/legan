@@ -4,9 +4,10 @@ import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, 
 import { navigate, hrefTo } from '../../lib/router.js'
 import { canInvite, availableTeam } from '../../lib/teamState.js'
 import { available } from '../../lib/available.js'
-import { getState, useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
+import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.jsx'
+import './members.css'
 
 const ROLES = ['Admin', 'Member', 'Guest']
 const emailRe = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
@@ -20,23 +21,22 @@ const joinAnd = list => list.length <= 1 ? list.join('') : list.slice(0, -1).joi
 const inviteAvatar = email => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: 'var(--external-avatar)' })
 
 const SEEN = { Online: 0, 'Today': 0, '2 hours ago': 1, Yesterday: 2 }
-const STATUS_OPTIONS = [
+const FILTERS = [
   { value: 'all', label: 'All' },
   { value: 'Admin', label: 'Admins' },
   { value: 'Member', label: 'Members' },
   ...available('members') ? [{ value: 'Guest', label: 'Guests' }] : [],
-  { value: 'Agent', label: 'Applications' },
+  { value: 'Agent', label: 'Agents' },
   ...available('members') ? [{ value: 'Pending', label: 'Pending invites' }] : [],
 ]
-const teamCount = n => n ? `${n} ${n === 1 ? 'team' : 'teams'}` : ''
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+const personPath = item => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
 
-export function Members({ query = {} }) {
+export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTable, tableProps = {} } = {}) {
   const allowInvites = useStore(canInvite)
-  useEffect(() => {
-    if (query.invite) { navigate('/members', { replace: true }); openInvite() }
-  }, [query.invite])
   const people = useStore(s => s.people)
   const agent = useStore(s => s.agent)
+  const agentTeams = useStore(s => s.settings.agent.teams)
   const teams = useStore(s => s.teams)
   const invites = useStore(s => s.invites)
   const meta = useStore(s => s.orgPeople)
@@ -46,24 +46,26 @@ export function Members({ query = {} }) {
   const [role, setRole] = useState('all')
   const [closed, setClosed] = useState({})
   const t = q.trim().toLowerCase()
-  const joinedOf = p => meta?.[p.id]?.joined || ''
+  const live = teams.filter(x => !x.archived)
+  const joinedOf = p => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : '')
+  const teamsOf = p => live.filter(x => x.members.includes(p.id)).length
 
   const rows = useMemo(() => {
     if (role === 'Agent' || role === 'Pending') return []
-    const val = p => ({ name: p.name, email: p.email, teams: p.teams.length, role: p.role, joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 })[sort.key]
+    const val = p => ({ name: p.name, email: p.email, teams: teamsOf(p), role: p.role, joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 })[sort.key]
     return people
-      .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t)))
+      .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [people, t, sort, role, meta]) // eslint-disable-line react-hooks/exhaustive-deps
-  const pending = useMemo(() => invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
+  }, [people, teams, t, sort, role, meta]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = useMemo(() => !available('members') ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
+  const agentTeamCount = available('agentAccess') ? agentTeams.filter(id => live.some(x => x.id === id)).length : live.length
 
-  const toggle = id => setClosed(c => ({ ...c, [id]: !c[id] }))
   const exportCsv = () => {
     const seen = available('presence')
     downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', ...seen ? ['Last seen'] : []], [
-      ...rows.map(p => [p.name, p.email, p.role, p.teams.map(id => teams.find(x => x.id === id)?.name).filter(Boolean).join('; '), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
-      ...(agentMatches ? [[agent.name, agent.handle, 'Application', '', '', ...seen ? ['Today'] : []]] : []),
+      ...rows.map(p => [p.name, p.email, p.role, teamsOf(p), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
+      ...(agentMatches ? [[agent.name, agent.handle, 'Agent', agentTeamCount, agent.joined || 'Oct 2026', ...seen ? ['Today'] : []]] : []),
       ...pending.map(i => [i.email, i.email, i.role, '', '', ...seen ? ['Pending'] : []]),
     ])
     toast('Exported members.csv')
@@ -81,63 +83,69 @@ export function Members({ query = {} }) {
     }))} />
   )
 
-  const section = (id, label, items) => ({ id, label, rows: items, open: !closed[id], onToggle: () => toggle(id) })
+  const section = (id, label, items) => ({ id, label, rows: items, open: !closed[id], onToggle: () => setClosed(c => ({ ...c, [id]: !c[id] })) })
   const sections = [
-    section('active', 'Active', rows.map(p => ({
-      ...p, href: '/person/' + p.id, detail: p.email.split('@')[0], joined: joinedOf(p), person: p,
-    }))),
-    section('app', 'Application', agentMatches ? [{
-      ...agent, teams: available('agentAccess') ? agent.teams : teams.filter(t => !t.archived).map(t => t.id), href: '/agent', detail: agent.handle, role: 'Application', email: '', joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
+    section('active', 'Active', rows.map(p => ({ ...p, detail: p.username ?? p.email.split('@')[0], teamCount: teamsOf(p), joined: joinedOf(p), person: p }))),
+    section('agents', 'Agents', agentMatches ? [{
+      id: agent.id || 'legan', name: agent.name, agent: true, detail: agent.handle, role: 'Agent', email: '', teamCount: agentTeamCount, joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
     }] : []),
     section('pending', 'Pending', pending.map(invite => ({
-      ...invite, href: '/invitation/' + invite.id, name: nameFromEmail(invite.email).first,
-      detail: 'Invited', pending: true, joined: invite.joined || '–',
+      ...invite, name: nameFromEmail(invite.email).first, detail: 'Invited', pending: true, joined: invite.joined || '–',
     }))),
   ]
   const columns = [
     { key: 'name', label: 'Name', render: item => (
-      <span className="who">
-        {item.person || item.pending
-          ? <Avatar person={item.person || inviteAvatar(item.email)} size={24} />
-          : <LeganLogo size={24} />}
-        <span><span className="name">{item.name}</span><span className="muted sub">{item.detail}</span></span>
-      </span>
+      <a className="mem-who" href={hrefTo(linkOf(item))}>
+        {item.agent ? <LeganLogo size={24} /> : <Avatar person={item.person || inviteAvatar(item.email)} size={24} />}
+        <span><span className="mem-name">{item.name}</span><span className="mem-sub">{item.detail}</span></span>
+      </a>
     ) },
-    { key: 'email', label: 'Email', width: 268 },
-    { key: 'role', label: 'Role', width: 140, render: item => item.person
+    { key: 'email', label: 'Email', width: 168 },
+    { key: 'role', label: 'Role', width: 76, render: item => item.person
       ? <MemberRole person={item.person} editable={me.role === 'Admin' && available('members')} renderMenu={roleMenu} />
-      : <span className="muted">{item.role}</span> },
-    { key: 'teams', label: 'Teams', width: 82, render: item => teamCount(item.teams?.length) },
-    { key: 'joined', label: 'Joined', width: 82 },
-    available('presence') && { key: 'seen', label: 'Last seen', width: 112, render: item => item.pending
+      : <span className="mem-muted">{item.role}</span> },
+    { key: 'teams', label: 'Teams', width: 72, render: item => item.pending ? '' : plural(item.teamCount, 'team') },
+    { key: 'joined', label: 'Joined', width: 80 },
+    available('presence') && { key: 'seen', label: 'Last seen', width: 136, render: item => item.pending
       ? <Badge>Pending</Badge>
-      : <span className="omem-seen">{item.online
+      : <span className="mem-seen">{item.online
         ? <><Badge dot aria-label="Online" />Online</>
-        : <span className="muted">{item.lastSeen}</span>}</span> },
+        : <span className="mem-muted">{item.lastSeen}</span>}</span> },
   ].filter(Boolean).map(column => ({ ...column, sortable: true }))
 
+  const tools = <>
+    <div className="mem-search"><PrefixInput icon="search16" value={q} onChange={setQ} placeholder="Search by name or email" aria-label="Search by name or email" clearable spellCheck={false} /></div>
+    <Select variant="field" value={role} onChange={setRole} options={FILTERS} ariaLabel="Filter by role" width={160} />
+  </>
+  const buttons = <>
+    <Button onClick={exportCsv}>Export CSV</Button>
+    {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
+  </>
+  const table = sections.some(s => s.rows.length) ? (
+    <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
+      groups={sections} sort={sort} onSort={setSort} rowActions={rowActions} onRowClick={item => navigate(linkOf(item))} />
+  ) : role === 'Pending' && !t ? (
+    <EmptyState title="No pending invitations" text="People you invite show up here until they accept.">
+      {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite people</Button>}
+    </EmptyState>
+  ) : (
+    <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}>
+      <Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>
+    </EmptyState>
+  )
+  return { tools, buttons, table }
+}
+
+export function Members({ query = {} }) {
+  useEffect(() => {
+    if (query.invite) { navigate('/members', { replace: true }); openInvite() }
+  }, [query.invite])
+  const { tools, buttons, table } = useMemberTable({ tableProps: { className: 'org-table org-people', minWidth: 740 } })
   return (
     <Panel title="Members">
       <div className="omembers">
-        <div className="otools">
-          <div className="otools-search"><PrefixInput icon="search" value={q} onChange={setQ} placeholder="Search by name or email" aria-label="Search by name or email" clearable /></div>
-          <Select value={role} onChange={setRole} options={STATUS_OPTIONS} ariaLabel="Show" size="md" />
-          <div className="spacer" />
-          <Button size="md" onClick={exportCsv}>Export CSV</Button>
-          {allowInvites && <Button size="md" kind="primary" onClick={() => openInvite()}>Invite</Button>}
-        </div>
-        {sections.some(section => section.rows.length) ? (
-          <DataTable stackOnNarrow label="Members" className="org-table org-people" minWidth={930} columns={columns}
-            groups={sections} sort={sort} onSort={setSort} onRowClick={item => navigate(item.href)} />
-        ) : role === 'Pending' && !t ? (
-          <EmptyState title="No pending invitations" text="People you invite show up here until they accept.">
-            {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite people</Button>}
-          </EmptyState>
-        ) : (
-          <EmptyState title={t ? `No people match “${q.trim()}”` : 'No people match this filter'}>
-            <Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>
-          </EmptyState>
-        )}
+        <div className="otools">{tools}<div className="spacer" />{buttons}</div>
+        {table}
       </div>
     </Panel>
   )
@@ -145,12 +153,12 @@ export function Members({ query = {} }) {
 
 function MemberRole({ person, editable, renderMenu }) {
   const pop = usePopover()
-  if (!available('members')) return person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="muted">{person.role}</span>
+  if (!available('members')) return person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="mem-muted">{person.role}</span>
   return (
     <>
-      <button type="button" ref={pop.ref} className="omem-role" aria-label={`${person.role}, change role for ${person.name}`}
+      <button type="button" ref={pop.ref} className="mem-role" aria-label={`${person.role}, change role for ${person.name}`}
         aria-haspopup="menu" aria-expanded={pop.open} disabled={!editable} onClick={pop.toggle}>
-        {person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="muted">{person.role}</span>}
+        {person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="mem-muted">{person.role}</span>}
       </button>
       {pop.open && renderMenu(person, pop.anchor, pop.close)}
     </>
