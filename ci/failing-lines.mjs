@@ -12,7 +12,7 @@ const SIGNAL = [
   /^not ok /,
   /^(?:Uncaught )?\w*Error(?: \[\w+\])?: /,
   /error TS\d+:/,
-  /^[×!] /,
+  /^× /,
   /^\S+:\d+(?::\d+)?\s{2}/,
 ]
 const NOISE = /^(?:✔ |ℹ |▶ |\| |at |> |\^+$|Node\.js v|node:|\{$|\}$|[a-z]+: .*,$)/
@@ -42,6 +42,11 @@ const signalOf = block => {
 
 const tail = lines => lines.filter(line => line !== '' && !NOISE.test(line)).slice(-8)
 
+export function blockLines(block) {
+  const signal = signalOf(block)
+  return capped(signal.length ? signal : tail(block))
+}
+
 const laneFailures = lines => {
   const found = []
   lines.forEach((line, at) => {
@@ -49,11 +54,10 @@ const laneFailures = lines => {
     if (!match) return
     const block = []
     for (const next of lines.slice(at + 1)) {
-      if (!next.startsWith('    ') && next !== '') break
+      if (!next.startsWith('  ') && next !== '') break
       block.push(next.trim())
     }
-    const signal = signalOf(block)
-    found.push({ lane: match[1], command: match[2], lines: capped(signal.length ? signal : tail(block)) })
+    found.push({ lane: match[1], command: match[2], lines: blockLines(block) })
   })
   return found
 }

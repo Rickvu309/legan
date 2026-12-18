@@ -1,14 +1,17 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 import { recordPass } from './checked.mjs'
+import { blockLines } from './failing-lines.mjs'
+import { packDependencies, quickPlan } from './quick.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
 const MODES = [
-  'changed', 'preflight', 'all', 'static', 'ui',
+  'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
   'server', 'site', 'image', 'install', 'windows', 'storybook',
@@ -18,7 +21,7 @@ const PARALLEL_LANES = new Set(['static', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build] [--full]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build] [--full] [--install]`)
   process.exit(2)
 }
 
@@ -30,6 +33,7 @@ try {
       shard: { type: 'string' },
       'no-build': { type: 'boolean' },
       full: { type: 'boolean' },
+      install: { type: 'boolean' },
     },
     allowPositionals: true,
   })
@@ -37,7 +41,7 @@ try {
   usage()
 }
 
-const { values: { json, shard, 'no-build': noBuild, full }, positionals: [mode, ...extra] } = args
+const { values: { json, shard, 'no-build': noBuild, full, install }, positionals: [mode, ...extra] } = args
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (extra.length || !MODES.includes(mode)) usage()
 if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
@@ -47,14 +51,90 @@ if (full && mode !== 'changed') usage()
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const list = out => out.split('\0').filter(Boolean)
 
+const changedPaths = () => {
+  const base = git('merge-base', 'origin/main', 'HEAD').trim()
+  const paths = [...new Set([
+    ...list(git('diff', '--name-only', '--no-renames', '-z', base)),
+    ...list(git('ls-files', '--others', '--exclude-standard', '-z')),
+  ])]
+  return { base, paths }
+}
+
+const LOCK_STAMP = 'node_modules/.legan-lockfile-sha256'
+function ensureInstalled(dirs) {
+  const lockHash = dir => createHash('sha256').update(readFileSync(join(root, dir, 'package-lock.json'))).digest('hex')
+  const stamped = dir => existsSync(join(root, dir, LOCK_STAMP)) && readFileSync(join(root, dir, LOCK_STAMP), 'utf8').trim() === lockHash(dir)
+  if (!install) {
+    const missing = dirs.filter(dir => !existsSync(join(root, dir, 'node_modules')))
+    if (!missing.length) return
+    console.log(`Install first: node ci/run.mjs ${mode} --install, or ${missing.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)
+    process.exit(1)
+  }
+  for (const dir of dirs) {
+    if (stamped(dir)) {
+      console.log(`have  ${dir.padEnd(9)}  installed from this lockfile already`)
+      continue
+    }
+    const start = performance.now()
+    const r = spawnSync('npm', ['ci', '--prefix', dir], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 28 })
+    const secs = ((performance.now() - start) / 1000).toFixed(1)
+    if (r.status !== 0) {
+      console.log(`fail  ${dir.padEnd(9)}  ${secs}s  npm ci --prefix ${dir}`)
+      console.log(`${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      process.exit(1)
+    }
+    writeFileSync(join(root, dir, LOCK_STAMP), lockHash(dir) + '\n')
+    console.log(`inst  ${dir.padEnd(9)}  ${secs}s  npm ci --prefix ${dir}`)
+  }
+}
+
+function quick() {
+  let base, paths
+  try {
+    ({ base, paths } = changedPaths())
+  } catch (e) {
+    console.log(`Could not read the diff (${(e.stderr?.trim() || e.message).split('\n')[0]}). Run node ci/run.mjs changed.`)
+    process.exit(2)
+  }
+  const files = [...new Set([...list(git('ls-files', '-z')), ...list(git('ls-files', '--others', '--exclude-standard', '-z'))])].filter(f => existsSync(join(root, f)))
+  const packs = Object.fromEntries(files.filter(f => /^server\/src\/(.+\/)?pack\.yml$/.test(f)).map(f => [f.slice(0, -'/pack.yml'.length), packDependencies(readFileSync(join(root, f), 'utf8'))]))
+  const { steps, skipped } = quickPlan(paths, { files, packs })
+  console.log(`${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`)
+  ensureInstalled([
+    'app',
+    ...(steps.some(step => step.name.startsWith('server')) ? ['server'] : []),
+    ...(steps.some(step => step.name === 'runner tests') && existsSync(join(root, 'runner/package-lock.json')) ? ['runner'] : []),
+  ])
+  const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
+  let failed = false
+  const total = performance.now()
+  for (const { name, cwd, cmd } of steps) {
+    const start = performance.now()
+    const r = spawnSync(`${cmd} 2>&1`, { cwd: join(root, cwd), env, shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 28 })
+    const secs = ((performance.now() - start) / 1000).toFixed(1)
+    const tag = name.padEnd(12)
+    if (r.status === 0) {
+      console.log(`pass  ${tag}  ${secs}s`)
+      continue
+    }
+    failed = true
+    console.log(`fail  ${tag}  ${secs}s  ${cmd.length > 120 ? cmd.slice(0, 117) + '...' : cmd}`)
+    console.log(blockLines((r.stdout || r.error?.message || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
+  }
+  for (const line of skipped) console.log(`skip  ${line}`)
+  console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
+  process.exit(failed ? 1 : 0)
+}
+
+if (mode === 'quick') {
+  if (json || shard || noBuild || full) usage()
+  quick()
+}
+
 let selection, header
 if (mode === 'changed' || mode === 'preflight') {
   try {
-    const base = git('merge-base', 'origin/main', 'HEAD').trim()
-    const paths = [...new Set([
-      ...list(git('diff', '--name-only', '--no-renames', '-z', base)),
-      ...list(git('ls-files', '--others', '--exclude-standard', '-z')),
-    ])]
+    const { base, paths } = changedPaths()
     selection = changes(paths)
     header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`
   } catch (e) {
@@ -128,17 +208,13 @@ if (preflight && ciOnly.length) {
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
-const installs = [
+ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',
   order.includes('image') && '.railway',
-].filter(dir => dir && !existsSync(join(root, dir, 'node_modules')))
-if (installs.length) {
-  console.log(`Install first: ${installs.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)
-  process.exit(1)
-}
+].filter(Boolean))
 if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
   console.log('No Storybook build at app/storybook-static. Run node ci/run.mjs storybook first.')
   process.exit(1)
