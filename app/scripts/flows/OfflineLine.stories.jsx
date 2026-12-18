@@ -37,6 +37,7 @@ export const OnWorkWithAReplyHalfTyped = {
       const root = canvasElement.ownerDocument.scrollingElement
       return root.scrollHeight <= view.innerHeight && reply.getBoundingClientRect().bottom <= view.innerHeight
     }
+    await expect(fits()).toBe(true)
     await step('offline: the line arrives after the grace period and the reply box moves down by its height only', async () => {
       current.set({ online: false, waiting: 1 })
       await pause(3600)
