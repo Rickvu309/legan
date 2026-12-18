@@ -35,11 +35,10 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-table thead th { background: color-mix(in srgb, var(--heading) 7%, transparent); font-weight: var(--weight-medium); color: var(--heading); }
 .dr-table :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--rule); }
 .dr-table tr + tr :is(th, td), .dr-table thead + tbody tr:first-child :is(th, td) { border-top: 1px solid var(--rule); }
-.dr-table tr:first-child > :first-child { border-start-start-radius: calc(var(--r-card) - 1px); }
-.dr-table tr:first-child > :last-child { border-start-end-radius: calc(var(--r-card) - 1px); }
-.dr-table tr:last-child > :first-child { border-end-start-radius: calc(var(--r-card) - 1px); }
-.dr-table tr:last-child > :last-child { border-end-end-radius: calc(var(--r-card) - 1px); }
-.dr-table thead + tbody tr:first-child > * { border-radius: 0; }
+:is(.dr-table > thead, .dr-table:not(:has(> thead)) > tbody) > tr:first-child > :first-child { border-start-start-radius: calc(var(--r-card) - 1px); }
+:is(.dr-table > thead, .dr-table:not(:has(> thead)) > tbody) > tr:first-child > :last-child { border-start-end-radius: calc(var(--r-card) - 1px); }
+.dr-table > tbody > tr:last-child > :first-child { border-end-start-radius: calc(var(--r-card) - 1px); }
+.dr-table > tbody > tr:last-child > :last-child { border-end-end-radius: calc(var(--r-card) - 1px); }
 .dr-table .num, .dr-table .num input { text-align: end; font-variant-numeric: tabular-nums; }
 .dr-table caption { caption-side: top; padding-bottom: var(--space-1-5); text-align: start; font: var(--type-caption); color: var(--muted); }
 .dr-chart th { color: var(--heading); }

@@ -198,8 +198,8 @@ const readingSlides = () => [
 
 const column = { maxWidth: 848, margin: '0 auto', padding: '21px 24px 120px' }
 
-function ReadingStory({ editable = true, changed, width, onOpenSlide }) {
-  const [slides, setLocal] = useState(readingSlides)
+function ReadingStory({ editable = true, changed, width, onOpenSlide, only }) {
+  const [slides, setLocal] = useState(() => readingSlides().filter(s => !only || only.includes(s.id)))
   return (
     <div style={{ ...column, maxWidth: width ?? column.maxWidth }}>
       <DeckReading slides={slides} onChange={editable ? setLocal : undefined} onOpenSlide={onOpenSlide} changed={changed} />
@@ -226,7 +226,7 @@ export const DeckReadingView = {
     const c = within(canvasElement)
     await expect(c.getByRole('textbox', { name: 'Slide 6 title' })).toHaveValue('The pilot beat plan on every line but staffing')
     for (const label of ['Title', 'Action title', 'Section', 'Chart', 'Two columns', 'Table']) await expect(c.getByText(label, { selector: '.dr-layout' })).toBeVisible()
-    await expect(c.getByRole('table', { name: 'Cups a day, three kiosks' })).toHaveTextContent('1.240')
+    await expect(c.getByRole('table', { name: 'Cups a day, three kiosks' })).toHaveTextContent('1,240')
     await userEvent.type(c.getByRole('textbox', { name: 'Slide 2 point 3' }), '{End}{Enter}Delivery covers the evenings')
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 2 point 4' })).toHaveFocus())
     await expect(c.getByRole('textbox', { name: 'Slide 2 point 4' })).toHaveValue('Delivery covers the evenings')
@@ -254,6 +254,19 @@ export const DeckReadingChanged = {
   render: args => <ReadingStory {...args} editable={false} changed={new Set(['rd-2', 'rd-4'])} />,
   play: async ({ canvasElement }) => {
     await expect([...canvasElement.querySelectorAll('[data-changed]')].map(el => el.dataset.slide)).toEqual(['rd-2', 'rd-4'])
+  },
+}
+export const DeckReadingData = {
+  ...reading, name: 'Deck, reading, chart and table',
+  render: args => <ReadingStory {...args} editable={false} only={['rd-4', 'rd-6']} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('table', { name: 'Cups a day, three kiosks' })).toHaveTextContent('1,240')
+    const head = c.getByRole('columnheader', { name: 'Metric' })
+    await expect(getComputedStyle(head).borderStartStartRadius).not.toBe('0px')
+    await expect(getComputedStyle(head).borderEndStartRadius).toBe('0px')
+    const last = c.getByRole('cell', { name: 'Staff hours a week' })
+    await expect(getComputedStyle(last).borderEndStartRadius).not.toBe('0px')
   },
 }
 export const DeckReadingNarrow = {

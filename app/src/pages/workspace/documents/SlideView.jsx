@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
-import { numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
+import { chartNumbers, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
 export function SlideView({ slide, number, section, onChange, label, className = '' }) {
   const editable = !!onChange
@@ -121,7 +121,7 @@ function ActionBody({ slide, editable, set }) {
   )
 }
 
-export function Bars({ chart }) {
+export function Bars({ chart, format }) {
   const max = Math.max(...chart.series.map(p => p.value), 1)
   return (
     <figure className="dk-chart" aria-label={chart.label}>
@@ -130,7 +130,7 @@ export function Bars({ chart }) {
         {chart.series.map((p, i) => (
           <div key={i} className="dk-chart-col">
             <span className={'dk-chart-bar' + (/E$/.test(p.label) ? ' estimate' : '')} style={{ height: (p.value / max) * 100 + '%' }}>
-              <span className="dk-chart-value">{p.value.toLocaleString('vi-VN')}{chart.unit}</span>
+              <span className="dk-chart-value">{format(p.value)}{chart.unit}</span>
             </span>
           </div>
         ))}
@@ -148,7 +148,7 @@ function ChartBody({ slide, editable, set }) {
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
       <div className="dk-slide-chartrow">
-        <Bars chart={slide.chart} />
+        <Bars chart={slide.chart} format={chartNumbers(slide)} />
         <aside className="dk-slide-takeaway">
           <span className="dk-slide-kicker">Key takeaway</span>
           <Lines text={slide.body} editable={editable} onChange={body => set({ body })} label="Takeaway" placeholder="One-line takeaway"

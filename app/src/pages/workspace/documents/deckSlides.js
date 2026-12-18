@@ -78,3 +78,17 @@ export const withColumn = (columns, index, changes) => columns.map((c, i) => i =
 export const withCell = ({ columns, rows }, row, column, value) => ({ columns, rows: rows.map((r, i) => i === row ? r.map((v, j) => j === column ? value : v) : r) })
 export const withHeading = ({ columns, rows }, column, value) => ({ columns: columns.map((v, j) => j === column ? value : v), rows })
 export const numericColumns = ({ columns, rows }) => columns.map((_, c) => rows.some(r => r[c]) && rows.every(r => !r[c] || /^[\d.,%\s-]+$/.test(r[c])))
+
+const slideText = s => [s.title, s.body, s.source, s.chart?.label, ...(s.columns ?? []).flatMap(c => [c.heading, c.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])]
+const count = (text, pattern) => text.match(pattern)?.length ?? 0
+
+export function chartNumbers(slide) {
+  let dot = 0, comma = 0
+  for (const text of slideText(slide)) {
+    if (!text) continue
+    dot += count(text, /\d\.\d{1,2}(?!\d)/g) + count(text, /\d,\d{3}(?!\d)/g)
+    comma += count(text, /\d,\d{1,2}(?!\d)/g) + count(text, /\d\.\d{3}(?!\d)/g)
+  }
+  const locale = dot > comma ? 'en-US' : 'vi-VN'
+  return value => value.toLocaleString(locale)
+}
