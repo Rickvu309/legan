@@ -58,7 +58,7 @@ export function InitiativePage({ params, query }) {
   const projects = useProjects()
   const people = useDisplayPeople()
   const updates = useStore(s => s.updates)
-  if (!ini) return <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button></EmptyState></Panel>
+  if (!ini) return <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button>} /></Panel>
   const tab = ['projects', 'updates'].includes(query.tab) ? query.tab : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <InitiativeBody key={ini.id} ini={ini} projects={projects} people={people} updates={updates} tab={tab} compose={compose} />
@@ -177,9 +177,8 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
       <div className="ws-pissues-tab">
         {ps.length ? <ProjectTable projects={ps} /> : (
           <EmptyState illustration="projects" variant="feature" title="No projects in this initiative"
-            text="Add the projects that work toward this goal to follow their health and progress together.">
-            <Button kind="primary" onClick={newProject}>Create new project</Button>
-          </EmptyState>
+            text="Projects toward this goal show up here."
+            action={<Button kind="primary" onClick={newProject}>Create new project</Button>} />
         )}
       </div>
     ) : (

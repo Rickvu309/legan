@@ -428,3 +428,26 @@ export const SavedViewFrame = {
     await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
   },
 }
+export const EmptyStatesOneLine = {
+  ...page('/workspace', { fresh: true }),
+  name: 'Empty lists, one line and one action',
+  play: async ({ canvasElement }) => {
+    const team = getState().teams[0].id
+    const paths = ['/issues', '/issues?tab=created', '/issues?tab=subscribed', `/team/${team}/issues`, `/team/${team}/issues?tab=active`,
+      `/team/${team}/issues?tab=backlog`, '/initiatives', '/projects', `/team/${team}/projects`, '/views']
+    for (const path of paths) {
+      navigate('/settings/account')
+      await waitFor(() => expect(canvasElement.querySelector('.empty')).toBeNull())
+      navigate(path)
+      const empty = await waitFor(() => {
+        const found = canvasElement.querySelector('.empty')
+        expect(found, path).not.toBeNull()
+        return found
+      })
+      const lines = [...empty.querySelectorAll('.empty-text, .empty-caption')]
+      await expect(lines.length, path).toBe(1)
+      await expect(lines[0].textContent.length, path).toBeLessThanOrEqual(48)
+      await expect(empty.querySelectorAll('.empty-acts button').length, path).toBe(1)
+    }
+  },
+}

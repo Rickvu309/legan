@@ -151,13 +151,11 @@ export function useProjectIssues(p, { active }) {
   const idChars = Math.max(5, ...flatIds.map(id => id.length))
   const body = !base.length ? (
     <EmptyState illustration="issues" variant="feature" title="No issues in this project yet"
-      text="Break the project into issues you can assign, schedule and track to done.">
-      <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
-    </EmptyState>
+      text="Issues for this project show up here."
+      action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>} />
   ) : !shown.length ? (
-    <EmptyState icon="filter" title="No issues match these filters" text="Try a different filter, or clear them to see every issue in the project.">
-      <Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: true }) }}>Clear filters</Button>
-    </EmptyState>
+    <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
+      action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: true }) }}>Clear filters</Button>} />
   ) : board ? (
     <Board groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
       cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}

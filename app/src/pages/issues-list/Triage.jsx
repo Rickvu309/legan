@@ -116,7 +116,7 @@ export function Triage({ params }) {
   useHotkey('escape', () => { if (sel.size) setSel(new Set()); else if (picked) pick(null) })
 
   if (!team) {
-    return <Panel title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed."><Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button></EmptyState></Panel>
+    return <Panel title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
   }
 
   const fav = favorites.some(f => f.kind === 'team-triage' && f.id === teamId)
@@ -149,14 +149,13 @@ export function Triage({ params }) {
     const kinds = feeding?.length ? feeding : KNOWN_SOURCES
     return (
       <EmptyState illustration="issues" variant="feature" title="No requests yet"
-        text={`${labels(kinds, OR)} requests land here to accept or decline.`}>
-        {!feeding ? null
+        text={`${labels(kinds, OR)} requests land here to accept or decline.`}
+        action={!feeding ? null
           : !feeding.length ? KNOWN_SOURCES.map(kind => (
             <Button key={kind} icon={sourceOf(kind).icon} onClick={() => navigate('/settings/connections/' + kind)}>Connect {sourceOf(kind).label}</Button>
           ))
           : available('localChannels') ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0])}>Send a test message</Button>
-          : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>}
-      </EmptyState>
+          : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>} />
     )
   }
   const Feeding = actions.FeedingChannels
@@ -168,10 +167,9 @@ export function Triage({ params }) {
     : sel.size > 0 ? <EmptyState illustration="inbox" variant="compact" title={plural(sel.size, 'issue') + ' selected'} />
     : picked ? <IssuePage as="section" params={{ id: picked }} actions={<IconButton className="tri-back" icon="arrowLeft" label="Back to Triage" onClick={() => pick(null)} />} />
     : (
-      <EmptyState illustration="inbox" variant="compact" title={list.length ? plural(list.length, 'issue') + ' to triage' : 'No matching issues'}>
-        {list.length ? <Button size="sm" icon="plus" onClick={createTriage}>Create triage issue</Button>
-          : <Button size="sm" onClick={() => setFilters([])}>Clear filters</Button>}
-      </EmptyState>
+      <EmptyState illustration="inbox" variant="compact" title={list.length ? plural(list.length, 'issue') + ' to triage' : 'No matching issues'}
+        action={list.length ? <Button size="sm" icon="plus" onClick={createTriage}>Create triage issue</Button>
+          : <Button size="sm" onClick={() => setFilters([])}>Clear filters</Button>} />
     )
 
   const rowMenu = t => [
