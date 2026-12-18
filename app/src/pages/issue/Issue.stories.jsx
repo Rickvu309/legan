@@ -251,3 +251,18 @@ export const OneFollowControl = {
     await waitFor(() => expect(followControls()[0].textContent).not.toBe(before))
   },
 }
+
+export const TriageButtons = {
+  ...page('/issue', { setup: channelRequest }),
+  name: 'Accept and Decline read as buttons',
+  play: async () => {
+    const triage = within(await screen.findByRole('group', { name: 'Triage' }))
+    for (const name of ['Accept', 'Decline']) {
+      const button = triage.getByRole('button', { name })
+      expect(button).not.toHaveClass('ghost')
+      expect(button).toHaveClass('secondary')
+    }
+  },
+}
+
+export const TriageButtonsDark = { ...page('/issue', { setup: channelRequest }), name: 'Accept and Decline read as buttons, dark', globals: { theme: 'dark' } }
