@@ -551,15 +551,17 @@ function OnWindows({ Story }) {
   return ready && <Story />
 }
 
-const COPY = /^Copy (code|command)$/
+const COPY_COMMAND = /^Copy command: /
 const openAddComputer = async (canvasElement, command = /LEGAN_CODE=ABCD234\d bash/) => {
   const c = await home(canvasElement)
   await userEvent.click(c.getByRole('button', { name: /^Computer: / }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Add computer…' }))
   const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
-  await waitFor(() => expect(dialog.getByText(command)).toBeVisible())
+  await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(command))
+  await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toBeVisible())
   return { c, dialog }
 }
+const statusWith = (dialog, text) => dialog.getAllByRole('status').find(el => el.textContent.includes(text))
 const WINDOWS_COMMAND = /\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/
 
 export const WorkHomeAddComputer = {
@@ -568,13 +570,13 @@ export const WorkHomeAddComputer = {
   decorators: withPairing,
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement)
-    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
-    await expect(dialog.getByRole('radio', { name: /^macOS/ })).toBeChecked()
+    await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).toBeChecked()
+    await expect(statusWith(dialog, 'Waiting for your computer…')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
-    await expect(dialog.getByText(WINDOWS_COMMAND)).toBeVisible()
-    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
-    await userEvent.click(dialog.getByRole('radio', { name: /^macOS/ }))
-    await expect(dialog.getByText(/curl -fsSL https:\/\/legan\.app\/install\.sh/)).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(WINDOWS_COMMAND))
+    await userEvent.click(dialog.getByRole('radio', { name: 'macOS / Linux' }))
+    await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(/curl -fsSL https:\/\/legan\.app\/install\.sh/))
   },
 }
 
@@ -585,7 +587,7 @@ export const WorkHomeAddComputerOnWindows = {
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement, WINDOWS_COMMAND)
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
-    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
+    await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).not.toBeChecked()
   },
 }
 
@@ -598,9 +600,13 @@ export const WorkHomeComputerChecking = {
     update(state => ({ computers: [...state.computers, { ...UBUNTU, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }))
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
     await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110, checking', hidden: true })).toBeInTheDocument()
-    await waitFor(() => expect(dialog.getAllByText(/ubuntu-2404-110/)[0]).toBeVisible())
+    await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
+    await expect(within(statusWith(dialog, 'Connected')).getByText('ubuntu-2404-110')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
     update(state => ({ computers: state.computers.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
     await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
+    await waitFor(() => expect(dialog.getByText('Claude Code is ready')).toBeVisible())
+    await expect(dialog.queryByText(/^Checking /)).toBeNull()
   },
 }
 
@@ -611,7 +617,10 @@ export const WorkHomeComputerConnected = {
   play: async ({ canvasElement }) => {
     const { c, dialog } = await openAddComputer(canvasElement)
     update(state => ({ computers: [...state.computers, UBUNTU] }))
-    await waitFor(() => expect(dialog.getAllByText(/ubuntu-2404-110/)[0]).toBeVisible())
+    await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
+    await expect(within(statusWith(dialog, 'Connected')).getByText('ubuntu-2404-110')).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Copy codex login' })).toBeVisible())
+    await expect(dialog.queryByText(/Expires in/)).toBeNull()
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
     await expect(c.getByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
