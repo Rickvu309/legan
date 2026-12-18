@@ -410,7 +410,12 @@ function placeOf(doc, state) {
 }
 
 export function DeletedDocuments() {
-  const state = useStore()
+  const deletedDocuments = useStore(s => s.deletedDocuments)
+  const session = useStore(s => s.session)
+  const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
+  const documents = useStore(s => s.documents)
+  const state = { deletedDocuments, session, projects, teams, documents }
   const deleted = recentDeletions(state)
   const list = useRef(null)
   const empty = useRef(null)

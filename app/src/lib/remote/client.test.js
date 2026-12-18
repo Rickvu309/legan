@@ -196,6 +196,71 @@ test('start loads the snapshot into synced keys only, and makes the defaults exa
   assert.deepEqual(two.client.unresolvedConflicts(), [])
 })
 
+test('a cached snapshot fills the store before the server answers, then the server copy replaces it', async () => {
+  const server = fakeServer()
+  server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Fresh' } }])
+  let release
+  const gate = new Promise(resolve => (release = resolve))
+  const asked = []
+  const fetch = async (url, init = {}) => {
+    if (url.endsWith('/sync/snapshot')) {
+      asked.push(init.headers?.['if-none-match'])
+      await gate
+    }
+    return server.fetch(url, init)
+  }
+  const written = []
+  const cache = {
+    read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Cached' }, rev: 1, deleted: false }] }),
+    write: async snap => void written.push(snap),
+  }
+  const tab = open({ ...server, fetch }, fakeStore(base()), { cache })
+  assert.equal(await tab.client.start(), true)
+  assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'Cached' }])
+  assert.deepEqual(asked, ['W/"1"'])
+  release()
+  await settled(tab.client)
+  assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'Fresh' }])
+  tab.client.stop()
+})
+
+test('a prefetched snapshot is used instead of asking again, and an unreadable cache falls back to the server', async () => {
+  const server = fakeServer()
+  server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Kept' } }])
+  let asked = 0
+  const fetch = (url, init) => {
+    if (url.endsWith('/sync/snapshot')) asked++
+    return server.fetch(url, init)
+  }
+  const snapshot = server.fetch('/api/sync/snapshot').then(res => ({ res, seq: 0 }))
+  const cache = { read: async () => { throw new Error('broken') }, write: async () => {} }
+  const tab = open({ ...server, fetch }, fakeStore(base()), { snapshot, cache })
+  assert.equal(await tab.client.start(), true)
+  assert.equal(asked, 0)
+  assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'Kept' }])
+  tab.client.stop()
+})
+
+test('a prefetched 304 keeps the cached records only when the cache is at the seq it asked about', async () => {
+  for (const [asked, expectRefetch] of [[1, false], [7, true]]) {
+    const server = fakeServer()
+    server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Server' } }])
+    let refetched = 0
+    const fetch = (url, init) => {
+      if (url.endsWith('/sync/snapshot')) refetched++
+      return server.fetch(url, init)
+    }
+    const snapshot = Promise.resolve({ res: { status: 304, ok: false, json: async () => ({}) }, seq: asked })
+    const cache = { read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Server' }, rev: 1, deleted: false }] }), write: async () => {} }
+    const tab = open({ ...server, fetch }, fakeStore(base()), { snapshot, cache })
+    assert.equal(await tab.client.start(), true)
+    await settled(tab.client)
+    assert.equal(refetched > 0, expectRefetch)
+    assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'Server' }])
+    tab.client.stop()
+  }
+})
+
 test('a deleted default stays deleted when a new tab opens', async () => {
   const server = fakeServer()
   const one = open(server)

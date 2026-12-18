@@ -12,6 +12,11 @@ const withoutBootFrame = {
   transformIndexHtml: html => html.replace(/<script>[^<]*<\/script>\n?/g, '').replace('<div class="boot-panel" aria-hidden="true"></div>', ''),
 }
 
+const withoutFontPreload = {
+  name: 'legan-without-font-preload',
+  transformIndexHtml: { order: 'pre', handler: html => html.replace(/<link rel="preload" as="font"[^>]*>\n?/g, '') },
+}
+
 const product = {
   plugins: [react(), withoutBootFrame],
   base: '/assets/app/',
@@ -24,7 +29,7 @@ const product = {
 }
 
 export default defineConfig(({ mode }) => mode === 'product' ? product : {
-  plugins: [react(), viteSingleFile(), leganWorker()],
+  plugins: [react(), withoutFontPreload, viteSingleFile(), leganWorker()],
   build: { outDir: 'dist', assetsInlineLimit: 100000000, chunkSizeWarningLimit: 100000 },
   server,
 })

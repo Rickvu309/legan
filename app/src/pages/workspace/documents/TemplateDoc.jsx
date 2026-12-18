@@ -6,7 +6,6 @@ import { WsDialog } from '../common.jsx'
 import { suggestionsFor } from './deckModel.js'
 import { missingFields } from './documentBlocks.js'
 import { askLeganOnDocument, templateOf } from './documentWork.js'
-import { downloadDocx } from './templateWord.js'
 
 export function TemplateFields({ doc, template, readOnly, flagged }) {
   const set = (id, value) => patch('documents', doc.id, { fields: { ...doc.fields, [id]: value } })
@@ -62,7 +61,7 @@ export async function exportTemplated(docId, { onFill, force = false } = {}) {
   const missing = missingFields(doc, template)
   const run = async () => {
     try {
-      await downloadDocx(templatedContent(getState().documents.find(d => d.id === docId)), template)
+      await (await import('./templateWord.js')).downloadDocx(templatedContent(getState().documents.find(d => d.id === docId)), template)
     } catch {
       toast('Could not download this document. Try again.', { tone: 'error' })
     }
