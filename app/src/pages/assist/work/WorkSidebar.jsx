@@ -9,7 +9,8 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen } from '../sessions.js'
-import { holdOrder, workList } from '../workList.js'
+import { holdOrder, visibleIds, workList } from '../workList.js'
+import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, snooze, unarchive } from './triage.js'
 import { WorkPreview } from './WorkPreview.jsx'
@@ -60,6 +61,23 @@ function useSteadyOrder(list) {
   return [steady, watch]
 }
 
+const ROW = '.as-work-side .wsess-item-link'
+
+function useRowKeys(list, selectedId, folds) {
+  const rendered = () => new Set([...document.querySelectorAll(ROW + '[href]')].map(a => a.getAttribute('href')))
+  const ids = () => {
+    const shown = rendered()
+    return visibleIds(list, folds).filter(id => shown.has(hrefTo('/workbench/' + id)))
+  }
+  useListNavigation(ids, selectedId, id => navigate('/workbench/' + id, { replace: true }), { within: '.as-work-side' })
+  useEffect(() => {
+    const row = document.querySelector(ROW + '[aria-current=page]')
+    if (!row) return
+    if (document.activeElement?.matches(ROW)) row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'nearest' })
+  }, [selectedId])
+}
+
 const holds = (items, id) => items.some(function has(i) { return i.id === id || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }) {
@@ -95,6 +113,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const inRunning = holds(list.running, selectedId)
   useEffect(() => { if (inDone) setView({ doneOpen: true }) }, [inDone])
   useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
+  useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen })
   const closeFind = () => { setFinding(false); setQ('') }
   const row = i => ({
     ...i,

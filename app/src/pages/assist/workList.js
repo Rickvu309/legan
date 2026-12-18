@@ -140,3 +140,13 @@ export function holdOrder(list, shown) {
     done: rows(list.done),
   }
 }
+
+export function visibleIds(list, { closedGroups = [], runningOpen = false, doneOpen = true } = {}) {
+  const ids = []
+  const walk = items => items.forEach(i => { if (!i.faded) ids.push(i.id); walk(i.children) })
+  list.groups.forEach(g => { if (!closedGroups.includes(g.id)) walk(g.items) })
+  walk(list.loose)
+  if (runningOpen) walk(list.running)
+  if (doneOpen) walk(list.done)
+  return ids
+}

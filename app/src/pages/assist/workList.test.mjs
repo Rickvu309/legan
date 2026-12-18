@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { holdOrder, workList } from './workList.js'
+import { holdOrder, visibleIds, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -12,6 +12,8 @@ const running = (id, fields) => applyEvent(addRun(base(id, fields), id + '-r', {
 const finished = (id, fields) => applyEvent(running(id, fields), id + '-r', { type: 'done', text: 'Done it.' }, NOW)
 const asking = (id, fields) => addActivity(base(id, fields), { id: id + '-q', at: NOW, type: 'elicitation', body: 'Which date?' })
 const ids = items => items.map(i => i.id)
+const two = [{ id: 'q1', name: 'Q1 launch' }, { id: 'q2', name: 'Q2 plan' }]
+const prompted = (id, minutes, fields) => addActivity(base(id, fields), { id: id + '-p', at: at(minutes), type: 'prompt', body: 'Hi' })
 
 test('open sessions group under their project, the rest follow, and only work marked done waits in Done', () => {
   const list = workList({
@@ -143,8 +145,6 @@ test('Activity order moves a row for a prompt, an answer, a question or an end, 
 })
 
 test('a held order keeps rows and groups where they were shown; new rows take their place and gone rows leave', () => {
-  const two = [{ id: 'q1', name: 'Q1 launch' }, { id: 'q2', name: 'Q2 plan' }]
-  const prompted = (id, minutes, fields) => addActivity(base(id, fields), { id: id + '-p', at: at(minutes), type: 'prompt', body: 'Hi' })
   const shown = workList({ projects: two, sessions: [prompted('a', 3, { project: 'q1' }), prompted('b', 2, { project: 'q2' }), prompted('c', 1, { project: 'q2' })] })
   assert.deepEqual(shown.groups.map(g => [g.id, ids(g.items)]), [['q1', ['a']], ['q2', ['b', 'c']]])
   const fresh = workList({ projects: two, sessions: [prompted('a', 3, { project: 'q1' }), prompted('c', 9, { project: 'q2' }), prompted('d', 8, { project: 'q2' }), prompted('e', 4)] })
@@ -153,4 +153,14 @@ test('a held order keeps rows and groups where they were shown; new rows take th
   assert.deepEqual(held.groups.map(g => [g.id, ids(g.items)]), [['q1', ['a']], ['q2', ['c', 'd']]])
   assert.deepEqual(ids(held.loose), ['e'])
   assert.deepEqual(holdOrder(fresh, fresh), fresh)
+})
+
+test('keyboard order walks the rows a person sees, top to bottom: open groups, loose rows, then Running and Done when open', () => {
+  const sessions = [
+    prompted('a', 9, { project: 'q1' }), prompted('a1', 8, { project: 'q1', parent: 'a' }), prompted('b', 7, { project: 'q2' }), prompted('c', 6),
+    running('r'), finished('d', { doneAt: LATER }),
+  ]
+  const list = workList({ projects: two, sessions, collapseRunning: true })
+  assert.deepEqual(visibleIds(list), ['a', 'a1', 'b', 'c', 'd'])
+  assert.deepEqual(visibleIds(list, { closedGroups: ['q1'], runningOpen: true, doneOpen: false }), ['b', 'c', 'r'])
 })
