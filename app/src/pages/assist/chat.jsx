@@ -7,6 +7,7 @@ import { clock } from './runs.js'
 import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
 import { toolSummary } from './toolSummary.js'
+import { duration, stampOf, useMinute } from './time.js'
 import { pageLink } from '../../lib/pageLink.js'
 import { available } from '../../lib/available.js'
 
@@ -83,7 +84,7 @@ export function useConversation(messages, commit, onStatus) {
     const t = text.trim()
     if (!t || pending.current || !available('localRunner')) return
     const attachments = ref.current.length ? {} : { files: context?.files, connection: context?.connection }
-    const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock(), ...attachments }]
+    const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock(), at: new Date().toISOString(), ...attachments }]
     ref.current = next
     commitRef.current(next)
     const reply = answer(getState(), t, context)
@@ -115,24 +116,7 @@ export function useConversation(messages, commit, onStatus) {
 
 export const Shimmer = ({ children, className = '' }) => <p className={'as-shimmer ' + className} role="status">{children}</p>
 
-export function duration(seconds) {
-  const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
-  if (seconds < 60) return unit(seconds, 'second')
-  const minutes = Math.round(seconds / 60)
-  return minutes < 60 ? unit(minutes, 'minute') : unit(Math.round(seconds / 3600), 'hour')
-}
-
-export function stampOf(at, now = new Date()) {
-  const d = new Date(at)
-  if (Number.isNaN(d.getTime())) return null
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000)
-  if (days === 0) return `Today ${time}`
-  if (days === 1) return `Yesterday ${time}`
-  if (days > 1 && days < 7) return `${d.toLocaleDateString('en-US', { weekday: 'long' })} ${time}`
-  const year = d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}
-  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}, ${time}`
-}
+export { duration, stampOf }
 
 function Fold({ head, className = '', children }) {
   const [open, setOpen] = useState(false)
@@ -348,12 +332,12 @@ export function LatestPill({ follow, label = 'Latest' }) {
   )
 }
 
-export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started, stamp, follow = true }) {
+export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, stamp, follow = true }) {
   const own = useFollow([messages.length])
   const { ref: attach } = own
   const root = useCallback(node => attach(follow && node ? node.parentElement : null), [attach, follow])
-  const first = messages.find(m => m.time)?.time || started
-  const head = stamp || (first && `Today ${first}`)
+  const now = useMinute()
+  const head = stamp || stampOf(messages.find(m => m.at)?.at, now) || messages.find(m => m.time)?.time
   return (
     <div ref={root} className="as-thread">
       {head && <div className="as-stamp">{head}</div>}
