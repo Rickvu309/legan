@@ -121,7 +121,7 @@ export function AuditLog({ query }) {
   return (
     <Page title="Audit log" sub={<>{ws.name}<MetaGap />Jan 15, 2027<MetaGap />All times in ICT</>}>
       {log.length === 0 ? (
-        <EmptyState title="No events yet" text="Sign-ins, invitations, role changes and agent sends in this workspace are recorded here." />
+        <EmptyState title="No events yet" text="Sign-ins, invites and role changes show up here." />
       ) : <>
       <div className="s-audit-tools">
         <label className="s-searchbox">
@@ -134,9 +134,7 @@ export function AuditLog({ query }) {
         <Button onClick={exportCsv}>Export CSV</Button>
       </div>
       {rows.length === 0 ? (
-        <EmptyState title="No events match">
-          <Button onClick={() => { setQ(''); setActor('all') }}>Clear filters</Button>
-        </EmptyState>
+        <EmptyState title="No events match" action={<Button onClick={() => { setQ(''); setActor('all') }}>Clear filters</Button>} />
       ) : <>
         <div className="s-audit">
           <div className="s-audit-head"><div>Time</div><div>Actor</div><div>Event</div></div>

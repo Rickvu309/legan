@@ -226,17 +226,14 @@ export function Teams() {
       </div>
       {groups.every(([, list]) => !list.length) ? (
         q.trim() ? (
-          <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+          <EmptyState title={`No teams match “${q.trim()}”`} action={<Button onClick={() => setQ('')}>Clear filter</Button>} />
         ) : view === 'Archived' ? (
-          <EmptyState title="No archived teams" text="An archived team leaves the sidebar and the team list. Restore it from here at any time.">
-            <Button onClick={() => setView('Active')}>Show active teams</Button>
-          </EmptyState>
+          <EmptyState title="No archived teams" text="Archived teams leave the sidebar until restored."
+            action={<Button onClick={() => setView('Active')}>Show active teams</Button>} />
         ) : (
           <EmptyState title={archived.length ? 'No active teams' : 'No teams yet'}
-            text={archived.length ? 'Restore an archived team or create a new one for a group that works together.' : 'A team holds its own issues, projects and documents. Create one for each group that works together.'}>
-            <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
-            {archived.length > 0 && <Button onClick={() => setView('Archived')}>Show archived teams</Button>}
-          </EmptyState>
+            text={archived.length ? 'Restore an archived team or create a new one.' : 'A team holds its own issues, projects and documents.'}
+            action={<Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>} />
         )
       ) : <SettingsTable label="Teams" rowActions={menu} onRowClick={t => navigate('/settings/teams/' + t.id)}
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
