@@ -1,5 +1,5 @@
 import { available } from '../../../lib/available.js'
-import { dayOf, dv, longDate, nowTime, TODAY_SHORT } from '../common.jsx'
+import { dayOf, dv, longDate, nowTime, TODAY_SHORT } from '../kit/dates.js'
 import { calendarDays, dayGroup, dayText, longDayText, timeText } from './calendar.js'
 
 export const dates = ['Today', 'This month', 'Earlier']

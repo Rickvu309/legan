@@ -45,7 +45,7 @@ app/src/pages/reviews:
       - dependency
     files:
       - app/src/pages/issue/lifecycle.js
-app/src/pages/workspace:
+app/src/pages/workspace/documents:
   app/src/pages/workspace/documents/documentState.js:
     violations:
       - dependency

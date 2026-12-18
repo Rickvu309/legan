@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, recentDeletions, restoreSnapshot } from './documentState.js'
+
+const session = { me: 'me' }
+const teams = [
+  { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
+  { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, members: ['me', 'ln'] },
+]
+const people = [{ id: 'me', name: 'Minh', email: 'minh@example.com' }, { id: 'ln', name: 'Lan', email: 'lan@example.com' }]
+const projects = [{ id: 'launch', name: 'Launch', team: 'mkt' }, { id: 'follow', name: 'Follow up', team: 'cl' }]
+const issues = [
+  { id: 'MKT-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
+  { id: 'MKT-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
+  { id: 'MKT-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
+  { id: 'CL-1', title: 'Invoice', team: 'cl', project: 'follow', status: 'backlog', dueSort: 24 },
+  { id: 'CL-2', title: 'Billing', team: 'cl', status: 'backlog', importedPrivate: true },
+]
+const documents = [
+  { id: 'brief', title: 'Brief', owner: 'ln', project: 'launch', access: [{ person: 'me', role: 'Can view' }] },
+  { id: 'draft', title: 'Notes', owner: 'me', visibility: 'Only you', draft: true },
+  { id: 'private', owner: 'ln', visibility: 'Restricted', team: 'mkt', access: [{ person: 'ln', role: 'Owner' }] },
+  { id: 'manual', title: 'Manual', owner: 'ln', unlisted: true, visibility: 'Workspace', access: [] },
+]
+const state = { session, teams, people, issues, projects, documents, labels: [], updates: [], reviews: [], automationRuns: {}, savedViews: [] }
+const ids = rows => rows.map(r => r.id)
+
+test('document visibility, direct shares, recent pins and team scope are independent', () => {
+  const list = (tab, team) => ids(documentsForTab({ ...state, me: 'me' }, tab, team))
+  assert.deepEqual(list('recent'), ['brief', 'draft'])
+  assert.deepEqual(list('shared'), ['brief'])
+  assert.deepEqual(list('mine'), ['draft'])
+  assert.deepEqual(list('team', 'mkt'), ['brief'])
+  assert.equal(documentRole(documents[2], 'me'), null)
+  assert.equal(canEditDocument(documents[0], 'me'), false)
+  assert.equal(canEditDocument(documents[1], 'me'), true)
+  const changed = documents.map(d => ({ ...d, pinned: true }))
+  assert.deepEqual(ids(documentsForTab({ ...state, documents: changed, me: 'me' }, 'recent')), ['brief', 'draft', 'manual'])
+})
+
+test('explicit document location takes precedence over the default access setting', () => {
+  assert.equal(documentScope({}, teams).draft, true)
+  assert.equal(documentScope({}, teams, 'Team').team, 'cl')
+  assert.equal(documentScope({ team: 'mkt' }, teams, 'Workspace').team, 'mkt')
+  assert.equal(documentScope({ scope: 'workspace' }, teams, 'Only me').visibility, 'Workspace')
+})
+
+test('private document recovery respects membership, expiry, relationships and repeated restores', () => {
+  const s = {
+    ...state, session: { me: 'me', workspace: 'demo' }, deletedDocuments: [],
+    documents: [...documents, { id: 'page', parent: 'draft', owner: 'me' }],
+    pins: ['brief', 'draft', 'manual'], library: [{ id: 'slot', doc: 'draft' }],
+    projects: [{ id: 'launch', resources: ['draft'] }],
+  }
+  const entry = deleteSnapshot(s, 'draft', 0)
+  assert.equal(entry.personal, true)
+  assert.equal(deleteSnapshot(s, 'brief'), null)
+  assert.equal(deleteSnapshot(s, 'manual'), null)
+  assert.equal(deleteSnapshot({ ...s, documents: [{ ...documents[1], team: 'mkt' }] }, 'draft').personal, false)
+  const deleted = {
+    ...s, documents: [{ id: 'page', owner: 'me' }], deletedDocuments: [entry],
+    pins: ['brief', 'manual'], library: [], projects: [{ id: 'launch', resources: [] }],
+  }
+  assert.equal(recentDeletions(deleted, 1).length, 1)
+  assert.deepEqual(recentDeletions(deleted, 30 * 86400000), [])
+  assert.equal(restoreSnapshot(deleted, entry, 31 * 86400000), null)
+  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'me', workspace: 'other' } }, entry, 1), null)
+  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'ln', workspace: 'demo' } }, entry, 1), null)
+  const next = { ...deleted, ...restoreSnapshot(deleted, entry, 1) }
+  assert.deepEqual(next.pins, s.pins)
+  assert.deepEqual(next.library, s.library)
+  assert.deepEqual(next.projects, s.projects)
+  assert.equal(next.documents[1].parent, 'draft')
+  assert.equal(restoreSnapshot(next, entry, 2), null)
+})
