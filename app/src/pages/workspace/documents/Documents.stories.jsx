@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { getDeck, setSlides } from './deckModel.js'
-import { slideFrom } from './deckSlides.js'
+import { changeLayout, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
 
 export default {
@@ -154,6 +154,61 @@ export const DeckDocument = {
     await expect(screen.queryByText('Saved version 3')).toBeNull()
   },
 }
+const RENT = 'Rent is a third of the cost'
+const oneLineDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? { ...s, body: RENT } : s))
+}
+const pointValues = el => [...el.querySelectorAll('.dk-stage textarea, .dk-stage input')].map(f => f.value)
+export const DeckLayoutKeepsText = {
+  ...page('/document/market-entry-deck', { setup: oneLineDeck }), name: 'Deck, a layout change keeps the text',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Layout: Action title' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Two columns' }))
+    await c.findByRole('button', { name: 'Layout: Two columns' })
+    await expect(c.getByRole('textbox', { name: 'Column 1 point 1' })).toHaveValue(RENT)
+    await expect(pointValues(canvasElement).filter(v => /Option A|Option B|^Point$/.test(v))).toEqual([])
+    await userEvent.click(c.getByRole('button', { name: 'Save version' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Save version' }))
+    await userEvent.type(d.getByRole('textbox', { name: 'What changed' }), 'Two columns')
+    await userEvent.click(d.getByRole('button', { name: 'Save version' }))
+    await waitFor(() => expect(saveState(canvasElement)).toHaveTextContent('Version 3 saved'))
+    const saved = getDeck('market-entry-deck').versions[0].slides[1]
+    await expect(saved.layout).toBe('twoColumn')
+    await expect(saved.columns[0].text).toBe(RENT)
+    await userEvent.click(c.getByRole('button', { name: 'Layout: Two columns' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Action title' }))
+    await c.findByRole('button', { name: 'Layout: Action title' })
+    await expect(pointValues(canvasElement)).toContain(RENT)
+  },
+}
+const switchedDeck = () => {
+  oneLineDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? changeLayout(s, 'twoColumn') : s))
+}
+function Then({ run }) {
+  useEffect(() => { void run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+const pickSlide2 = async () => {
+  for (let i = 0; i < 200; i++) {
+    const thumb = [...document.querySelectorAll('.dk-thumb[role="option"]')][1]
+    if (thumb) { thumb.click(); return }
+    await new Promise(ok => setTimeout(ok, 25))
+  }
+}
+const DeckLayoutKeepsTextStillBase = {
+  ...page('/document/market-entry-deck', { setup: switchedDeck }), name: 'Deck, a one-line slide moved to two columns',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Column 1 point 1' })).toHaveValue(RENT))
+  },
+}
+export const DeckLayoutKeepsTextStill = { ...DeckLayoutKeepsTextStillBase, render: (...args) => <>{DeckLayoutKeepsTextStillBase.render(...args)}<Then run={pickSlide2} /></> }
 const editDeck = () => {
   addDeck()
   const deck = getDeck('market-entry-deck')
