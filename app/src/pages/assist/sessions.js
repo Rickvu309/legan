@@ -213,6 +213,8 @@ export function clearPending(id) {
   update(clearStart(id))
 }
 
+export const caughtUp = (session, pending) => !pending?.input.requestId || session.runs.some(r => r.requestId === pending.input.requestId)
+
 function startRemote({ issue, ask, project, document, agent, model, sources, files }) {
   const s = getState()
   const computer = workComputer(s)
@@ -343,7 +345,8 @@ function stopPending(id, pending) {
 
 export function stopRun(id) {
   const pending = getState().pendingWork?.[id]
-  if (pending && !sessionById(getState(), id)) return stopPending(id, pending)
+  const stored = sessionById(getState(), id)
+  if (pending && !(stored && caughtUp(stored, pending))) return stopPending(id, pending)
   const runs = hostedRuns()
   if (!runs) {
     return runner.stop(id).then(() => {

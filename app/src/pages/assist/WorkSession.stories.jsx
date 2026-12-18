@@ -155,7 +155,8 @@ const hold = () => {
 const holdRemoteRuns = () => {
   held.start = hold()
   held.stop = hold()
-  scriptRuns({ start: () => held.start.promise, stop: () => held.stop.promise })
+  held.stopped = null
+  scriptRuns({ start: () => held.start.promise, stop: runId => { held.stopped = runId; return held.stop.promise } })
   return () => scriptRuns(null)
 }
 
@@ -304,6 +305,22 @@ function hostedStart() {
   return '/workbench/' + START.id
 }
 
+const emptyRecord = s => ({
+  id: START.id, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: ago(0), seenAt: ago(0),
+  agent: 'claude', sessionId: null, plan: null, folder: 'work-' + START.id, runs: [], activities: [],
+})
+
+const filledRecord = (s, state) => ({
+  agentSessions: s.agentSessions.map(x => (x.id === START.id ? {
+    ...x,
+    runs: [{ id: START.run, requestId: START.requestId, state, startedAt: ago(0), agent: 'claude', ...(state === 'stopped' && { endedAt: ago(0) }) }],
+    activities: [
+      { id: START.run + '-ask', requestId: START.requestId, runId: START.run, at: ago(0), type: 'prompt', body: START.ask },
+      ...(state === 'stopped' ? [{ id: START.run + '-end', runId: START.run, at: ago(0), type: 'response', signal: 'stop', body: 'Stopped before finishing.' }] : []),
+    ],
+  } : x)),
+})
+
 function watchStatus(segment) {
   const blank = []
   let on = true
@@ -333,14 +350,15 @@ export const SessionHostedStart = {
     update(s => ({ pendingWork: { ...s.pendingWork, [START.id]: { ...s.pendingWork[START.id], sent: true } } }))
     await waitFor(() => expect(status).toHaveTextContent(`Sent to ${START.computer}`))
 
+    update(s => ({ agentSessions: [emptyRecord(s), ...s.agentSessions] }))
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await expect(prompt.isConnected).toBe(true)
+    await expect(within(segment).getByRole('status')).toBe(status)
+    await expect(getState().pendingWork[START.id]).toBeDefined()
+
     update(s => ({
       agentRuns: [{ id: START.run, session: START.id, state: 'queued', agent: 'claude', requestedMachine: START.machine, events: 0 }, ...(s.agentRuns ?? [])],
-      agentSessions: [{
-        id: START.id, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: ago(0), seenAt: ago(0),
-        agent: 'claude', sessionId: null, plan: null, folder: 'work-' + START.id,
-        runs: [{ id: START.run, requestId: START.requestId, state: 'queued', startedAt: ago(0), agent: 'claude' }],
-        activities: [{ id: START.run + '-ask', requestId: START.requestId, runId: START.run, at: ago(0), type: 'prompt', body: START.ask }],
-      }, ...s.agentSessions],
+      ...filledRecord(s, 'queued'),
     }))
     await waitFor(() => expect(getState().pendingWork[START.id]).toBeUndefined())
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
@@ -360,6 +378,39 @@ export const SessionHostedStart = {
     await new Promise(ok => setTimeout(ok, 400))
     await expect(stop()).toEqual([])
     await expect(prompt.isConnected).toBe(true)
+  },
+}
+
+export const SessionHostedStartStopEarly = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = hostedStart()
+      retryStart(START.id)
+      return to
+    },
+  }),
+  name: 'Session hosted start, stopped while the record is empty',
+  beforeEach: holdRemoteRuns,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const prompt = (await c.findByText(START.ask, { selector: '.as-bubble' })).closest('.ses-prompt')
+    update(s => ({ agentSessions: [emptyRecord(s), ...s.agentSessions] }))
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await expect(prompt.isConnected).toBe(true)
+
+    await userEvent.click(c.getByRole('button', { name: 'Stop responding' }))
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopping…')).toBeVisible())
+    held.start.resolve({ id: START.run, requestId: START.requestId, state: 'queued' })
+    await waitFor(() => expect(held.stopped).toBe(START.run))
+    held.stop.resolve({ id: START.run, state: 'stopped' })
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await expect(prompt.isConnected).toBe(true)
+
+    update(s => filledRecord(s, 'stopped'))
+    await waitFor(() => expect(getState().stoppedWork?.[START.id]).toBeUndefined())
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await expect(prompt.isConnected).toBe(true)
+    await expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible()
   },
 }
 

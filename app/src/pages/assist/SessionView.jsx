@@ -8,7 +8,7 @@ import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.js'
-import { COMPUTER_LINK, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
+import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
@@ -26,7 +26,7 @@ const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1)
 export function useSessionOrPending(id) {
   const session = useStore(s => (id ? s.agentSessions.find(x => x.id === id) : null))
   const pending = useStore(s => (id ? pendingOf(s, id) : null))
-  return session ?? (pending ? pendingSession(id, pending) : null)
+  return session && caughtUp(session, pending) ? session : pending ? pendingSession(id, pending) : null
 }
 
 export function useWaiting(session) {
