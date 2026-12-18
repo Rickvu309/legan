@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  DisplayPopover, EmptyIllustration, EmptyState, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
+  DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
   WorkSessionTip, WorkSessionTree, statusLabel, useHotkey, usePopover,
 } from '../../../design-system'
 import { hrefTo, navigate } from '../../../lib/router.js'
@@ -38,7 +38,7 @@ function useMinute() {
 
 function rowAction(item, archived) {
   if (archived) return { icon: 'asArchive', label: 'Unarchive', onClick: () => unarchive(item.id) }
-  if (item.done) return { icon: 'reply', label: 'Mark as not done', onClick: () => markDone(item.id, false) }
+  if (item.done) return { icon: 'checkCircle', label: 'Mark as not done', onClick: () => markDone(item.id, false) }
   if (item.live) return { icon: 'clock', label: 'Snooze until it needs you', onClick: () => snooze(item.id, 'attention', 'Snoozed until it needs you') }
   return { icon: 'check', label: 'Mark as done', onClick: () => markDone(item.id) }
 }
@@ -166,7 +166,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
               pressed={display.open || custom} onClick={display.toggle} />
           </>
         )}
-        <IconButton icon="asSearch14" label="Find session" keys="Ctrl F" pressed={finding}
+        <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" pressed={finding}
           onMouseDown={e => { if (finding) e.preventDefault() }} onClick={() => (finding ? closeFind() : setFinding(true))} />
         <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
       </div>
@@ -193,7 +193,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         <Menu anchor={more.anchor} onClose={more.close} width={249}
           items={[
             { id: 'profile', label: 'Agent personalization', icon: 'agent', onSelect: () => navigate('/agent') },
-            { id: 'computer', label: available('localRunner') ? 'This computer settings' : 'Computer settings', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
+            { id: 'computer', label: available('localRunner') ? 'Settings for this computer' : 'Computer settings', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
             { separator: true },
             { id: 'read', label: 'Mark all as read', icon: 'checkCircle', disabled: !unread.length, onSelect: () => unread.forEach(x => markSeen(x.id)) },
             { id: 'landed', label: 'Mark all closed work as done', icon: 'check', onSelect: markCompletedIssuesDone },
@@ -208,9 +208,9 @@ export function WorkSidebar({ runs: chats, selectedId }) {
           </WorkSessionGroup>
         ))}
         {tree(list.loose)}
-        {list.total === 0 && (q
-          ? <EmptyState illustration={<EmptyIllustration name="search" size={48} />} variant="compact" title="No matching chats" />
-          : <p className="as-side-empty">{archived ? 'Nothing archived' : show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>)}
+        {list.total === 0 && (
+          <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>
+        )}
       </nav>
       {!archived && !collapseRunning && view.tip !== false && list.live > 0 && (
         <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you"
