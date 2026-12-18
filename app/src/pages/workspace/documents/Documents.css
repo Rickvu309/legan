@@ -1,0 +1,3 @@
+.ws-row .wx-pin { margin-left: auto; flex: none; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.ws-row:is(:hover, :focus-within, .focused) .wx-pin { opacity: 1; transition-duration: var(--speed-highlight-in); }
+@media (hover: none) { .ws-row .wx-pin { opacity: 1; } }

@@ -9,7 +9,7 @@ import { update, useStore } from '../../../lib/store.js'
 import { sortBy } from '../kit/lists.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { actions } from '../../../shell/actions.js'
-import { DocumentPinPicker, PinWell } from './DocumentPins.jsx'
+import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.jsx'
 import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
 import { docUrl, useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
@@ -17,6 +17,7 @@ import { useNewDocumentItems } from './NewDocumentMenu.jsx'
 import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFields, useDocumentView } from './HomeDocuments.jsx'
 import { ago, createStamp, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.js'
 import { filterDocuments, withParents } from './documentFilters.js'
+import './Documents.css'
 
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
@@ -48,13 +49,12 @@ const TOGGLES = { viewed: 'Show viewed documents', parents: 'Show non-matching p
 const LIBRARY = ['Project files', 'Writing samples', 'Templates']
 const initialView = tab => ({ sort: LISTS[tab].sort, group: LISTS[tab].group, hidden: LISTS[tab].hidden || [], closed: [], filters: [], viewed: true, parents: true })
 
-function TitleMenu({ allowPins, dismissed, onShowPins }) {
+function TitleMenu({ allowPins }) {
   const [editing, setEditing] = useState(false)
   const trigger = useRef(null)
   return (
     <ActionMenu ref={trigger} label="Documents menu" align="start" width={264} items={() => [
       ...(allowPins ? [{ id: 'pins', label: 'Edit pins', icon: 'pin', onSelect: () => setEditing(true) }] : []),
-      ...(dismissed ? [{ id: 'show-pins', label: 'Show pinned documents', icon: 'pinnedDocument', onSelect: onShowPins }] : []),
       { id: 'deleted', label: 'View recently deleted documents', icon: 'trash', onSelect: () => navigate('/documents/recently-deleted') },
       { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
     ]}>
@@ -95,7 +95,6 @@ export function Documents({ query, path }) {
   const tab = isLibrary ? 'library' : (['recent', 'mine', 'shared'].includes(query.tab) ? query.tab : 'recent')
   const list = LISTS[tab]
   const [{ sort, group, hidden, closed, filters, viewed, parents }, set] = useDocumentView('documents:' + tab, initialView(tab))
-  const [pinView, setPinView] = useDocumentView('pins:documents', { dismissed: false })
   const [focusId, setFocusId] = useState(null)
   const [selected, setSelected] = useState(() => new Set())
   const [rowMenu, setRowMenu] = useState(null)
@@ -219,18 +218,6 @@ export function Documents({ query, path }) {
   const shared = filterProps(fields, filters, set)
   const advanced = () => { if (!filters.some(f => f.id === 'title')) set({ filters: [...filters, { id: 'title', values: [''] }] }) }
   const pinned = documents.filter(d => d.pinned && documentRole(d, me))
-  const chooser = usePopover()
-  const closeChooser = () => {
-    chooser.close()
-    if (pinned.length) requestAnimationFrame(() => {
-      if (document.activeElement === document.body) listRef.current?.parentElement?.querySelector('.ws-dgrid a')?.focus({ preventScroll: true })
-    })
-  }
-  const recentFirst = sortBy(base, { key: 'activity', dir: 'desc' }, getters).slice(0, 5)
-  const pinRecent = () => {
-    const chosen = recentFirst.map(d => d.id)
-    update(s => ({ documents: s.documents.map(d => chosen.includes(d.id) ? { ...d, pinned: true } : d) }))
-  }
 
   const tools = (
     <>
@@ -276,8 +263,7 @@ export function Documents({ query, path }) {
     ]} />
   )
 
-  const title = <>Documents<TitleMenu allowPins={documents.length > 0} dismissed={pinView.dismissed && !pinned.length}
-    onShowPins={() => setPinView({ dismissed: false })} /></>
+  const title = <>Documents<TitleMenu allowPins={documents.length > 0} /></>
   const [newAt, setNewAt] = useState(null)
   const newItems = useNewDocumentItems({}, newDoc)
   const create = { label: 'New document', onClick: e => setNewAt(e.currentTarget) }
@@ -311,16 +297,10 @@ export function Documents({ query, path }) {
     )
   }
 
-  const pinCount = Math.min(5, recentFirst.length)
-  const pins = ['recent', 'mine'].includes(tab) && (pinned.length && !chooser.open ? (
+  const pinnable = ['recent', 'mine'].includes(tab)
+  const pins = pinnable && pinned.length > 0 && (
     <DocumentCardGrid className="ws-dgrid">{pinned.map(d => <PinnedCard key={d.id} doc={d} me={me} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
-  ) : (!pinView.dismissed || chooser.open) && (
-    <PinWell className="ws-docs-pins" text="Keep the documents you go back to most at the top" onDismiss={() => setPinView({ dismissed: true })}>
-      <Button onClick={pinRecent} title={recentFirst.map(d => d.title).join(', ')}>{pinCount > 1 ? `Pin ${pinCount} most recent` : 'Pin most recent'}</Button>
-      <Button ref={chooser.ref} kind="secondary" aria-haspopup="menu" aria-expanded={chooser.open} onClick={chooser.open ? closeChooser : chooser.show}>Choose documents</Button>
-      {chooser.open && <DocumentPinPicker align="center" anchor={chooser.anchor} onClose={closeChooser} />}
-    </PinWell>
-  ))
+  )
   const span = columns.length + 2
   const cell = {
     where: d => {
@@ -382,6 +362,8 @@ export function Documents({ query, path }) {
                         if (e.metaKey || e.ctrlKey || e.shiftKey) select(e, d.id)
                         else open(d)
                       }}>{d.title}</a>
+                      {pinnable && <IconButton className="wx-pin" size="sm" icon="pin" label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
+                        onClick={e => { e.stopPropagation(); toggleDocumentPin(d.id) }} />}
                     </span>
                     {columns.map(c => cell[c](d))}
                   </div>

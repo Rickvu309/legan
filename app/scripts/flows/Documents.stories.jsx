@@ -15,8 +15,8 @@ export const PinFromSearch = {
       await userEvent.click(await screen.findByRole('menuitemcheckbox', { name, checked: true }))
     }
     await userEvent.keyboard('{Escape}')
-    const choose = await c.findByRole('button', { name: 'Choose documents' })
-    await userEvent.click(choose)
+    await userEvent.click(await c.findByRole('button', { name: 'Documents menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit pins' }))
     const search = await screen.findByPlaceholderText('Search documents…')
     await userEvent.type(search, 'Invoice policy')
     await waitFor(() => expect(screen.getByText('No results')).toBeVisible())
@@ -28,7 +28,7 @@ export const PinFromSearch = {
     await waitFor(() => expect(c.getAllByRole('link', { name: /Client kickoff notes/ })[0]).toHaveFocus())
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
-    await expect(await c.findByRole('button', { name: 'Choose documents' })).toBeVisible()
+    await waitFor(() => expect(canvasElement.querySelector('.ws-dgrid')).toBeNull())
   },
 }
 

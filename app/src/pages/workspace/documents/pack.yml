@@ -9,7 +9,7 @@ door:
   index.js:
     Doc.jsx: [DocPage]
     DocumentSurface.jsx: [DocumentSurface]
-    DocumentPins.jsx: [DocumentPinPicker, PinWell]
+    DocumentPins.jsx: [DocumentPinPicker]
     Editor.jsx: [Editor, newBlock]
     HomeDocuments.jsx: [NoDocuments, PinnedCard, RecentDocuments, useDocumentView, useHomeDocuments]
     documentDates.js: [recentlyEdited]
