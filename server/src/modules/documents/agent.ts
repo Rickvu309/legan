@@ -8,7 +8,7 @@ import { deckFromJson, deckToJson } from './deckJson.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import { templateFacts } from './templates.ts'
-import { VERSIONS_COLLECTION, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
+import { VERSIONS_COLLECTION, contentHash, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
 
@@ -98,7 +98,12 @@ export type AskInput = {
   issueId?: string | null
 }
 
-type AskedRow = { run_id: string; document_id: string; kind: DocumentKind; base_rev: string }
+type AskedRow = { run_id: string; document_id: string; kind: DocumentKind; base_rev: string; base_sha256: string | null }
+
+function unchanged(base: AskedRow | null, doc: DocState): boolean | null {
+  if (!base) return null
+  return base.base_sha256 === null ? Number(base.base_rev) === doc.rev : base.base_sha256 === contentHash(doc.content)
+}
 
 type Outcome =
   | { outcome: 'applied'; document: string; version: number }
@@ -211,7 +216,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const asked = async (accountId: AccountId, run: RunView, documentId: string): Promise<AskedRow | null> => {
     const { rows } = await db.query<AskedRow>(
-      `select run_id, document_id, kind, base_rev from documents_runs
+      `select run_id, document_id, kind, base_rev, base_sha256 from documents_runs
        where account_id = $1 and document_id = $2 and (run_id = $3 or session_id = $4)
        order by (run_id = $3) desc, created_at desc limit 1`,
       [accountId, documentId, run.id, run.sessionId],
@@ -219,12 +224,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return rows[0] ?? null
   }
 
-  const remembersBase = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string, kind: DocumentKind, rev: number, fileId: string) => {
+  const remembersBase = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string, kind: DocumentKind, rev: number, content: VersionContent, fileId: string) => {
     await tx.query(
-      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, file_id, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)
-       on conflict (account_id, run_id) do update set base_rev = excluded.base_rev, created_at = excluded.created_at`,
-      [accountId, run.id, run.sessionId, documentId, kind, rev, fileId, clock.now()],
+      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, file_id, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       on conflict (account_id, run_id) do update set base_rev = excluded.base_rev, base_sha256 = excluded.base_sha256, created_at = excluded.created_at`,
+      [accountId, run.id, run.sessionId, documentId, kind, rev, contentHash(content), fileId, clock.now()],
     )
   }
 
@@ -313,17 +318,18 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         result = { outcome: 'ignored', why: 'deleted' }
       } else {
         const baseRev = base ? Number(base.base_rev) : null
-        const applied = baseRev === doc.rev ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id }) : null
+        const same = unchanged(base, doc)
+        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id }) : null
         if (applied?.status === 'applied') {
-          await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, file.fileId)
+          await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, file.fileId)
           const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
           await activity(tx, accountId, run, `Legan updated ${quote(doc.title)}. ${kept}`, { document: doc.id, version: applied.version.n })
           result = { outcome: 'applied', document: doc.id, version: applied.version.n }
         } else {
-          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content })
-          const why = baseRev === null
+          const why = same === null
             ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
             : `${quote(doc.title)} was edited while Legan worked`
+          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.` })
           await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.`, { document: doc.id, version: version.n })
           result = { outcome: 'not_applied', document: doc.id, version: version.n }
         }
@@ -363,7 +369,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
         const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content })
-        if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, file.fileId)
+        if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, file.fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.`, { document: documentId, version: version.n }, made.slot)
         result = { outcome: 'created', document: documentId, version: version.n }
@@ -452,9 +458,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const file = await stored.put(accountId, { name, body: new TextEncoder().encode(text), source: 'export', idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
     const read = await references(accountId, run, others)
     await db.query(
-      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, file_id, creates, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
-      [accountId, run.runId, run.sessionId, doc.id, doc.kind, doc.rev, file.id, creates, clock.now()],
+      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, file_id, creates, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
+      [accountId, run.runId, run.sessionId, doc.id, doc.kind, doc.rev, contentHash(doc.content), file.id, creates, clock.now()],
     )
     const facts = await templateFacts(records, accountId, doc)
     const instructions = [existingRules(holder, doc.kind, doc.title), facts, creates && createRules(creates, doc), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
