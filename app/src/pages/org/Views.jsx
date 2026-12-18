@@ -9,14 +9,7 @@ import { viewChoices, matchingRows } from './viewRules.js'
 import { Who, useMe } from './common.jsx'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
-
-const DAY = { Jan: 0, Feb: 31, Mar: 59, Apr: 90, May: 120, Jun: 151, Jul: 181, Aug: 212, Sep: 243, Oct: 273, Nov: 304, Dec: 334 }
-function dayOf(s) {
-  const m = /^([A-Z][a-z]{2}) (\d+)/.exec(s || '')
-  if (!m) return 9999
-  const base = DAY[m[1]] ?? 0
-  return (m[1] === 'Dec' ? base - 365 : base) + Number(m[2])
-}
+import { stamped, whenSort } from '../../lib/when.js'
 
 const viewsPath = kind => kind === 'projects' ? '/views?tab=projects' : '/views'
 
@@ -88,7 +81,7 @@ function NewView({ close, kind }) {
   const create = () => {
     if (!name.trim()) return
     const id = uid('view')
-    insert('savedViews', { id, kind: type, name: name.trim(), rules: filters, owner: me.id, shared, updated: 'Jan 13', favorite: false }, true)
+    insert('savedViews', { id, kind: type, name: name.trim(), rules: filters, owner: me.id, shared, updated: stamped('Jan 13'), favorite: false }, true)
     close()
     if (type !== kind) navigate(viewsPath(type))
     toast(`View “${name.trim()}” saved`, { action: 'Open', onAction: () => navigate('/view/' + id) })
@@ -131,7 +124,7 @@ export function Views({ query }) {
   const shown = useMemo(() => {
     let list = views.filter(v => v.kind === kind)
     if (mine) list = list.filter(v => v.owner === me.id)
-    const cmp = order === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => dayOf(b.updated) - dayOf(a.updated)
+    const cmp = order === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => whenSort(b.updated) - whenSort(a.updated)
     return [...list].sort((a, b) => (Number(b.favorite) - Number(a.favorite)) || cmp(a, b))
   }, [views, kind, mine, order, me])
 
