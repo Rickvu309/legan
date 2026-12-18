@@ -30,6 +30,7 @@ jobs:
           node-version-file: .node-version
       - id: map
         run: |
+          git update-ref refs/remotes/origin/main refs/remotes/origin/minhquanvu3902/leg-61-throwaway-base
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; else mode=all; fi
           lanes=$(node ci/run.mjs "$mode" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
