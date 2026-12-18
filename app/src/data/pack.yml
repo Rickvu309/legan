@@ -3,3 +3,4 @@ metadata:
 layer: platform
 public: [seed.js]
 dependencies: []
+max_public_names: 4

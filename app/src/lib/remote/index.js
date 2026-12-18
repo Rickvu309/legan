@@ -5,12 +5,9 @@ import { createApi } from './api.js'
 import { createSaver } from './documents.js'
 
 export { remoteMode } from '../mode.js'
-export { SYNCED, STRICT } from './keys.js'
-export { ApiError, FILE_REFUSALS, createApi, newRequestId } from './api.js'
+export { ApiError, createApi, newRequestId } from './api.js'
 export { followRun } from './follow.js'
 export { same } from './records.js'
-
-export { LOGIN }
 
 let client = null
 let saver = null
