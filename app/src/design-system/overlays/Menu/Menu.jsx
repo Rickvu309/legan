@@ -29,7 +29,7 @@ function titleOf(item) {
 }
 
 export function Menu({
-  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, footer, className,
+  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', footer, className,
   label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter,
 }) {
   const id = useId()
@@ -197,7 +197,7 @@ export function Menu({
   )
   if (inline) return <div className={'menu-inline ' + (className || '')} style={fit(width, '100%')}>{content}</div>
   return (
-    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} style={fit(width, 'calc(100vw - 16px)', opened)}
+    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} style={fit(width, room, opened)}
       className={'menu-popup' + (parent ? ' menu-flyout' : '') + (className ? ' ' + className : '')} role="presentation">
       {content}
     </Popover>
