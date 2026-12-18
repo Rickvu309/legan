@@ -164,3 +164,11 @@ export const NewIssueCodeModel = {
     expect(getState().computer.models).toEqual(expect.not.objectContaining({ claude: 'sonnet' }))
   },
 }
+
+const codeTab = async ({ canvasElement }) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.click(dialog.getByRole('tab', { name: 'Code' }))
+  await dialog.findByRole('textbox', { name: 'What should Legan do?' })
+}
+export const NewIssueCodeTab = { ...page('/team/mkt/issues'), name: 'New issue, Code', play: codeTab }
+export const NewIssueCodeTabDark = { ...page('/team/mkt/issues'), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
