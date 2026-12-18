@@ -37,3 +37,35 @@ export const Sequence = {
     await expect(within(canvasElement).getAllByText('then')).toHaveLength(2)
   },
 }
+
+function onPlatform(platform) {
+  return () => {
+    const own = Object.getOwnPropertyDescriptor(navigator, 'platform')
+    Object.defineProperty(navigator, 'platform', { configurable: true, get: () => platform })
+    return () => (own ? Object.defineProperty(navigator, 'platform', own) : delete navigator.platform)
+  }
+}
+const ModKeys = () => <Inline gap={5} wrap><Keys keys="Mod F" /><Keys keys="Mod ⇧ K" kind="plain" /><Kbd>Mod</Kbd></Inline>
+
+export const ModOnMac = {
+  name: 'Mod on a Mac',
+  beforeEach: onPlatform('MacIntel'),
+  render: ModKeys,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getAllByText('⌘')).toHaveLength(3)
+    await expect(c.queryByText('Mod')).not.toBeInTheDocument()
+    await expect(c.queryByText('then')).not.toBeInTheDocument()
+  },
+}
+export const ModElsewhere = {
+  name: 'Mod on Windows and Linux',
+  beforeEach: onPlatform('Win32'),
+  render: ModKeys,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getAllByText('Ctrl')).toHaveLength(3)
+    await expect(c.queryByText('Mod')).not.toBeInTheDocument()
+    await expect(c.queryByText('then')).not.toBeInTheDocument()
+  },
+}

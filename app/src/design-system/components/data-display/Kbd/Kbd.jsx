@@ -1,8 +1,11 @@
 import './Kbd.css'
 
-export const Kbd = ({ children, kind = '', variant, ...props }) => <kbd className={'kbd ' + (variant ?? kind)} {...props}>{children}</kbd>
+const onMac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
+export const keyLabel = key => (key === 'Mod' ? (onMac() ? '⌘' : 'Ctrl') : key)
 
-const MODIFIERS = new Set(['⌘', '⇧', '⌥', '⌃', 'Cmd', 'Ctrl', 'Alt', 'Shift', 'Option', 'Meta'])
+export const Kbd = ({ children, kind = '', variant, ...props }) => <kbd className={'kbd ' + (variant ?? kind)} {...props}>{keyLabel(children)}</kbd>
+
+const MODIFIERS = new Set(['Mod', '⌘', '⇧', '⌥', '⌃', 'Cmd', 'Ctrl', 'Alt', 'Shift', 'Option', 'Meta'])
 
 export function shortcutSteps(keys) {
   if (Array.isArray(keys)) return [keys]
