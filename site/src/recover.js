@@ -1,9 +1,16 @@
 (() => {
   const APP = '/assets/app/'
-  const KEY = 'legan-recovered-at'
-  const QUIET_MS = 60000
-  const SETTLE_MS = 1500
+  const KEY = 'legan-recovery'
+  const GAPS_MS = [1000, 2000, 3000, 4000, 5000, 6000, 9000]
+  const EPISODE_MS = 60000
+  const GIVE_UP_MS = 600000
+  const PROBE_MS = 5000
   const IMPORT_FAILED = /dynamically imported module|Importing a module script failed/i
+  const SAYS = {
+    updating: { title: 'Updating Legan…', text: 'This takes a few seconds.' },
+    stuck: { title: 'Legan didn’t finish updating', text: 'Reload to try again.', reload: true },
+    offline: { title: 'Legan can’t be reached', text: 'Check your connection, then reload.', reload: true },
+  }
   let started = false
 
   const fromApp = address => {
@@ -14,38 +21,80 @@
     }
   }
 
-  const mayReload = () => {
+  const read = () => {
     try {
-      const last = Number(sessionStorage.getItem(KEY)) || 0
-      if (Date.now() - last < QUIET_MS) return false
-      sessionStorage.setItem(KEY, String(Date.now()))
+      const state = JSON.parse(sessionStorage.getItem(KEY)) || {}
+      const now = Date.now()
+      if (state.gaveUp && now - state.gaveUp < GIVE_UP_MS) return state
+      if (!state.last || now - state.last > EPISODE_MS) return { tries: 0 }
+      return { tries: state.tries || 0, last: state.last }
+    } catch {
+      return null
+    }
+  }
+
+  const write = state => {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify(state))
       return true
     } catch {
       return false
     }
   }
 
-  const explain = () => {
-    const root = document.getElementById('root')
-    if (!root || root.childElementCount) return
-    const page = document.createElement('main')
-    page.style.height = '100%'
-    page.innerHTML = '<div class="empty"><div class="empty-col"><h2 class="empty-title"></h2><p class="empty-text"></p><div class="empty-acts"><button type="button" class="btn primary md"></button></div></div></div>'
-    page.querySelector('h2').textContent = 'Legan didn’t finish loading'
-    page.querySelector('p').textContent = 'Check your connection, then reload the page.'
-    const button = page.querySelector('button')
-    button.textContent = 'Reload'
-    button.addEventListener('click', () => location.reload())
-    root.append(page)
-    button.focus()
+  const reachable = async () => {
+    if (navigator.onLine === false) return false
+    try {
+      await fetch('/version.json', { cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) })
+      return true
+    } catch {
+      return false
+    }
   }
 
-  const recover = () => {
+  const show = kind => {
+    const root = document.getElementById('root')
+    if (!root || [...root.children].some(child => !child.hasAttribute('data-recover'))) return
+    const says = SAYS[kind]
+    const page = document.createElement('main')
+    page.setAttribute('data-recover', kind)
+    page.style.height = '100%'
+    page.innerHTML = '<div class="empty"><div class="empty-col" role="status"><h2 class="empty-title"></h2><p class="empty-text"></p></div></div>'
+    page.querySelector('h2').textContent = says.title
+    page.querySelector('p').textContent = says.text
+    if (says.reload) {
+      const actions = document.createElement('div')
+      actions.className = 'empty-acts'
+      actions.innerHTML = '<button type="button" class="btn primary md">Reload</button>'
+      actions.firstChild.addEventListener('click', () => location.reload())
+      page.querySelector('.empty-col').append(actions)
+    }
+    root.replaceChildren(page)
+    page.querySelector('button')?.focus()
+  }
+
+  const whenReady = action => {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', action, { once: true })
+    else action()
+  }
+
+  const recover = async () => {
     if (started) return
     started = true
-    if (mayReload()) setTimeout(() => location.reload(), SETTLE_MS)
-    else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', explain, { once: true })
-    else explain()
+    const state = read()
+    if (!state) return whenReady(() => show('stuck'))
+    if (state.gaveUp) return whenReady(() => show('stuck'))
+    if (!(await reachable())) {
+      addEventListener('online', () => location.reload(), { once: true })
+      return whenReady(() => show('offline'))
+    }
+    if (state.tries >= GAPS_MS.length) {
+      write({ gaveUp: Date.now() })
+      return whenReady(() => show('stuck'))
+    }
+    if (!write({ tries: state.tries + 1, last: Date.now() })) return whenReady(() => show('stuck'))
+    whenReady(() => show('updating'))
+    setTimeout(() => location.reload(), GAPS_MS[state.tries])
   }
 
   addEventListener('error', event => {

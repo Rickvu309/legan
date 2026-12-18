@@ -218,13 +218,20 @@ Migrations run before the old deployment stops, so each migration must work with
 
 `npm --prefix site run deploy` makes a new Worker version, and each version serves only its own files. Cloudflare takes a few seconds to move every location to the new version (see [Version skew and static assets](https://developers.cloudflare.com/workers/versions-and-deployments/version-skew/)). Meanwhile a page can come from one version and its script from the other. The app's file names carry a content hash, so the other version answers that script with a 404. Before LEG-65 this left the app blank until the person reloaded by hand.
 
-Now every app page first loads `/assets/app/recover.js`, a small script that is not hashed and that every version serves. When an app script, stylesheet or lazily loaded chunk fails to load, it waits 1.5 seconds and reloads the page once. A reload runs the app's normal `pagehide` handling, as a manual reload does. If the page fails again within a minute, it does not reload a second time. It shows "Legan didn’t finish loading" with a Reload button. So during and just after a site deploy:
+On the deploy of 5c10fd8 on 18 Dec, fresh loads of `/login` saw the two versions mixed for about 22 seconds. Successive loads went from the new version back to the old one and forward again. One load in that window failed twice and ended on an error panel.
 
-- A person who opens Legan gets the new app at once, or after one automatic reload about two seconds later.
-- A person with Legan open keeps working. If they open a part of the app whose file is gone, the page reloads once.
-- Nobody sees a blank page, and no page reloads in a loop.
+Every app page first loads `/assets/app/recover.js`, a small script that is not hashed and that every version serves. When an app script, stylesheet or lazily loaded chunk fails to load, it asks `/version.json` (not cached) whether legan.app answers:
 
-`npm --prefix site run check` proves this in Chromium. It hides the sign-in script for one second (one reload, then the sign-in form), hides it for good (one reload, then the message, then no more requests) and makes an open page import a missing chunk (one reload). The build also fails when an app page loads its module script before `recover.js`.
+- **It answers.** The file is missing because a deploy is under way. The page says "Updating Legan…" and reloads after 1, 2, 3, 4, 5, 6 and 9 seconds, about 30 seconds in all. It stops as soon as a load draws. If the last try fails, it shows "Legan didn’t finish updating" with a Reload button and makes no automatic reload for ten minutes.
+- **It does not answer.** The network is down. The page shows "Legan can’t be reached. Check your connection, then reload." with a Reload button. It does not reload on its own until the browser reports it is back online.
+
+A reload runs the app's normal `pagehide` handling, as a manual reload does. `recover.js` always reloads the whole page rather than retrying one file. A fresh page also fixes an old page whose files the new version no longer has. A missing file is never treated as a connection problem. So during and just after a site deploy:
+
+- A person who opens Legan gets the new app at once, or after a few automatic reloads, with "Updating Legan…" on screen meanwhile.
+- A person with Legan open keeps working. If they open a part of the app whose file is gone, the page reloads.
+- Nobody sees a blank page, and no page reloads without limit.
+
+`npm --prefix site run check` proves this in Chromium. It hides the sign-in script for eight seconds and expects "Updating Legan…", then the sign-in form with no click, after 3 to 7 loads. It hides the script for good and expects eight loads, then the panel, then no more requests. It drops the connection and expects the "can’t be reached" panel with no reload. It makes an open page import a missing chunk and expects one reload. The build also fails when an app page loads its module script before `recover.js`.
 
 After a site deploy, check from a shell with no cookies:
 
@@ -234,7 +241,7 @@ curl -fsS https://legan.app/login | grep -o '<script[^>]*>' | head -2
 for page in login acme; do curl -fsS "https://legan.app/$page" | grep -oE '/assets/app/[^"]+' | sort -u | while read -r file; do echo "$(curl -s -o /dev/null -w '%{http_code}' "https://legan.app$file") $file"; done; done
 ```
 
-The first prints the commit you deployed. The second prints the `recover.js` tag before the module script. The loop prints `200` for every file. Then open `https://legan.app/<your workspace>` in a fresh window. The app draws, and the console shows at most one 404 for an `/assets/app/` file in the first seconds after the deploy.
+The first prints the commit you deployed. The second prints the `recover.js` tag before the module script. The loop prints `200` for every file. Then open `https://legan.app/<your workspace>` in a fresh window. The app draws. In the first 30 seconds after a deploy it may first say "Updating Legan…" and reload a few times. A watcher that loads pages during a deploy should wait 35 seconds for a page to draw, not less, before it counts that page as failed.
 
 ### See that it finished
 
