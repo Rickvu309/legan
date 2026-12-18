@@ -66,10 +66,12 @@ function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs
         <SegmentedControl label="Show" options={KINDS} value={kind} onChange={next => { setKind(next); setFilters([]) }} />
       </Labeled>}
       <Labeled label="Filters">
-        <FilterBar filters={bar} availableFilters={fields} onAdd={(_, field, option) => toggle(field.id, option.value)}
-          onText={issueView ? text => toggle('text', text) : undefined} onEdit={toggle}
-          onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))} onClear={() => setFilters([])}
-          onToggleOperator={issueView ? (field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f)) : undefined} />
+        <div onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault() }}>
+          <FilterBar filters={bar} availableFilters={fields} onAdd={(_, field, option) => toggle(field.id, option.value)}
+            onText={issueView ? text => toggle('text', text) : undefined} onEdit={toggle}
+            onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))} onClear={() => setFilters([])}
+            onToggleOperator={issueView ? (field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f)) : undefined} />
+        </div>
       </Labeled>
       {available('members') && <Field label="Shared with">
         <Select variant="field" style={{ width: 200 }} options={['Only me', ...teams.filter(t => t.joined).map(t => t.name), 'Workspace']} value={shared} onChange={setShared} />
