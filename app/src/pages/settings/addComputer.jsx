@@ -69,13 +69,16 @@ function readiness(computer, id) {
 }
 
 function Connected({ computer }) {
+  const reported = !!computer.lastSeenAt
   return (
     <Stack gap={3} role="status">
       <Text as="p" variant="reading" tone="heading">“{computer.name}” is connected.</Text>
-      {AGENT_IDS.map(id => {
+      {reported ? AGENT_IDS.map(id => {
         const line = readiness(computer, id)
         return <Inline key={id} gap={2}><Badge dot tone={line.ok ? 'review' : 'pending'} /><Text>{line.text}</Text></Inline>
-      })}
+      }) : (
+        <Inline gap={2}><Spinner size="sm" label="Checking" /><Text tone="muted">Checking {AGENT_IDS.map(id => AGENTS[id].label).join(' and ')} on that computer…</Text></Inline>
+      )}
       {computer.updateAvailable && (
         <Text as="p" tone="muted">
           {computer.runnerVersion
