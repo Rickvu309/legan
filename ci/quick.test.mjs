@@ -82,6 +82,7 @@ test('--install installs a missing package before the lane, and skips it while i
   mkdirSync(join(dir, 'server'))
   mkdirSync(bin)
   for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+  cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
   mkdirSync(join(dir, 'app/scripts'), { recursive: true })
   cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
   writeFileSync(join(dir, 'server/package-lock.json'), '{"v":1}')
@@ -116,4 +117,10 @@ if (args[0] === 'ci') fs.mkdirSync(path.join(process.cwd(), args[2], 'node_modul
   writeFileSync(join(dir, 'server/package-lock.json'), '{"v":2}')
   assert.equal(run('--install').status, 0)
   assert.equal(calls().filter(c => c.startsWith('ci ')).length, 2)
+
+  const files = run('server/src/modules/work/work.test.ts', 'src/a.test.ts')
+  assert.equal(files.status, 0, files.stdout)
+  assert.deepEqual(calls().slice(-4), ['--prefix server run -s typecheck', '--prefix server run -s lint', '--prefix server run -s check:boundaries', '--prefix server test -- src/modules/work/work.test.ts src/a.test.ts'])
+  assert.equal(run('src/../../x.test.ts').status, 2)
+  assert.equal(run('--only', 'x').status, 2)
 })

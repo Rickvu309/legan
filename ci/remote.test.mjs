@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { BENCH_NOTE, main, readTask, summaryMarkdown } from './remote.mjs'
+import { TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
+
+const JOURNEYS = ['sign-in', 'pages-draw']
+const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-test-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+test('the workflow offers exactly the tasks ci/remote.mjs knows, and keeps inputs out of run lines', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
+  const offered = workflow.match(/options: \[([^\]]+)\]/)[1].split(',').map(t => t.trim())
+  assert.deepEqual(offered, TASKS)
+  const lines = workflow.split('\n')
+  const indent = line => line.match(/^\s*/)[0].length
+  const runLines = lines.flatMap((line, at) => {
+    if (!/^\s*(- )?run:/.test(line)) return []
+    const end = lines.findIndex((next, i) => i > at && next.trim() && indent(next) <= indent(line))
+    return lines.slice(at, end === -1 ? undefined : end)
+  })
+  assert.ok(runLines.length)
+  assert.ok(runLines.every(line => !line.includes('${{')), runLines.join('\n'))
+  assert.match(workflow, /^permissions:\n {2}contents: read$/m)
+  assert.match(workflow, /cancel-in-progress: true/)
+  assert.match(workflow, /timeout-minutes: \d+/)
+  assert.doesNotMatch(workflow, /pull_request_target|secrets\./)
+  for (const uses of workflow.match(/uses: \S+/g).filter(u => !u.includes('./.github'))) assert.match(uses, /@[0-9a-f]{40}$/)
+})
+
+test('a task outside the list is refused', () => {
+  assert.match(checkTask({ task: 'sh -c id' }).problems[0], /No task sh -c id/)
+})
+
+test('a lane task with no options becomes one ci/run.mjs lane', () => {
+  const checked = checkTask({ task: 'site', options: {} })
+  assert.deepEqual(checked.problems, [])
+  assert.deepEqual(laneArgs(checked), ['ci/run.mjs', 'site'])
+})
+
+test('a story task passes the pattern and shard as their own arguments', () => {
+  const checked = checkTask({ task: 'stories', options: { only: '^components-button--', shard: '2/3' } })
+  assert.deepEqual(checked.problems, [])
+  assert.deepEqual(laneArgs(checked), ['ci/run.mjs', 'stories', '--only', '^components-button--', '--shard', '2/3'])
+  assert.equal(describeTask(checked), 'stories --only ^components-button-- --shard 2/3')
+})
+
+test('an option the task does not take is refused and named', () => {
+  assert.deepEqual(checkTask({ task: 'site', options: { only: 'x' } }).problems, ['site takes no option only.'])
+  assert.match(checkTask({ task: 'stories', options: { files: ['src/a.test.ts'] } }).problems[0], /stories takes no option files; it takes only, shard/)
+})
+
+test('a pattern that is not a regular expression or holds a newline is refused', () => {
+  assert.equal(storyPattern('('), null)
+  assert.equal(storyPattern('a\nb'), null)
+  assert.equal(storyPattern('x'.repeat(201)), null)
+  assert.equal(storyPattern('^pages-(issues|inbox)--'), '^pages-(issues|inbox)--')
+})
+
+test('a shard is k/n with 1 <= k <= n <= 12', () => {
+  assert.equal(shardOf('1/3'), '1/3')
+  assert.equal(shardOf('0/3'), null)
+  assert.equal(shardOf('4/3'), null)
+  assert.equal(shardOf('1/13'), null)
+  assert.equal(shardOf('1/3; rm -rf /'), null)
+})
+
+test('server test files are paths under src that end in .test.ts, with or without server/', () => {
+  assert.equal(serverTestPath('server/src/modules/work/work.test.ts'), 'src/modules/work/work.test.ts')
+  assert.equal(serverTestPath('src/platform/config.test.ts'), 'src/platform/config.test.ts')
+  assert.equal(serverTestPath('src/../../etc/passwd.test.ts'), null)
+  assert.equal(serverTestPath('src/**/*.test.ts'), null)
+  assert.equal(serverTestPath('src/a.ts'), null)
+  assert.equal(serverTestPath('-r src/a.test.ts'), null)
+  const checked = checkTask({ task: 'server', options: { files: ['server/src/a/b.test.ts'] } })
+  assert.deepEqual(laneArgs(checked), ['ci/run.mjs', 'server', 'src/a/b.test.ts'])
+  assert.match(checkTask({ task: 'server', options: { files: [] } }).problems[0], /1 to 20 server test files/)
+})
+
+test('a journey must be one of the saved journeys', () => {
+  assert.deepEqual(checkTask({ task: 'journey', options: { journey: 'sign-in' }, journeys: JOURNEYS }).problems, [])
+  assert.match(checkTask({ task: 'journey', options: { journey: '../x' }, journeys: JOURNEYS }).problems[0], /journey must be one of sign-in, pages-draw/)
+})
+
+test('drive steps are a list of one-line strings, passed through as they are', () => {
+  const steps = ['sign-in', 'in dialog Add computer: click button Close', 'find-no button Delete']
+  assert.deepEqual(checkTask({ task: 'drive', options: { steps } }).options.steps, steps)
+  assert.match(checkTask({ task: 'drive', options: { steps: 'sign-in' } }).problems[0], /steps must be a list/)
+  assert.match(checkTask({ task: 'drive', options: { steps: ['go /x\nrm'] } }).problems[0], /one line of text/)
+  assert.equal(laneArgs({ task: 'drive', options: { steps } }), null)
+})
+
+test('bench takes whole rounds and issues inside the limits, with defaults', () => {
+  assert.deepEqual(checkTask({ task: 'bench', options: {} }).options, { rounds: 5, issues: 2000 })
+  assert.match(checkTask({ task: 'bench', options: { rounds: 0 } }).problems[0], /rounds must be/)
+  assert.match(checkTask({ task: 'bench', options: { issues: 1.5 } }).problems[0], /issues must be/)
+})
+
+test('the plan names the browser and the packages each task needs, like the ci jobs', () => {
+  assert.deepEqual(planOf(checkTask({ task: 'server', options: {} })), { browser: false, install: ['server', 'runner'], label: 'server' })
+  assert.deepEqual(planOf(checkTask({ task: 'site', options: {} })).install, ['site', 'server'])
+  assert.equal(planOf(checkTask({ task: 'stories', options: {} })).browser, true)
+  assert.equal(planOf(checkTask({ task: 'storybook', options: {} })).browser, false)
+  assert.deepEqual(planOf(checkTask({ task: 'drive', options: { steps: ['sign-in'] } })).install, ['server'])
+})
+
+test('the scratch ref is remote/<branch>/<task>, never main or the branch itself', () => {
+  assert.equal(scratchRef({ branch: 'minhquanvu3902/leg-82-remote-run', task: 'site', sha: 'a'.repeat(40) }), 'remote/minhquanvu3902/leg-82-remote-run/site')
+  assert.equal(scratchRef({ branch: 'main', task: 'ui', sha: 'a'.repeat(40) }), 'remote/main/ui')
+  assert.equal(scratchRef({ branch: '', task: 'ui', sha: 'abcdef1234' }), 'remote/detached-abcdef1/ui')
+  assert.equal(scratchRef({ branch: 'we ird..name/.x.lock', task: 'ui', sha: 'a' }), 'remote/we-ird.name/x/ui')
+})
+
+test('readTask refuses a run whose checkout is not the commit it was asked for', () => {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  assert.deepEqual(readTask({ REMOTE_TASK: 'site', REMOTE_OPTIONS: '{}', REMOTE_SHA: head }, JOURNEYS).problems, [])
+  assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_SHA: '0'.repeat(40) }, JOURNEYS).problems[0], /The scratch ref moved/)
+  assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_SHA: 'HEAD' }, JOURNEYS).problems[0], /not a full commit id/)
+  assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_OPTIONS: '{nope' }, JOURNEYS).problems[0], /not JSON/)
+})
+
+test('plan writes the outputs the workflow reads, and a refusal writes the summary and exits 2', async () => {
+  const outputs = join(scratch, 'outputs')
+  const summary = join(scratch, 'summary.md')
+  const env = { REMOTE_OUT: join(scratch, 'out'), GITHUB_OUTPUT: outputs, GITHUB_STEP_SUMMARY: summary }
+  assert.equal(await main('plan', { ...env, REMOTE_TASK: 'server', REMOTE_OPTIONS: '{"files":["src/a.test.ts"]}' }), 0)
+  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\ninstall=server runner\n')
+  assert.equal(await main('plan', { ...env, REMOTE_TASK: 'stories', REMOTE_OPTIONS: '{"only":"("}' }), 2)
+  assert.match(readFileSync(summary, 'utf8'), /### remote stories: refused\n\nCommit `unknown`\.\n- only must be a regular expression/)
+  assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)
+})
+
+test('the bench summary says shared runners are noisy', () => {
+  assert.ok(summaryMarkdown({ label: 'bench --rounds 5 --issues 2000', sha: 'abc1234', code: 0, seconds: 300 }).includes(BENCH_NOTE))
+  assert.equal(summaryMarkdown({ label: 'site', sha: 'abc1234def', code: 1, seconds: 61 }), '### remote site: failed\n\nCommit `abc1234`, 61 s.\n')
+})

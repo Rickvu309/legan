@@ -6,6 +6,7 @@
 - A change under `server/`, its own `package.json`, lockfile, Dockerfile and Markdown included, runs the server, image and journeys lanes.
 - A change under `runner/`, its own `package.json`, lockfile and Markdown included, runs the server, site, journeys, install and windows lanes. The site build packs the runner and its installer into `site/dist`, so the site lane checks them, the install lane runs the real installer, and the windows lane runs the runner's tests on Windows.
 - `.github/workflows/ci.yml` runs everything and the install and windows lanes.
+- `.github/workflows/remote.yml` runs the static lane. A PR cannot start it, and `ci/remote.test.mjs` in the static lane checks its task list, permissions and pinned actions. `ci/remote.mjs` and `ci/remote/` are under `ci/` and run everything.
 - A change under `.railway/`, its own `package.json` and lockfile included, runs the image lane.
 - A change under `site/`, its own `package.json`, lockfile and Markdown included, runs the site and journeys lanes.
 - `app/package.json` and `app/package-lock.json` run app everything. Nothing in `server/` or `server/Dockerfile` reads `app/`.

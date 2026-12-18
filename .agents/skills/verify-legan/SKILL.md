@@ -11,7 +11,14 @@ Run every command from the repository root. Every tool is a command of `node ci/
 
 ## Launch
 
-Prove it on CI first. The `journeys` lane (Journeys below) starts a stack on CI, drives the kept journeys and uploads their evidence folders, so put the steps that prove your change in a journey, push, and read the lane. Launch a local stack only to iterate on what CI already showed, or for steps CI cannot run, and say why:
+Prove it on CI first, before a PR exists. These build this commit on a GitHub runner, run `stack up`, drive, check the evidence with `evidence --check`, and download it into `.legan/remote/<run id>/`, with no load on this machine. The steps reach `drive` unchanged:
+
+```sh
+node ci/dev.mjs remote drive "sign-in" "go /workbench" "drawn" "shot workbench"
+node ci/dev.mjs remote journey start-work
+```
+
+On a PR, the `journeys` lane (Journeys below) drives the kept journeys and uploads their evidence folders, so put the steps that prove your change in a journey. Launch a local stack only to iterate on what CI already showed, or for steps CI cannot run, and say why:
 
 ```sh
 LEGAN_LOCAL="<why it must run here>" node ci/verify.mjs stack up

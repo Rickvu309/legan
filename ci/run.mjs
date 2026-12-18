@@ -9,6 +9,7 @@ import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
+import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -24,7 +25,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build] [--full] [--install]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -34,6 +35,7 @@ try {
     options: {
       json: { type: 'boolean' },
       shard: { type: 'string' },
+      only: { type: 'string' },
       'no-build': { type: 'boolean' },
       full: { type: 'boolean' },
       install: { type: 'boolean' },
@@ -44,9 +46,13 @@ try {
   usage()
 }
 
-const { values: { json, shard, 'no-build': noBuild, full, install }, positionals: [mode, ...extra] } = args
+const { values: { json, shard, only, 'no-build': noBuild, full, install }, positionals: [mode, ...extra] } = args
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
-if (extra.length || !MODES.includes(mode)) usage()
+if (!MODES.includes(mode)) usage()
+const serverTests = extra.map(serverTestPath)
+if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
+if (only !== undefined && !(['stories', 'stories:all', 'a11y', 'parity'].includes(mode) && storyPattern(only))) usage()
+if (json && (only !== undefined || extra.length)) usage()
 if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 if (full && mode !== 'changed') usage()
@@ -216,7 +222,7 @@ if (preflight) {
   ].filter(name => runs.has(name))
 }
 
-const sharded = shard ? ` ${shard}` : ''
+const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
 const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
@@ -256,7 +262,7 @@ const STEPS = {
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
     inApp('test:contracts', 'npm run -s test:contracts'),
-    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/dev/land.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs ci/verify/*.test.mjs ci/verify/core/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
+    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/dev/land.test.mjs ci/dev/remote.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs ci/verify/*.test.mjs ci/verify/core/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
   ],
   ui: [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', 'node --test ci/verify/core/*.ui-test.mjs')],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
@@ -270,7 +276,12 @@ const STEPS = {
     atRoot('server:lint', 'npm --prefix server run -s lint'),
     atRoot('server:boundaries', 'npm --prefix server run -s check:boundaries'),
   ],
-  server: [
+  server: serverTests.length ? [
+    atRoot('server:typecheck', 'npm --prefix server run -s typecheck'),
+    atRoot('server:lint', 'npm --prefix server run -s lint'),
+    atRoot('server:boundaries', 'npm --prefix server run -s check:boundaries'),
+    atRoot('server:test', `npm --prefix server test -- ${serverTests.join(' ')}`),
+  ] : [
     atRoot('server:check', 'npm --prefix server run -s check'),
     ...(hasRunner ? [atRoot('runner:test', 'npm --prefix runner test')] : []),
   ],
@@ -291,14 +302,15 @@ const STEPS = {
     atRoot('windows:check', 'node runner/install/check-windows.mjs'),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
-  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
-  a11y: [inApp('check:a11y', `npm run -s check:a11y${shard ? ` -- --shard ${shard}` : ''}`)],
+  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
+  a11y: [inApp('check:a11y', `npm run -s check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
   parity: [inApp('check:parity', `npm run -s check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
 const env = {
   ...process.env,
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
+  ...(only ? { LEGAN_ONLY: only, ONLY: only } : {}),
 }
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
@@ -401,7 +413,7 @@ if (process.env.GITHUB_STEP_SUMMARY && recorded.length) {
 }
 
 if (preflight && ciOnly.length) {
-  console.log(`CI will run on push: ${ciOnly.join(', ')}. Pass --full to run every selected lane locally.`)
+  console.log(`CI will run on push: ${ciOnly.join(', ')}. To run one on CI now, before a PR: node ci/dev.mjs remote <lane> (such as remote stories --only <story id pattern>). Pass --full only to diagnose locally a failure CI already showed.`)
 }
 
 const skipped = LANES.flatMap(l => {
