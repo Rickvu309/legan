@@ -137,7 +137,9 @@ export function teamItems(team) {
     { separator: true },
     { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate('/settings/teams') },
     { id: 'hide', label: 'Hide from sidebar', iconNode: <Icon name="sidebar" />, onSelect: () => { patch('teams', team.id, { pinned: false }); toast(`${team.name} hidden. Add it back from the + next to Your teams.`) } },
-    { separator: true },
-    { id: 'leave', label: 'Leave team', iconNode: <Icon name="leave" size={14} />, disabled: !me, onSelect: () => setMembership(team, me, false) },
+    ...team.members.some(m => m !== me?.id) ? [
+      { separator: true },
+      { id: 'leave', label: 'Leave team', iconNode: <Icon name="leave" size={14} />, disabled: !me, onSelect: () => setMembership(team, me, false) },
+    ] : [],
   ]
 }

@@ -102,6 +102,11 @@ export async function perform({ task, options }, out) {
     return Math.max(code, await checkEvidence(out))
   }
   if (task === 'bench') return bench(options, out)
+  if (task === 'proof') {
+    const { shoot } = await import('./proof/shoot.mjs')
+    const manifest = await shoot({ targets: options.targets, root, out: join(out, 'proof') })
+    return manifest.pairs.every(pair => pair.after) ? 0 : 1
+  }
   return 2
 }
 
@@ -143,7 +148,10 @@ export async function main(mode, env = process.env) {
     return 0
   }
   const started = Date.now()
-  const code = await perform(checked, out)
+  const code = await perform(checked, out).catch(error => {
+    console.log(`remote ${label} stopped: ${error.message}`)
+    return 1
+  })
   const seconds = Math.round((Date.now() - started) / 1000)
   write({ label, sha, code, seconds })
   console.log(`remote ${label}: ${code === 0 ? 'passed' : 'failed'} in ${seconds} s`)

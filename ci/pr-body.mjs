@@ -91,9 +91,9 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
   if (pair === undefined) {
     found.push('The body has no ## Before / after section. Show what a person sees on main and on this branch, or write the line "No visible change: <what changed instead>" under it.')
   } else if (shown.length && !said && pictures === 0) {
-    found.push(`This changes what a person sees (${named}), and ## Before / after has no screenshots. Screenshot the same state on main and on this branch, run node ci/proof.mjs --before <main.png> --after <branch.png> and paste what it prints, or write the line "No visible change: <why>".`)
+    found.push(`This changes what a person sees (${named}), and ## Before / after has no screenshots. Let CI take both and fill the section: node ci/proof.mjs --ci --story <story id> [--route <path>] --pr <n>. It writes the "No visible change:" line itself when every pair is identical. With pictures you already took on main and on this branch, run node ci/proof.mjs --before <main.png> --after <branch.png> and paste what it prints.`)
   } else if (shown.length && !said && pictures === 1) {
-    found.push(`This changes what a person sees (${named}), and ## Before / after has one screenshot. Show the same state on main and on this branch: run node ci/proof.mjs --before <main.png> --after <branch.png> and paste what it prints.`)
+    found.push(`This changes what a person sees (${named}), and ## Before / after has one screenshot. Let CI take the same state on main and on this branch: node ci/proof.mjs --ci --story <story id> [--route <path>] --pr <n>, or with your own pair, node ci/proof.mjs --before <main.png> --after <branch.png>.`)
   } else if (!said && pictures === 0 && (!pair || /^No visible change:/im.test(pair))) {
     found.push(`## Before / after says too little. Write the line "No visible change: <what changed instead>", with a reason of at least ${MIN_REASON} characters.`)
   }

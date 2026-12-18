@@ -261,8 +261,7 @@ function report(io, values, result) {
   io.out(result.verdict)
 }
 
-async function start(positionals, values, io) {
-  const target = taskFromArgs(positionals, values)
+export async function runRemote(target, values, io) {
   const t = tools(io)
   const { sha, dirty } = commitOf(t, values['include-dirty'])
   const branch = t.git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim()
@@ -286,13 +285,18 @@ async function start(positionals, values, io) {
   const url = found.url ?? readRun(t, id).html_url
   const record = { id, url, task: target.task, label, sha, ref, branch, request, started }
   saveRecord(t.root, record)
-  if (values['no-wait']) {
-    if (values.json) io.out(JSON.stringify({ ...record, status: 'queued', code: 0 }))
-    else io.out(`Started ${url}\nRead it later: node ci/dev.mjs remote --status --wait`)
+  if (values['no-wait']) return { ...record, status: 'queued', code: 0, started: true }
+  if (!values.json) io.out(`run     ${url}`)
+  return { ...await follow(t, io, { ...values, wait: true }, record), root: t.root }
+}
+
+async function start(positionals, values, io) {
+  const result = await runRemote(taskFromArgs(positionals, values), values, io)
+  if (result.started) {
+    if (values.json) io.out(JSON.stringify(result))
+    else io.out(`Started ${result.url}\nRead it later: node ci/dev.mjs remote --status --wait`)
     return 0
   }
-  if (!values.json) io.out(`run     ${url}`)
-  const result = await follow(t, io, { ...values, wait: true }, record)
   report(io, values, result)
   return result.code
 }
