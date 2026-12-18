@@ -79,7 +79,7 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 200, max =
   const shown = drag || { w: width, closed: hidden }
   return (
     <>
-      <aside className={'side ' + className + (shown.closed ? ' side-hidden' : '')}
+      <aside className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '')}
         style={{ width: shown.w, marginLeft: shown.closed ? -shown.w : 0, transition: drag && !drag.closed && !drag.settling ? 'margin-left var(--duration-spring) var(--ease-spring)' : undefined }}
         aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
         <div className="side-inner">{children}</div>
@@ -105,7 +105,7 @@ function Peek({ width, label, className, compact, hasRail, onClose, children }) 
         role={compact ? 'dialog' : undefined} aria-modal={compact || undefined} tabIndex={-1}
         onClick={e => { if (e.target.closest('a[href], .nav-item')) onClose() }}
         onMouseLeave={e => { if (!compact && !e.relatedTarget?.closest?.('.side-toggle, .popover')) onClose() }}>
-        <div className="side-peek-body">{children}</div>
+        <div className="side-peek-body scroll-fade">{children}</div>
       </aside>
     </div>, document.body)
 }
