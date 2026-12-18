@@ -5,6 +5,8 @@ import { useStore } from '../../lib/store.js'
 
 const PER_KIND = 30
 
+export const cutRow = (id, shown, total) => total > shown ? [{ id, label: `Showing ${shown} of ${total}. Keep typing to narrow.`, disabled: true }] : []
+
 export function useSources(ids, onChange, { onFiles } = {}) {
   const settings = useStore(s => s.settings)
   const people = useStore(s => s.people)
@@ -37,16 +39,18 @@ export function useSources(ids, onChange, { onFiles } = {}) {
           const words = query.toLowerCase()
           const pick = (list, text) => {
             const found = list.filter(x => text(x).toLowerCase().includes(words))
-            return [...found.filter(x => ids.includes(x.id)), ...found.filter(x => !ids.includes(x.id))].slice(0, PER_KIND)
+            return { shown: [...found.filter(x => ids.includes(x.id)), ...found.filter(x => !ids.includes(x.id))].slice(0, PER_KIND), total: found.length }
           }
           const shownDocs = pick(docs, d => d.title)
           const shownIssues = pick(issues, i => i.id + ' ' + i.title)
           return [
             ...(onFiles && 'upload files…'.includes(words) ? [{ id: 'upload', label: 'Upload files…', icon: 'attach', onSelect: () => picker.current?.click() }] : []),
-            ...(shownDocs.length ? [{ header: 'Documents' }] : []),
-            ...shownDocs.map(d => item(d.id, d.title, 'docLink')),
-            ...(shownIssues.length ? [{ header: 'Issues' }] : []),
-            ...shownIssues.map(i => item(i.id, i.id + ' ' + i.title, 'issues')),
+            ...(shownDocs.total ? [{ header: 'Documents' }] : []),
+            ...shownDocs.shown.map(d => item(d.id, d.title, 'docLink')),
+            ...cutRow('more-docs', shownDocs.shown.length, shownDocs.total),
+            ...(shownIssues.total ? [{ header: 'Issues' }] : []),
+            ...shownIssues.shown.map(i => item(i.id, i.id + ' ' + i.title, 'issues')),
+            ...cutRow('more-issues', shownIssues.shown.length, shownIssues.total),
           ]
         }} />}
     </>

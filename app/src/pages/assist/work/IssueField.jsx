@@ -1,5 +1,6 @@
 import { Button, Icon, IconButton, IssueRow, Menu, StatusIcon, Tooltip, usePopover } from '../../../design-system'
 import { agentIssue } from '../access.js'
+import { cutRow } from '../Sources.jsx'
 
 const CLOSED = ['done', 'canceled']
 const RECENT = 5
@@ -33,7 +34,8 @@ function sections(state, value, query) {
   })
   if (query) {
     const words = query.toLowerCase()
-    return open.map(row).filter(r => r.searchText.includes(words)).slice(0, MATCHES)
+    const found = open.map(row).filter(r => r.searchText.includes(words))
+    return [...found.slice(0, MATCHES), ...cutRow('more', MATCHES, found.length)]
   }
   const chosen = open.find(i => i.id === value)
   const others = open.filter(i => i !== chosen)
