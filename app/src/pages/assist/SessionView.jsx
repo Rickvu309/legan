@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, openDialog, toast, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
@@ -76,17 +76,19 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session, skipFirstPrompt = false }) {
+export function SessionActivities({ session, skipFirstPrompt = false, showRequest = false }) {
   const segments = thread(session)
   const last = latestRun(session)
   const live = isLive(last)
   const waiting = useWaiting(session)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
+  const request = useRequest(session, showRequest)
   const known = useRef(null)
   known.current ??= { activities: new Set(session.activities.map(a => a.id)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
   const fresh = id => known.current.activities.has(id) ? '' : 'ses-new'
   return (
     <div className="ses-thread">
+      {request && <Request {...request} />}
       {segments.map(({ run, activities }, i) => {
         if (!run) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
@@ -106,6 +108,31 @@ export function SessionActivities({ session, skipFirstPrompt = false }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+const CHANNEL = { email: { icon: 'mail', label: 'email' }, telegram: { icon: 'telegram', label: 'Telegram' } }
+
+function useRequest(session, show) {
+  const issue = useStore(s => show && session.issue ? s.issues.find(i => i.id === session.issue) ?? null : null)
+  const feed = useStore(s => show && session.issue ? s.activity?.[session.issue] ?? null : null)
+  const myEmail = useStore(s => s.people.find(p => p.id === s.session.me)?.email ?? null)
+  const firstRun = session.runs[0]
+  if (!issue || !firstRun || session.activities.some(a => a.type === 'prompt' && a.runId === firstRun.id)) return null
+  const description = issue.description?.trim()
+  const channel = CHANNEL[issue.source?.kind]
+  const sender = issue.source && issue.source.from !== myEmail ? issue.source.name || issue.source.from : null
+  const via = channel ? `By ${channel.label}${sender ? ' from ' + sender : ''}` : description ? `${issue.id} ${issue.title}` : issue.id
+  const files = (feed?.find(e => e.source)?.attach ?? []).map(f => f.name ?? f.path).filter(Boolean)
+  return { text: description || issue.title, via, icon: channel?.icon ?? 'issues', files }
+}
+
+function Request({ text, via, icon, files }) {
+  return (
+    <div className="ses-prompt ses-request">
+      <span className="ses-request-via"><Icon name={icon} size={14} /><span className="ses-request-text">{via}</span></span>
+      <PromptBubble text={text} files={files} />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { dirname, join, posix, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const KEEP_MS = 24 * 60 * 60 * 1000
+export const HISTORY = 20
 const PAGES = ['/', '/login', '/previous-release', '/previous-release.missing']
 const MAX_FILES = 400
 const MAX_BYTES = 60 * 1024 * 1024
@@ -42,11 +43,13 @@ export async function carry({ from, dist, now = Date.now(), fetch = globalThis.f
 
   let previous = {}
   let commit = null
+  let history = []
   const version = await get('/version.json')
   if (version.ok) {
     const body = await version.json()
     commit = body.commit ?? null
     if (body.files && typeof body.files === 'object') previous = body.files
+    if (Array.isArray(body.history)) history = body.history.filter(entry => typeof entry?.commit === 'string')
   }
 
   const wanted = new Map()
@@ -101,9 +104,10 @@ export async function carry({ from, dist, now = Date.now(), fetch = globalThis.f
   for (const path of hashedFiles(dist)) record[path] = wanted.get(path) ?? previous[path] ?? stamp
   const versionFile = join(dist, 'version.json')
   const current = existsSync(versionFile) ? JSON.parse(readFileSync(versionFile, 'utf8')) : {}
-  writeFileSync(versionFile, JSON.stringify({ ...current, files: record }) + '\n')
+  const past = commit && commit !== current.commit ? [{ commit, replaced: stamp }, ...history] : history
+  writeFileSync(versionFile, JSON.stringify({ ...current, files: record, history: past.slice(0, HISTORY) }) + '\n')
   say(`Carried ${files} files (${Math.round(bytes / 1024)} KB) from ${commit ? commit.slice(0, 7) : 'the live release'}; ${Object.keys(record).length} hashed files in this release`)
-  return { files, bytes, commit, record }
+  return { files, bytes, commit, record, history: past.slice(0, HISTORY) }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

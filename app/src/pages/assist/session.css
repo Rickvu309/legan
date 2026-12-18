@@ -22,6 +22,10 @@
 .ses-seg { display: flex; flex-direction: column; gap: var(--space-2); }
 .ses-prompt { display: flex; justify-content: flex-end; }
 .ses-prompt .as-bubble { max-width: 85%; font-size: var(--text-md); line-height: 22px; }
+.ses-request { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
+.ses-request-via .ico { flex: none; }
+.ses-request-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ses-work { display: flex; flex-direction: column; gap: var(--space-2); }
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }

@@ -98,6 +98,16 @@ test('a session on an issue carries the issue status', () => {
   assert.equal(list.loose[0].issueStatus, 'in-progress')
 })
 
+test('a session started without a title is named by its issue, then its first request, and can be found by that name', () => {
+  const prompt = (id, body) => addActivity(base(id, { title: '' }), { id: id + '-p', at: NOW, type: 'prompt', body })
+  const list = workList({
+    sessions: [base('on-issue', { title: ' ', issue: 'MKT-1' }), prompt('asked', 'Add a Next steps section\nwith three bullets'), base('bare', { title: '' })],
+    issues: [{ id: 'MKT-1', title: 'Q1 launch brief', status: 'todo' }],
+  })
+  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Q1 launch brief', 'Untitled session'])
+  assert.deepEqual(ids(workList({ sessions: [prompt('asked', 'Add a Next steps section')], query: 'next steps' }).loose), ['asked'])
+})
+
 test('itemFor describes one session or chat as its row does', async () => {
   const { itemFor } = await import('./workList.js')
   const state = { agentSessions: [finished('a', { doneAt: LATER })], runs: [{ id: 'chat', title: 'Ask', markedUnread: true }], issues: [] }
