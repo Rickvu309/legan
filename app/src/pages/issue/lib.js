@@ -111,7 +111,7 @@ export function createProject(name, team) {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project'
   const projects = getState().projects
   const id = projects.some(p => p.id === slug) ? uid('project') : slug
-  insert('projects', { id, name, team, health: 'On track', priority: 'none', lead: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
+  insert('projects', { id, name, team, health: 'On track', priority: 'none', lead: me(), creator: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
   return id
 }
 

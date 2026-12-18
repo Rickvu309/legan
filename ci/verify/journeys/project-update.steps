@@ -5,6 +5,7 @@ click button New project
 fill textbox Project name = Dated project
 click button Create project
 server projects has Dated project
+server projects has "creator":"
 url /project/
 drawn
 click button Write first project update
@@ -47,3 +48,10 @@ drawn
 see 1, 20
 server projects has 1, 20
 shot target-far
+go /initiatives
+drawn
+click button ~Create new initiative
+fill textbox Name = Dated initiative
+click button Create initiative
+server initiatives has Dated initiative
+server initiatives has "creator":"

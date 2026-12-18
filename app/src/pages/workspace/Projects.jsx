@@ -42,7 +42,7 @@ function NewProject({ close, teamId, initiative }) {
     const id = slug(f.name, s.projects.map(p => p.id))
     const milestones = ms?.name.trim() ? [...f.milestones, { id: uid('m'), name: ms.name.trim(), date: ms.date, done: false, count: 0, total: 0 }] : f.milestones
     insert('projects', {
-      id, name: f.name.trim(), team: f.team, health: 'On track', priority: f.priority, lead: f.lead, start: f.start, target: f.target, issues: 0, progress: 0, status: f.status, initiative: f.initiative,
+      id, name: f.name.trim(), team: f.team, health: 'On track', priority: f.priority, lead: f.lead, creator: me, start: f.start, target: f.target, issues: 0, progress: 0, status: f.status, initiative: f.initiative,
       summary: f.summary.trim(), description: f.description.trim(), members, labels: f.labels, color: f.color, resources: f.resources, milestones, counts: { done: 0, active: 0, todo: 0 },
       activity: [{ id: uid('act'), who: me, text: `${people.find(p => p.id === me)?.first} created the project`, time: stamped('Today') }],
     })
