@@ -157,7 +157,8 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
     for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
-    mkdirSync(join(dir, 'app'))
+    mkdirSync(join(dir, 'app/scripts'), { recursive: true })
+    cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
     symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
     writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
     git('init', '-q')

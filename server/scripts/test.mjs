@@ -6,10 +6,11 @@ import EmbeddedPostgres from 'embedded-postgres'
 
 const userArgs = process.argv.slice(2)
 const testArgs = ['--test', ...(userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
+const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
 
-function runTests(env) {
+function runNode(args, env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, testArgs, { stdio: 'inherit', env })
+    const child = spawn(process.execPath, args, { stdio: 'inherit', env })
     const forward = signal => {
       child.kill(signal)
     }
@@ -28,8 +29,10 @@ function runTests(env) {
   })
 }
 
-if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.trim()) {
-  process.exitCode = await runTests(process.env)
+if (!userArgs.length && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
+  process.exitCode = await runNode([heavySlotScript, 'npm --prefix server test', '--', process.execPath, import.meta.filename], process.env)
+} else if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.trim()) {
+  process.exitCode = await runNode(testArgs, process.env)
 } else {
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
   const postgres = new EmbeddedPostgres({
@@ -56,7 +59,7 @@ if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.tri
     await postgres.initialise()
     await postgres.start()
     started = true
-    process.exitCode = await runTests({
+    process.exitCode = await runNode(testArgs, {
       ...process.env,
       LEGAN_TEST_PG_HOST: dir,
       LEGAN_TEST_PG_PORT: '5432',

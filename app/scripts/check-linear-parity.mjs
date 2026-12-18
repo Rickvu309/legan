@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { defaultTabs, findChrome } from './chrome.mjs'
+import { chromeForCheck, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
@@ -31,7 +31,7 @@ await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 
 const profile = join(process.env.TMPDIR || '/tmp', `legan-parity-${process.pid}`)
-const chrome = spawn(findChrome(), [
+const chrome = spawn(await chromeForCheck(), [
   '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })

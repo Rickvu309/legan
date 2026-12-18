@@ -7,6 +7,7 @@ import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
+import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -18,6 +19,7 @@ const MODES = [
 ]
 const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
+const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
@@ -219,6 +221,8 @@ if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSy
   console.log('No Storybook build at app/storybook-static. Run node ci/run.mjs storybook first.')
   process.exit(1)
 }
+
+if (order.some(name => !LIGHT_LANES.has(name))) await heavySlot(`node ci/run.mjs ${mode}${full ? ' --full' : ''}`)
 
 const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
