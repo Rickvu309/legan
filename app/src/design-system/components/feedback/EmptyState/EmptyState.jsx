@@ -46,10 +46,10 @@ export function EmptyState({ illustration, variant, title, text, secondaryText, 
   )
 }
 
-export function EmptyChord({ keys, kind = 'on-accent' }) {
+export function EmptyChord({ keys, kind = 'on-accent', variant }) {
   return (
     <span className="empty-chord">
-      {keys.map((key, i) => <span key={i} className="empty-chord-step">{i > 0 && <span className="empty-chord-then">then</span>}<Kbd kind={kind}>{key}</Kbd></span>)}
+      {keys.map((key, i) => <span key={i} className="empty-chord-step">{i > 0 && <span className="empty-chord-then">then</span>}<Kbd kind={variant ?? kind}>{key}</Kbd></span>)}
     </span>
   )
 }

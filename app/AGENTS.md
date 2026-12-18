@@ -31,19 +31,27 @@ changed for the session, and each screen looks like its design.
 ## Code map (shared, read but do not edit)
 
 - `src/design-system/`: the Legan design system. Import UI only from the entry: `import { Button, Menu, toast } from '../../design-system'`.
-  Read `src/design-system/README.md` for the folder layout and how to add a part (one folder per component: `Name.jsx` + `Name.css`, exported from `index.js`).
-  - Components: `Button`, `IconButton`, `Kbd`, `Chip`, `LabelChip`, `Tabs`, `SegmentedControl`, `Toggle`, `Checkbox`, `Avatar`, `AvatarStack`, `WorkspaceAvatar`, `usePerson`, `LeganLogo`, `StatusIcon`, `PriorityIcon`, `STATUSES`, `PRIORITIES`, `Collapse`, `EmptyState`, `Icon`, `registerIcons`.
-  - Layout: `Panel` (title, actions, toolbar, children), `Crumbs`; CSS classes `.group-head`, `.row`, `.side`, `.nav-item`.
-  - Overlays: `Popover`, `usePopover`, `Menu` (items with icon, shortcut, checked, submenu, search), `Dialog`, `openDialog(close => <Dialog …/>)`, `toast('Saved')`, `Tooltip`, `useExit`.
-  - Hooks: `useHotkey('c', fn)`, sequences like `'g i'`, `'mod+k'`; skipped while typing unless `{ allowInInput: true }`.
-  - For icons a page needs, call `registerIcons({ name: '<svg …>' })` from the page (get the SVG with `python3 scripts/icon.py <name> <screen> <x> <y>`; add `--keep-color` for colored icons).
-  - Every part is shown live on the design system page: `src/styleguide/`, route `#/design-system`, exported as `Legan Design System.html`. Add a new part there when you add it here.
+  Read `src/design-system/README.md` for the folder layout and how to add a part (one folder per part: `Name.jsx`, `Name.css`, `Name.stories.jsx`, exported from `index.js`).
+  Do not work from a remembered list of parts. Ask the `legan-ds` CLI (`node cli <command>` from the repository root), which reads the live entry:
+  - `node cli list --for <intent>` finds parts for a UI job (`--for kanban`, `--for modal`, `--for bulk`); `list [query]` searches by name and `--layer templates` lists one layer.
+  - `node cli show <Part> --props` prints the props table; `show <Part>` also gives the import, stories, product usages and example, and `--code` prints only code you can paste.
+  - `node cli tokens [query]` finds semantic tokens by name, role, value (`tokens 13px`) or `--category`. `node cli icons [query]` finds shared icon names. `node cli routes [query]` finds paths and the area that owns each.
+  - `node cli recipe [name]` shows copy-ready compositions for common Linear patterns. Start from one before you compose parts by hand.
+  - `node cli audit <files>` or `node cli audit --changed` runs the design-craft static checks in about a second; add `--strict` to fail on warnings too.
+  - `node cli create <slug>` writes a new page area with its store data and stories (`--template collection|issues|settings|table|detail|board`, try `--dry-run` first). `node cli check [slug...]` runs the design checks and browser tests for those areas.
+  - Add `--json` to any command when a script reads the output.
+- Props use one name each, and the common aliases work too, so either spelling is safe:
+  - `variant` is the visual emphasis (glossary: Variant). `kind` is the older name and still works; when both are set, `variant` wins. Applies to `Button`, `IconButton`, `Kbd`, `Keys`, `MentionChip` and `EmptyChord`.
+  - `to="/issue/MKT-1"` links to an app route on `Button`, `Row`, `IssueRow`, `DocumentCard`, `SettingsRow` and `ResourceLink`. It resolves through `DesignSystemProvider`'s `routeHref`, so it reads `#/…` in Storybook and `/<workspace>/…` in the product. `href` still works for an address you already have and wins over `to`.
+  - `Select` and `ButtonGroup` accept `aria-label` as well as `ariaLabel`.
+- Every part is shown in Storybook (`npm run storybook`, deployed to https://design.legan.app). Add a part's stories when you add the part.
+- For icons a page needs, call `registerIcons({ name: '<svg …>' })` from the page with the page's prefix (get the SVG with `python3 scripts/icon.py <name> <screen> <x> <y>`; add `--keep-color` for colored icons). Shared icons come from `node cli icons`.
 - `src/lib/store.js`: one app store. `useStore(s => s.issues)`, `update(s => ({ issues: … }))`, `patch('issues', id, changes)`, `insert`, `remove`, `uid()`.
   Select existing values only; derive filtered lists with `useMemo` (a selector that builds a new array loops forever).
 - `src/data/seed.js`: shared data (workspace, people, teams, labels, projects, initiatives, issues, activity, documents) and `fresh()`.
   Put your page's own data in `src/pages/<page>/data.js`: `export const data = state => ({ myKey: … })` and, for the empty workspace, `export function fresh(state) { return { myKey: [] } }`.
   You may change shared records at runtime (for example a review approval sets an issue to Done) with `patch`.
-- `src/lib/router.js`: routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, links are `<a href={hrefTo('/issue/MKT-1')}>` (`#/…` locally and in Storybook, `/<workspace>/…` in the product). Never build `'#/' + …` yourself; copy links come from `pageLink(path)`.
+- `src/lib/router.js`: routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, design-system parts take `to="/issue/MKT-1"`, and a plain link is `<a href={hrefTo('/issue/MKT-1')}>` (`#/…` locally and in Storybook, `/<workspace>/…` in the product). Never build `'#/' + …` yourself (`check:harness` fails on it); copy links come from `pageLink(path)`.
 - `src/shell/Shell.jsx`: `Rail`, `HomeSidebar` (app-specific, read the store); rail CSS in `src/shell/shell.css`.
 - `src/shell/actions.js`: cross-page entry points one page implements and others call (`actions.newIssue?.()`).
   Put your area's styles in your own CSS file imported by your area.
@@ -105,7 +113,7 @@ Check the browser console (`agent-browser --session <yourArea> errors`). At the 
 must succeed (other builders work at the same time, so never build into `dist/`). Other areas are being built in parallel:
 a link to a page that does not exist yet is fine, as long as it uses the route table above.
 
-Before you push, run `node ci/run.mjs changed` from the repository root. It runs the lanes CI will run for your diff: `static` (tokens, icons, harness, boundaries, lint and contracts), `ui` (`check:ui`, which builds a copy and opens every main route in a real browser), `stories`, `a11y`, `parity` and `cli`. Run one lane with `node ci/run.mjs <lane>`, for example `node ci/run.mjs static`.
+Before you push, run `node ci/run.mjs changed` from the repository root. It is the fast local preflight: CI runs the same lanes on the pull request, and `main` only changes through a pull request. It runs the lanes CI will run for your diff: `static` (tokens, icons, harness, boundaries, lint and contracts), `ui` (`check:ui`, which builds a copy and opens every main route in a real browser), `stories`, `a11y`, `parity` and `cli`. Run one lane with `node ci/run.mjs <lane>`, for example `node ci/run.mjs static`.
 `npm run demo` runs tokens, icons and `check:ui` first and refuses to export when one fails.
 `npm run lint` (oxlint with [outtrue](https://github.com/jakubkrehel/outtrue)'s interface rules, about 4 seconds) must exit 0 too: errors such as an undefined name, a hook called conditionally, a raw `<button>` where the design system has `Button`, or a `className` that restyles a design-system part fail it, and warnings only print. Comments are banned. `node ci/comments.mjs` fails on any comment except tool directives such as `oxlint-disable`. Name things so the code reads without one, and put the reason for a change in its commit message. Rules live in `oxlint.config.ts`. `lint/outtrue-baseline.json` counts the outtrue violations each file already had, so only new ones fail. When you remove one, lint asks you to lower that count: run `npm run lint:baseline` and commit the smaller file. Never raise a count to get a new violation through.
 
@@ -130,7 +138,8 @@ Before you push, run `node ci/run.mjs changed` from the repository root. It runs
 | Parts, states and tokens use the names in `src/design-system/GLOSSARY.md` (Tooltip not Tip, EmptyState not Empty, LeganLogo not Vessel; variants primary, secondary, ghost, danger, tinted; sizes sm, md, lg) | The design system entry only exports the glossary names, so an old import fails the build |
 | A `var(--token)` must name a token that exists | `npm run check:tokens` (fails on an old `var(--hover-a)`) |
 | One drawing has one icon name. An icon two areas use lives in `src/design-system/icons/icons.js` under a plain name (`file`, `teams`); a page registers only its own, with its page prefix (`il`, `org`, `s`) | `npm run check:icons` (fails on the old `libMail` beside `mail`) |
-| Every `<Icon name>` is defined somewhere | `check:ui` missing-icon (fails on a renamed `railSettingsOld`) |
+| Every `<Icon name>` is defined somewhere | `check:harness` icons/valid-icon-references for static names in the design system, pages and shell; `check:ui` missing-icon (fails on a renamed `railSettingsOld`) |
+| Links to app routes go through the router: `to="/…"` on a design-system part, `hrefTo('/…')` on a plain `<a>` | `check:harness` routing/no-raw-hash-links (fails on `href={'#/issue/' + id}`) |
 | A shortcut shown in a menu works while that menu is open, and on the row or card it belongs to | `Menu` matches the item's `shortcut` in `src/design-system/overlays/Menu/`; the row or card binds it with `useHotkey` or `onKeyDown` |
 | Look at the exact state the user will see (hover, open menu, selected row) in a screenshot before calling it done | Judgment; nothing fails if you skip it |
 

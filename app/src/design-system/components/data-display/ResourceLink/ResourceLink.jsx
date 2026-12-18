@@ -1,9 +1,11 @@
+import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
 import { Icon } from '../../../icons/Icon.jsx'
 import './ResourceLink.css'
 
 const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 'Pending', error: 'Failed' }
 
-export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, onClick, onRemove, className = '', ...props }) {
+export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, to, onClick, onRemove, className = '', ...props }) {
+  const { routeHref } = useDesignSystem()
   const body = (
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
@@ -14,7 +16,9 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
   )
   return (
     <span className={`reslink${variant === 'plain' ? ' is-plain' : ''}${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
-      {href
+      {to != null && href == null
+        ? <a className="reslink-main" {...props} href={routeHref(to)} onClick={onClick}>{body}</a>
+        : href
         ? <a className="reslink-main" {...props} href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
         : onClick
           ? <button type="button" className="reslink-main" {...props} onClick={onClick}>{body}</button>
