@@ -44,3 +44,25 @@ see-no Private teams are hidden
 go /settings/templates
 find button New template
 see-no New draft template
+go /issues
+press ?
+find option ~Keyboard shortcuts
+see-no Contact us
+click option ~Keyboard shortcuts
+find dialog Keyboard shortcuts
+see Go to inbox
+see Send a message to Legan
+see-no Go to reviews
+see-no Go to Automations
+see-no Switch workspace
+see-no Open review
+see-no Tasks list
+see-no sends mail
+shot shortcuts
+press Escape
+go /search
+see Find issues, projects, initiatives, and documents
+go /agent
+see Answers questions and writes documents from the work you link.
+see-no Delete messages
+shot agent
