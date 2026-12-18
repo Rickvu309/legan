@@ -254,10 +254,30 @@ export const SettingsPageFrame = {
     ]) {
       navigate(path)
       await expect(await titleLeft(name)).toBe(column)
-      if (filter) await expect(left(c.getByRole('textbox', { name: filter }).closest('.s-tools'))).toBe(column - 16)
-      for (const cell of canvasElement.querySelectorAll('.s-table .dtable-td:not(:first-child):not(:has(.s-cell-desc))')) {
-        for (const el of [cell, ...cell.querySelectorAll('*')].filter(x => x.clientWidth > 0)) await expect(el.scrollWidth, `${path}: ${el.textContent}`).toBeLessThanOrEqual(el.clientWidth + 1)
+      const near = (a, b, what) => expect(Math.abs(a - b), `${path}: ${what} at ${a}, title at ${b}`).toBeLessThanOrEqual(1)
+      if (filter) await near(left(c.getByRole('textbox', { name: filter }).closest('.s-tools').firstElementChild), column, 'toolbar')
+      const actions = canvasElement.querySelector('.setlist-page-actions')
+      for (const table of canvasElement.querySelectorAll('.s-table')) {
+        const head = table.querySelector('thead .dtable-th:first-child :is(.dtable-sort, .dtable-label)')
+        await near(head.getBoundingClientRect().left, column, 'first column text')
+        const band = table.querySelector('.list-head')
+        const row = table.querySelector('.dtable-row')
+        if (band && row) {
+          await near(band.getBoundingClientRect().left, row.getBoundingClientRect().left, 'band edge vs row edge')
+          await near(band.getBoundingClientRect().right, row.getBoundingClientRect().right, 'band right vs row right')
+          if (actions) await near(band.getBoundingClientRect().right, actions.getBoundingClientRect().right, 'band right vs header buttons')
+        }
       }
+      for (const cell of canvasElement.querySelectorAll('.s-table .dtable-td:not(:first-child):not(:has(.s-cell-desc))')) {
+        for (const el of [cell, ...cell.querySelectorAll('*:not(.s-clip):not(.s-clip *)')].filter(x => x.clientWidth > 0 && !x.closest('.dtable-more'))) await expect(el.scrollWidth, `${path}: ${el.textContent}`).toBeLessThanOrEqual(el.clientWidth + 1)
+      }
+      for (const more of canvasElement.querySelectorAll('.s-table .dtable-more')) {
+        const text = [...more.closest('.dtable-td').childNodes].find(n => n !== more)
+        if (!text) continue
+        const range = document.createRange(); range.selectNodeContents(text)
+        await expect(more.getBoundingClientRect().left - range.getBoundingClientRect().right, `${path}: gap before the row menu`).toBeGreaterThanOrEqual(8)
+      }
+      for (const clip of canvasElement.querySelectorAll('.s-table .s-clip')) await expect(clip).toHaveAttribute('tabindex', '0')
     }
   },
 }

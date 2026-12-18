@@ -133,7 +133,7 @@ export function Labels() {
     { key: 'description', label: 'Description', width: 200, render: l => <span className="s-cell-desc">{meta[l.id]?.description}</span> },
     { key: 'issues', label: 'Issues', width: 64, render: l => usageOf(l, meta, issues) },
     { key: 'applied', label: 'Last applied', width: 96, render: l => meta[l.id]?.applied ?? 'Never' },
-    { key: 'created', label: 'Created', width: 84, render: l => whenText(meta[l.id]?.created ?? 'Jan 15', { day: true }) },
+    { key: 'created', label: 'Created', width: 100, render: l => whenText(meta[l.id]?.created ?? 'Jan 15', { day: true }) },
   ]
   const ungrouped = sorted.filter(l => !l.group || !groups.some(g => g.id === l.group))
 

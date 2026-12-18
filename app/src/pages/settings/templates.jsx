@@ -125,7 +125,7 @@ export function Templates() {
           { key: 'owner', label: 'Owner', width: 150, render: t => (
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
           ) },
-          { key: 'updated', label: 'Updated', width: 90, render: t => whenText(t.updated, { day: true }) },
+          { key: 'updated', label: 'Updated', width: 106, render: t => whenText(t.updated, { day: true }) },
         ]} />}
       <DocumentTemplateTable />
     </Page>

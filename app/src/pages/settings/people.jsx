@@ -113,7 +113,7 @@ export function Members() {
           { key: 'role', label: 'Role', width: 76, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
           { key: 'teams', label: 'Teams', width: 72, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
           { key: 'joined', label: 'Joined', width: 80, render: p => joinedOf(p) },
-          available('presence') && { key: 'lastSeen', label: 'Last seen', width: 112, render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
+          available('presence') && { key: 'lastSeen', label: 'Last seen', width: 136, render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
         ].filter(Boolean)} />}
       {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}
     </Page>
@@ -309,7 +309,7 @@ export function Teams() {
           available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => t.members.length },
           { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).issues },
-          { key: 'created', label: 'Created', width: 84, render: t => metaOf(t, issues).created },
+          { key: 'created', label: 'Created', width: 100, render: t => metaOf(t, issues).created },
         ].filter(Boolean)} />}
       <div className="s-note">{available('members') && 'Private teams are visible only to their members. '}Agents read a team’s items only when linked to the work.</div>
     </Page>
