@@ -4,11 +4,11 @@ import { hrefTo } from '../../lib/router.js'
 import { api } from '../../lib/remote/index.js'
 import { available } from '../../lib/available.js'
 import { triageTeam } from '../../lib/triage.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, Spinner, Stack, openDialog, copyWithToast, toast } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast } from '../../design-system'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
-  TELEGRAM_RULE, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  TELEGRAM_RULE, channelCards, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.js'
 import './channels.css'
 
@@ -99,7 +99,10 @@ function OpenTriage() {
 }
 
 async function addSender(address) {
-  const sender = await api().channels.addSender(address)
+  return learnSender(await api().channels.addSender(address))
+}
+
+function learnSender(sender) {
   const learned = sender.verifyAddress ? { ...cache.learned, [sender.address]: { verifyAddress: sender.verifyAddress, verifyExpiresAt: sender.verifyExpiresAt } } : cache.learned
   set({ learned })
   change(state => withSender(state, sender))
@@ -210,9 +213,48 @@ export function RemoteEmail() {
               </SettingsCard>
             )}
           </SettingsSection>
+          <HeldMail senders={view.senders} />
         </>}
       </Body>
     </Page>
+  )
+}
+
+function HeldMail({ senders }) {
+  const d = useDates()
+  const [held, setHeld] = useState(null)
+  const [busy, setBusy] = useState(null)
+  useEffect(() => {
+    let live = true
+    api().channels.held().then(list => { if (live) setHeld(list) }, () => { if (live) setHeld(false) })
+    return () => { live = false }
+  }, [])
+  if (held === null) return null
+  const allow = async row => {
+    setBusy(row.id)
+    try {
+      senderAdded(learnSender(await api().channels.allowHeld(row.id)))
+    } catch (error) {
+      toast(failureOf(error).message)
+    }
+    setBusy(null)
+  }
+  const rows = held ? heldRows(held, senders) : []
+  return (
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
+      {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
+        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div>
+        : (
+          <SettingsCard flush>
+            {rows.map(row => (
+              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
+                {row.canAllow && <Button size="sm" loading={busy === row.id} disabled={busy !== null} onClick={() => void allow(row)}>Allow this sender</Button>}
+                {row.senderStatus && <Val>{row.senderStatus}</Val>}
+              </SettingsRow>
+            ))}
+          </SettingsCard>
+        )}
+    </SettingsSection>
   )
 }
 
