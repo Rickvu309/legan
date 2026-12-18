@@ -9,7 +9,7 @@ import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 import { saveDraft } from './drafts.js'
 import { canStartWork, followUp, startWork, stopWork } from './sessions.js'
-import { SessionActivities, SessionDocument, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
+import { SessionActivities, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
@@ -247,7 +247,6 @@ function PanelBody({ st }) {
         {session && (
           <div className="ap-session">
             <SessionActivities session={session} />
-            <SessionDocument session={session} />
             <SessionFiles session={session} />
           </div>
         )}

@@ -1,8 +1,9 @@
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { getRoute } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {
   title: 'Pages/Work session',
@@ -83,18 +84,6 @@ export const SessionFollowUp = { ...page('/workbench', { setup: () => codeSessio
 export const SessionRunning = { ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }), name: 'Session running' }
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
 export const SessionNeedsInput = { ...page('/workbench/brief'), name: 'Session needs input' }
-export const SessionWithDocument = {
-  ...page('/workbench', { setup: () => codeSession({ withDocument: true }) }),
-  name: 'Session with its document',
-  play: async () => {
-    const doc = getState().documents.find(d => d.kind !== 'deck')
-    const section = within(await screen.findByRole('region', { name: 'Document' }))
-    const link = section.getByRole('button', { name: new RegExp(doc.title) })
-    await waitFor(() => expect(link).toBeVisible())
-    await userEvent.click(link)
-    await waitFor(() => expect(getRoute().path).toBe('/document/' + doc.id))
-  },
-}
 const waitingCallout = async (c, title) => (await c.findByText(title, { selector: '.callout-title' })).closest('.callout')
 
 export const SessionWaiting = {
@@ -156,3 +145,203 @@ export const SessionRequestedModel = {
     await expect(await c.findByRole('button', { name: 'Model: Haiku' })).toBeVisible()
   },
 }
+
+const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
+const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
+
+function docSession({ docs = ['doc-run-1'], live = false, view = null, long = false } = {}) {
+  addServerDocuments()
+  if (long) update(s => ({ documents: [{ ...s.documents.find(d => d.id === 'doc-run-1'), id: 'doc-run-long', title: LONG_TITLE }, ...s.documents] }))
+  const to = codeSession({ runs: 2, live })
+  update(s => ({
+    ...(view && { documentView: view }),
+    documentVersions: docs.flatMap(id => {
+      const doc = s.documents.find(d => d.id === id)
+      const base = { document: id, kind: doc.kind === 'deck' ? 'deck' : 'document', by: 'legan', applied: true, title: doc.title, bytes: 1200, restoredFrom: null }
+      return [
+        { ...base, id: `ver_${id}_1`, n: 1, reason: 'agent', run: 'run-story-1', rev: 1, at: ago(31) },
+        ...(id === 'doc-run-1' && !live ? [{ ...base, id: `ver_${id}_2`, n: 2, reason: 'agent', run: 'run-story-2', rev: 2, at: ago(27) }] : []),
+      ]
+    }),
+    agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, document: docs.at(-1), documents: docs } : x),
+  }))
+  return to
+}
+
+const forgetSplit = () => {
+  localStorage.removeItem('legan.split.work-session')
+}
+const pane = () => screen.findByRole('complementary', { name: 'Document pane' })
+const splitMode = canvasElement => canvasElement.querySelector('.split.as-session')?.dataset.mode
+const openFromCard = async (canvasElement, title) => {
+  const c = within(canvasElement)
+  const cards = await c.findAllByRole('button', { name: new RegExp('^' + title) })
+  await userEvent.click(cards.at(-1))
+  return within(await pane())
+}
+const docStory = (name, options, play, extra = {}) => ({ ...page('/workbench', { setup: () => docSession(options) }), name, beforeEach: forgetSplit, play, ...extra })
+
+export const SessionWithDocument = docStory('Session with its document', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
+  await expect(c.getByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
+  await expect(p.getByRole('tab', { name: 'Details' })).toBeVisible()
+  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Launch email plan'))
+  await expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
+  await expect(splitMode(canvasElement)).toBe('split')
+})
+
+export const SessionPaneDetailsOnly = {
+  ...page('/workbench', { setup: () => codeSession() }),
+  name: 'Session pane with no document',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Session details' }))
+    const p = within(await pane())
+    await expect(p.getAllByRole('tab')).toHaveLength(1)
+    await expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+    await expect(p.getByText('Claude Code')).toBeVisible()
+    await expect(p.queryByRole('button', { name: 'Open as page' })).toBeNull()
+  },
+}
+
+export const SessionDocumentLayout = docStory('Session document in Layout', { view: { document: 'layout' } }, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await waitFor(() => expect(p.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
+  await waitFor(() => expect(p.getByRole('group', { name: 'Page controls' })).toBeVisible())
+  await userEvent.click(p.getByRole('radio', { name: 'Reading' }))
+  await waitFor(() => expect(getState().documentView).toEqual({ document: 'reading' }))
+})
+
+export const SessionDeckLayout = docStory('Session deck in Layout', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch review deck')
+  await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
+  await waitFor(() => expect(p.getByRole('listbox', { name: 'Slides' })).toBeVisible())
+  const tabs = p.getAllByRole('tab')
+  await expect(tabs.map(t => t.textContent)).toEqual(['Launch email plan', 'Launch review deck', 'Details'])
+  tabs[1].focus()
+  await userEvent.keyboard('{ArrowLeft}')
+  await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
+  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Launch email plan'))
+  await expect(getState().documentView).toBeUndefined()
+})
+
+export const SessionDocumentWorking = docStory('Session document while Legan works', { live: true }, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await userEvent.click(await c.findByRole('button', { name: 'Documents and details' }))
+  const p = within(await pane())
+  await waitFor(() => expect(p.getByText(LEGAN_WORKING)).toBeVisible())
+  await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
+  await expect(p.getByRole('img', { name: 'Legan is working on it' })).toBeVisible()
+  await userEvent.click(p.getByRole('button', { name: 'Edit anyway' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })
+  await waitFor(() => expect(within(dialog).getByText(/kept as a separate version/)).toBeVisible())
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Keep waiting' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
+  await userEvent.click(p.getByRole('button', { name: 'Edit anyway' }))
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))
+  await waitFor(() => expect(p.queryByText(LEGAN_WORKING)).toBeNull())
+  await expect(p.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly')
+})
+
+export const SessionDocumentWorkingStill = docStory('Session document while Legan works, still', { live: true }, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await userEvent.click(await c.findByRole('button', { name: 'Documents and details' }))
+  await waitFor(async () => expect(within(await pane()).getByText(LEGAN_WORKING)).toBeVisible())
+})
+
+export const SessionPaneNarrow = docStory('Session pane, narrow', {}, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('narrow'))
+  await expect(p.queryByRole('button', { name: 'Expand pane' })).toBeNull()
+  await waitFor(() => expect(p.getByRole('button', { name: 'Back to chat' })).toHaveFocus())
+}, { decorators: [Story => <div style={{ display: 'flex', width: 900, maxWidth: '100%', height: '100dvh' }}><Story /></div>] })
+
+export const SessionPaneBackToChat = docStory('Session pane, back to chat', {}, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('narrow'))
+  await userEvent.click(p.getByRole('button', { name: 'Back to chat' }))
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
+  await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Documents and details' })).toHaveFocus())
+}, { decorators: [Story => <div style={{ display: 'flex', width: 900, maxWidth: '100%', height: '100dvh' }}><Story /></div>] })
+
+export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await userEvent.click(p.getByRole('button', { name: 'Expand pane' }))
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('expanded'))
+  await expect(p.getByRole('button', { name: 'Collapse pane' })).toBeVisible()
+})
+
+export const SessionPaneEscape = docStory('Session pane, Escape order', {}, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await userEvent.click(p.getByRole('button', { name: 'Expand pane' }))
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('expanded'))
+  await userEvent.click(p.getByRole('button', { name: 'Document options' }))
+  const menu = await screen.findByRole('menu')
+  await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Copy link' })).toBeVisible())
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  await expect(splitMode(canvasElement)).toBe('expanded')
+  p.getByRole('tab', { name: /Launch email plan/ }).focus()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('split'))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
+  await expect(getRoute().path).toBe('/workbench/story-theme')
+})
+
+export const SessionPaneResize = docStory('Session pane, resize by keyboard', {}, async ({ canvasElement }) => {
+  await openFromCard(canvasElement, 'Launch email plan')
+  const separator = await screen.findByRole('separator', { name: 'Resize document pane' })
+  await waitFor(() => expect(separator).toHaveAttribute('aria-valuenow', '570'))
+  separator.focus()
+  await userEvent.keyboard('{ArrowLeft}')
+  await expect(separator).toHaveAttribute('aria-valuenow', '562')
+  await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}')
+  await expect(separator).toHaveAttribute('aria-valuenow', '594')
+  fireEvent.doubleClick(separator)
+  await waitFor(() => expect(separator).toHaveAttribute('aria-valuenow', '570'))
+})
+
+export const SessionPaneLongTitles = docStory('Session pane, long titles', { docs: ['doc-run-long', 'doc-run-1', 'deck-run-1'], long: true }, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Quarterly review')
+  const tab = p.getByRole('tab', { name: /^Quarterly review/ })
+  await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
+  await expect(tab.getBoundingClientRect().width).toBeLessThanOrEqual(200)
+  const card = within(canvasElement).getAllByRole('button', { name: /^Quarterly review/ }).at(-1)
+  await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(448)
+})
+
+export const SessionPaneOpensItself = {
+  ...page('/workbench', { setup: () => { addServerDocuments(); return codeSession({ runs: 2, live: true }) } }),
+  name: 'Session pane opens on a new document',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Session details' })
+    await expect(splitMode(canvasElement)).toBe('single')
+    const make = id => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, document: id, documents: [...(x.documents ?? []), id] } : x) }))
+    make('doc-run-1')
+    const p = within(await pane())
+    await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
+    await userEvent.click(p.getByRole('button', { name: 'Close pane' }))
+    await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
+    make('deck-run-1')
+    await expect(await c.findByRole('button', { name: 'Documents and details' })).toHaveAttribute('aria-expanded', 'false')
+    await expect(splitMode(canvasElement)).toBe('single')
+  },
+}
+
+export const SessionOldDocumentStaysClosed = docStory('Session with an older document stays closed', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('button', { name: 'Documents and details' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(splitMode(canvasElement)).toBe('single')
+})
+
+const dark = { globals: { theme: 'dark' } }
+export const SessionDocumentDark = { ...SessionWithDocument, name: 'Session with its document, dark', ...dark }
+export const SessionDeckLayoutDark = { ...SessionDeckLayout, name: 'Session deck in Layout, dark', ...dark }

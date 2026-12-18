@@ -76,6 +76,10 @@ _Avoid_: Message, bubble
 One observable tool call or action inside a Turn that expands to show its detail and result.
 _Avoid_: Tool trace, log line
 
+**Document pane**:
+The side of a Work item that shows its Documents and Decks, one tab each, next to the conversation, with a Details tab last. A reply is about the Document whose tab is open.
+_Avoid_: Artifact panel, side sheet, preview
+
 **Environment**:
 The repository or workspace target a Work run acts on.
 _Avoid_: Sandbox, container

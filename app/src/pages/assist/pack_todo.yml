@@ -22,13 +22,11 @@ app/src/pages/workspace:
 app/src/pages/workspace/documents:
   app/src/pages/workspace/documents/documentBlocks.js:
     violations:
-      - dependency
       - privacy
     files:
       - app/src/pages/assist/sessions.js
   app/src/pages/workspace/documents/documentState.js:
     violations:
-      - dependency
       - privacy
     files:
       - app/src/pages/assist/CommandMenu.jsx
