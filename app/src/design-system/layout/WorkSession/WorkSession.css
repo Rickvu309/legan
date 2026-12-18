@@ -18,6 +18,9 @@
 .wsess-item-action { display: flex; position: absolute; z-index: 1; top: 50%; right: -5px; margin-top: -12px; opacity: 0; transition: opacity var(--speed-highlight-out); }
 .wsess-item.has-action:is(:hover, :focus-within) .wsess-item-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
 .wsess-item.has-action:is(:hover, :focus-within) .wsess-item-icon { opacity: 0; transition-duration: var(--speed-highlight-in); }
+.wsess-item[data-shifting] .wsess-item-action { pointer-events: none; }
+:root[data-rows-held]:not([data-input=key]) .wsess-item.has-action .wsess-item-action { opacity: 0; pointer-events: none; transition: none; }
+:root[data-rows-held]:not([data-input=key]) .wsess-item.has-action .wsess-item-icon { opacity: 1; transition: none; }
 .wsess-item-subline { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; margin-top: var(--space-0-5); }
 .wsess-item-time { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 16px; color: var(--caption); font-variant-numeric: tabular-nums; }
 .wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards; }

@@ -4,6 +4,7 @@ import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
+import { expectMotion } from '../../testing/motion.js'
 
 export default {
   title: 'Organisms/Layout/Work session',
@@ -249,6 +250,7 @@ export const Sidebar = {
     await expect(c.queryByRole('button', { name: /Remove the duplicate addresses/ })).not.toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Expand threads' }))
     await expect(c.getByRole('button', { name: /Remove the duplicate addresses/ })).toBeVisible()
+    glide(canvasElement, 0, 0)
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
     const done = within(c.getByRole('region', { name: 'Done' }))
     await waitFor(() => expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible())
@@ -259,6 +261,7 @@ export const Sidebar = {
     await expect(edge).toHaveAttribute('aria-valuenow', '176')
     await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0])
     await expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible()
+    glide(canvasElement, 0, 0)
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])
     await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Q1 launch' }))
@@ -295,5 +298,58 @@ export const GroupsWithTheSameName = {
     await expect(hint).toBeVisible()
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
+const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }
+function glide(target, x, y) {
+  target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + 4, clientY: y, movementX: 4 }))
+}
+const settled = async el => { await Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))) }
+
+export const SidebarMarkDone = {
+  name: 'Sidebar, mark as done',
+  parameters: { controls: { disable: true } },
+  render: () => <WorkSidebar />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = c.getByRole('group', { name: 'Q1 launch' })
+    const brief = within(group).getByRole('button', { name: /^Tighten the Q1 launch brief/ }).closest('.wsess-item')
+    const next = within(group).getByRole('button', { name: /^Check the 248 active recipients/ }).closest('.wsess-item')
+    const above = c.getByRole('heading', { name: 'Work' })
+    const headTop = above.getBoundingClientRect().top
+    const button = within(brief).getByRole('button', { name: 'Mark as done' })
+    const [x, y] = center(button)
+    await userEvent.click(button)
+    const ghost = within(group).getByText('Tighten the Q1 launch brief').closest('[data-flip-key]')
+    await expect(ghost).toHaveClass('exit-ghost')
+    await expectMotion(ghost, { property: 'opacity', duration: '--duration-base', easing: '--ease-quad-out' })
+    await expectMotion(next, { property: 'transform', duration: '--duration-shift', easing: '--ease-list-shift' })
+    await expect(next).toHaveAttribute('data-shifting')
+    await expect(getComputedStyle(within(next).getAllByRole('button', { name: 'Mark as done' })[0]).pointerEvents).toBe('none')
+    await settled(canvasElement)
+    await expect(above.getBoundingClientRect().top).toBe(headTop)
+    await expect(document.documentElement).toHaveAttribute('data-rows-held')
+    const under = document.elementFromPoint(x, y)
+    await expect(under.closest('.wsess-item-action')).toBeNull()
+    await userEvent.click(under)
+    await expect(c.getByRole('group', { name: 'Q1 launch' })).toContainElement(next)
+    await expect(within(c.getByRole('region', { name: 'Done' })).queryByRole('button', { name: /^Check the 248 active recipients/ })).not.toBeInTheDocument()
+    glide(canvasElement, x, y)
+    await expect(document.documentElement).not.toHaveAttribute('data-rows-held')
+    await expect(document.elementFromPoint(x, y).closest('.wsess-item-action')).not.toBeNull()
+  },
+}
+
+export const SidebarMarkDoneByKey = {
+  name: 'Sidebar, mark as done by key',
+  parameters: { controls: { disable: true } },
+  render: () => <WorkSidebar />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = within(c.getByRole('group', { name: 'Q1 launch' }))
+    const brief = group.getByRole('button', { name: /^Tighten the Q1 launch brief/ }).closest('.wsess-item')
+    within(brief).getByRole('button', { name: 'Mark as done' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(group.queryByRole('button', { name: /^Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
+    await expect(group.getByRole('button', { name: /^Check the 248 active recipients/ })).toHaveFocus()
+    await expect(canvasElement.getAnimations({ subtree: true }).filter(a => a.id === 'legan-flip')).toEqual([])
   },
 }
