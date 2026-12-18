@@ -7,6 +7,7 @@ export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
 const everything = { lanes: LANES, stories: 'all' }
+const appAffected = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'affected' }
 const nothing = { lanes: [], stories: null }
 
 const ROWS = [
@@ -48,17 +49,27 @@ const ROWS = [
     selects: { lanes: ['static', 'cli-unit', 'server'], stories: null },
   },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli-unit', 'cli'], stories: null } },
-  { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: appEverything },
-  { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: appEverything },
+  { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: appAffected },
+  { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
-  { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'pages' } },
+  { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
   {
     name: 'app',
     match: p => /^app\/src\/(pages|lib)\//.test(p) || p === 'app/src/App.jsx',
-    selects: { lanes: [...APP_BASE_LANES, 'site', 'journeys'], stories: 'pages' },
+    selects: { lanes: [...APP_BASE_LANES, 'site', 'journeys'], stories: 'affected' },
   },
-  { name: 'app other', match: p => p.startsWith('app/'), selects: appEverything },
+  { name: 'app scripts', match: p => p.startsWith('app/scripts/') && !p.startsWith('app/scripts/flows/'), selects: appEverything },
+  { name: 'app other', match: p => p.startsWith('app/'), selects: appAffected },
 ]
+
+export function storiesReason(paths) {
+  for (const path of paths ?? []) {
+    const row = ROWS.find(r => r.match(path))
+    if (!row) return `${path} matches no row`
+    if (row.selects.stories === 'all') return `${path} matches the ${row.name} row`
+  }
+  return null
+}
 
 export function changes(paths) {
   if (!paths) return { ...everything, reason: 'could not read the diff' }
@@ -73,7 +84,7 @@ export function changes(paths) {
   if (reason) return { lanes: [...LANES, ...OPT_IN_LANES.filter(lane => picked.some(s => s.lanes.includes(lane)))], stories: 'all', reason }
   return {
     lanes: ALL_LANES.filter(lane => picked.some(s => s.lanes.includes(lane))),
-    stories: picked.some(s => s.stories === 'all') ? 'all' : picked.some(s => s.stories === 'pages') ? 'pages' : null,
+    stories: picked.some(s => s.stories === 'all') ? 'all' : picked.some(s => s.stories === 'affected') ? 'affected' : null,
     reason: null,
   }
 }

@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { LANES, PAGES_STORIES, changes } from './changes.mjs'
+import { LANES, PAGES_STORIES, changes, storiesReason } from './changes.mjs'
+import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
@@ -131,19 +132,24 @@ if (mode === 'quick') {
   quick()
 }
 
-let selection, header
+let selection, header, picked
 if (mode === 'changed' || mode === 'preflight') {
+  let paths = null
   try {
-    const { base, paths } = changedPaths()
+    const diff = changedPaths()
+    paths = diff.paths
     selection = changes(paths)
-    header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`
+    header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${diff.base.slice(0, 7)}`
   } catch (e) {
     const line = (e.stderr?.trim() || e.message).split('\n')[0]
     selection = changes(null)
     selection.reason += ` (${line})`
   }
+  if (selection.stories === 'all') picked = { all: true, reason: selection.reason ?? storiesReason(paths) }
+  if (selection.stories === 'affected') picked = selectStories(paths, root)
 } else if (mode === 'all') {
   selection = { lanes: LANES, stories: 'all' }
+  picked = { all: true, reason: 'every push to main and node ci/run.mjs all run every story' }
 } else if (mode.startsWith('stories')) {
   selection = { lanes: ['stories'], stories: mode === 'stories:pages' ? 'pages' : 'all' }
 } else if (mode === 'cli:unit') {
@@ -153,10 +159,22 @@ if (mode === 'changed' || mode === 'preflight') {
 } else {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
+const planned = mode === 'changed' || mode === 'preflight' || mode === 'all'
+const shards = picked ? (picked.all ? MAX_SHARDS : plan(picked, root)) : { stories: 0, a11y: 0, parity: 0 }
+if (picked && !picked.all) {
+  selection = { ...selection, lanes: selection.lanes.filter(lane => !(lane in shards) || shards[lane] > 0) }
+}
 const { lanes, stories, reason } = selection
 
 if (json) {
-  console.log(JSON.stringify({ lanes, stories }))
+  if (planned && process.env.GITHUB_STEP_SUMMARY) {
+    const told = picked ? `\n\n${describe(picked)}. Shards: ${Object.entries(shards).map(([lane, n]) => `${lane} ${n}`).join(', ')}.` : ''
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Lanes: ${lanes.join(', ') || 'none'}${told}\n`)
+  }
+  const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
+  console.log(JSON.stringify(planned
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), selection: picked ?? null }
+    : { lanes, stories }))
   process.exit(0)
 }
 
@@ -200,6 +218,7 @@ const sharded = shard ? ` ${shard}` : ''
 const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
+if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
 if (mode === 'storybook') console.log('Builds Storybook into app/storybook-static.')
 else console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No lanes for this change.')
 if (preflight && ciOnly.length) {
@@ -272,7 +291,11 @@ const STEPS = {
   a11y: [inApp('check:a11y', `npm run -s check:a11y${shard ? ` -- --shard ${shard}` : ''}`)],
   parity: [inApp('check:parity', `npm run -s check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
-const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
+const env = {
+  ...process.env,
+  PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
+  ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
+}
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
 
@@ -380,6 +403,7 @@ const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
   if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
   if (l !== 'stories') return []
+  if (stories === 'affected') return ['stories no changed file reaches']
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []
 })
 const lead = mode === 'changed' || mode === 'preflight' ? 'Skipped for this change' : 'Not run here'

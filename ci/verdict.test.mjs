@@ -40,3 +40,24 @@ test('the workflow passes every job the ci check needs as its own result line', 
   for (const name of JOBS) assert.ok(job.includes(`${envName(name)}: \${{ needs.${name}.result }}`), name)
   assert.match(job, /run: node ci\/verdict\.mjs/)
 })
+
+test('a story lane the selection dropped passes as skipped, and one failed shard fails its lane', () => {
+  const lanes = ['static', 'stories']
+  const withShards = results => ({
+    ...env(results, lanes),
+    LANES: JSON.stringify({ lanes, stories: 'affected', shards: { stories: [1, 2], a11y: [1], parity: [1] }, selection: { all: false, files: [], docs: true, because: ['x'], total: 1 } }),
+  })
+  assert.equal(verdict(withShards({ changes: 'success', comments: 'success', static: 'success', storybook: 'success', stories: 'success' })).error, null)
+  assert.match(verdict(withShards({ changes: 'success', comments: 'success', static: 'success', storybook: 'success', stories: 'failure' })).error, /^Failed: stories\./)
+})
+
+test('each browser lane takes its shard matrix and its story selection from the change map', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  for (const lane of ['stories', 'a11y', 'parity']) {
+    const start = workflow.indexOf(`\n  ${lane}:\n`)
+    const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
+    assert.ok(job.includes(`shard: \${{ fromJSON(needs.changes.outputs.lanes).shards.${lane} }}`), lane)
+    assert.ok(job.includes('LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}'), lane)
+    assert.ok(job.includes(`node ci/run.mjs ${lane} --shard "\${{ matrix.shard }}/\${{ strategy.job-total }}" --no-build`), lane)
+  }
+})
