@@ -489,7 +489,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
       options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
   )
-  const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
+  const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" context={{ type: 'document', id: doc?.id }} />
 
   const historyDialog = showHistory && (deck || !available('localDocuments') || !!doc.revisions?.length)
     && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />

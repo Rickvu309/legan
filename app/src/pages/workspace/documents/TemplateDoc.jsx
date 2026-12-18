@@ -1,14 +1,12 @@
-import { useState } from 'react'
-import { Button, Icon, Input, Popover, Textarea, openDialog, toast, usePopover } from '../../../design-system'
+import { Button, Input, Textarea, openDialog, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { api, flushDocument, remote } from '../../../lib/remote/index.js'
-import { hrefTo } from '../../../lib/router.js'
-import { getState, patch, useStore } from '../../../lib/store.js'
+import { AgentButton } from '../../../shell/AgentButton.jsx'
+import { getState, patch } from '../../../lib/store.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
-import { suggestionsFor } from './deckModel.js'
 import { missingFields } from './documentBlocks.js'
 import { documentContent } from './documentPages.js'
-import { askLeganOnDocument, templateOf } from './documentWork.js'
+import { templateOf } from './documentWork.js'
 import { fileTitle, saveFile } from './saveFile.js'
 
 export function TemplateFields({ doc, template, readOnly, flagged }) {
@@ -72,44 +70,6 @@ export async function exportTemplated(docId, { onFill, force = false } = {}) {
   await run()
 }
 
-const DOC_SUGGESTIONS = ['Draft the body from the fields', 'Check it against the template’s guidelines', 'Make it more formal']
-
 export function AskLeganButton({ doc }) {
-  const pop = usePopover()
-  const [prompt, setPrompt] = useState('')
-  const issue = useStore(s => doc.issue && s.issues.find(i => i.id === doc.issue))
-  const deck = doc.kind === 'deck'
-  const suggestions = deck ? suggestionsFor('deck', null, doc.slides.length) : DOC_SUGGESTIONS
-  const start = text => {
-    if (!text.trim()) return
-    if (askLeganOnDocument(doc.id, text)) { setPrompt(''); pop.close() }
-  }
-  return (
-    <>
-      <Button ref={pop.ref} className="as-agent-trigger ws-agent" icon="agent" aria-expanded={pop.open} aria-haspopup="dialog" onClick={pop.toggle}>
-        <span className="agent-label">Ask Legan</span>
-      </Button>
-      {pop.open && (
-        <Popover anchor={pop.anchor} onClose={pop.close} align="end" width={360} label={deck ? 'Ask Legan to build or revise this deck' : 'Ask Legan about this document'}>
-          <form className="ws-ask" onSubmit={e => { e.preventDefault(); start(prompt) }}>
-            <div className="ws-ask-h">{deck ? 'Ask Legan to build or revise this deck' : 'Ask Legan to work on this document'}</div>
-            <Textarea autoFocus autoSize rows={3} value={prompt} placeholder={deck ? 'For example, build a 6 slide storyline from the project files' : 'What should Legan write or check?'}
-              aria-label="Request" onChange={e => setPrompt(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(prompt) } }} />
-            <div className="ws-ask-suggest">
-              {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-              {suggestions.map(s => <button key={s} type="button" className="ws-ask-chip" onClick={() => start(s)}>{s}</button>)}
-            </div>
-            <div className="ws-ask-foot">
-              <span className="ws-ask-issue">
-                <Icon name="issue" />
-                {issue ? <>Runs on <a href={hrefTo('/issue/' + issue.id)}>{issue.id}</a></> : 'Creates an issue for this work'}
-              </span>
-              <Button kind="primary" size="sm" type="submit" kbd="⌘↵" disabled={!prompt.trim()}>Start</Button>
-            </div>
-          </form>
-        </Popover>
-      )}
-    </>
-  )
+  return <AgentButton className="ws-agent" context={{ type: 'document', id: doc.id }} />
 }

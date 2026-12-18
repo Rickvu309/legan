@@ -16,8 +16,9 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
-import { panelWork, suggestionsFor } from './panelContext.js'
+import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
+import { documentRun } from '../workspace/documents/index.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -46,12 +47,13 @@ export function openAgentPanel(prompt, context) {
     return true
   }
   if (open && !prompt) return closeAgentPanel()
-  const issue = context?.type || context?.team ? null : contextIssue(context, true)
   const state = getState()
+  const doc = context?.type === 'document' && state.documents.find(d => d.id === context.id)
+  const owner = doc?.issue && state.issues.find(i => i.id === doc.issue)
+  const issue = doc ? (owner && canAgentRead(owner) ? owner.id : null) : context?.type || context?.team ? null : contextIssue(context, true)
   const item = state.issues.find(i => i.id === issue)
   const project = context?.type === 'project' ? context.id : context?.project
   const team = state.projects.find(p => p.id === project)?.team || context?.team || item?.team
-  const doc = context?.type === 'document' && state.documents.find(d => d.id === context.id)
   if (!canAssign(state, team) || (doc && !agentDocument(state, doc))) {
     toast(state.settings.agent.enabled ? 'Legan doesn’t have access here' : 'Legan is paused')
     return
@@ -60,7 +62,7 @@ export function openAgentPanel(prompt, context) {
     toast('Share this issue with Legan first')
     return
   }
-  const session = item && !match('/workbench/:id', getRoute().path) ? sessionOfIssue(state, item.id)?.id : undefined
+  const session = match('/workbench/:id', getRoute().path) ? undefined : (documentRun(state, doc?.id) ?? documentSession(state.agentSessions, doc?.id))?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
   showChat({
     session,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
@@ -139,6 +141,7 @@ function PanelBody({ st }) {
   const setText = text => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : setDraft(d => ({ ...d, text }))
   const setSources = sources => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
   const [dropped, setDropped] = useState(false)
+  const [toldHeld, setToldHeld] = useState(false)
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
     : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: onScreen.kind === 'deck' ? 'deck' : 'docLink' }
@@ -177,6 +180,7 @@ function PanelBody({ st }) {
   }, [st.quoteKey])
   useToastClearance(foot)
   const historyMenu = usePopover()
+  const holder = useStore(s => !dropped && st.document ? documentRun(s, st.document)?.id ?? null : null)
   const started = !!chat || !!session
   const title = session ? sessionName(session, issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
@@ -268,7 +272,7 @@ function PanelBody({ st }) {
     if (asked) setQuote(null)
     setSessionId(id)
   }
-  const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : 'document', project: context.project })
+  const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = prompt => {
     setText(prompt)
     requestAnimationFrame(() => {
@@ -281,6 +285,7 @@ function PanelBody({ st }) {
   const send = () => {
     const q = text.trim()
     if (!q) return
+    if (!session && holder) return setToldHeld(true)
     if (remote || session) return startSession(q)
     if (conv.busy) return
     setText('')
@@ -324,6 +329,12 @@ function PanelBody({ st }) {
           <div className="as-sources" role="group" aria-label="Context">
             <ResourceLink key={item.id} title={item.title} icon={item.icon} onRemove={() => { setDropped(true); input.current?.focus({ preventScroll: true }) }} />
           </div>
+        )}
+        {!session && holder && toldHeld && (
+          <p className="ap-held" role="status">
+            <span>Legan is still working on this document.</span>
+            <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its conversation</Button>
+          </p>
         )}
         <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}

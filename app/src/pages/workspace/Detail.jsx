@@ -136,7 +136,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
       <div className="panel-tool-group">
         {tab === 'projects' && <IconButton icon="plus" kind="secondary" label="New project" onClick={newProject} />}
         <IconButton icon="details" kind="secondary" label={shown ? 'Close initiative details' : 'Open initiative details'} pressed={!!shown} onClick={toggleSide} />
-        <AgentButton className="ws-agent" onOpen={() => actions.askLegan?.(`Summarize the ${ini.name} initiative`, { type: 'initiative', id: ini.id })} />
+        <AgentButton className="ws-agent" context={{ type: 'initiative', id: ini.id }} />
       </div>
     </>
   )
