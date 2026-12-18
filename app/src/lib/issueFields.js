@@ -1,7 +1,24 @@
+import { available } from './available.js'
+import { addDays, isoDay, today } from './today.js'
+
+export { todayISO } from './today.js'
+
 export const canAgentRead = issue => !issue.importedPrivate || !!issue.project
 
-export const TODAY_DAY = 13
-export const WEEK_END = 17
+function daySort(iso) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return (y - 2027) * 372 + (m - 1) * 31 + d
+}
+export const todayDay = (day = today()) => daySort(isoDay(day))
+export const weekEnd = (day = today()) => daySort(isoDay(addDays(day, (7 - day.getDay()) % 7)))
+
+export const dueChoices = (day = today()) => [
+  ['Today', day],
+  ['Tomorrow', addDays(day, 1)],
+  ['Friday', addDays(day, (12 - day.getDay()) % 7 || 7)],
+  ['Next week', addDays(day, 7)],
+].map(([label, date]) => ({ label, iso: isoDay(date), due: dueFields(isoDay(date)).due }))
+  .filter((choice, n, all) => all.findIndex(other => other.iso === choice.iso) === n)
 
 export function reviewIndex(reviews, sessions, me) {
   const index = new Map()
@@ -47,8 +64,8 @@ export function dueISO(issue) {
 export function dueFields(iso) {
   if (!iso) return { due: null, dueFull: null, dueSort: null, dueDate: null }
   const [y, m, d] = iso.split('-').map(Number)
-  const label = `${MON[m - 1]} ${d}` + (y !== 2027 ? `, ${y}` : '')
-  return { due: label, dueFull: `${label}, 9:00 AM ICT`, dueSort: (y - 2027) * 372 + (m - 1) * 31 + d, dueDate: iso }
+  const label = `${MON[m - 1]} ${d}` + (y !== today().getFullYear() ? `, ${y}` : '')
+  return { due: label, dueFull: available('demoCalendar') ? `${label}, 9:00 AM ICT` : label, dueSort: daySort(iso), dueDate: iso }
 }
 
 export function issueIdSource({ issues, teams, retiredIssues = [] }) {
