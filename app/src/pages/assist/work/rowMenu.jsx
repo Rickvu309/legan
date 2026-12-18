@@ -6,7 +6,7 @@ import { canAssign } from '../access.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { RenameChat } from '../AgentPanel.jsx'
 import { runAgain, stopWork } from '../sessions.js'
-import { itemFor, projectHints } from '../workList.js'
+import { itemFor, projectNames } from '../workList.js'
 import {
   archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
@@ -37,7 +37,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
   const live = kind === 'session' ? isLive(latestRun(record)) : !!record.busy
   const answer = kind === 'session' ? record.activities.findLast(a => a.type === 'response' && !a.signal)?.body : record.messages?.findLast(m => m.role !== 'user')?.text
   const projects = s.projects.filter(p => canAssign(s, p.team))
-  const hints = projectHints(projects, s.teams)
+  const names = projectNames(projects, s.teams)
   const link = pageLink('/workbench/' + item.id)
   if (archived) {
     return [
@@ -60,7 +60,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
       id: 'project', label: 'Project', icon: 'project', submenuWidth: 220, submenu: [
         { id: 'none', label: 'No project', checked: !record.project, onSelect: () => setProject(item.id, null) },
         { separator: true },
-        ...projects.map(p => ({ id: p.id, label: p.name, trail: hints.get(p.id), icon: 'project', checked: record.project === p.id, onSelect: () => setProject(item.id, p.id) })),
+        ...projects.map(p => ({ id: p.id, label: names.get(p.id)?.name ?? p.name, trail: names.get(p.id)?.hint, icon: 'project', checked: record.project === p.id, onSelect: () => setProject(item.id, p.id) })),
       ],
     },
     record.parent && { id: 'unparent', label: 'Remove from parent', icon: 'leave', onSelect: () => removeFromParent(item.id) },
