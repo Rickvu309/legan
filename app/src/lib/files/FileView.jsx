@@ -71,7 +71,7 @@ export function FilePreview({ fileId, name, size, kind = kindOf(name), note, met
 
 export const openFilePreview = props => openDialog(close => <FilePreview {...props} onClose={close} />)
 
-export function FileRow({ file, used = false, onOpen, onRemove, items = [], variant = 'pill', className = '' }) {
+export function FileRow({ file, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }) {
   const note = fileNote(file)
   const subtitle = fileSubtitle(file, { used })
   const canDownload = !!fileHref(file.fileId)
@@ -79,7 +79,7 @@ export function FileRow({ file, used = false, onOpen, onRemove, items = [], vari
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),
     ...(canDownload ? [{ id: 'download', label: 'Download', icon: 'fileDownload', onSelect: () => downloadFile(file) }] : []),
     ...items,
-    ...(onRemove ? [{ separator: true }, { id: 'del', label: 'Delete file', icon: 'trash', danger: true, onSelect: onRemove }] : []),
+    ...(onRemove ? [{ separator: true }, { id: 'del', label: removeLabel, icon: 'trash', danger: true, onSelect: onRemove }] : []),
   ]
   return (
     <ContextMenu items={menu} width={220} className="file-row-menu">
