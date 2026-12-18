@@ -5,6 +5,7 @@ import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
 import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
+import { stamped } from '../../lib/when.js'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
@@ -121,7 +122,7 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
     insert('savedViews', {
       id, name: nm, kind: 'issues', team: teamId || null, filters: strings, spec: filters, tab,
       prefs,
-      owner: 'mv', shared: shared ? (teamName || 'Workspace') : 'Only me', updated: 'Jan 13', favorite: false, count,
+      owner: 'mv', shared: shared ? (teamName || 'Workspace') : 'Only me', updated: stamped('Jan 13'), favorite: false, count,
     }, true)
     close()
     toast('View saved', { action: 'Open', onAction: () => navigate('/view/' + id) })

@@ -1,0 +1,7 @@
+metadata:
+  purpose: Sends the files a person picks to the server and follows each upload until it has a file id.
+layer: platform
+public: [uploads.js]
+dependencies:
+  - app/src/lib/remote
+max_public_names: 1

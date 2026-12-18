@@ -12,3 +12,22 @@ shot settings
 see-no Danger zone
 go /settings/workspace/delete
 url /issues
+go /settings/import
+find button Choose file
+see-no Google Sheets
+see-no Another workspace
+upload ci/verify/fixtures/import.csv
+url /settings/import/map
+see 3 rows
+click button Start import
+see Import complete
+server issues has Import check one
+server issues has Import check three
+go /settings/import/map
+find button Choose file
+see-no Map columns
+go /settings/workspace
+click button Help and changelog
+find menuitem Docs
+see-no Contact us
+press Escape
