@@ -7,8 +7,11 @@ import { sortBy } from '../kit/lists.js'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
 import { documentRole, documentTeam } from './documentState.js'
+import { LEGAN, ownerIdOf } from './documentPeople.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 import './HomeDocuments.css'
+
+export const ownerOf = (doc, people) => ownerIdOf(doc) === LEGAN.id ? LEGAN : people.find(p => p.id === doc.owner)
 
 const created = createdOn
 
@@ -47,7 +50,7 @@ export function RecentDocuments({ documents, team }) {
       </thead>
       <tbody>
         {rows.map(doc => {
-          const owner = people.find(p => p.id === doc.owner)
+          const owner = ownerOf(doc, people)
           return (
             <ContextMenu key={doc.id} as="tr" items={() => itemsFor(doc)}>
               <td><a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}><Icon name="docRow" /><span>{doc.title}</span></a></td>
@@ -174,13 +177,13 @@ export function useHomeDocuments(documents, team, active) {
   useHotkey('f', filter.show, { enabled: active && !!documents.length })
   if (!active || !documents.length) return {}
 
-  const owner = doc => people.find(p => p.id === doc.owner)
+  const owner = doc => ownerOf(doc, people)
   const project = doc => projects.find(p => p.id === doc.project)
   const fields = [
     {
       id: 'owner', label: 'Owner', icon: 'user', read: d => owner(d)?.id || 'none',
       options: [
-        ...people.filter(p => documents.some(d => d.owner === p.id)).map(p => ({
+        ...[...people, LEGAN].filter(p => documents.some(d => owner(d)?.id === p.id)).map(p => ({
           value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span>,
         })),
         ...(documents.some(d => !owner(d)) ? [{ value: 'none', label: 'No owner' }] : []),
@@ -215,6 +218,7 @@ export function useHomeDocuments(documents, team, active) {
       key: 'owner', label: 'Owner', width: 160, sortable: true,
       render: doc => {
         const person = owner(doc)
+        if (person?.id === LEGAN.id) return <span className="home-author"><span aria-hidden="true"><Avatar person={person} size={16} /></span><span>{person.name}</span></span>
         return person ? (
           <a className="home-author" href={hrefTo('/person/' + doc.owner)}>
             <span aria-hidden="true"><Avatar person={person} size={16} /></span>

@@ -5,7 +5,7 @@ import { useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { pageLink } from '../../../lib/pageLink.js'
-import { DocumentPinPicker, PinnedCard, documentsForTab, canLinkFromHome, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
+import { DocumentPinPicker, PinnedCard, documentsForTab, placement, canLinkFromHome, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
 import { homeResources } from './Resources.jsx'
 import { HomeSection } from './Section.jsx'
 import './HomePage.css'
@@ -80,8 +80,9 @@ export function HomePage({ team, tab, options, description, details, automations
   const all = useStore(s => s.documents)
   const projects = useStore(s => s.projects)
   const me = useStore(s => s.session.me)
-  const docs = useMemo(() => documentsForTab({ documents: all, projects, me }, team ? 'team' : 'workspace', team?.id),
-    [all, projects, me, team?.id])
+  const access = useStore(s => s.settings.features?.documents?.access)
+  const docs = useMemo(() => documentsForTab({ documents: all, projects, me, place: placement }, team ? 'team' : 'workspace', team?.id),
+    [all, projects, me, access, team?.id])
   const latest = useMemo(() => team ? docs : documentsForTab({ documents: all, projects, me }, 'recent'), [team, docs, all, projects, me])
   const { tools, filters, list } = useHomeDocuments(docs, team, tab === 'documents')
   const results = useTabScroll(tab)
