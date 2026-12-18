@@ -234,3 +234,153 @@ test('a save that changes nothing answers the same version and rev, and is relea
   assert.equal(kept.version.n, 1)
   assert.deepEqual(events.map(e => [e.status, e.version.n, e.newVersion]), [['saved', 1, false], ['saved', 1, true]])
 })
+
+function memoryStorage() {
+  const data = new Map()
+  return {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, String(value)),
+    removeItem: key => void data.delete(key),
+  }
+}
+
+const refused = status => Object.assign(new Error(''), { code: `http_${status}`, status })
+
+test('a save the server refuses for now with 500, 502, 503, 408 or 429 is retried with the same request until it lands', async () => {
+  for (const status of [500, 502, 503, 408, 429]) {
+    const client = fakeClient({ d: structuredClone(doc) })
+    const ids = []
+    const events = []
+    const pauses = []
+    let fail = 3
+    const api = { documents: { save: async (id, input) => {
+      ids.push(input.requestId)
+      if (fail-- > 0) throw refused(status)
+      return { status: 'saved', rev: 8, version: { n: 1 } }
+    } } }
+    const saver = createSaver({ client, api, emit: e => events.push(e), ...fakeTimers(), wait: async ms => void pauses.push(ms), requestId: () => 'req-1' })
+    client.edit('d', { body: ['b2'] })
+    const result = await saver.flush('d')
+    assert.equal(result.status, 'saved', `answered ${status}`)
+    assert.deepEqual(ids, ['req-1', 'req-1', 'req-1', 'req-1'])
+    assert.ok(pauses.every((ms, i) => i === 0 || ms >= pauses[i - 1]), 'the wait grows')
+    assert.equal(client.held('documents', 'd'), null)
+    assert.equal(events.some(e => e.status === 'error'), false, 'no refusal is told while it can still land')
+  }
+})
+
+test('a lost connection keeps retrying past the first few waits instead of giving up', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  let fail = 12
+  const api = { documents: { save: async () => {
+    if (fail-- > 0) throw Object.assign(new Error('offline'), { code: 'network', status: 0 })
+    return { status: 'saved', rev: 8, version: { n: 1 } }
+  } } }
+  const saver = createSaver({ client, api, ...fakeTimers(), wait: async () => {} })
+  client.edit('d', { body: ['b2'] })
+  assert.equal((await saver.save('d')).status, 'saved')
+})
+
+test('an edit the server refuses with 500 forever is still on the device after the page closes and opens again', async () => {
+  const storage = memoryStorage()
+  const failing = { documents: { save: async () => { throw refused(500) } } }
+  const first = fakeClient({ d: structuredClone(doc) })
+  const saver = createSaver({ client: first, api: failing, ...fakeTimers(), wait: () => new Promise(() => {}), storage, account: 'a1' })
+  first.edit('d', { body: ['typed while the server was down'] })
+  void saver.save('d')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await saver.hide()
+
+  const events = []
+  const second = fakeClient({ d: structuredClone(doc) })
+  const restored = []
+  second.restore = (collection, id, fields) => (restored.push([id, fields]), true)
+  const after = createSaver({ client: second, api: failing, emit: e => events.push(e), ...fakeTimers(), wait: () => new Promise(() => {}), storage, account: 'a1' })
+  assert.deepEqual(await after.restore(), ['d'])
+  assert.deepEqual(restored, [['d', { body: ['typed while the server was down'] }]])
+  assert.equal(events.at(-1).status, 'restored')
+})
+
+test('an edit still retrying when the page hides is kept on the device even after a later hide', async () => {
+  const storage = memoryStorage()
+  const failing = { documents: { save: async () => { throw refused(503) } } }
+  const client = fakeClient({ d: structuredClone(doc) })
+  const saver = createSaver({ client, api: failing, ...fakeTimers(), wait: () => new Promise(() => {}), storage, account: 'a1' })
+  client.edit('d', { body: ['kept'] })
+  void saver.save('d')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await saver.hide()
+  await saver.hide()
+  const kept = JSON.parse(storage.getItem('legan.drafts.documents.a1'))
+  assert.deepEqual(kept.d.content.body, ['kept'])
+})
+
+test('a refusal with a reason ends the retries at once and keeps the edit in the page', async () => {
+  for (const status of [400, 404, 409, 413]) {
+    const client = fakeClient({ d: structuredClone(doc) })
+    let calls = 0
+    const events = []
+    const api = { documents: { save: async () => {
+      calls++
+      throw Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status })
+    } } }
+    const saver = createSaver({ client, api, emit: e => events.push(e), ...fakeTimers(), wait: async () => {} })
+    client.edit('d', { body: ['huge'] })
+    await assert.rejects(saver.flush('d'), /too large/)
+    assert.equal(calls, 1, `answered ${status}`)
+    assert.equal(events.at(-1).status, 'error')
+    assert.deepEqual(client.held('documents', 'd').fields, { body: ['huge'] })
+  }
+})
+
+test('a save that meets a newer copy after the server came back is still kept as a version, not applied', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const events = []
+  let fail = 2
+  const api = { documents: { save: async () => {
+    if (fail-- > 0) throw refused(502)
+    return { status: 'conflict', rev: 9, version: { n: 4 } }
+  } } }
+  const saver = createSaver({ client, api, emit: e => events.push(e), ...fakeTimers(), wait: async () => {} })
+  client.edit('d', { body: ['mine'] })
+  const result = await saver.flush('d')
+  assert.equal(result.status, 'conflict')
+  assert.deepEqual(events.filter(e => e.status !== 'waiting').map(e => [e.status, e.version?.n]), [['conflict', 4]])
+  assert.deepEqual(client.released.at(-1), ['d', undefined, undefined])
+})
+
+test('a person waiting on a save hears the refusal after a few tries, while the edit keeps retrying until it lands', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  let fail = 6
+  let calls = 0
+  const events = []
+  const api = { documents: { save: async () => {
+    calls++
+    if (fail-- > 0) throw refused(500)
+    return { status: 'saved', rev: 8, version: { n: 1 } }
+  } } }
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const saver = createSaver({ client, api, emit: e => events.push(e), ...fakeTimers(), wait: () => (calls >= 4 ? gate : Promise.resolve()) })
+  client.edit('d', { body: ['b2'] })
+  await assert.rejects(saver.flush('d'), error => error.status === 500)
+  assert.equal(calls, 4)
+  await assert.rejects(saver.flush('d'), error => error.status === 500, 'a second wait is told at once')
+  assert.deepEqual(client.held('documents', 'd').fields, { body: ['b2'] })
+  release()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(calls, 7)
+  assert.equal(client.held('documents', 'd'), null)
+  assert.deepEqual(events.map(e => e.status), ['waiting', 'saved'])
+})
+
+test('Save version gives up after a few tries without leaving the edit behind', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const timers = fakeTimers()
+  const api = { documents: { save: async () => { throw refused(503) } } }
+  const saver = createSaver({ client, api, ...timers, wait: async () => {} })
+  client.edit('d', { body: ['b2'] })
+  timers.clearTimer(1)
+  await assert.rejects(saver.save('d', { newVersion: true }), error => error.status === 503)
+  assert.equal(timers.size, 1, 'the edit goes back to the autosave, which keeps trying')
+})

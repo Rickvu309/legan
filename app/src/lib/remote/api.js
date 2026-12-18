@@ -29,6 +29,8 @@ export class ApiError extends Error {
   }
 }
 
+export const refusedForNow = error => error?.code === 'network' || error?.status >= 500 || error?.status === 408 || error?.status === 429
+
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
 export const newRequestId = (prefix = 'req') => `${prefix}-${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint8Array(16)), b => ALPHABET[b % 36]).join('')}`
 
