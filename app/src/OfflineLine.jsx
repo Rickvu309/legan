@@ -1,0 +1,36 @@
+import { useEffect, useRef, useState } from 'react'
+import { useDelayedPending } from './design-system'
+import { useSaveState } from './lib/remote/index.js'
+import './OfflineLine.css'
+
+export const OFFLINE_GRACE_MS = 3000
+export const OFFLINE_TEXT = 'Offline. Changes will save when you reconnect.'
+export const BACK_ONLINE_TEXT = 'Back online.'
+const BACK_ONLINE_FOR_MS = 4000
+
+export function OfflineLine({ grace = OFFLINE_GRACE_MS }) {
+  const { online } = useSaveState()
+  const shown = useDelayedPending(!online, { delay: grace, minDuration: 1000 })
+  const [back, setBack] = useState(false)
+  const wasShown = useRef(false)
+  useEffect(() => {
+    if (shown) {
+      wasShown.current = true
+      setBack(false)
+      const root = document.documentElement
+      root.dataset.offline = ''
+      return () => { delete root.dataset.offline }
+    }
+    if (!wasShown.current) return
+    wasShown.current = false
+    setBack(true)
+    const timer = setTimeout(() => setBack(false), BACK_ONLINE_FOR_MS)
+    return () => clearTimeout(timer)
+  }, [shown])
+  return (
+    <>
+      <div className="offline-line type-caption" aria-hidden="true" data-shown={shown || undefined}>{OFFLINE_TEXT}</div>
+      <div className="sr-only" role="status">{shown ? OFFLINE_TEXT : back ? BACK_ONLINE_TEXT : ''}</div>
+    </>
+  )
+}
