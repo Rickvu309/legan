@@ -107,7 +107,7 @@ function ScrolledExitList() {
     <section className="mlab-proof" aria-label="List exit after a scroll">
       <Button size="sm" onClick={() => setRows(r => r.filter((_, i) => i !== 1))}>Remove second row</Button>
       <div ref={list} className="mlab-flip-list" role="list" aria-label="Rows" style={{ maxHeight: 96, overflow: 'auto' }}>
-        {rows.map(r => <div key={r.id} role="listitem" data-flip-key={r.id} className="mlab-flip-row"><code>{r.id}</code><span>{r.title}</span></div>)}
+        {rows.map(r => <div key={r.id} role="listitem" data-flip-key={r.id} className="mlab-flip-row" style={{ flex: 'none' }}><code>{r.id}</code><span>{r.title}</span></div>)}
       </div>
     </section>
   )
