@@ -8,7 +8,7 @@ const PAGES = ['/', '/login', '/previous-release', '/previous-release.missing']
 const MAX_FILES = 400
 const MAX_BYTES = 60 * 1024 * 1024
 const HASHED = /[.-][\w-]{8,}\.(js|css|woff2|webp|png|svg)$/
-const REFERENCE = /(?:["'(<]|^)((?:\.{0,2}\/)?[\w./-]*?[\w-]+[.-][\w-]{8,}\.(?:js|css|woff2|webp|png|svg))(?=["')>]|$)/gm
+const REFERENCE = /(?:["'`(<]|^)((?:\.{0,2}\/)?[\w./-]*?[\w-]+[.-][\w-]{8,}\.(?:js|css|woff2|webp|png|svg))(?=["'`)>]|$)/gm
 
 export const isHashed = path => HASHED.test(path) && !path.includes('..')
 

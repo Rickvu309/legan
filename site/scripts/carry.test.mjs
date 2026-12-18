@@ -56,6 +56,7 @@ const release = (tag, extra = {}) => ({
 
 test('references resolve relative imports, CSS urls, Link headers and root files', () => {
   assert.deepEqual(references('import"./live-Bdx72DlU.js";import("./Styleguide-DzQNfhfH.js")', '/assets/app/index-jontVmAB.js'), ['/assets/app/live-Bdx72DlU.js', '/assets/app/Styleguide-DzQNfhfH.js'])
+  assert.deepEqual(references('import(`./documentWord.BuMcYW2l.js`);const e=[`react-_xq5aFVt.js`]', '/landing.W7QA9plM.js'), ['/documentWord.BuMcYW2l.js', '/react-_xq5aFVt.js'])
   assert.deepEqual(references('src:url(/assets/app/InterVariable-DiVDrmQJ.woff2)', '/assets/app/live-C459Q1ir.css'), ['/assets/app/InterVariable-DiVDrmQJ.woff2'])
   assert.deepEqual(references('</assets/app/login-BPpmvbyE.js>; rel=modulepreload', '/login'), ['/assets/app/login-BPpmvbyE.js'])
   assert.deepEqual(references('<script src="/assets/app/recover.js"></script><img src="/canopy.207dc134ff.webp">', '/'), ['/canopy.207dc134ff.webp'])
