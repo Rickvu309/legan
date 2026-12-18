@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -620,8 +621,21 @@ export const NewInitiativeNameRequired = {
     await userEvent.keyboard('{Escape}')
   },
 }
+function InsightsOpen() {
+  useEffect(() => {
+    const open = setInterval(() => {
+      const button = document.querySelector('button[aria-label="Insights"]')
+      if (!button) return
+      clearInterval(open)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }, 20)
+    return () => clearInterval(open)
+  }, [])
+  return page('/team/mkt/issues').render()
+}
+
 export const InsightsNarrow = {
-  ...page('/team/mkt/issues'),
+  render: () => <InsightsOpen />,
   name: 'Insights fits a 320px page',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -631,8 +645,8 @@ export const InsightsNarrow = {
       return el
     })
     page.style.maxWidth = '320px'
-    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
     const side = await c.findByRole('complementary', { name: 'Insights' })
+    await expect(c.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => {
       const room = page.getBoundingClientRect()
       const box = side.getBoundingClientRect()
@@ -646,5 +660,8 @@ export const InsightsNarrow = {
     }
     const more = within(side).getByRole('button', { name: 'More' })
     expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+    await expect(c.getByText('Review the launch FAQ')).toBeVisible()
   },
 }
