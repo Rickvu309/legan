@@ -11,6 +11,8 @@ import type { Wake } from './wake.ts'
 
 export type Agent = 'claude' | 'codex'
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready'
+export type Waiting = { cause: QueuedCause; text: string }
 
 export type RunView = {
   id: RunId
@@ -26,6 +28,7 @@ export type RunView = {
   message: string
   inputs: RunFile[]
   queuedReason: string | null
+  queuedCause: QueuedCause | null
   stopRequested: boolean
   lostWhile: 'running' | 'stopping' | null
   agentSessionId: string | null
@@ -96,6 +99,7 @@ type RunRow = {
   cost_usd: number | null
   duration_ms: string | number | null
   queued_reason: string | null
+  queued_cause: QueuedCause | null
   rev: number
   shown_seq: number
   shown_at: Date | null
@@ -109,6 +113,8 @@ export const SESSIONS_COLLECTION = 'agentSessions'
 export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string; state: RunState; issueId: string | null; documentId: string | null }
+export const WAITING_TOPICS = ['runs.waiting.channels'] as const
+export type RunWaiting = { runId: RunId; accountId: AccountId; cause: QueuedCause }
 
 export const LEASE_MS = 60_000
 export const SHOW_EVERY_MS = 1000
@@ -144,20 +150,20 @@ export function folderFor(sessionId: string): string {
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
 
-export function queuedReason(computers: readonly Computer[], agent: Agent, machineId: MachineId | null): string | null {
+export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null): Waiting | null {
   const name = AGENT_NAMES[agent]
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
   if (machineId) {
     const chosen = computers.find(c => c.id === machineId)
-    if (!chosen) return 'The computer chosen for this work was removed. Stop this run and start it again on another computer.'
-    if (chosen.status !== 'online') return `“${chosen.name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.`
-    if (!ready(chosen)) return `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.`
+    if (!chosen) return { cause: 'chosen_removed', text: 'The computer chosen for this work was removed. Stop this run and start it again on another computer.' }
+    if (chosen.status !== 'online') return { cause: 'chosen_offline', text: `“${chosen.name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` }
+    if (!ready(chosen)) return { cause: 'chosen_not_ready', text: `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.` }
     return null
   }
-  if (!computers.length) return 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.'
+  if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.' }
   const online = computers.filter(c => c.status === 'online')
-  if (!online.length) return 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.'
-  if (!online.some(ready)) return `No online computer has ${name} ready. Install it on one, or run this with another agent.`
+  if (!online.length) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
+  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${name} ready. Install it on one, or run this with another agent.` }
   return null
 }
 
@@ -176,6 +182,7 @@ function view(row: RunRow): RunView {
     message: row.message,
     inputs: row.inputs,
     queuedReason: row.state === 'queued' ? row.queued_reason : null,
+    queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
     lostWhile: row.state === 'lost' ? row.lost_while : null,
     agentSessionId: row.agent_session_id,
@@ -205,6 +212,7 @@ function recordData(row: RunRow): Record<string, unknown> {
     machine: v.machineId,
     requestedMachine: v.requestedMachineId,
     queuedReason: v.queuedReason,
+    queuedCause: v.queuedCause,
     stopRequested: v.stopRequested,
     lostWhile: v.lostWhile,
     agentSessionId: v.agentSessionId,
@@ -243,11 +251,11 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, rev, shown_seq, shown_at, created_at, claimed_at, ended_at`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at`
 
 const MUTABLE = [
   'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at',
 ] as const
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
@@ -412,6 +420,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (session) await showSession(tx, row, row.rev)
   }
 
+  async function announceWaiting(tx: Tx, row: RunRow) {
+    if (!row.queued_cause) return
+    const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: row.queued_cause }
+    for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
+  }
+
   async function settle(tx: Tx, row: RunRow) {
     await show(tx, row, true)
     if (row.state === 'done' && row.issue_id) {
@@ -542,15 +556,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         instructions,
       })
       const now = clock.now()
+      const waiting = waitingFor(computers, input.agent, input.machineId)
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
-           resume_session_id, folder, machine_id, state, queued_reason, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18)
+           resume_session_id, folder, machine_id, state, queued_reason, queued_cause, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19)
          on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [id, accountId, input.sessionId, input.requestId, input.issueId, input.documentId, context.projectId, JSON.stringify(input.sources),
           input.agent, input.model, input.message, prompt, JSON.stringify(inputs), resume, folderFor(input.sessionId), input.machineId,
-          queuedReason(computers, input.agent, input.machineId), now],
+          waiting?.text ?? null, waiting?.cause ?? null, now],
       )
       if (!inserted) {
         const first = await byRequest(tx, accountId, input.requestId)
@@ -575,7 +590,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!row) return null
       const now = clock.now()
       if (row.state === 'queued') {
-        Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null })
+        Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null, queued_cause: null })
         await settle(tx, row)
       } else if (row.state === 'running') {
         Object.assign(row, { state: 'stopping', stop_requested_at: now })
@@ -628,7 +643,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           const next = lease()
-          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null })
+          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await show(tx, row, true)
           commands.push({ type: 'run', run: spec(row, next.token) })
           logFor(row).info('runs.claimed', { agent: row.agent })
@@ -799,10 +814,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' for update skip locked`, [accountId])
         let changed = 0
         for (const row of queued.rows) {
-          const reason = queuedReason(computers, row.agent, row.machine_id)
-          if (reason === row.queued_reason) continue
-          row.queued_reason = reason
+          const waiting = waitingFor(computers, row.agent, row.machine_id)
+          if ((waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) continue
+          const started = !row.queued_reason && waiting
+          row.queued_reason = waiting?.text ?? null
+          row.queued_cause = waiting?.cause ?? null
           await show(tx, row, false)
+          if (started) await announceWaiting(tx, row)
           changed++
         }
         return changed

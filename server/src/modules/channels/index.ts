@@ -13,7 +13,7 @@ import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
 import { createProcessor, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type InboundMessage, type SentMessage } from './queue.ts'
 import { receiveEmail } from './receive-email.ts'
-import { createReplies } from './reply.ts'
+import { createReplies, type RunWaiting } from './reply.ts'
 import { createSender } from './send.ts'
 import { receiveTelegram, SAY_TOPIC, type Say } from './receive-telegram.ts'
 import { INBOUND_NOTIFY } from './store.ts'
@@ -38,6 +38,7 @@ export type ChannelsHandle = {
 }
 
 const SETTLED_TOPIC = 'runs.settled.channels'
+const WAITING_TOPIC = 'runs.waiting.channels'
 const POLL_MS = 5000
 
 const senderBody = z.object({ address: z.string().max(320) })
@@ -85,6 +86,7 @@ export const channels: Module<ChannelsHandle> = {
     const processClaim = createProcessor({ platform, records, stored, work, queue, bots, onSettledLate: settleLater })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+    platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
     platform.outbox.on<Say>(SAY_TOPIC, async message => {
       const { accountId, botId, chatId, what } = message.payload
       const bot = await bots.own(accountId)

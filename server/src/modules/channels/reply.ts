@@ -1,7 +1,7 @@
 import type { AccountId, FileId, Platform } from '../../platform/index.ts'
 import { FILE_FOR, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Notice } from './process.ts'
 import type { Outgoing, Sender, Thread } from './send.ts'
@@ -21,6 +21,22 @@ export const DOCUMENT_WAIT_ATTEMPTS = 6
 
 const WORKING_FILES = new Set(Object.values(FILE_FOR))
 
+type QueuedCause = NonNullable<RunView['queuedCause']>
+export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause }
+
+const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
+
+const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> = {
+  no_computer: () => 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, This computer.',
+  all_offline: () => 'None of your computers is online right now, so it starts by itself as soon as one is back online.',
+  agent_not_ready: agent => `${agent} is not ready on any online computer, so it starts by itself once it is ready on one.`,
+}
+
+export function untilItStarts(run: RunView | null): string | null {
+  if (run?.state !== 'queued' || !run.queuedCause) return null
+  return UNTIL_IT_STARTS[run.queuedCause]?.(AGENT_NAMES[run.agent]) ?? `It has not started yet. ${run.queuedReason ?? ''}`.trim()
+}
+
 type ReplyFile = Outgoing['files'][number]
 
 const short = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
@@ -28,7 +44,7 @@ const short = (text: string, max: number) => (text.length > max ? text.slice(0, 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
 function compose(run: RunView, item: string, busy: boolean, result: { files: ReplyFile[]; note: string } | null): Outgoing {
-  const later = busy ? '\n\nA message you sent while Legan was working is saved on the work item. Reply again if you want Legan to act on it.' : ''
+  const later = busy ? '\n\nA message you sent before this was done is saved on the work item. Reply again if you want Legan to act on it.' : ''
   if (run.state === 'done') {
     const files = result?.files ?? run.files.map(fileOf)
     return { text: (run.text?.trim() || `Done: ${item}.`) + (result?.note ?? '') + later, files }
@@ -43,6 +59,14 @@ export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: Ru
 
 export function createReplies({ platform, records, work, sender, docs, stored }: ReplyDeps) {
   const { db, log } = platform
+
+  async function tellWaitingOnce(accountId: AccountId, runId: string, key: string): Promise<boolean> {
+    const { rowCount } = await db.query(
+      'update channels_runs set waiting_told_by = $3 where run_id = $1 and account_id = $2 and (waiting_told_by is null or waiting_told_by = $3)',
+      [runId, accountId, key],
+    )
+    return rowCount === 1
+  }
 
   async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<{ files: ReplyFile[]; note: string } | null> {
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
@@ -109,19 +133,44 @@ export function createReplies({ platform, records, work, sender, docs, stored }:
   async function notice(n: Notice): Promise<void> {
     const t = await thread(n.accountId, n.workItemId)
     if (!t) return
+    const key = `channels:notice:${n.inboundId}`
     const run = n.runId ? await work.get(n.accountId, n.runId as RunView['id']) : null
     const item = await label(n.accountId, n.workItemId)
-    const waiting = run?.state === 'queued' && run.queuedReason ? `\n\nIt has not started yet: ${run.queuedReason}` : ''
+    const line = untilItStarts(run)
+    const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
     let text: string | null = null
-    if (n.busy) text = `Legan is still working on ${item}. Your message is saved on it. When the current work finishes, reply again and Legan will act on it.${notes}`
-    else if (t.channel === 'telegram') text = `${n.created ? `Got it. Legan is working on this as ${item}.` : `Got it. Added to ${item}.`}${waiting}${notes}`
-    else if (waiting || notes) text = `${n.created ? `Legan saved your request as ${item}.` : `Legan added your message to ${item}.`}${waiting}${notes}`
-    if (n.busy && t.channel === 'email') text = null
+    if (n.busy) {
+      if (t.channel === 'email') return
+      const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
+      text = blocking?.state === 'queued'
+        ? `Your message is saved on ${item}, which has not started yet. When its current request is done, reply again and Legan will act on this message.${notes}`
+        : `Legan is still working on ${item}. Your message is saved on it. When the current work finishes, reply again and Legan will act on it.${notes}`
+    } else if (t.channel === 'telegram') {
+      if (line) text = `Got it. ${n.created ? `Saved as work item ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${notes}`
+      else text = `${n.created ? `Got it. Legan is working on this as ${item}.` : `Got it. Added to ${item}.`}${notes}`
+    } else if (told || notes) {
+      text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
+    }
     if (!text) return
-    const result = await sender.send(`channels:notice:${n.inboundId}`, t, { text, files: [] })
-    log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, result, accountId: n.accountId })
+    const result = await sender.send(key, t, { text, files: [] })
+    log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 
-  return { settled, notice }
+  async function waiting(w: RunWaiting): Promise<void> {
+    const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [w.runId, w.accountId])
+    const workItemId = rows[0]?.work_item_id
+    if (!workItemId) return
+    const run = await work.get(w.accountId, w.runId)
+    const line = untilItStarts(run)
+    if (!line) return
+    const t = await thread(w.accountId, workItemId)
+    if (!t) return
+    const key = `channels:waiting:${w.runId}`
+    if (!(await tellWaitingOnce(w.accountId, w.runId, key))) return
+    const result = await sender.send(key, t, { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}`, files: [] })
+    log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
+  }
+
+  return { settled, notice, waiting }
 }

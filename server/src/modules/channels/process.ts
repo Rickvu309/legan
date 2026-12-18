@@ -15,7 +15,7 @@ const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
 const AGENTS: readonly Agent[] = ['claude', 'codex']
 const MAX_ATTACHMENTS = 20
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; created: boolean; notes: string[] }
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; notes: string[] }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Queue; bots: Pick<Bots, 'own'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
 
@@ -214,14 +214,14 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     return { agent, model }
   }
 
-  async function startWork(claim: InboundClaim, m: Message, itemId: string, created: boolean, title: string, attached: Attached[]): Promise<{ run: RunView | null; busy: boolean }> {
+  async function startWork(claim: InboundClaim, m: Message, itemId: string, created: boolean, title: string, attached: Attached[]): Promise<{ run: RunView | null; busy: boolean; blockedBy: string | null }> {
     const requestId = `channels:${claim.id}`
     const done = await db.query<{ run_id: string }>('select run_id from channels_runs where inbound_id = $1', [claim.id])
     const known = done.rows[0]?.run_id
     if (known) {
       const run = await work.get(claim.accountId, known as RunView['id'])
       if (run && SETTLED.has(run.state)) await onSettledLate(claim.accountId, run.id)
-      return { run, busy: false }
+      return { run, busy: false, blockedBy: null }
     }
     const latest = await work.latestForIssue(claim.accountId, itemId)
     const { agent, model } = await agentFor(claim.accountId)
@@ -245,7 +245,7 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
         inputs: attached.map(a => ({ fileId: a.fileId as RunView['inputs'][number]['fileId'], path: a.path })),
       })
     } catch (error) {
-      if (error instanceof HttpError && error.code === 'session_busy') return { run: null, busy: true }
+      if (error instanceof HttpError && error.code === 'session_busy') return { run: null, busy: true, blockedBy: latest?.runId ?? null }
       throw error
     }
     await db.query(
@@ -253,7 +253,7 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
       [run.id, claim.accountId, itemId, claim.id, clock.now()],
     )
     if (SETTLED.has(run.state)) await onSettledLate(claim.accountId, run.id)
-    return { run, busy: false }
+    return { run, busy: false, blockedBy: null }
   }
 
   return async function processClaim(claim: InboundClaim): Promise<void> {
@@ -267,9 +267,9 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     else await addMessage(claim, m, itemId, attached)
     const title = (await records.issue(claim.accountId, itemId))?.title ?? itemId
     await db.tx(tx => saveThread(tx, claim, m, itemId, false))
-    const { run, busy } = await startWork(claim, m, itemId, created, title, attached)
+    const { run, busy, blockedBy } = await startWork(claim, m, itemId, created, title, attached)
     if (run && !created) await linkMessage(claim, run)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, created, notes }
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, notes }
     await db.tx(async tx => {
       if (busy) await saveThread(tx, claim, m, itemId, true)
       await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])
