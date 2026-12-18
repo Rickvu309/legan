@@ -1,8 +1,10 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, usePopover } from '../../../design-system'
+import { Avatar, Button, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSpinner, confirmDialog, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
+import { actions } from '../../../shell/actions.js'
+import { documentRun, latestRun } from '../../../lib/agent/agentSession.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { available } from '../../../lib/available.js'
 import { flushDocument, remote, same } from '../../../lib/remote/index.js'
@@ -53,6 +55,35 @@ const VIEWS = ['reading', 'layout']
 export const defaultViewOf = doc => (isDeck(doc) ? 'layout' : 'reading')
 
 export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing elsewhere on this page.'
+
+export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
+
+function useRunLock(id) {
+  const working = useStore(s => documentRun(s, id))
+  const runId = working ? latestRun(working).id : null
+  const [unlocked, setUnlocked] = useState(null)
+  const locked = !!runId && unlocked !== runId
+  const editAnyway = async () => {
+    const yes = await confirmDialog({
+      title: 'Edit while Legan is working?',
+      body: 'Your edits save as usual. When Legan finishes, its result is kept as a separate version in Version history and does not replace your text.',
+      confirm: 'Edit anyway',
+      cancel: 'Keep waiting',
+    })
+    if (yes) setUnlocked(runId)
+  }
+  const line = locked && (
+    <div className="ds-working" role="status">
+      <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
+      <span className="ds-working-text">{LEGAN_WORKING}</span>
+      <span className="ds-working-acts">
+        {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
+        <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
+      </span>
+    </div>
+  )
+  return { locked, line }
+}
 
 function updatedAgo(doc) {
   const at = editStamp(doc)
@@ -293,7 +324,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked) ? asked : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
-  const readOnly = !claim.editing
+  const lock = useRunLock(doc ? id : null)
+  const readOnly = !claim.editing || lock.locked
   const editing = useBodyEditing({ id, doc, newDocument })
   const { idRef, title, titleRef, titleField, onTitle, onBody, flush } = editing
   const first = useRef(null)
@@ -352,6 +384,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   if (deck) {
     const deckToolbar = (
       <>
+        {lock.line}
         {viewSwitch}
         {note}
         <div className="spacer" />
@@ -403,6 +436,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
 
   const toolbar = (
     <>
+      {lock.line}
       {viewSwitch}
       {note}
       <div className="spacer" />

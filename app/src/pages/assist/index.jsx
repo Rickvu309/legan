@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canStartWork, startWork } from './sessions.js'
+import { canStartWork, startWork, stopWork } from './sessions.js'
 import { actions } from '../../shell/actions.js'
 import { match, navigate, useRoute } from '../../lib/router.js'
 import { useHotkey } from '../../design-system'
@@ -23,6 +23,7 @@ export const routes = [
 
 actions.startWork = startWork
 actions.canStartWork = canStartWork
+actions.stopWork = stopWork
 actions.askLegan = openAgentPanel
 
 export function Host() {
