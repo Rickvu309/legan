@@ -181,6 +181,7 @@ export const runs: Module<RunsHandle> = {
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         inputs,
+        retry: false,
         previous: null,
       })
     }
@@ -203,6 +204,7 @@ export const runs: Module<RunsHandle> = {
         machineId: run.requestedMachineId,
         sources: [],
         inputs: [],
+        retry: false,
         previous: run.id,
       })
     }
@@ -226,8 +228,9 @@ export const runs: Module<RunsHandle> = {
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
         machineId: run.requestedMachineId,
-        sources: [],
+        sources: run.sources,
         inputs: run.inputs,
+        retry: run.state !== 'done',
         previous: run.id,
       })
     }

@@ -319,6 +319,42 @@ test('a lost run is never rerun by the server, and once the person runs it again
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'lost')
 })
 
+test('run again after a lost computer restates the work item, the request and its sources in a fresh agent session, and says the earlier files may be in the folder', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  await s.records.mutate(accountId, 'browser', [
+    { mutationId: 'i1', collection: 'issues', id: 'MKT-7', op: 'put', data: { title: 'Danh sách kiểm tra quý 1', description: 'Lập danh sách kiểm tra từ các tệp quý 1.' } },
+    { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [{ id: 'b', type: 'p', text: 'Khách cần bản tóm tắt.' }] } },
+  ])
+  const first = await s.start(accountId, { sessionId: 'ses-again', issueId: 'MKT-7', sources: ['doc-1'], message: 'Viết checklist.md' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000007' }])
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, first.id))?.state, 'lost')
+
+  const again = await s.runs.rerun(accountId, first.id, { requestId: 'again-lost' })
+  const [rerun] = await s.claim(token)
+  assert.equal(rerun?.id, again.id)
+  assert.equal(rerun?.resumeSessionId, undefined)
+  const request = rerun?.prompt.split('---')[1] ?? ''
+  for (const part of ['MKT-7: Danh sách kiểm tra quý 1', 'Lập danh sách kiểm tra từ các tệp quý 1.', 'Ghi chú khách hàng', 'Khách cần bản tóm tắt.', 'Viết checklist.md']) assert.ok(request.includes(part), part)
+  assert.match(rerun?.prompt ?? '', /An earlier attempt at this request did not finish\. Files it saved may already be in this folder/)
+
+  await s.report(token, rerun?.id ?? '', rerun?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000008' }])
+  await s.runs.stop(accountId, again.id)
+  await s.report(token, rerun?.id ?? '', rerun?.leaseToken ?? '', [{ seq: 2, type: 'stopped' }])
+  assert.equal((await s.runs.get(accountId, again.id))?.state, 'stopped')
+  const third = await s.runs.rerun(accountId, again.id, { requestId: 'again-stopped' })
+  const [resumed] = await s.claim(token)
+  assert.equal(resumed?.id, third.id)
+  assert.equal(resumed?.resumeSessionId, 'b5a0c2d4-0000-4000-8000-000000000008')
+  assert.ok((resumed?.prompt.split('---')[1] ?? '').includes('MKT-7: Danh sách kiểm tra quý 1'))
+  assert.ok((resumed?.prompt.split('---')[1] ?? '').includes('Ghi chú khách hàng'))
+})
+
 test('run again, an answer and a follow-up go to another computer of the same account when the one asked for was removed, never to another account’s', async () => {
   const s = await setup()
   const accountId = newAccount()
