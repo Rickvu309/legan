@@ -216,7 +216,7 @@ export function WorkSessionGroup({ label, suffix, hint, flipKey, arriving = fals
   return (
     <div ref={group} className="wsess-group" role="group" aria-label={[suffix ? label + ' ' + suffix : label, hint].filter(Boolean).join(', ')}>
       {menu ? <ContextMenu items={menu}>{head}</ContextMenu> : head}
-      {open && children}
+      <Collapse open={open}>{children}</Collapse>
     </div>
   )
 }

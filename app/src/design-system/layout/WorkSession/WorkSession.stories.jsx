@@ -249,7 +249,7 @@ export const Sidebar = {
     const c = within(canvasElement)
     await expect(c.getByRole('button', { name: /Split recipients by plan/ })).toHaveAttribute('aria-current', 'page')
     await userEvent.click(c.getAllByRole('button', { name: 'Collapse threads' })[0])
-    await expect(c.queryByRole('button', { name: /Remove the duplicate addresses/ })).not.toBeInTheDocument()
+    await expect(c.queryAllByRole('button', { name: /Remove the duplicate addresses/ }).filter(b => !b.closest('[inert]'))).toEqual([])
     await userEvent.click(c.getByRole('button', { name: 'Expand threads' }))
     await waitFor(() => expect(c.getByRole('button', { name: /Remove the duplicate addresses/ })).toBeVisible())
     glide(canvasElement, 0, 0)
@@ -268,7 +268,7 @@ export const Sidebar = {
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])
     await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Q1 launch' }))
-    await expect(c.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
+    await expect(c.getByRole('button', { name: /Tighten the Q1 launch brief/ }).closest('[inert]')).not.toBeNull()
   },
 }
 
@@ -620,5 +620,30 @@ export const SubtitleFadesOnStatus = {
     const done = c.getByText('Ready to review')
     await expectMotion(done, { property: 'opacity', duration: '--duration-base', easing: '--ease-out' })
     await expect(done.getAnimations().find(a => a.animationName === 'fade').effect.getTiming().delay).toBe(0)
+  },
+}
+
+export const GroupFolds = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 244, padding: '0 12px', background: 'var(--shell)' }}>
+      <WorkSessionGroup label="Q1 launch">
+        <WorkSessionTree items={[{ id: 'a', title: 'Draft the Q1 launch email', subtitle: 'Ready to review' }, { id: 'b', title: 'Check the recipients', subtitle: 'Done' }]} />
+      </WorkSessionGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const head = c.getByRole('button', { name: 'Q1 launch' })
+    const caret = head.lastElementChild
+    const body = c.getByText('Draft the Q1 launch email').closest('.collapse')
+    await userEvent.click(head)
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
+    await expectMotion(body, { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
+    await expectMotion(caret, { property: 'transform', duration: '--duration-shift', easing: '--ease-out' })
+    await waitFor(() => expect(body.getBoundingClientRect().height).toBe(0))
+    await expect(body).toHaveAttribute('inert')
+    await userEvent.click(head)
+    await waitFor(() => expect(c.getByText('Check the recipients')).toBeVisible())
   },
 }
