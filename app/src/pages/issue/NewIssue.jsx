@@ -5,11 +5,9 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from '../assist/access.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { available } from '../../lib/available.js'
-import { AGENTS } from '../../lib/agent/computer.js'
 import { useUploads } from '../../lib/uploads/uploads.js'
 import { documentRole } from '../workspace/documents/documentState.js'
 import { issueDefaults } from './creation.js'
-import { useRunTarget } from './runTarget.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
@@ -316,9 +314,7 @@ function NewIssue({ opts, chosen, close }) {
   const [connection, setConnection] = useState(null)
   const [chosenModel, setChosenModel] = useState(null)
   const connectable = available('localRunner')
-  const { agentIds } = useRunTarget()
-  const runsWith = chosenModel && agentIds.includes(chosenModel.agent) ? chosenModel : null
-  const modelLabel = runsWith ? AGENTS[runsWith.agent].models.find(m => m.value === runsWith.model).label : 'Legan Default'
+  const ModelChip = actions.ModelChip
   const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
   const prompt = useRef(null), tplButton = useRef(null)
 
@@ -339,7 +335,8 @@ function NewIssue({ opts, chosen, close }) {
       if (actions.askLegan?.(t, { type: 'compose', ...context })) close()
     } else {
       if (actions.canStartWork?.() === false) return
-      const run = actions.startWork?.({ prompt: t, ...context, ...runsWith })
+      const { agent, model } = actions.modelChoice?.(getState().computer ?? undefined, getState().computers, chosenModel) ?? {}
+      const run = actions.startWork?.({ prompt: t, ...context, agent, model })
       if (!run) return toast('Legan doesn’t have access here')
       close()
       navigate('/workbench/' + run)
@@ -411,7 +408,7 @@ function NewIssue({ opts, chosen, close }) {
                 {mode === 'action' && (
                   <>
                     {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
-                    <button className="ni-drop" aria-label="Model" onClick={e => open('agent', e)}><Icon name="isCAgent" />{modelLabel}<Icon name="isCCaret" /></button>
+                    {ModelChip && <ModelChip pick={chosenModel} onPick={(agent, model) => setChosenModel({ agent, model })} />}
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
@@ -452,16 +449,6 @@ function NewIssue({ opts, chosen, close }) {
           ...connectionItems,
         ]} />
       )}
-      {pop?.kind === 'agent' && <Menu anchor={pop.el} onClose={shut} width={200} label="Model" items={[
-        { id: 'default', label: 'Legan Default', radio: true, checked: !runsWith, onSelect: () => setChosenModel(null) },
-        ...agentIds.flatMap(id => [
-          { header: AGENTS[id].label },
-          ...AGENTS[id].models.map(m => ({
-            id: `${id}-${m.value}`, label: m.label, radio: true, checked: runsWith?.agent === id && runsWith.model === m.value,
-            onSelect: () => setChosenModel({ agent: id, model: m.value }),
-          })),
-        ]),
-      ]} />}
     </Dialog>
   )
 }

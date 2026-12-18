@@ -15,4 +15,6 @@ export const actions = {
   askLegan: null,
   addComputer: null,
   FeedingChannels: null,
+  ModelChip: null,
+  modelChoice: null,
 }

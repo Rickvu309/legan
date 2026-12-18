@@ -1,9 +1,11 @@
 import { Button, Icon, Menu, WorkSpinner, usePopover } from '../../../design-system'
+import { useMemo } from 'react'
 import { navigate } from '../../../lib/router.js'
-import { update } from '../../../lib/store.js'
+import { update, useStore } from '../../../lib/store.js'
+import { actions } from '../../../shell/actions.js'
 import { MODELS } from '../data.js'
 import { COMPUTER_LINK } from '../sessions.js'
-import { AGENTS, modelShortName } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, workTarget } from '../../../lib/agent/computer.js'
 import './ModelChip.css'
 
 export function DockChip({ label, icon, lead, aria, items, width = 240, search, minWidth, chipRef }) {
@@ -58,4 +60,25 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
     <DockChip icon="asModel" label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip} minWidth={minWidth}
       aria={`Model: ${offered ? runs.label : usual.name}`} items={items} />
   )
+}
+
+const NO_COMPUTER = {}
+
+export function modelChoice(computer = NO_COMPUTER, listed, pick) {
+  const { synced, chosen, target, agentIds } = workTarget(computer, listed)
+  const runsWith = [pick?.agent, computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]
+  const runs = AGENTS[runsWith].models.find(m => pick?.agent === runsWith && m.value === pick.model) ?? modelOf(target, runsWith)
+  const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
+  const fallback = modelOf(target, runsWith)
+  const known = AGENTS[runsWith].models.some(m => m.value === fallback.value)
+  const usual = known ? { chip: modelShortName(fallback.value) ?? fallback.label, name: modelName(fallback.value) ?? fallback.label } : { chip: AGENTS[runsWith].label, name: AGENTS[runsWith].label }
+  return { chosen, agentIds, runsWith, runs, offered, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model: offered ? runs.value : null }
+}
+
+export function PickModelChip({ pick, onPick }) {
+  const computer = useStore(s => s.computer)
+  const listed = useStore(s => s.computers)
+  const choice = useMemo(() => modelChoice(computer ?? NO_COMPUTER, listed, pick), [computer, listed, pick])
+  const onAdd = () => (actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK))
+  return <ModelChip {...choice} onPick={onPick} onAdd={onAdd} />
 }
