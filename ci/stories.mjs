@@ -3,7 +3,7 @@ import { join, posix } from 'node:path'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(js|jsx)', '../scripts/flows/*.stories.jsx']
 export const MAX_SHARDS = { stories: 6, a11y: 3, parity: 3 }
-export const PER_SHARD = 150
+export const PER_SHARD = { stories: 125, a11y: 100, parity: 75 }
 export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
@@ -249,7 +249,7 @@ export function estimate(root, files, docs) {
   return counts
 }
 
-export const shardsFor = (lane, count) => Math.max(1, Math.min(MAX_SHARDS[lane], Math.ceil(count / PER_SHARD)))
+export const shardsFor = (lane, count) => Math.max(1, Math.min(MAX_SHARDS[lane], Math.ceil(count / PER_SHARD[lane])))
 
 const toImportPath = p => './' + p.slice('app/'.length)
 const every = reason => ({ all: true, reason })

@@ -198,8 +198,11 @@ test('globs match the way Vite and Storybook match them', () => {
 
 test('shards follow the estimated story checks, and lanes with nothing to check get none', () => {
   assert.equal(shardsFor('stories', 1), 1)
-  assert.equal(shardsFor('stories', PER_SHARD), 1)
-  assert.equal(shardsFor('stories', PER_SHARD + 1), 2)
+  assert.equal(shardsFor('stories', PER_SHARD.stories), 1)
+  assert.equal(shardsFor('stories', PER_SHARD.stories + 1), 2)
+  assert.equal(shardsFor('parity', 147), 2)
+  assert.equal(shardsFor('a11y', 144), 2)
+  for (const [lane, full] of [['stories', 724], ['a11y', 290], ['parity', 211]]) assert.equal(shardsFor(lane, full), MAX_SHARDS[lane], lane)
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
   withTree({}, root => {
