@@ -2,11 +2,13 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../../lib/store.js'
 import { hrefTo } from '../../lib/router.js'
 import { api } from '../../lib/remote/index.js'
+import { available } from '../../lib/available.js'
+import { triageTeam } from '../../lib/triage.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, Spinner, Stack, openDialog, copyWithToast, toast } from '../../design-system'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
-  TELEGRAM_STEPS, channelCards, emailView, failureOf, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender,
+  TELEGRAM_STEPS, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.js'
 import './channels.css'
 
@@ -34,15 +36,15 @@ async function load() {
   }
 }
 
-function useChannels({ waitForStart = false } = {}) {
+function useChannels({ waitForStart = false, off = false } = {}) {
   const current = useSyncExternalStore(subscribe, snapshot)
-  useEffect(() => { void load() }, [])
+  useEffect(() => { if (!off) void load() }, [off])
   useEffect(() => {
-    const again = () => { if (document.visibilityState === 'visible') void load() }
+    const again = () => { if (!off && document.visibilityState === 'visible') void load() }
     window.addEventListener('focus', again)
     const timer = waitForStart ? setInterval(again, WAIT_FOR_START) : null
     return () => { window.removeEventListener('focus', again); clearInterval(timer) }
-  }, [waitForStart])
+  }, [waitForStart, off])
   return current
 }
 
@@ -324,4 +326,13 @@ export function useRemoteChannelCards() {
   if (!current.state) return []
   const cards = channelCards(current.state)
   return Object.keys(CHANNELS).map(kind => ({ kind, ...CHANNELS[kind], ...cards[kind] }))
+}
+
+export function useFeedingChannels(teamId) {
+  const demo = available('localChannels')
+  const current = useChannels({ off: demo })
+  const teams = useStore(s => s.teams)
+  const channels = useStore(s => s.channels)
+  if (demo) return Object.keys(channels).filter(kind => channels[kind]?.status === 'connected' && triageTeam(channels[kind], teams)?.id === teamId)
+  return current.state ? feedingKinds(current.state, teams, teamId) : null
 }

@@ -1,3 +1,5 @@
+import { triageTeam } from '../../lib/triage.js'
+
 export const UNREACHABLE = 'Legan can’t be reached right now. Check your connection and try again.'
 
 export const TELEGRAM_STEPS = [
@@ -77,4 +79,10 @@ export function channelCards(state) {
         : 'Connect your own bot and send it work. Only you can use it.',
     },
   }
+}
+
+export function feedingKinds(state, teams, teamId) {
+  if (triageTeam(null, teams)?.id !== teamId) return []
+  const cards = channelCards(state)
+  return Object.keys(cards).filter(kind => cards[kind].connected)
 }
