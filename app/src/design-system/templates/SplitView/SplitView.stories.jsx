@@ -221,6 +221,10 @@ const root = canvasElement => within(canvasElement).getByRole('main', { hidden: 
 const revealing = canvasElement => pane(canvasElement).getAnimations().some(a => a.effect?.getKeyframes().some(frame => frame.clipPath))
 const widthMoves = canvasElement => root(canvasElement).getAnimations({ subtree: true }).some(a => a.transitionProperty === 'width')
 
+const mainBox = canvasElement => within(canvasElement).getByRole('main', { hidden: true }).closest('.split-main')
+const near = (a, b) => expect(Math.abs(a - b)).toBeLessThan(1)
+const arrived = canvasElement => Promise.all(pane(canvasElement).getAnimations().map(a => a.finished))
+
 export const ExpandHoldsPane = {
   name: 'Expand holds the pane content until it settles',
   args: { id: 'story-hold' },
@@ -228,15 +232,46 @@ export const ExpandHoldsPane = {
     const c = within(canvasElement)
     const held = within(c.getByRole('complementary', { name: 'Document' })).getByRole('heading', { level: 1, name: 'Spring menu plan' }).closest('[data-split-hold]')
     const before = held.getBoundingClientRect()
+    const thread = mainBox(canvasElement).getBoundingClientRect()
     await userEvent.click(c.getByRole('button', { name: 'Expand' }))
     await expect(root(canvasElement).dataset.moving).toBe('true')
-    await expect(Math.abs(parseFloat(held.style.width) - before.width)).toBeLessThan(1)
-    await expect(Math.abs(held.getBoundingClientRect().right - before.right)).toBeLessThan(1)
+    near(held.getBoundingClientRect().width, before.width)
+    near(held.getBoundingClientRect().right, before.right)
+    near(mainBox(canvasElement).getBoundingClientRect().width, thread.width)
+    await expect(getComputedStyle(mainBox(canvasElement)).visibility).toBe('visible')
     await expect(revealing(canvasElement)).toBe(true)
     await expect(widthMoves(canvasElement)).toBe(false)
     await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
-    await expect(held.style.width).toBe('')
+    await expect(held.getAnimations()).toHaveLength(0)
     await waitFor(() => expect(held.getBoundingClientRect().width).toBeGreaterThan(before.width))
+  },
+}
+
+export const ExpandReplaysWhenSeeked = {
+  name: 'Expand draws the same first frame when seeked after it settles',
+  args: { id: 'story-seek' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const held = within(c.getByRole('complementary', { name: 'Document' })).getByRole('heading', { level: 1, name: 'Spring menu plan' }).closest('[data-split-hold]')
+    await arrived(canvasElement)
+    const before = held.getBoundingClientRect()
+    const thread = mainBox(canvasElement).getBoundingClientRect()
+    await userEvent.click(c.getByRole('button', { name: 'Expand' }))
+    const moves = root(canvasElement).getAnimations({ subtree: true })
+    await expect(moves.length).toBeGreaterThan(2)
+    for (const move of moves) move.finish()
+    await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
+    for (const move of moves) move.currentTime = 0
+    try {
+      near(mainBox(canvasElement).getBoundingClientRect().width, thread.width)
+      await expect(getComputedStyle(mainBox(canvasElement)).visibility).toBe('visible')
+      await expect(getComputedStyle(mainBox(canvasElement)).opacity).toBe('1')
+      near(held.getBoundingClientRect().width, before.width)
+      near(held.getBoundingClientRect().right, before.right)
+      await expect(getComputedStyle(held).opacity).toBe('1')
+    } finally {
+      for (const move of moves) move.cancel()
+    }
   },
 }
 
@@ -246,19 +281,22 @@ export const CollapseHoldsPane = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const held = () => within(c.getByRole('complementary', { name: 'Document' })).getByRole('heading', { level: 1, name: 'Spring menu plan' }).closest('[data-split-hold]')
-    await Promise.all(pane(canvasElement).getAnimations().map(a => a.finished))
+    await arrived(canvasElement)
     const split = held().getBoundingClientRect()
     await userEvent.click(c.getByRole('button', { name: 'Expand' }))
     await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
+    const wide = pane(canvasElement).getBoundingClientRect()
     await userEvent.click(c.getByRole('button', { name: 'Collapse' }))
     await expect(root(canvasElement).dataset.moving).toBe('true')
-    await expect(Math.abs(held().getBoundingClientRect().width - split.width)).toBeLessThan(1)
-    await expect(Math.abs(held().getBoundingClientRect().right - split.right)).toBeLessThan(1)
+    near(pane(canvasElement).getBoundingClientRect().left, wide.left)
+    near(pane(canvasElement).getBoundingClientRect().width, wide.width)
+    near(held().getBoundingClientRect().width, split.width)
+    near(held().getBoundingClientRect().right, split.right)
     await expect(revealing(canvasElement)).toBe(true)
     await expect(widthMoves(canvasElement)).toBe(false)
     await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
-    await expect(Math.abs(held().getBoundingClientRect().width - split.width)).toBeLessThan(1)
-    await expect(held().style.width).toBe('')
+    near(held().getBoundingClientRect().width, split.width)
+    await expect(held().getAnimations()).toHaveLength(0)
   },
 }
 

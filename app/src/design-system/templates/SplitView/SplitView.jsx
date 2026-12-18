@@ -7,20 +7,6 @@ import './SplitView.css'
 const ANIMATED = new Set(['split', 'expanded'])
 const slotWidth = width => `calc(${width}px + var(--panel-gutter))`
 
-function override(el, styles, saved) {
-  for (const [name, value] of Object.entries(styles)) {
-    saved.push([el, name, el.style.getPropertyValue(name)])
-    el.style.setProperty(name, value)
-  }
-}
-
-function restore(saved) {
-  for (const [el, name, value] of saved.reverse()) {
-    if (value) el.style.setProperty(name, value)
-    else el.style.removeProperty(name)
-  }
-}
-
 export function SplitView(props) {
   return <Split key={props.id} {...props} />
 }
@@ -64,6 +50,7 @@ function Split({
     ? {
         pane: paneRef.current.getBoundingClientRect(),
         main: main.current.getBoundingClientRect(),
+        shown: !main.current.hasAttribute('inert'),
         held: [...paneRef.current.querySelectorAll('[data-split-hold]')].map(el => [el, el.offsetWidth]),
       }
     : null
@@ -75,39 +62,42 @@ function Split({
   const settle = () => setMotion(current => ({ ...current, from: null }))
   useLayoutEffect(() => {
     const pane = paneRef.current
-    const frame = root.current
     if (!motion.from) return undefined
     if (!pane || !main.current) {
       settle()
       return undefined
     }
-    const from = motion.from.pane
+    const { pane: from, main: was, shown, held } = motion.from
     const to = pane.getBoundingClientRect()
     const shift = to.left - from.left
     if (Math.abs(shift) < 1) {
       settle()
       return undefined
     }
-    const box = frame.getBoundingClientRect()
+    const box = root.current.getBoundingClientRect()
     const left = Math.min(from.left, to.left)
-    const saved = []
-    const held = motion.from.held.filter(([el]) => pane.contains(el))
-    for (const [el, width] of held) override(el, { width: width - Math.max(0, from.width - to.width) + 'px' }, saved)
-    if (shift > 0) override(pane, { position: 'absolute', top: '0', bottom: '0', right: box.right - to.right + 'px', width: to.right - left + 'px' }, saved)
-    if (shift < 0 && mode === 'expanded') {
-      const was = motion.from.main
-      override(main.current, { position: 'absolute', top: '0', bottom: '0', left: was.left - box.left + 'px', width: was.width + 'px' }, saved)
-    }
     const radius = getComputedStyle(pane.firstElementChild ?? pane).borderTopLeftRadius
-    const edge = x => `inset(0 0 0 ${x}px round ${radius})`
-    const reveal = pane.animate([{ clipPath: edge(from.left - left) }, { clipPath: edge(to.left - left) }], { duration: DURATION.medium, easing: EASE.out })
-    let finished = false
-    reveal.finished.then(() => { finished = true; settle() }, settle)
+    const span = { duration: DURATION.medium, easing: EASE.out }
+    const cover = shift > 0 ? { position: 'absolute', top: '0px', bottom: '0px', right: box.right - to.right + 'px', width: to.right - left + 'px' } : {}
+    const edge = x => ({ ...cover, zIndex: 1, clipPath: `inset(0 0 0 ${x}px round ${radius})` })
+    const moves = [pane.animate([edge(from.left - left), edge(to.left - left)], span)]
+    if (shown && mainHidden) {
+      const stay = { position: 'absolute', top: '0px', bottom: '0px', left: was.left - box.left + 'px', width: was.width + 'px', visibility: 'visible' }
+      moves.push(main.current.animate([{ ...stay, opacity: 1 }, { ...stay, opacity: 0 }], span))
+    }
+    if (!shown && !mainHidden) moves.push(main.current.animate([{ opacity: 0 }, { opacity: 1 }], span))
+    for (const [el, width] of held) {
+      if (!pane.contains(el)) continue
+      const keep = { flex: 'none', marginLeft: 'auto', width: width - Math.max(0, from.width - to.width) + 'px' }
+      moves.push(el.animate([keep, keep], { duration: DURATION.medium }))
+      if (shift < 0) moves.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.fast, delay: DURATION.medium, easing: EASE.out }))
+    }
+    let live = true
+    const done = () => { if (live) settle() }
+    Promise.all(moves.map(move => move.finished)).then(done, done)
     return () => {
-      reveal.cancel()
-      restore(saved)
-      if (!finished || shift > 0) return
-      for (const [el] of held) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.fast, easing: EASE.out })
+      live = false
+      for (const move of moves) move.cancel()
     }
   }, [motion]) // eslint-disable-line react-hooks/exhaustive-deps
   const glide = () => { if (!reduced()) setMotion(current => ({ ...current, from: measure() })) }
