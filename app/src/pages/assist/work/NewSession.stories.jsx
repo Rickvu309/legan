@@ -639,3 +639,36 @@ export const WorkHomeDropFile = {
     await expect(getRoute().path).toBe('/workbench')
   },
 }
+
+const rectOf = el => {
+  const { x, y, width, height } = el.getBoundingClientRect()
+  return { x, y, width, height }
+}
+const dropDraft = async canvasElement => {
+  const c = await home(canvasElement)
+  const input = c.getByRole('textbox', { name: 'Ask Legan…' })
+  await userEvent.type(input, 'Summarize the attached contracts and flag every renewal date')
+  const col = input.closest('.as-hero-col')
+  const parts = { modes: c.getByRole('radiogroup', { name: 'Mode' }), card: input.closest('.composer-card'), input }
+  return { col, parts }
+}
+
+export const WorkHomeDropRest = {
+  ...page('/workbench'),
+  name: 'Work home, a draft before a drop',
+  play: async ({ canvasElement }) => { await dropDraft(canvasElement) },
+}
+
+export const WorkHomeDropState = {
+  ...page('/workbench'),
+  name: 'Work home, files dragged over the card',
+  play: async ({ canvasElement }) => {
+    const { col, parts } = await dropDraft(canvasElement)
+    const before = Object.fromEntries(Object.entries(parts).map(([k, el]) => [k, rectOf(el)]))
+    col.dataset.drop = 'true'
+    const card = parts.card
+    await waitFor(() => expect(getComputedStyle(card, '::after').opacity).toBe('1'))
+    await expect(getComputedStyle(card, '::after').content).toBe('"Drop files to add them"')
+    for (const [k, el] of Object.entries(parts)) await expect(rectOf(el)).toEqual(before[k])
+  },
+}
