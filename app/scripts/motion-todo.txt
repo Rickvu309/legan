@@ -101,7 +101,6 @@ css/motion-explicit-easing | src/design-system/overlays/SelectionBar/SelectionBa
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
-css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base), opacity var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), transform .16s var(--ease-out)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: opacity var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/work/session-page.css | transition: background var(--duration-base)
