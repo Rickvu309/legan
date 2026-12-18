@@ -181,7 +181,6 @@ css/motion-token-only | src/pages/workspace/ws.css | transition: transform .16s 
 css/motion-token-only | src/pages/workspace/ws.css | transition: width .15s linear
 css/motion-token-only | src/pages/workspace/ws.css | transition: width .3s var(--ease-out)
 css/no-duplicate-keyframes | src/design-system/layout/WorkSession/WorkSession.css | @keyframes wsess-spin
-css/no-duplicate-keyframes | src/design-system/layout/WorkSession/WorkSession.css | @keyframes wsess-sub-in
 css/no-layout-transition | src/design-system/components/disclosure/Collapse/Collapse.css | transition: grid-template-rows var(--duration-shift) var(--ease-out), opacity var(--duration-medium) var(--ease-out)
 css/no-layout-transition | src/design-system/components/navigation/SegmentedControl/SegmentedControl.css | transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out)
 css/no-layout-transition | src/design-system/layout/Sidebar/Sidebar.css | transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring)
