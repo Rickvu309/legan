@@ -95,9 +95,9 @@ function entries(state) {
     const project = state.projects.find(p => p.id === d.project)
     const team = documentTeam(d, state.projects)
     const issue = d.issue ? state.issues.find(i => i.id === d.issue) : null
-    const context = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name || firstLine(d.body)
+    const place = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name
     out.push({
-      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context,
+      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
       hay: [d.title, teamName(state, team), project?.name],
     })

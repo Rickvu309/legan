@@ -47,7 +47,7 @@ export const SameTitledDocumentsSayWhereTheyCameFrom = {
       const base = s.documents.find(d => d.owner === s.session.me) ?? s.documents[0]
       const chat = { ...s.agentSessions[0], id: 'summary-chat', title: 'Đếm hàng tồn kho Hòa Phát', documents: ['summary-a'], document: null }
       return {
-        documents: [twin(base, 'summary-a', { owner: s.session.me }), twin(base, 'summary-b', { owner: s.session.me, body: [{ id: 'b1', type: 'p', text: 'Doanh thu tháng 12 tăng 8% so với tháng trước, chủ yếu nhờ kênh bán lẻ.' }] }), ...s.documents],
+        documents: [twin(base, 'summary-a', { owner: s.session.me }), twin(base, 'summary-b', { owner: s.session.me, body: [{ id: 'b1', type: 'p', text: 'Doanh thu tháng 12 tăng 8% so với tháng trước, chủ yếu nhờ kênh bán lẻ ở Hà Nội và Thành phố Hồ Chí Minh, trong khi kênh bán buôn giảm nhẹ vì hai nhà phân phối lớn chuyển sang đặt hàng theo quý thay vì theo tháng như trước đây.' }] }), ...s.documents],
         agentSessions: [chat, ...s.agentSessions],
       }
     }),
@@ -58,13 +58,22 @@ export const SameTitledDocumentsSayWhereTheyCameFrom = {
       expect(found).toHaveLength(2)
       return found
     })
+    await expect(rows.some(row => { const text = row.querySelector('.as-s-ctx-text'); return text.scrollWidth > text.clientWidth })).toBe(true)
     const where = rows.map(row => row.querySelector('.as-s-ctx')?.textContent ?? '')
     await expect(where).toContain('Đếm hàng tồn kho Hòa Phát')
     await expect(where.some(text => text.startsWith('Doanh thu tháng 12'))).toBe(true)
+    const chatRow = rows.find(row => row.textContent.includes('Hòa Phát'))
+    const excerptRow = rows.find(row => row.textContent.includes('Doanh thu'))
+    await expect(chatRow.querySelector('.as-s-ctx svg')).not.toBeNull()
+    await expect(excerptRow.querySelector('.as-s-ctx svg')).toBeNull()
     for (const row of rows) {
-      const name = row.querySelector('.as-s-name').getBoundingClientRect()
-      await expect(row.querySelector('.as-s-ctx').getBoundingClientRect().right).toBeLessThanOrEqual(row.querySelector('.as-s-title').getBoundingClientRect().right + 1)
-      await expect(name.width).toBeGreaterThan(0)
+      const title = row.querySelector('.as-s-title')
+      const cell = title.getBoundingClientRect()
+      const end = cell.right - parseFloat(getComputedStyle(title).paddingRight)
+      const text = row.querySelector('.as-s-ctx-text')
+      await expect(row.querySelector('.as-s-name').getBoundingClientRect().width).toBeGreaterThan(0)
+      await expect(row.querySelector('.as-s-ctx').getBoundingClientRect().right).toBeLessThanOrEqual(end + 1)
+      if (text.scrollWidth > text.clientWidth) await expect(text.getBoundingClientRect().right).toBeGreaterThan(end - 4)
     }
   },
 }

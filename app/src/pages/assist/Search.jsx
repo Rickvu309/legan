@@ -182,7 +182,7 @@ export function Search({ query }) {
               <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={ICON[item.type]} />}</span>
               <span className="as-s-title">
                 <span className="as-s-name"><Hl text={item.title} q={q} /></span>
-                {(item.context || item.ref) && <span className="as-s-ctx"><Icon name="chevronRight" /><span className="as-s-ctx-text">{item.context || item.ref}</span></span>}
+                {(item.context || item.ref) && <span className={'as-s-ctx' + (item.excerpt ? ' excerpt' : '')}>{!item.excerpt && <Icon name="chevronRight" />}<span className="as-s-ctx-text">{item.context || item.ref}</span></span>}
               </span>
               <span className="as-s-team">{team && <><Icon name={teamIcon(team)} /><span className="as-s-team-name">{team.name}</span></>}</span>
               <span className="as-s-time">{ageText(item.updated)}</span>
