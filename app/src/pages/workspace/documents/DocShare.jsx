@@ -24,7 +24,7 @@ function ShareBody({ id }) {
   const has = p => access.some(a => a.person === p.id)
   const query = q.trim().toLowerCase()
   const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
-  const asEmail = available('members') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
+  const asEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = o => {
     if (!o) return
@@ -44,9 +44,10 @@ function ShareBody({ id }) {
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
   const setGeneral = restricted => patch('documents', id, { visibility: restricted ? 'Restricted' : 'Workspace', access, draft: false })
   const place = documentPlace(doc, { projects, teams, workspace })
+  const shareable = available('members')
   return (
     <>
-      <div className="ws-sp-add">
+      {shareable && <div className="ws-sp-add">
         <Input bare className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
           role="combobox" aria-expanded={!!query} aria-controls={query ? 'ws-sp-options' : undefined}
           onChange={e => { setQ(e.target.value); setActive(0) }}
@@ -56,7 +57,7 @@ function ShareBody({ id }) {
             else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
             else if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') }
           }} />
-      </div>
+      </div>}
       {query ? (
         <div className="ws-sp-options" id="ws-sp-options" role="listbox" aria-label="Share with">
           {options.map((o, i) => (
@@ -67,7 +68,7 @@ function ShareBody({ id }) {
               {o.person && <small>{o.person.email}</small>}
             </div>
           ))}
-          {!options.length && <div className="ws-sp-none">{available('members') ? 'No one found. Type an email to invite.' : 'No one found.'}</div>}
+          {!options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}
         </div>
       ) : (
         <>
@@ -84,15 +85,15 @@ function ShareBody({ id }) {
               </div>
             )
           })}
-          <div className="ws-sp-h">General access</div>
-          <div className="ws-sp-row">
+          {shareable && <div className="ws-sp-h">General access</div>}
+          {shareable && <div className="ws-sp-row">
             <WorkspaceAvatar size={16} label={workspace.initials} />
             <span className="wx-n">Anyone in {everyone}</span>
             <PickButton className="ws-sp-role" width={176} align="end" label={`Access for anyone in ${everyone}`} items={[
               { id: 'view', label: 'Can view', checked: general === 'Can view', onSelect: () => setGeneral(false) },
               { id: 'none', label: 'No access', checked: general === 'No access', onSelect: () => setGeneral(true) },
             ]}>{short(general)}<Icon name="chevronDown" /></PickButton>
-          </div>
+          </div>}
         </>
       )}
       <div className="ws-sp-foot">
