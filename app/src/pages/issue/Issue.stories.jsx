@@ -436,7 +436,7 @@ const withUnsent = (fields = {}) => () => {
 }
 const withOnlyUnsent = () => {
   const path = withUnsent()()
-  update(s => ({ activity: { ...s.activity, [ID]: s.activity[ID].filter(a => a.id === 'act-' + MAIL || a.id === LATE) } }))
+  update(s => ({ agentSessions: s.agentSessions.filter(x => x.id !== SESSION), activity: { ...s.activity, [ID]: s.activity[ID].filter(a => a.id === 'act-' + MAIL || a.id === LATE) } }))
   return path
 }
 const lateRecord = () => getState().activity[ID].find(a => a.id === LATE)
