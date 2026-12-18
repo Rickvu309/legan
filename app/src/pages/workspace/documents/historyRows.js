@@ -42,3 +42,4 @@ export function restoreSentence(n, { takesOut, bringsBack, rewrites }) {
 }
 
 export const changedSentence = (n, previous) => previous ? `What version ${n} changed from version ${previous}.` : `Version ${n} is the first version.`
+

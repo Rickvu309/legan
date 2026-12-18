@@ -118,9 +118,9 @@ function useBody(doc, v, local) {
   return { status: 'ready', body: doc.revisions?.find(r => r.n === v.n)?.body ?? [] }
 }
 
-function HistoryDialog({ doc, onClose, children }) {
+function HistoryDialog({ doc, onClose, initialFocus, children }) {
   return (
-    <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title}
+    <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title} initialFocus={initialFocus}
       title={<span className="ws-vh-head">History for <Icon name="docRow" /><b>{doc.title}</b></span>}>
       {children}
     </Dialog>
@@ -144,9 +144,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const [compare, setCompare] = useState(null)
   const [restoring, setRestoring] = useState(false)
   const pane = useRef(null)
+  const chosen = useRef(null)
   const saysId = useId()
   const current = newestApplied(versions)?.n
-  const rev = versions.find(v => v.n === selected) || versions[0]
+  const rev = versions.find(v => v.n === selected) || versions.find(v => v.n === current) || versions[0]
   const gone = selected !== null && !!rev && rev.n !== selected
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
   const mine = useBody(doc, rev, local)
@@ -215,7 +216,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const head = (
     <div className="ws-vh-top">
       <div className="ws-vh-says">
-        {gone && <p className="ws-vh-gone" role="status">There is no version {selected}. Showing the newest.</p>}
+        {gone && <p className="ws-vh-gone" role="status">There is no version {selected}. Showing the current one.</p>}
         <p id={saysId} aria-live="polite">{says}</p>
       </div>
       {twoWays
@@ -235,13 +236,17 @@ export function DocHistory({ doc, readOnly, onClose }) {
           {day.revs.map(r => {
             const row = historyRow(r, { me, nameOf })
             const time = local ? r.time : timeText(Date.parse(r.at) || 0)
+            const day = local ? String(r.date ?? '').replace(/, \d{4}$/, '') : dayText(Date.parse(r.at) || 0)
             return (
               // oxlint-disable-next-line outtrue/no-rebuilt-primitives
               <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
-                className="ws-vh-rev" onClick={() => setSelected(r.n)}>
-                <span className="ws-vh-when"><b>{row.title}</b>{time && <span>{time}</span>}{r.n === current && <i>Current</i>}</span>
-                {row.who && <span className="ws-vh-who"><Avatar id={r.author} size={18} /><span>{row.who}</span></span>}
-                {row.note && <span className="ws-vh-note">{row.note}</span>}
+                ref={r.n === rev.n ? chosen : undefined} className="ws-vh-rev" onClick={() => setSelected(r.n)}>
+                <span className="ws-vh-when">
+                  <b>{row.title}</b><span className="sr-only">, {day} </span>{time && <span>{time}</span>}
+                  {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
+                </span>
+                {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}
+                {row.note && <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>}
               </button>
             )
           })}
@@ -250,7 +255,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
     </div>
   )
   return (
-    <HistoryDialog doc={doc} onClose={onClose}>
+    <HistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
         <HistoryView doc={doc} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
           head={head} bar={{ state, restore: restoreButton }} />
