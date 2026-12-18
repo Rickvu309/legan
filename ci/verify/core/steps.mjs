@@ -26,6 +26,7 @@ export const GRAMMAR = [
   ['see <text>', 'wait until the page text holds it'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],
+  ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
   ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none"],
   ['drawn', 'wait until the main region shows content, and fail on any uncaught error or console error since the page loaded'],
   ['wait run settled', 'wait until the newest run is done, failed, stopped or waiting for an answer'],
@@ -110,6 +111,11 @@ const PARSERS = {
   },
   'see-no': rest => ({ text: needs('see-no', rest, 'see-no <text>') }),
   url: rest => ({ text: needs('url', rest, 'url <text>') }),
+  value: rest => {
+    const found = /^(.+?) (!?=)(?: (.*))?$/.exec(rest)
+    if (!found) refuse(`"value ${rest}" reads as value <role> <name> = <text>, or != <text>`)
+    return { ...control('value', found[1]), absent: found[2] === '!=', text: found[3] ?? '' }
+  },
   server: rest => {
     const found = /^(\S+) has (no )?(.+)$/.exec(rest)
     if (!found) refuse(`"server ${rest}" reads as server <collection> has [no] <words>, such as server issues has Stock note`)
