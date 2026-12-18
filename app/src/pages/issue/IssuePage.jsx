@@ -14,7 +14,7 @@ import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { agentDocument, canAssign } from '../assist/access.js'
-import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -123,11 +123,16 @@ function IssueView({ issue, headerActions, as }) {
   const session = useStore(s => sessionOfIssue(s, id))
   const computer = useStore(s => s.computer)
   const runTarget = useRunTarget()
-  const buildPick = useStore(s => s.buildPicks?.[id])
+  const lastRun = session ? latestRun(session) : null
+  const picked = issue.build && (!lastRun || (issue.build.at ?? '') > (lastRun.startedAt ?? '')) ? issue.build : null
+  const used = picked ?? (lastRun && { agent: lastRun.agent, model: session.model ?? lastRun.model })
   const defaultAgent = runTarget.agentIds.includes(computer?.agent) ? computer.agent : runTarget.agentIds[0] ?? computer?.agent ?? 'claude'
-  const buildAgent = runTarget.agentIds.includes(buildPick?.agent) ? buildPick.agent : defaultAgent
-  const buildModel = buildPick?.agent === buildAgent ? buildPick.model : runTarget.picked(buildAgent)
-  const pickBuild = (agent, model) => update(s => ({ buildPicks: { ...s.buildPicks, [id]: { agent, model } } }))
+  const buildAgent = runTarget.agentIds.includes(used?.agent) ? used.agent : defaultAgent
+  const buildModel = used?.agent === buildAgent && used.model ? used.model : runTarget.picked(buildAgent)
+  const pickBuild = (agent, model) => {
+    patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
+    if (session) setSessionModel(session.id, model)
+  }
   const bodyRef = useRef(null)
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
