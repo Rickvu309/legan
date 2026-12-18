@@ -94,7 +94,7 @@ shot d-agent-edit
 click button Document options
 click menuitem Version history
 find listbox Versions
-click option ~Owner-
+click option ~Version 2
 shot d-history
 click button Restore version
 server documents has no Next steps
