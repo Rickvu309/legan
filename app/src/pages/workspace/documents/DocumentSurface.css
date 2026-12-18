@@ -38,7 +38,7 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-chip:hover { background: var(--hover-raised); color: var(--heading); }
 .ws-chip.noval { color: var(--caption); }
 .ws-tchip { color: var(--muted); }
-.ws-doc-body { margin-top: 33px; }
+.ws-doc-body, .ws-doc-col > .dr { margin-top: 33px; }
 .ws-doc-body > .ws-editor > :not(.wx-h):first-child { margin-top: 5px; }
 .ws-tfields { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 2px; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
 .ws-tfield { display: contents; }
