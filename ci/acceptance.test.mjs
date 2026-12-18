@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { parseCli, readCookie, refuseOnlineComputers } from './acceptance.mjs'
+import { parseCli, readCookie, refuseOnlineComputers, removeLeftovers, sortComputers } from './acceptance.mjs'
 
 test('local mode is the default, with haiku and a real agent', () => {
   assert.deepEqual(parseCli([]), { mode: 'local', out: null, model: 'haiku', standIn: false, quick: false, claude: null })
@@ -50,4 +50,26 @@ test('live mode refuses to start while the account already has a computer online
   assert.match(refusal, /^This account already has 1 computer online\./)
   assert.match(refusal, /steps c1, g4 and g5 fail/)
   assert.match(refuseOnlineComputers([{ status: 'online' }, { status: 'online' }]), /already has 2 computers online/)
+})
+
+const computer = (id, name, status) => ({ id, name, status, lastSeenAt: '2026-12-18T09:00:00.000Z' })
+const fakeApi = computers => {
+  const removed = []
+  return { removed, api: { machines: { list: async () => computers, remove: async id => void removed.push(id) } } }
+}
+
+test('offline leftovers of an earlier run are removed and other offline computers are only named', async () => {
+  const { api, removed } = fakeApi([computer('mach_old', 'Acceptance computer', 'offline'), computer('mach_laptop', 'Laptop', 'offline')])
+  const said = []
+  const result = await removeLeftovers(api, await api.machines.list(), line => said.push(line))
+  assert.deepEqual(result, { removed: ['mach_old'], others: ['mach_laptop'] })
+  assert.deepEqual(removed, ['mach_old'])
+  assert.match(said[0], /Removed 1 offline “Acceptance computer” left by an earlier run: mach_old/)
+  assert.match(said[1], /Left alone, offline: “Laptop” \(mach_laptop/)
+})
+
+test('an online computer named like the script’s own is still someone else’s', () => {
+  const computers = [computer('mach_x', 'Acceptance computer', 'online')]
+  assert.match(refuseOnlineComputers(computers), /1 computer online/)
+  assert.deepEqual(sortComputers(computers), { leftovers: [], others: [] })
 })
