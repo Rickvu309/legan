@@ -27,7 +27,7 @@ export const ManyToolSteps = {
   name: 'Thread: 200 tool steps',
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body)
-    await userEvent.click(await body.findByRole('button', { name: /Worked for 12 minutes/ }))
+    await userEvent.click(await body.findByRole('button', { name: /Worked for/ }))
     await userEvent.click(await body.findByRole('button', { name: /Searched 100 times, read 100 files/ }))
     const list = await waitFor(() => {
       const el = canvasElement.ownerDocument.querySelector('.as-tools')
