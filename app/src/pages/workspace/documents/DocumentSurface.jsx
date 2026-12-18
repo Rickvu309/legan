@@ -370,8 +370,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
           <>
             <div className="ws-doc">
               <div className="ws-doc-col">
+                <span className="ws-doc-icon" aria-hidden="true"><Icon name="dkDeck" size={24} /></span>
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+                <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} /></div>
                 <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => setSlides(doc.id, slides)}
                   onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} />
               </div>

@@ -230,22 +230,22 @@ function ServerDeckSave({ doc, readOnly, onOpenHistory }) {
     }
   }
   return (
-    <>
+    <span className="dk-save-controls">
       {header && header.edited !== null && (
         <span className="dk-save-state" aria-live="polite">{header.edited ? `Edited since version ${header.n}` : <><Icon name="check" />Version {header.n} saved</>}</span>
       )}
       {!readOnly && <Button kind="ghost" size="sm" disabled={saving || header?.edited === false} onClick={save}>Save version</Button>}
-    </>
+    </span>
   )
 }
 
 export function DeckSaveControls({ doc, readOnly, onOpenHistory }) {
   if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
   return (
-    <>
+    <span className="dk-save-controls">
       <DeckSaveState doc={doc} />
       {!readOnly && <Button kind="ghost" size="sm" disabled={!isDirty(doc)} onClick={() => openSaveVersion(doc.id)}>Save version</Button>}
-    </>
+    </span>
   )
 }
 
