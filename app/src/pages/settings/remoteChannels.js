@@ -25,15 +25,26 @@ const HELD_REASON = {
   malformed: 'Could not be read',
 }
 
-export const heldRows = held => held.map(mail => ({
-  id: mail.id,
-  at: mail.at,
-  address: mail.from?.address ?? null,
-  sender: mail.from?.name || mail.from?.address || 'Unknown sender',
-  subject: mail.subject || 'No subject',
-  reason: HELD_REASON[mail.reason] ?? 'Not accepted',
-  canAllow: mail.reason === 'unknown_sender' && Boolean(mail.from?.address),
-}))
+const SENDER_STATUS = { allowed: 'Allowed', pending: 'Waiting for confirmation' }
+
+export function heldRows(held, senders = []) {
+  const known = new Map(senders.map(sender => [sender.address.toLowerCase(), sender.status]))
+  return held.map(mail => {
+    const address = mail.from?.address ?? null
+    const status = address ? known.get(address.toLowerCase()) : undefined
+    const stranger = mail.reason === 'unknown_sender' && Boolean(address)
+    return {
+      id: mail.id,
+      at: mail.at,
+      address,
+      sender: mail.from?.name || address || 'Unknown sender',
+      subject: mail.subject || 'No subject',
+      reason: HELD_REASON[mail.reason] ?? 'Not accepted',
+      canAllow: stranger && !status,
+      senderStatus: stranger && status ? SENDER_STATUS[status] ?? 'Waiting for confirmation' : null,
+    }
+  })
+}
 
 export function failureOf(error) {
   if (!error) return null

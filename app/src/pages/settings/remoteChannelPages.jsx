@@ -213,14 +213,14 @@ export function RemoteEmail() {
               </SettingsCard>
             )}
           </SettingsSection>
-          <HeldMail />
+          <HeldMail senders={view.senders} />
         </>}
       </Body>
     </Page>
   )
 }
 
-function HeldMail() {
+function HeldMail({ senders }) {
   const d = useDates()
   const [held, setHeld] = useState(null)
   const [busy, setBusy] = useState(null)
@@ -234,13 +234,12 @@ function HeldMail() {
     setBusy(row.id)
     try {
       senderAdded(learnSender(await api().channels.allowHeld(row.id)))
-      setHeld(list => list.filter(mail => !(mail.reason === 'unknown_sender' && mail.from?.address === row.address)))
     } catch (error) {
       toast(failureOf(error).message)
     }
     setBusy(null)
   }
-  const rows = held ? heldRows(held) : []
+  const rows = held ? heldRows(held, senders) : []
   return (
     <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
       {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
@@ -250,6 +249,7 @@ function HeldMail() {
             {rows.map(row => (
               <SettingsRow key={row.id} label={row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
                 {row.canAllow && <Button size="sm" loading={busy === row.id} disabled={busy !== null} onClick={() => void allow(row)}>Allow this sender</Button>}
+                {row.senderStatus && <Val>{row.senderStatus}</Val>}
               </SettingsRow>
             ))}
           </SettingsCard>

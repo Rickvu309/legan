@@ -54,7 +54,7 @@ export function fileNameOf(disposition) {
 }
 
 export function createApi({
-  fetch = globalThis.fetch?.bind(globalThis),
+  fetch = (...args) => globalThis.fetch(...args),
   XMLHttpRequest = globalThis.XMLHttpRequest,
   base = '/api',
   onSignedOut = () => location.replace('/login'),
