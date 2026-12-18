@@ -70,3 +70,8 @@ test('a module that names an unlisted table carrying another module prefix fails
 test('SQL comments and string values do not count as table names', () => {
   assert.deepEqual(tableProblems([alpha([], ["-- from beta_notes\ninsert into alpha_items (id) values ('from beta_notes');"]), beta]), [])
 })
+
+test('row locks and upserts in SQL and PL/pgSQL do not count as table names', () => {
+  const plpgsql = 'create function alpha_tidy() returns void language plpgsql as $$\ndeclare held record;\nbegin\n  for held in select id from alpha_items for update loop\n    insert into alpha_items (id) values (held.id) on conflict (id) do update set id = excluded.id;\n  end loop;\nend\n$$;\nselect id from alpha_items for no key update;'
+  assert.deepEqual(tableProblems([alpha([], [plpgsql]), beta]), [])
+})

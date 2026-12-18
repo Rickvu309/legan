@@ -16,7 +16,7 @@ const NAME = '([a-z_][a-z0-9_]*)'
 const CREATED = new RegExp(`\\bcreate\\s+(?:or\\s+replace\\s+)?(?:unique\\s+)?(table|index|sequence|view|materialized\\s+view|type|function|trigger)\\s+(?:concurrently\\s+)?(?:if\\s+not\\s+exists\\s+)?${NAME}`, 'g')
 const DROPPED = new RegExp(`\\bdrop\\s+table\\s+(?:if\\s+exists\\s+)?${NAME}`, 'g')
 const CONSTRAINT = new RegExp(`\\bconstraint\\s+(?:if\\s+exists\\s+)?${NAME}`, 'g')
-const NAMED = new RegExp(`\\b(?:table|from|join|into|update|references)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?${NAME}`, 'g')
+const NAMED = new RegExp(`\\b(?:table|from|join|into|(?<!\\b(?:for|key|do)\\s+)update|references)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?${NAME}`, 'g')
 const INDEXED = new RegExp(`\\bindex\\b[^;]*?\\bon\\s+(?:only\\s+)?${NAME}`, 'g')
 const SNAKE = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/g
 
