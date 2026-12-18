@@ -15,6 +15,8 @@ door:
     documentDates.js: [recentlyEdited, updatedDay]
     documentState.js: [canEditDocument, canLinkFromHome, documentRole, documentsForTab]
     documentWork.js: [createBlankDocument, openNew]
+    documentMenu.js: [documentMenuItems]
+    documentView.js: [useSurfaceView]
   pages.js:
     Documents.jsx: [DeletedDocuments, Documents]
     NewDocumentMenu.jsx: [useNewDocumentItems]
@@ -24,4 +26,4 @@ dependencies:
   - app/src/lib/remote
   - app/src/shell
   - app/src/pages/workspace/kit
-max_public_names: 31
+max_public_names: 33
