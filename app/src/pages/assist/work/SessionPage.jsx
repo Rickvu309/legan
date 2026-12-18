@@ -6,7 +6,7 @@ import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.js'
-import { AGENTS, AGENT_IDS, modelOf, workTarget } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, modelName, modelOf, workTarget } from '../../../lib/agent/computer.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
 import { DocumentPane } from './DocumentPane.jsx'
@@ -69,7 +69,7 @@ function SessionDetails({ session, issue, run }) {
       <dl className="as-ses-props">
         <dt>Status</dt><dd><SessionBadge session={session} /></dd>
         <dt>Agent</dt><dd>{AGENT_NAME[run?.agent ?? session.agent]}</dd>
-        {run?.model && <><dt>Model</dt><dd>{run.model}</dd></>}
+        {modelName(run?.model) && <><dt>Model</dt><dd>{modelName(run.model)}</dd></>}
       </dl>
       <SessionPlan plan={session.plan} />
       <SessionSources session={session} />
@@ -183,7 +183,7 @@ export function SessionPage({ session }) {
   const model = agentIds.includes(agent) ? {
     value: session.model ?? known(run?.model) ?? known(record?.requestedModel) ?? known(modelOf(target, agent).value),
     placeholder: 'Default',
-    options: options.map(m => ({ value: m.value, label: m.label.replace(/^Claude /, '') })),
+    options: options.map(m => ({ value: m.value, label: m.short })),
     onChange: value => setSessionModel(session.id, value),
   } : undefined
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
