@@ -146,7 +146,7 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
     '.qa-box:focus { outline: 2px solid var(--accent); }',
   ].join('\n') + '\n')
   writeFileSync(join(dir, 'index.jsx'), [
-    "import { Button, IconButton, PrefixInput, Select } from '../../design-system'",
+    "import { Button, EmptyState, IconButton, PrefixInput, Row, Select } from '../../design-system'",
     "import { insert } from '../../lib/store.js'",
     'export const routes = [{ path: "/qa-audit", Component: QaAuditPage }]',
     'export function QaAuditPage({ items }) {',
@@ -158,6 +158,8 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
     '      <IconButton variant="ghost" icon="plus" label="Add" />',
     '      <Select aria-label="Status" options={[]} />',
     '      <PrefixInput ariaLabel="Search" />',
+    '      <EmptyState title="Nothing here" description="Add one to start." />',
+    '      <Row label="Item" />',
     '      <table><tbody>{items.map(i => <tr key={i.id}><td><button>{i.name}</button></td></tr>)}</tbody></table>',
     '    </div>',
     '  )',
@@ -177,7 +179,8 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
     assert.ok(rules.has(expected), `Expected audit to flag ${expected}, got: ${[...rules].join(', ')}`)
   }
   const propTraps = report.findings.filter(f => f.rule === 'ds/prop-trap')
-  assert.equal(propTraps.length, 4)
+  assert.deepEqual(propTraps.map(f => f.message.match(/^<(\w+ [\w-]+)=/)[1]).sort(), ['EmptyState description', 'PrefixInput ariaLabel', 'Row label'])
+  assert.ok(propTraps.some(f => f.fix === 'Replace description with text on EmptyState.'))
   assert.ok(report.findings.some(f => f.rule === 'css/raw-spacing' && f.fix.includes('var(--space-3)')))
   assert.ok(report.findings.some(f => f.rule === 'css/raw-radius' && f.fix.includes('var(--r-md)')))
   assert.ok(report.findings.some(f => f.rule === 'routing/raw-hash-link' && f.fix.includes('hrefTo')))

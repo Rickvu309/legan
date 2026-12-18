@@ -328,7 +328,7 @@ export function TeamSettings({ id }) {
   const projects = useStore(s => s.projects)
   const channels = useStore(s => s.channels)
   const crumbs = { to: '/settings/teams', label: 'Teams' }
-  if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" description="It may have been deleted." /></Page>
+  if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" text="It may have been deleted." /></Page>
   const vis = teamVisibility(team)
   const intake = kind => channels[kind]?.status === 'connected' && triageTeam(channels[kind], teams)?.id === team.id ? 'Lands here' : 'Off'
   const setVis = v => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
