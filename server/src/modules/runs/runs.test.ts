@@ -10,7 +10,8 @@ import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { runs, SETTLED_TOPICS, type PromptRulesRun, type RunsHandle, type RunView } from './index.ts'
+import { runs, type PromptRulesRun, type RunsHandle, type RunView } from './index.ts'
+import { SETTLED_TOPICS } from './store.ts'
 
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))

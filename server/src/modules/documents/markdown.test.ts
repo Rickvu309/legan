@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blocksToMarkdown, markdownToBlocks, parseDocumentBody, type Block, type DocumentBody } from './index.ts'
+import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
+import { parseDocumentBody, type Block, type DocumentBody } from './model.ts'
 
 function blocks(markdown: string): DocumentBody {
   const result = markdownToBlocks(markdown)

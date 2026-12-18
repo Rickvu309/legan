@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { exportDocx, markdownToBlocks, type DocumentBody } from './index.ts'
+import { exportDocx } from './docx.ts'
+import { markdownToBlocks } from './markdown.ts'
+import type { DocumentBody } from './model.ts'
 import { assertPackage, count, part, unzip } from './ooxml.testkit.ts'
 
 const AT = new Date('2026-12-16T09:00:00Z')

@@ -12,7 +12,9 @@ import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
-import { documents, type DocumentsHandle, type DocumentVersion, type SaveResult, type VersionSummary } from './index.ts'
+import { documents, type DocumentsHandle } from './index.ts'
+import type { SaveResult } from './store.ts'
+import type { DocumentVersion, VersionSummary } from './versions.ts'
 
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))

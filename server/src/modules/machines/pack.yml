@@ -6,4 +6,5 @@ dependencies:
   - server/src/modules/workspace
 public: [index.ts]
 enforce_public_types: true
+max_public_names: 13
 owns_tables: [machines_pairing_codes, machines_computers, machines_pair_failures]

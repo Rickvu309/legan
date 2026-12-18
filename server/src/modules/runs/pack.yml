@@ -8,4 +8,5 @@ dependencies:
   - server/src/modules/machines
 public: [index.ts]
 enforce_public_types: true
+max_public_names: 15
 owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions]

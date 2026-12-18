@@ -5,4 +5,5 @@ dependencies:
   - server/src/modules/identity
 public: [index.ts]
 enforce_public_types: true
+max_public_names: 14
 owns_tables: [workspace_records, workspace_changes, workspace_mutations]

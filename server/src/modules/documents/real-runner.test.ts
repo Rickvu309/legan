@@ -15,7 +15,8 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { documents, type VersionSummary } from './index.ts'
+import { documents } from './index.ts'
+import type { VersionSummary } from './versions.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 
