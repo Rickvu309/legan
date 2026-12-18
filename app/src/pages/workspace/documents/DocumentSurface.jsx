@@ -59,7 +59,6 @@ export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing else
 
 export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
-
 function useLeaving(on) {
   const [leaving, setLeaving] = useState(false)
   const [was, setWas] = useState(on)
