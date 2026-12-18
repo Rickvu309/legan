@@ -46,6 +46,7 @@ const manyVersions = () => Array.from({ length: 40 }, (_, i) => {
 const dialog = () => screen.findByRole('dialog', { name: 'History for ' + TITLE })
 const title = row => row.querySelector('.ws-vh-when b').textContent
 const option = (d, n) => d.getAllByRole('option').find(row => title(row) === `Version ${n}`)
+const named = text => name => name.replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim() === text
 const cut = el => el.scrollWidth > el.clientWidth + 1
 
 export const OneVersion = {
@@ -82,7 +83,7 @@ export const NotApplied = {
   name: 'A version that was not applied',
   play: async () => {
     const d = within(await dialog())
-    await expect(option(d, 40)).toHaveAttribute('aria-selected', 'true')
+    await expect(option(d, 39)).toHaveAttribute('aria-selected', 'true')
     await expect(option(d, 40)).toHaveTextContent('Not applied, edited elsewhere')
     await expect(option(d, 38)).toHaveTextContent('Not applied, edited while Legan worked')
     await expect(option(d, 39)).toHaveTextContent('Current')
@@ -229,9 +230,27 @@ export const VersionGone = {
   name: 'A link to a version that is gone',
   play: async () => {
     const d = within(await dialog())
-    await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('There is no version 99. Showing the newest.'))
-    await expect(option(d, 40)).toHaveAttribute('aria-selected', 'true')
-    await userEvent.click(option(d, 39))
+    await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('There is no version 99. Showing the current one.'))
+    await expect(option(d, 39)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 40))
     await waitFor(() => expect(d.queryByText(/There is no version/)).toBeNull())
+  },
+}
+
+export const Keyboard = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'Keyboard and screen reader',
+  play: async () => {
+    const d = within(await dialog())
+    const current = d.getByRole('option', { name: named('Version 39, Jan 15 8:12 PM, Current, You, Restored version 36') })
+    await waitFor(() => expect(current).toHaveFocus())
+    await expect(current).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    const legan = d.getByRole('option', { name: named('Version 38, Jan 15 8:09 PM, Legan, Not applied, edited while Legan worked') })
+    await waitFor(() => expect(legan).toHaveFocus())
+    await expect(legan).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+    await waitFor(() => expect(d.getByRole('option', { name: named('Version 40, Jan 15 8:12 PM, You, Not applied, edited elsewhere') })).toHaveFocus())
+    await expect(d.getByRole('option', { name: named('Version 35, Jan 14 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
   },
 }
