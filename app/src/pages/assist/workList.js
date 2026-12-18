@@ -85,7 +85,27 @@ const dayOf = value => {
   return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 }
 
+const filled = value => typeof value === 'string' ? value.trim() || null : value ?? null
+
+function tellApart(set, ways, parts) {
+  if (set.length < 2) return
+  const [way, ...rest] = ways
+  if (!way) {
+    set.forEach((p, i) => { if (i) parts.get(p).push(String(i + 1)) })
+    return
+  }
+  const bySame = new Map()
+  for (const p of set) bySame.set(way(p), [...(bySame.get(way(p)) ?? []), p])
+  if (bySame.size > 1) for (const p of set) if (way(p) != null) parts.get(p).push(way(p))
+  for (const same of bySame.values()) tellApart(same, rest, parts)
+}
+
 export function projectHints(projects, teams = []) {
+  const ways = [
+    p => filled(teams.find(t => t.id === p.team)?.key ?? p.team?.toUpperCase()),
+    p => filled(dayOf(filled(p.target))),
+    p => filled(p.client),
+  ]
   const byName = new Map()
   for (const p of projects) {
     const name = p.name.trim().toLowerCase()
@@ -94,10 +114,14 @@ export function projectHints(projects, teams = []) {
   const hints = new Map()
   for (const same of byName.values()) {
     if (same.length < 2) continue
+    const parts = new Map(same.map(p => [p, []]))
+    tellApart(same, ways, parts)
+    const seen = new Set()
     for (const p of same) {
-      const key = teams.find(t => t.id === p.team)?.key ?? p.team?.toUpperCase()
-      const day = same.some(o => o !== p && o.team === p.team) ? dayOf(p.target ?? p.createdAt ?? p.created) : null
-      hints.set(p.id, [key, day].filter(Boolean).join(', ') || null)
+      let label = parts.get(p).join(', ')
+      for (let n = 2; seen.has(label); n++) label = [...parts.get(p), String(n)].join(', ')
+      seen.add(label)
+      hints.set(p.id, label || null)
     }
   }
   return hints
@@ -133,7 +157,7 @@ export function workList({
     if (!group) groups.push(group = { id: project.id, name: project.name, items: [] })
     group.items.push(item)
   }
-  const hints = projectHints(groups.map(g => projects.find(p => p.id === g.id)), teams)
+  const hints = projectHints(projects.filter(p => groups.some(g => g.id === p.id)), teams)
   for (const group of groups) group.hint = hints.get(group.id) ?? null
   return {
     groups,
