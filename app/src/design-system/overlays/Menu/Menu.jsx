@@ -18,6 +18,12 @@ function matchesShortcut(shortcut, e) {
   return key.length === 1 && (e.code === 'Key' + key.toUpperCase() || e.code === 'Digit' + key || e.key.toLowerCase() === key.toLowerCase())
 }
 
+const fit = (width, room) => ({
+  width: 'fit-content',
+  minWidth: `min(${Math.max(width ?? 0, 229)}px, ${room})`,
+  maxWidth: `min(${Math.max(width ?? 0, 400)}px, ${room})`,
+})
+
 function titleOf(item) {
   return String(item.searchText ?? item.label ?? '').toLowerCase()
 }
@@ -187,9 +193,9 @@ export function Menu({
       )}
     </div>
   )
-  if (inline) return <div className={'menu-inline ' + (className || '')} style={{ width }}>{content}</div>
+  if (inline) return <div className={'menu-inline ' + (className || '')} style={fit(width, '100%')}>{content}</div>
   return (
-    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} width={width}
+    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} style={fit(width, 'calc(100vw - 16px)')}
       className={'menu-popup' + (parent ? ' menu-flyout' : '') + (className ? ' ' + className : '')} role="presentation">
       {content}
     </Popover>
