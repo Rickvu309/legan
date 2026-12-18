@@ -188,7 +188,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         {finding ? (
           <div className="as-find">
             <IconButton size="sm" className="as-find-close" icon="asSearch14" label="Close find" keys="Mod F" onMouseDown={e => e.preventDefault()} onClick={closeFind} />
-            <Input bare autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
+            <Input bare autoFocus placeholder="Find…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
               onBlur={() => { if (!q) setFinding(false) }} onKeyDown={e => { if (e.key === 'Escape') closeFind() }} />
             {q && <IconButton size="sm" className="as-find-clear" icon="close" label="Clear" onMouseDown={e => e.preventDefault()} onClick={() => setQ('')} />}
           </div>
