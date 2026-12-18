@@ -5,6 +5,7 @@ import { available } from '../../../lib/available.js'
 import { PickButton } from '../kit/pick.jsx'
 import { docUrl, documentPlace, moveItems } from './DocumentActions.jsx'
 import { documentRole, documentTeam } from './documentState.js'
+import './DocShare.css'
 
 export const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
 const short = role => role === 'Can view' ? 'View' : role === 'Can edit' ? 'Edit' : role

@@ -9,6 +9,7 @@ import { blockText, changeCount, diffBlocks } from './docDiff.js'
 import { dayText, timeText } from './calendar.js'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
 import { authorOf, contentOf, newestApplied, reasonText, refusalText } from './versionHistory.js'
+import './DocHistory.css'
 
 const dayLabel = date => {
   const short = String(date).replace(/, \d{4}$/, '')

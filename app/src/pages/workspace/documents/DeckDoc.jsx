@@ -10,6 +10,7 @@ import { restoreServerVersion, useServerVersions, useVersionContent } from './se
 import { authorOf, contentOf, headerState, newestApplied, reasonText, refusalText, savedText } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
+import './DocHistory.css'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
