@@ -35,6 +35,7 @@ changed for the session, and each screen looks like its design.
   Do not work from a remembered list of parts. Ask the `legan-ds` CLI (`node cli <command>` from the repository root), which reads the live entry:
   - `node cli list --for <intent>` finds parts for a UI job (`--for kanban`, `--for modal`, `--for bulk`); `list [query]` searches by name and `--layer templates` lists one layer.
   - `node cli show <Part> --props` prints the props table; `show <Part>` also gives the import, stories, product usages and example, and `--code` prints only code you can paste.
+  - `node cli parity [query]` lists the classes the parity check holds to measured Linear values (`--check type|height|width|top`). A page built from these parts and `.type-*` classes is checked automatically; a page class that restyles one of them fails with the value to restore.
   - `node cli tokens [query]` finds semantic tokens by name, role, value (`tokens 13px`) or `--category`. `node cli icons [query]` finds shared icon names. `node cli routes [query]` finds paths and the area that owns each.
   - `node cli recipe [name]` shows copy-ready compositions for common Linear patterns. Start from one before you compose parts by hand.
 - Reach for these before you compose parts by hand. `node cli audit` warns when a page rebuilds one of them:

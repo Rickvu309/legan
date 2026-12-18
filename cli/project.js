@@ -119,9 +119,10 @@ export async function parityRoles(app, query = '', check) {
   const wanted = query.toLowerCase()
   return roles
     .filter(role => !check || role.check === check)
-    .filter(role => [role.selector, role.part, role.role, role.use].some(text => text.toLowerCase().includes(wanted)))
-    .map(({ selector, check, scope, part, use, label, expected, witness }) => ({
-      selector, check, scope, part, use, role: label, expected, linear: describeExpected({ check, expected }), witness,
+    .filter(role => [role.selector, role.part, role.label, role.use].some(text => text.toLowerCase().includes(wanted)))
+    .map(({ selector, check, scope, part, use, role, unmeasured, label, expected, witness }) => ({
+      selector, check, scope, part, use, role: role ?? null, unmeasured: unmeasured ?? null, label, expected,
+      linear: describeExpected({ check, expected }), witness,
     }))
 }
 

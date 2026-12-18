@@ -210,7 +210,7 @@ async function main() {
       const matches = await parityRoles(app, arg ?? '', values.check)
       return print(matches, table([
         ['Class', 'Check', 'Linear value', 'Spec role', 'Part', 'Use'],
-        ...matches.map(r => [r.selector, r.check, r.linear, r.role, r.part + (r.scope === 'page' ? ' (page)' : ''), r.use]),
+        ...matches.map(r => [r.selector, r.check, r.linear, r.role ?? r.unmeasured, r.part + (r.scope === 'page' ? ' (page)' : ''), r.use]),
       ]))
     }
     case 'icons': {

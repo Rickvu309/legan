@@ -232,9 +232,10 @@ const parity = `(story => {
     }
     const owner = owned[role.check] ??= new Set()
     const nodes = shown.filter(node => !owner.has(node))
-    if (nodes.length) out.info.roles++
+    if (nodes.length && role.expected != null) out.info.roles++
     for (const node of nodes) {
       owner.add(node)
+      if (role.expected == null) continue
       out.info.elements++
       const issues = role.check === 'type' ? typeIssues(role.expected, getComputedStyle(node)) : boxIssues(role, node)
       for (const [what, actual, want] of issues) {

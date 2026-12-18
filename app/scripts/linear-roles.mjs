@@ -12,8 +12,13 @@ function expectedFor(spec, entry, checks) {
   const where = `${entry.selector} (${entry.check})`
   if (!Object.hasOwn(checks, entry.check)) throw new Error(`${where}: check must be one of ${Object.keys(checks).join(', ')}`)
   if (!SCOPES.includes(entry.scope)) throw new Error(`${where}: scope must be ${SCOPES.join(' or ')}`)
-  for (const field of ['selector', 'role', 'part', 'use', 'witness']) {
+  for (const field of ['selector', 'part', 'use', 'witness']) {
     if (typeof entry[field] !== 'string' || !entry[field].trim()) throw new Error(`${where}: ${field} is required`)
+  }
+  if ((entry.role === undefined) === (entry.unmeasured === undefined)) throw new Error(`${where}: give a role from linear-spec.json, or unmeasured with the reason Linear has no value`)
+  if (entry.unmeasured !== undefined) {
+    if (typeof entry.unmeasured !== 'string' || entry.unmeasured.length < 12 || entry.with) throw new Error(`${where}: unmeasured takes a reason and no with`)
+    return null
   }
   const base = measuredAt(spec, entry.role)
   if (base === undefined) throw new Error(`${where}: role ${entry.role} is not under measured in linear-spec.json`)
@@ -36,12 +41,13 @@ function expectedFor(spec, entry, checks) {
 export function resolveRoles(spec, table) {
   return table.roles.map(entry => ({
     ...entry,
-    label: entry.role + Object.entries(entry.with ?? {}).map(([field, path]) => ` with ${field} from ${path}`).join(''),
+    label: entry.unmeasured ? 'not measured: ' + entry.unmeasured : entry.role + Object.entries(entry.with ?? {}).map(([field, path]) => ` with ${field} from ${path}`).join(''),
     expected: expectedFor(spec, entry, table.checks),
   }))
 }
 
 export function describeExpected(role) {
+  if (role.expected == null) return 'not measured'
   if (role.check !== 'type') return role.expected + 'px'
   const e = role.expected
   return [

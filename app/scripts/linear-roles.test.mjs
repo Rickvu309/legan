@@ -11,7 +11,7 @@ const cliStories = readFileSync(new URL('../../cli/test/stories.test.js', import
 test('every role in the table names a measured value in linear-spec.json', () => {
   const roles = resolveRoles(spec, table)
   assert.equal(roles.length, table.roles.length)
-  for (const role of roles) {
+  for (const role of roles.filter(r => !r.unmeasured)) {
     assert.ok(measuredAt(spec, role.role) !== undefined, role.role)
     assert.ok(describeExpected(role).length > 2, role.selector)
   }
@@ -20,8 +20,24 @@ test('every role in the table names a measured value in linear-spec.json', () =>
 test('the table refuses a role that is not in the spec', () => {
   const entry = { ...table.roles[0], role: 'typography.unmeasured' }
   assert.throws(() => resolveRoles(spec, { ...table, roles: [entry] }), /typography\.unmeasured is not under measured/)
-  const height = { ...table.roles.find(r => r.check === 'height'), role: 'typography.body' }
+  const height = { ...table.roles.find(r => r.check === 'height' && r.role), role: 'typography.body' }
   assert.throws(() => resolveRoles(spec, { ...table, roles: [height] }), /must be one measured number/)
+  const both = { ...table.roles.find(r => r.unmeasured), role: 'typography.body' }
+  assert.throws(() => resolveRoles(spec, { ...table, roles: [both] }), /give a role from linear-spec.json, or unmeasured/)
+})
+
+test('an unmeasured variant owns its elements, sits above the rule it narrows and checks nothing', () => {
+  const roles = resolveRoles(spec, table)
+  for (const variant of roles.filter(r => r.unmeasured)) {
+    assert.equal(variant.expected, null)
+    assert.equal(describeExpected(variant), 'not measured')
+    assert.equal(variant.scope, 'page', variant.selector + ' narrows a part for one page, so it is a page entry')
+  }
+  const at = (selector, check) => roles.findIndex(r => r.selector === selector && r.check === check)
+  assert.ok(at('.row.tri-row', 'height') < at('.row', 'height'))
+  assert.ok(at('.s-table .group-head', 'height') < at('.group-head', 'height'))
+  assert.ok(at('.iss-inline .proplist-row', 'height') < at('.proplist-row', 'height'))
+  assert.ok(at('.s-table .list-head .list-label', 'type') < at('.list-head .list-label', 'type'))
 })
 
 test('a generic part rule expects what the page rule for the same role expects', () => {
@@ -29,7 +45,7 @@ test('a generic part rule expects what the page rule for the same role expects',
   const expect = (selector, check) => roles.find(r => r.selector === selector && r.check === check).expected
   assert.deepEqual(expect('.type-title', 'type'), expect('.iss-title', 'type'))
   assert.deepEqual(expect('.type-reading', 'type'), expect('.iss-desc', 'type'))
-  assert.deepEqual(expect('.type-editor-heading', 'type'), expect('.ws-doc-panel .ws-b.wx-h', 'type'))
+  assert.deepEqual(expect('.type-editor-heading', 'type'), spec.measured.typography.editorHeading)
   assert.deepEqual(expect('.type-card-id', 'type'), { ...spec.measured.typography.id, size: 12, letterSpacing: -.24 })
   assert.equal(expect('.row', 'height'), spec.measured.list.row.height)
   assert.equal(expect('.proplist-row', 'height'), spec.measured.detail.issue.propertyRow.height)
