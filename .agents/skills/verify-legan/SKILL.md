@@ -97,7 +97,10 @@ What a film cannot see:
 
 - Motion driven by JavaScript (`requestAnimationFrame` loops, timers, smooth scrolling) is not held. The film names an element whose inline style took 4 or more values, or that scrolled 4 or more times, and `moved` fails on it as not seekable. Script motion that does neither goes unnoticed.
 - Frames are sampled states in virtual time. They prove values and geometry, not smoothness or dropped frames. Never claim either from a strip.
-- Motion past 1000ms is cut, and the JSON says so. An exit ghost is a clone, so `moved` does not match it to the closed control.
+- A film holds one step a person takes and cuts at 1000ms, and the JSON says when it cut. It cannot record a change that arrives from the server later, such as a reply, a run's status or a synced edit. Prove those with `see`, `find` or `server` and a `shot`.
+- An exit ghost is a clone, so `moved` does not match it to the closed control. Each frame is seeked and drawn before the next, so the strip draws the ghost as it fades and it is gone only at its end. A close by key has no ghost at all, because the app skips exit motion for keyboard closes; film a `click` to see one.
+- An animation that script starts after the step returns, such as one started from a `finished` handler, is not in the film and stays frozen at its first frame in every frame. Start every visual change at the step itself.
+- Reduced motion is on in the drive browser. The film turns it off and finishes every finite animation that switch starts, such as an entrance already on the page, so `before` shows the page as a `shot` does. Loops such as a spinner keep running.
 
 ## Journeys
 

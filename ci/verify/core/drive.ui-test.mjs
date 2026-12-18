@@ -76,6 +76,42 @@ document.getElementById('slide').addEventListener('click', () => {
 })
 </script></body></html>`
 
+const ENTER = `<!doctype html><html><head><title>Fake Legan</title><style>
+body { margin: 0; font: 14px system-ui; background: white }
+main { padding: 24px }
+.pane { width: 160px; height: 80px; background: rgb(255, 0, 0); animation: pane-in 3s ease-out }
+@keyframes pane-in { from { opacity: 0 } }
+.spin { width: 20px; height: 20px; background: rgb(0, 0, 255); animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+.calm { width: 160px; height: 80px; background: rgb(0, 255, 0) }
+#cards { min-height: 80px }
+.card { width: 160px; height: 80px; background: rgb(0, 0, 255) }
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important }
+  .calm { animation: calm-in 3s linear !important }
+}
+@keyframes calm-in { from { opacity: 0 } }
+</style></head><body>
+<main aria-label="Enter"><button id="note">Note</button><button id="close">Close</button>
+<section class="pane" aria-label="Pane"></section>
+<div class="spin" role="status" aria-label="Spinner"></div>
+<section class="calm" aria-label="Calm"></section>
+<section id="cards" aria-label="Cards"><div class="card" id="card"></div></section><p id="said"></p></main>
+<script>
+const said = text => { document.getElementById('said').textContent = text }
+document.getElementById('note').addEventListener('click', () => said('Noted'))
+document.querySelector('.spin').addEventListener('animationend', () => said('The spinner was finished'))
+document.getElementById('close').addEventListener('click', () => {
+  const card = document.getElementById('card')
+  const ghost = card.cloneNode(true)
+  ghost.removeAttribute('id')
+  card.after(ghost)
+  card.remove()
+  const run = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'linear', fill: 'forwards' })
+  run.finished.then(() => ghost.remove())
+})
+</script></body></html>`
+
 const MISSING = `<!doctype html><html><head><title>Fake Legan</title></head><body><main><h2>Page not found</h2><p>This settings page was moved or never existed.</p></main></body></html>`
 
 async function fakeSite({ old = [] } = {}) {
@@ -90,6 +126,7 @@ async function fakeSite({ old = [] } = {}) {
     seen.push({ path: req.url, signed })
     if (req.url === '/s/notes') return res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE)
     if (req.url === '/s/teams') return res.writeHead(200, { 'content-type': 'text/html' }).end(TEAMS)
+    if (req.url === '/s/enter') return res.writeHead(200, { 'content-type': 'text/html' }).end(ENTER)
     if (req.url === '/s/motion') return res.writeHead(200, { 'content-type': 'text/html' }).end(MOTION)
     if (req.url === '/s/settings/nowhere') return res.writeHead(200, { 'content-type': 'text/html' }).end(MISSING)
     if (!signed) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"code":"unauthenticated"}}')
@@ -321,6 +358,56 @@ test('film holds a click-started transition, samples it into a labelled strip an
   const lines = []
   const checked = await main(['evidence', dir, '--check'], { out: l => lines.push(l), err: l => lines.push(l), env: process.env, cwd: process.cwd() })
   assert.equal(checked, 0, lines.join('\n'))
+})
+
+const pure = (hex, color) => hex.match(/.{8}/g).filter(px => px === color).length
+
+test('a film draws a persistent entrance already on the page fully, leaves loops running, and keeps an exit ghost through the seek', async t => {
+  const site = await fakeSite()
+  const cookieFile = join(out, 'cookie-film-enter')
+  writeFileSync(cookieFile, SECRET, { mode: 0o600 })
+  t.after(() => site.close())
+  const steps = [
+    'go /enter',
+    'film note of region Pane: click button Note',
+    'still region Pane',
+    'see-no The spinner was finished',
+    'shot calm of region Calm',
+    'film calm of region Calm reduced: click button Note',
+    'still region Calm',
+    'film close of region Cards: click button Close',
+  ]
+  const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '2000', ...steps])
+  assert.equal(done.code, 0, done.text)
+  const dir = done.text.match(/passed: (\S+)\/steps\.json/)[1]
+  const cells = name => {
+    const facts = JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8'))
+    const strip = decode(readFileSync(join(dir, `${name}.png`)))
+    const plan = layout({ count: facts.labels.length, width: facts.clip.width, height: facts.clip.height })
+    return { facts, plan, cells: facts.labels.map((_, i) => cellOf(strip, plan, i)) }
+  }
+
+  const note = cells('01-note')
+  assert.deepEqual(note.facts.labels, ['before', '0ms', 'after'])
+  const red = note.cells.map(cell => pure(cell, 'ff0000ff'))
+  const area = note.plan.cell.width * note.plan.cell.height
+  assert.ok(red[0] > area / 4, `the before frame draws the pane at full opacity: ${red[0]} of ${area} pixels pure red`)
+  assert.deepEqual(red, [red[0], red[0], red[0]], 'every frame draws the pane the same, fully')
+
+  const shot = decode(readFileSync(join(dir, '02-calm.png')))
+  assert.ok(pure(shot.data.toString('hex'), '00ff00ff') > 100, 'after a film, reduced motion is back and its own entrance is finished, so a shot draws it fully')
+
+  const calm = cells('03-calm')
+  assert.ok(pure(calm.cells[0], '00ff00ff') > area / 4, 'the reduced film draws the reduced-motion entrance fully in its before frame')
+
+  const close = cells('04-close')
+  const [ghost] = close.facts.elements
+  assert.equal(ghost.animations[0].properties.join(), 'opacity')
+  assert.ok(ghost.end, 'the ghost is still on the page at the last sample')
+  const middle = close.facts.labels.indexOf('86ms')
+  const tinted = close.cells[middle].match(/.{8}/g).filter(px => px !== 'ffffffff').length
+  assert.ok(tinted > 100, `the ghost is drawn half faded at 86ms: ${tinted} pixels`)
+  assert.equal(pure(close.cells.at(-1), '0000ffff'), 0, 'after the film, the ghost is gone')
 })
 
 test('each film check fails on the wrong fixture with the element, the property, and what was expected against what was found', async t => {
