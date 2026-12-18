@@ -37,7 +37,7 @@
 @supports (animation-timeline: scroll()) {
   .wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards, text-fade linear infinite both; animation-timeline: auto, scroll(self inline); }
 }
-.hcard.wsess-card { padding: 0; }
+.hcard.wsess-card { padding: 0; pointer-events: none; }
 .wsess-preview-main { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .wsess-preview-state { font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-normal); color: var(--muted); }
 .wsess-preview-state.working { width: fit-content; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 2.4s linear infinite; }
