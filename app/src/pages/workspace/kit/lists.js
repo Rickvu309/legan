@@ -8,8 +8,10 @@ export function sortBy(list, sort, getters) {
   })
 }
 
+const fold = text => String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+
 export const slug = (s, taken = []) => {
-  const base = s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'
+  const base = fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'
   let id = base, n = 2
   while (taken.includes(id)) id = base + '-' + n++
   return id
