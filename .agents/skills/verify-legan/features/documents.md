@@ -5,20 +5,20 @@ A person opens a document Legan wrote, reads and edits it, looks at earlier vers
 ## Sub-features
 
 - `doc-open` opens a document at `/document/<id>`.
-- `doc-history` shows versions under "Show document history" (`?v=history`), and "Restore version".
+- `doc-history` shows versions under "Version history" (`?v=history`), and "Restore version".
 - `doc-export` downloads it with "Download as Word".
 
 ## How to get to it (user POV)
 
 - The answer of a run that wrote `report.md`, or the Documents list at `/documents`.
-- Button "Document options", then "Show document history", or "Download", then "Download as Word".
+- Button "Document options", then "Version history", or "Download", then "Download as Word".
 
 ## Driving it with verify-legan
 
 Preconditions: a run that made a document ([start-work.md](./start-work.md)). Get its id with `node ci/verify.mjs records <run> documents title`.
 
 - **Download as Word.** `node ci/verify.mjs drive <run> "go /document/<id>" "see Summary" "downloads" "click button Document options" "click menuitem Download" "click menuitem Download as Word" "see-download docx" "shot document"`. `Summary.docx` lands in the run's scratch folder under `downloads/NN-drive`, outside the evidence, and `steps.json` names its path.
-- **History.** `"click button Document options" "click menuitem Show document history" "find listbox Versions" "shot history"`.
+- **History.** `"click button Document options" "click menuitem Version history" "find listbox Versions" "shot history"`.
 - **Typing is saved, even when the page goes.** Steps cannot wait, so pauses come from real steps: `"type Burst one" "press ArrowRight" "type , burst two" "press ArrowRight" "type , burst three" "server documents has burst three"` types in bursts about half a second apart. `"type …" "reload" "drawn" "server documents has …"` leaves within a second. Then open history and check `see-no Not applied`. The `documents` journey does both for a document and a deck. Give each run's text its own words: `server documents has` matches any document of the account.
 - **Recently deleted.** Delete a private document through Document options › Delete, then `"server deletedDocuments has <title>"`, `reload`, and `"click button Restore <title>"`. The `documents` journey does this. An entry older than 30 days is removed the next time the app loads.
 - **Second view.** Open the `.docx` with LibreOffice (`soffice --headless --convert-to pdf`) when the text matters.

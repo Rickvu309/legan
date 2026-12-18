@@ -40,7 +40,7 @@ export const DocumentHistory = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show document history' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
     const d = within(await screen.findByRole('dialog', { name: 'History for Q1 launch brief' }))
     await expect(d.getByRole('option', { name: /Current/ })).toHaveAttribute('aria-selected', 'true')
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()

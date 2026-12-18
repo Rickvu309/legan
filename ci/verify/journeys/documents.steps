@@ -57,7 +57,7 @@ find-no menuitem Download as PDF
 press Escape
 press Escape
 click button Document options
-click menuitem Show document history
+click menuitem Version history
 find listbox Versions
 shot history
 go /documents
@@ -84,7 +84,7 @@ drawn
 server documents has then reloaded
 see-no were kept as version
 click button Document options
-click menuitem Show document history
+click menuitem Version history
 find listbox Versions
 see-no Not applied
 shot typed-history
