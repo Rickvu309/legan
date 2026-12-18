@@ -2,9 +2,18 @@ import { dueFields, issueIdSource } from './issueFields.js'
 
 export const TRIAGE = 'triage'
 
-export const SOURCES = {
-  email: { label: 'Email', icon: 'mail', noun: 'an email' },
-  telegram: { label: 'Telegram', icon: 'telegram', noun: 'a Telegram message' },
+const SOURCES = {
+  email: { label: 'Email', icon: 'mail', noun: 'an email', via: 'by email' },
+  telegram: { label: 'Telegram', icon: 'telegram', noun: 'a Telegram message', via: 'on Telegram' },
+}
+
+export const KNOWN_SOURCES = Object.keys(SOURCES)
+
+export function sourceOf(kind) {
+  if (Object.hasOwn(SOURCES, kind)) return { id: kind, ...SOURCES[kind] }
+  const id = String(kind || 'channel')
+  const label = id.charAt(0).toUpperCase() + id.slice(1)
+  return { id, label, icon: 'chat', noun: `a ${label} message`, via: `on ${label}` }
 }
 
 export const defaultStatus = team => team?.defaultStatus || 'backlog'
@@ -52,15 +61,15 @@ export function nextPick(before, ids, picked) {
 const COMMAND = /^\/new(@\w+)?\s*/i
 const oneLine = text => text.trim().replace(/\s+/g, ' ')
 
-export function messageTitle(m) {
+function messageTitle(m) {
   const subject = m.channel === 'email' && m.subject && oneLine(m.subject)
   const line = (m.text || '').replace(COMMAND, '').split('\n').find(l => l.trim())
   const title = subject || (line ? oneLine(line) : '')
-  if (!title) return `Request from ${SOURCES[m.channel]?.label || 'a channel'}`
+  if (!title) return `Request from ${sourceOf(m.channel).label}`
   return title.length > 80 ? title.slice(0, 79).trimEnd() + '…' : title
 }
 
-export const messageBody = m => (m.text || '').replace(COMMAND, '').trim()
+const messageBody = m => (m.text || '').replace(COMMAND, '').trim()
 
 export function routeMessage(m, channels) {
   const ch = channels?.[m.channel]
@@ -97,7 +106,7 @@ export function intake(state, message, { time = '', force = false } = {}) {
   const id = issueIdSource(state)(team.id)
   const creator = senderOf(message, state) ?? state.session.me
   const issue = issueFromMessage(message, { id, team: team.id, creator })
-  const source = SOURCES[message.channel]
+  const source = sourceOf(message.channel)
   const activity = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time }
   const notification = {
     id: 'n-' + message.id, issue: id, who: creator, kind: 'triage', line: `New request in ${team.name} Triage from ${source.label}`,

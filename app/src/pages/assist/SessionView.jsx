@@ -4,6 +4,7 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
+import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
@@ -118,8 +119,6 @@ export function SessionActivities({ session, skipFirstPrompt = false, showReques
   )
 }
 
-const CHANNEL = { email: { icon: 'mail', label: 'email' }, telegram: { icon: 'telegram', label: 'Telegram' } }
-
 function useRequest(session, show) {
   const issue = useStore(s => show && session.issue ? s.issues.find(i => i.id === session.issue) ?? null : null)
   const feed = useStore(s => show && session.issue ? s.activity?.[session.issue] ?? null : null)
@@ -127,9 +126,9 @@ function useRequest(session, show) {
   const firstRun = session.runs[0]
   if (!issue || !firstRun || session.activities.some(a => a.type === 'prompt' && a.runId === firstRun.id)) return null
   const description = issue.description?.trim()
-  const channel = CHANNEL[issue.source?.kind]
+  const channel = issue.source ? sourceOf(issue.source.kind) : null
   const sender = issue.source && issue.source.from !== myEmail ? issue.source.name || issue.source.from : null
-  const via = channel ? `By ${channel.label}${sender ? ' from ' + sender : ''}` : description ? `${issue.id} ${issue.title}` : issue.id
+  const via = channel ? `${channel.via.charAt(0).toUpperCase()}${channel.via.slice(1)}${sender ? ' from ' + sender : ''}` : description ? `${issue.id} ${issue.title}` : issue.id
   const files = (feed?.find(e => e.source)?.attach ?? []).map(f => f.name ?? f.path).filter(Boolean)
   return { text: description || issue.title, via, icon: channel?.icon ?? 'issues', files }
 }

@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { getState, update } from '../../lib/store.js'
 import { useTime } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
+import { sourceOf } from '../../lib/triage.js'
 import { toast } from '../../design-system'
 import { receiveMessage } from '../issues-list/triageActions.js'
 
@@ -26,9 +27,17 @@ export function useDates() {
 
 export const DEMO_CODE = '482915'
 
+const setup = (kind, words) => ({ ...sourceOf(kind), route: '/settings/connections/' + kind, ...words })
+
 export const CHANNELS = {
-  email: { label: 'Email', icon: 'mail', route: '/settings/connections/email' },
-  telegram: { label: 'Telegram', icon: 'telegram', route: '/settings/connections/telegram' },
+  email: setup('email', {
+    intake: 'Requests sent to the forwarding address', offer: 'Forward requests by email. They land in Triage.', demoMissing: 'mail server',
+    off: { address: null, connectedAt: null },
+  }),
+  telegram: setup('telegram', {
+    intake: 'Requests from the linked Telegram account', offer: 'Send requests from Telegram. They land in Triage.', demoMissing: 'Telegram bot',
+    off: { username: null, displayName: null, linkedAt: null, code: null },
+  }),
 }
 
 export const STATUS = {
@@ -82,8 +91,7 @@ export function connectEmail() {
 }
 
 export function disconnect(kind) {
-  if (kind === 'email') setChannel('email', { status: 'not_connected', address: null, error: null, connectedAt: null })
-  else setChannel('telegram', { status: 'not_connected', username: null, displayName: null, linkedAt: null, code: null, error: null })
+  setChannel(kind, { status: 'not_connected', error: null, ...CHANNELS[kind].off })
 }
 
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -103,10 +111,12 @@ export function removeSender(address) {
 
 const TEST_REQUEST = {
   email: {
+    sender: (s, me) => ({ from: s.channels.email.allowedSenders[0] || me.email || 'you@example.com', fromName: me.name }),
     subject: 'Soạn thư chào mừng khách hàng mới',
     text: name => `Legan ơi,\n\nSoạn giúp mình một thư ngắn chào mừng khách hàng mới của công ty, khoảng 5 câu, giọng trang trọng. Lưu thành thu-chao-mung.md.\n\nCảm ơn,\n${name}`,
   },
   telegram: {
+    sender: (s, me) => ({ from: '@' + (s.channels.telegram.username || 'you'), fromName: s.channels.telegram.displayName || me.name }),
     text: () => '/new Viết 3 gạch đầu dòng về lợi ích của việc giao việc cho Legan\nLưu thành loi-ich.md',
   },
 }
@@ -114,11 +124,11 @@ const TEST_REQUEST = {
 export function testMessage(kind, s = getState()) {
   const me = myself(s)
   const signature = me.first || me.name || ''
-  const from = kind === 'email' ? (s.channels.email.allowedSenders[0] || me.email || 'you@example.com') : '@' + (s.channels.telegram.username || 'you')
+  const request = TEST_REQUEST[kind]
   return {
-    id: 'msg-' + Date.now().toString(36), channel: kind, from, fromName: kind === 'email' ? me.name : (s.channels.telegram.displayName || me.name),
-    ...(kind === 'email' && { subject: TEST_REQUEST.email.subject }),
-    text: TEST_REQUEST[kind].text(signature), attachments: [], receivedAt: nowIso(), demo: true,
+    id: 'msg-' + Date.now().toString(36), channel: kind, ...request.sender(s, me),
+    ...(request.subject && { subject: request.subject }),
+    text: request.text(signature), attachments: [], receivedAt: nowIso(), demo: true,
   }
 }
 
