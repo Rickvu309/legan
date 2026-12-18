@@ -170,7 +170,9 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
     const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : n.instead ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
     let text: string | null = null
-    if (n.busy) {
+    if (n.repeat) {
+      text = `You already sent this. It is ${item}.`
+    } else if (n.busy) {
       if (!t.confirmsEveryMessage) return
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       text = blocking?.state === 'queued'
