@@ -1,16 +1,16 @@
 import { useStore } from '../../lib/store.js'
-import { AGENT_IDS, chosenComputer, computersOf, isEnabled, modelOf, recordAgents } from '../../lib/agent/computer.js'
+import { modelOf, workTarget } from '../../lib/agent/computer.js'
+
+const NO_COMPUTER = {}
 
 export function useRunTarget() {
-  const computer = useStore(s => s.computer)
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
-  const { synced, list } = computersOf({ computers: listed, computer })
-  const chosen = synced ? chosenComputer(computer, list) : computer?.name ? computer : null
-  const target = { ...computer, agents: synced ? recordAgents(chosen) : computer?.agents }
+  const { chosen, target, agentIds } = workTarget(computer, listed)
   return {
     name: chosen?.name ?? null,
-    agentIds: AGENT_IDS.filter(id => target.agents?.[id]?.state === 'ready' && isEnabled(target, id)),
+    agentIds,
     model: id => modelOf(target, id),
-    picked: id => computer?.models?.[id] ?? null,
+    picked: id => computer.models?.[id] ?? null,
   }
 }

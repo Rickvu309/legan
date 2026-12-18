@@ -138,3 +138,21 @@ export const IssueSessionWaiting = {
 
 export const SessionLong = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
 export const ChatAnswered = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }
+
+export const SessionRequestedModel = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession()
+      update(s => ({
+        agentRuns: [{ id: 'run-story-1', state: 'done', agent: 'claude', model: 'stand-in', requestedModel: 'haiku' }],
+        agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => ({ ...r, model: 'stand-in' })) } : x),
+      }))
+      return to
+    },
+  }),
+  name: 'Session names the model it asked for',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Model: Haiku' })).toBeVisible()
+  },
+}

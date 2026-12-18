@@ -18,7 +18,7 @@ export const Projects = {
     await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Q1 launch') })
     const menu = within(await screen.findByRole('menu'))
     await waitFor(() => expect(menu.getByRole('menuitem', { name: /Project lead/ })).toBeVisible())
-    await expect(menu.getByRole('menuitem', { name: /Remind me/ })).toBeVisible()
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /Remind me/ })).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
@@ -52,7 +52,7 @@ export const NewProject = {
     const d = within(await screen.findByRole('dialog', { name: 'New project' }))
     await waitFor(() => expect(d.getByRole('button', { name: /^Status Backlog/ })).toBeVisible())
     await expect(d.queryByRole('button', { name: 'Cancel' })).toBeNull()
-    await expect(d.getByRole('button', { name: 'Create project' })).toBeVisible()
+    await waitFor(() => expect(d.getByRole('button', { name: 'Create project' })).toBeVisible())
   },
 }
 export const ProjectFiles = {

@@ -46,3 +46,96 @@ see-no Pinned documents
 click button Add to workspace home
 find menuitem Show pinned documents
 shot home-restore
+go /team/ver/issues
+drawn
+click button Create new issue C
+fill textbox Issue title = Board layout check
+click button Create issue
+server issues has Board layout check
+find-no region Backlog
+click button Display options
+find button Owner
+find-no button Reviewer
+click radio Board
+press Escape
+find region Backlog
+server storeValues has "view":"board"
+reload
+drawn
+find region Backlog
+click button Display options
+find button Owner
+find-no button Reviewer
+shot issues-board of dialog Display options
+press Escape
+press Alt+v
+fill textbox Name = Board check view
+click button Save view
+server savedViews has Board check view
+see View saved
+click button Open
+url /view/
+drawn
+find region Backlog
+click button Display options
+click radio List
+press Escape
+find-no region Backlog
+see Unsaved changes
+shot view-edited
+reload
+drawn
+see Unsaved changes
+click button Save
+see-no Unsaved changes
+server savedViews has "view":"list"
+reload
+drawn
+find-no region Backlog
+see-no Unsaved changes
+shot view-saved-list
+go /workbench
+drawn
+click button Display options
+click button Ordering: Activity
+click menuitemradio Created
+press Escape
+server storeValues has "ordering":"created"
+reload
+drawn
+click button Display options
+find button Ordering: Created
+shot work-display of dialog Display options
+press Escape
+go /workbench
+click button More destinations
+click menuitem ~Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+server computers has Verify computer
+go /workbench
+drawn
+click button More destinations
+find menuitem ~Add computer
+shot work-destinations
+press Escape
+click button ~Model:
+find menuitemradio Sonnet
+find-no menuitemradio GPT-5 Codex
+shot work-models
+click menuitemradio Haiku
+server storeValues has "runWith"
+reload
+drawn
+find button Model: Claude Haiku
+click textbox Ask Legan…
+type [stand-in:report] Sum up this week's stock counts
+press Enter
+url /workbench/
+wait run settled
+agent-started with model haiku
+server new agentRuns has "requestedModel":"haiku"
+find button Model: Haiku
+shot session-model

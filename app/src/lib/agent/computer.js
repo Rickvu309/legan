@@ -12,7 +12,7 @@ export const demoComputer = () => ({
   models: { claude: 'opus', codex: 'gpt-5-codex' },
 })
 
-export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
+const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
 
 export const emptyComputer = () => ({
   status: 'not_connected', name: null, os: null, worker: null,
@@ -64,6 +64,14 @@ export const recordAgents = record => Object.fromEntries(AGENT_IDS.map(id => {
   const a = record?.agents?.find(x => x.id === id)
   return [id, a ? { version: a.version, state: a.problem ?? 'ready', model: a.model ?? null } : { version: null, state: 'missing' }]
 }))
+
+export function workTarget(computer, listed) {
+  const { synced, list } = computersOf({ computers: listed, computer })
+  const chosen = chosenComputer(computer, list)
+  const target = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer
+  const agentIds = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
+  return { synced, list, chosen, target, agentIds }
+}
 
 export const agentIssues = c => c.status === 'online' ? AGENT_IDS.filter(id => agentOf(c, id).state !== 'ready') : []
 export const computerStatus = c => c.status === 'online' && agentOf(c, c.agent).state !== 'ready' ? 'error' : c.status

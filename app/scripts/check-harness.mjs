@@ -415,6 +415,12 @@ rule('stories/overlay-visible-waits', 'error', 'a play test waits for overlay co
     for (const m of code.matchAll(/expect\(\s*await\s+screen\.find(\w+)\((?:[^()\n]|\([^()\n]*\))*\)\s*\)\s*\.toBeVisible\(\)/g)) {
       report(f, lineAt(code, m.index), `expect(await screen.find${m[1]}(…)).toBeVisible() checks once; use await waitFor(() => expect(screen.get${m[1]}(…)).toBeVisible())`)
     }
+    for (const m of code.matchAll(/(?:const|let)\s+(\w+)\s*=\s*(?:within\(\s*)?await\s+screen\.find\w+\(/g)) {
+      const end = code.indexOf('\nexport ', m.index)
+      const scope = code.slice(m.index, end < 0 ? code.length : end)
+      const once = new RegExp(`(?<!waitFor\\(\\(\\) => )expect\\(\\s*${m[1]}(?:\\.(?:get|find|query)\\w*\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))?\\s*\\)\\.toBeVisible\\(\\)`, 'g')
+      for (const v of scope.matchAll(once)) report(f, lineAt(code, m.index + v.index), `${m[1]} comes from screen.find…, so expect(${m[1]}…).toBeVisible() checks overlay content once; wrap it in await waitFor(() => …)`)
+    }
   }
 })
 

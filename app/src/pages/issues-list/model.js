@@ -160,6 +160,12 @@ export function filterLabel(f, state) {
   const field = f.field === 'text' ? 'Text' : FILTER_FIELDS.find(x => x.id === f.field)?.label
   return `${field}${f.not ? ' is not' : ''}: ${names.length > 2 ? names.length + ' selected' : names.join(', ')}`
 }
+export function filterSentences(filters, state) {
+  return filters.map(f => {
+    const field = f.field === 'text' ? 'Text' : FILTER_FIELDS.find(x => x.id === f.field)?.label
+    return `${field} ${f.not ? 'is not' : 'is'} ${f.values.map(v => valueLabel(f.field, v, state)).join(' or ')}`
+  })
+}
 export function valueLabel(field, v, state) {
   switch (field) {
     case 'owner': case 'prepared': case 'creator':
