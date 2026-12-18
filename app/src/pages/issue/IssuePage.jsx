@@ -5,7 +5,7 @@ import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip,
+  Popover, usePopover, Tooltip, Callout,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -447,6 +447,15 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
+function sendToLegan(issueId, c) {
+  const session = sessionOfIssue(getState(), issueId)
+  if (session && isLive(latestRun(session))) return toast('Legan is still working. Send this when it finishes, or stop it.')
+  if (!canStartWork()) return
+  const files = (c.attach || []).filter(f => f?.fileId).map(f => ({ fileId: f.fileId }))
+  if (!startWork({ issue: issueId, prompt: c.text, files, sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
+  saveFeed(issueId, f => f.map(a => a.id === c.id ? { ...a, unsent: null } : a))
+}
+
 function workSources(state, issueId) {
   const issue = state.issues.find(i => i.id === issueId)
   if (!issue) return []
@@ -722,6 +731,12 @@ function Comment({ c, issueId, onReply, session: thread }) {
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
         : c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
+      {c.unsent === true && (
+        <Callout tone="pending" size="sm" icon="agent" title="Not sent to Legan yet" className="cm-unsent">
+          <p>It arrived while Legan was working.</p>
+          <Button size="sm" onClick={() => sendToLegan(issueId, c)}>Send to Legan</Button>
+        </Callout>
+      )}
       {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (
