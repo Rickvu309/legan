@@ -25,6 +25,27 @@ document.getElementById('save').addEventListener('click', async () => {
 })
 </script></body></html>`
 
+const TEAMS = `<!doctype html><html><head><title>Fake Legan</title><style>
+.scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); display: grid; place-items: center }
+[role=dialog] { background: white; padding: 24px }
+</style></head><body>
+<main aria-label="Teams"><h1>Teams</h1>
+<button id="open">New team</button><button id="behind">Create team</button>
+<button>Archive</button><button>Archive</button>
+<p id="said"></p></main>
+<script>
+const said = text => { document.getElementById('said').textContent = text }
+document.getElementById('behind').addEventListener('click', () => said('The page button took it'))
+document.getElementById('open').addEventListener('click', () => {
+  const scrim = document.createElement('div')
+  scrim.className = 'scrim'
+  scrim.innerHTML = '<div role="dialog" aria-modal="true" aria-label="New team"><label>Name <input></label><button id="inside">Create team</button></div>'
+  scrim.addEventListener('click', e => { if (e.target === scrim) { scrim.remove(); said('The scrim closed the dialog') } })
+  scrim.querySelector('#inside').addEventListener('click', () => { said('The dialog took ' + scrim.querySelector('input').value); scrim.remove() })
+  document.body.append(scrim)
+})
+</script></body></html>`
+
 const MISSING = `<!doctype html><html><head><title>Fake Legan</title></head><body><main><h2>Page not found</h2><p>This settings page was moved or never existed.</p></main></body></html>`
 
 async function fakeSite() {
@@ -36,6 +57,7 @@ async function fakeSite() {
     const signed = (req.headers.cookie ?? '').includes(`__Host-legan_session=${SECRET}`)
     seen.push({ path: req.url, signed })
     if (req.url === '/s/notes') return res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE)
+    if (req.url === '/s/teams') return res.writeHead(200, { 'content-type': 'text/html' }).end(TEAMS)
     if (req.url === '/s/settings/nowhere') return res.writeHead(200, { 'content-type': 'text/html' }).end(MISSING)
     if (!signed) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"code":"unauthenticated"}}')
     if (req.url === '/api/notes') {
@@ -121,4 +143,27 @@ test('drawn fails on the not-found page and names the route, and fill with nothi
   assert.equal(drawn.code, 0, drawn.text)
   const cleared = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1500', 'go /notes', 'fill textbox Title = Draft', 'value textbox Title = Draft', 'fill textbox Title =', 'value textbox Title ='])
   assert.equal(cleared.code, 0, cleared.text)
+})
+
+test('with a modal dialog open a control step takes the one in the dialog, says what it left, and find-no names what stayed', async t => {
+  const site = await fakeSite()
+  const cookieFile = join(out, 'cookie-dialog')
+  writeFileSync(cookieFile, SECRET, { mode: 0o600 })
+  t.after(() => site.close())
+  const run = (...steps) => drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1500', 'go /teams', ...steps])
+  const front = await run('click button New team', 'fill textbox Name = Design', 'click button Create team', 'see The dialog took Design', 'see-no The page button took it')
+  assert.equal(front.code, 0, front.text)
+  assert.match(front.text, /ok {3}click button Create team \| took the button in the open dialog "New team"; 1 more behind it left alone/)
+  const scoped = await run('click button New team', 'in dialog New team: fill textbox Name = Ops', 'in dialog New team: click button Create team', 'see The dialog took Ops', 'in main Teams: click button Create team', 'see The page button took it')
+  assert.equal(scoped.code, 0, scoped.text)
+  const twice = await run('click button Archive')
+  assert.equal(twice.code, 0, twice.text)
+  assert.match(twice.text, /ok {3}click button Archive \| 2 buttons named "Archive"; took the first/)
+  const gone = await run('find-no button ~delete', 'find-no button ~create')
+  assert.equal(gone.code, 1, gone.text)
+  assert.match(gone.text, /ok {3}find-no button ~delete\n/)
+  assert.match(gone.text, /FAIL find-no button ~create\n\s+a button named "Create team" on screen stayed for 1500 ms/)
+  const nowhere = await run('in dialog New team: click button Create team')
+  assert.equal(nowhere.code, 1, nowhere.text)
+  assert.match(nowhere.text, /no dialog named "New team" on screen after 1500 ms to look in/)
 })
