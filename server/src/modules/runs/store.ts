@@ -7,10 +7,11 @@ import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { foldRun, withRunActivities, type Activity, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
+import { RUN_NOTICE, type RunState } from './states.ts'
 import type { Wake } from './wake.ts'
 
 export type Agent = 'claude' | 'codex'
-export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
+export type { RunState }
 export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready'
 export type Waiting = { cause: QueuedCause; text: string }
 
@@ -43,6 +44,7 @@ export type RunView = {
   lastSeq: number
   createdAt: string
   claimedAt: string | null
+  lostAt: string | null
   endedAt: string | null
 }
 
@@ -126,8 +128,6 @@ const EVENTS_PAGE = 500
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
 const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
-const NOTICED = ['done', 'failed', 'waiting_input', 'stopped'] as const
-const noticed = (state: RunState): state is (typeof NOTICED)[number] => (NOTICED as readonly RunState[]).includes(state)
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
 const REASON = /^[a-z][a-z0-9_]{0,31}$/
@@ -200,6 +200,7 @@ function view(row: RunRow): RunView {
     lastSeq: row.last_seq,
     createdAt: row.created_at.toISOString(),
     claimedAt: iso(row.claimed_at),
+    lostAt: row.state === 'lost' ? iso(row.lease_expires_at) : null,
     endedAt: iso(row.ended_at),
   }
 }
@@ -231,11 +232,12 @@ function recordData(row: RunRow): Record<string, unknown> {
     events: v.lastSeq,
     createdAt: v.createdAt,
     claimedAt: v.claimedAt,
+    lostAt: v.lostAt,
     endedAt: v.endedAt,
   }
 }
 
-type SessionRun = { id: RunId; state: RunState; startedAt: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number }
+type SessionRun = { id: RunId; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -244,6 +246,8 @@ function sessionRun(row: RunRow): SessionRun {
     state: v.state,
     startedAt: v.createdAt,
     agent: v.agent,
+    ...(v.claimedAt && { claimedAt: v.claimedAt }),
+    ...(v.lostAt && { lostAt: v.lostAt }),
     ...(v.endedAt && { endedAt: v.endedAt }),
     ...(v.model && { model: v.model }),
     ...(v.agentSessionId && { sessionId: v.agentSessionId }),
@@ -431,6 +435,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
   }
 
+  async function notice(tx: Tx, row: RunRow, key: string) {
+    const outcome = RUN_NOTICE[row.state]
+    if (!outcome) return
+    const at = row.ended_at ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
+    await records.notify(row.account_id, ORIGIN, {
+      mutationId: `runs:${row.id}:${key}`,
+      id: row.session_id,
+      notice: { outcome, session: row.session_id, issue: row.issue_id, run: row.id, at: at.toISOString() },
+    }, { tx })
+  }
+
   async function settle(tx: Tx, row: RunRow) {
     await show(tx, row, true)
     if (row.state === 'done' && row.issue_id) {
@@ -450,13 +465,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         },
       }, { tx })
     }
-    if (noticed(row.state)) {
-      await records.notify(row.account_id, ORIGIN, {
-        mutationId: `runs:${row.id}:inbox`,
-        id: row.session_id,
-        notice: { outcome: row.state, session: row.session_id, issue: row.issue_id, run: row.id, at: (row.ended_at ?? clock.now()).toISOString() },
-      }, { tx })
-    }
+    await notice(tx, row, 'inbox')
     const payload: RunSettled = { runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id }
     for (const topic of SETTLED_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
@@ -587,11 +596,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       await ensureSession(tx, inserted, input, context.document !== null)
       await show(tx, inserted, true)
-      await records.notify(accountId, ORIGIN, {
-        mutationId: `runs:${inserted.id}:inbox-start`,
-        id: inserted.session_id,
-        notice: { outcome: 'working', session: inserted.session_id, issue: inserted.issue_id, run: inserted.id, at: now.toISOString() },
-      }, { tx })
+      await notice(tx, inserted, 'inbox-start')
       await wake.notify(tx, accountId)
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent: input.agent, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)
@@ -663,6 +668,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           const next = lease()
           Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await show(tx, row, true)
+          await notice(tx, row, 'inbox-claim')
           commands.push({ type: 'run', run: spec(row, next.token) })
           logFor(row).info('runs.claimed', { agent: row.agent })
         }
@@ -739,7 +745,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (ended) await settle(tx, row)
-      else if (significant) await show(tx, row, true)
+      else if (before === 'lost') {
+        await show(tx, row, true)
+        await notice(tx, row, `inbox-back-${row.rev}`)
+      } else if (significant) await show(tx, row, true)
       else if (row.last_seq > row.shown_seq && (!row.shown_at || now.getTime() - row.shown_at.getTime() >= SHOW_EVERY_MS)) await show(tx, row, false)
       else await save(tx, row)
       return row.state === 'stopping' ? { stop: true as const } : {}
@@ -808,6 +817,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       async (tx, row) => {
         Object.assign(row, { lost_while: row.state, state: 'lost' })
         await show(tx, row, true)
+        await notice(tx, row, `inbox-lost-${row.rev}`)
         logFor(row).warn('runs.lost', { while: row.lost_while, events: row.last_seq })
       },
     )
