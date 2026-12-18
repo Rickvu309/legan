@@ -144,6 +144,8 @@ function WorkspaceImport({ close }) {
   )
 }
 
+const CRUMBS = { to: '/settings/import', label: 'Import' }
+
 export function MapColumns() {
   const stored = useStore(s => s.importDraft)
   const draft = useMemo(() => stored ?? (available('integrations') ? sampleDraft() : null), [stored])
@@ -183,7 +185,7 @@ function MapDraft({ draft }) {
   }
 
   return (
-    <Page title="Map columns" sub={<>{draft.file}<MetaGap />{draft.rows.length} rows<MetaGap />Import to {teamLabel(teams, destination)}</>}>
+    <Page crumbs={CRUMBS} title="Map columns" sub={<>{draft.file}<MetaGap />{draft.rows.length} rows<MetaGap />Import to {teamLabel(teams, destination)}</>}>
       <div className="s-maphead s-mapgrid"><div>CSV column</div><div>First value</div><div>Issue field</div></div>
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
@@ -241,7 +243,7 @@ function CorrectRows({ close, count }) {
 export function ImportResults() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
-  if (!job) return <div style={{ height: '100%' }}><EmptyState title="No import yet" text="Import a CSV file to see results here."><Button kind="primary" onClick={() => navigate('/settings/import')}>Go to import</Button></EmptyState></div>
+  if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No import yet" text="Import a CSV file to see results here." /></Page>
   const done = job.status === 'done'
   const teamName = teamLabel(teams, job.team)
   const correctable = job.skipped.filter(needsOwner).length
@@ -253,7 +255,7 @@ export function ImportResults() {
     toast('Downloaded skipped-rows.csv')
   }
   return (
-    <Page title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{whenText(done ? job.finished : job.started)}</>}>
+    <Page crumbs={CRUMBS} title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{whenText(done ? job.finished : job.started)}</>}>
       <div style={{ marginTop: 44.4, display: 'flex', flexDirection: 'column', gap: 14, padding: '0 16px' }}>
         <div className="s-result">
           <Icon name={done ? 'statusDone' : 'statusInProgress'} style={{ marginTop: 1 }} />
@@ -278,10 +280,11 @@ export function ImportResults() {
           </div>
         </>
       ) : null}
-      <div className="s-actions" style={{ marginTop: 28, justifyContent: 'flex-start' }}>
-        <Button onClick={() => navigate('/settings/import')}>Back to import</Button>
-        {done && created > 0 && <Button onClick={openIssues}>View issues</Button>}
-      </div>
+      {done && created > 0 && (
+        <div className="s-actions" style={{ marginTop: 28, justifyContent: 'flex-start' }}>
+          <Button onClick={openIssues}>View issues</Button>
+        </div>
+      )}
     </Page>
   )
 }

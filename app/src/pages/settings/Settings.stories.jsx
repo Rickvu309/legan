@@ -418,3 +418,43 @@ export const SettingsFactsInPlace = {
     await expect(within(last).queryByText(/Agents can’t read/)).toBeNull()
   },
 }
+
+export const SettingsSubPageBackLink = {
+  ...page('/settings/workspace'),
+  name: 'Every sub-page has one back link',
+  play: async ({ canvasElement }) => {
+    const { people, teams } = getState()
+    const spot = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] }
+    let first, prev
+    for (const [path, label, to] of [
+      [`/settings/members/${people[0].id}`, 'Members', '/settings/members'],
+      ['/settings/members/nobody', 'Members', '/settings/members'],
+      [`/settings/teams/${teams[0].id}`, 'Teams', '/settings/teams'],
+      ['/settings/templates/new?type=issue', 'Templates', '/settings/templates'],
+      ['/settings/templates/new?type=document', 'Templates', '/settings/templates?kind=document'],
+      ['/settings/templates/missing', 'Templates', '/settings/templates'],
+      ['/settings/connections/gmail', 'Integrations', '/settings/connections'],
+      ['/settings/import/results', 'Import', '/settings/import'],
+    ]) {
+      navigate(path)
+      const back = await waitFor(() => {
+        const links = [...canvasElement.querySelectorAll('.s-panel a')].filter(a => a.closest('.s-page') && a.textContent.trim() === label)
+        expect(links, path).toHaveLength(1)
+        expect(links[0]).not.toBe(prev)
+        return links[0]
+      })
+      prev = back
+      await expect(back.getAttribute('href').endsWith(to), path).toBe(true)
+      await expect(within(back.closest('.s-page')).queryByRole('button', { name: /^(Back to|Go to)/ }), path).toBeNull()
+      first ??= spot(back)
+      await expect(spot(back), path).toEqual(first)
+      const title = back.closest('.s-page').querySelector('h1')
+      const edge = back.closest('.s-page').querySelector('.setlist-page-head')?.firstElementChild
+      if (title && edge) {
+        await expect(Math.abs(back.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: crumb on the title's edge`).toBeLessThanOrEqual(1)
+        await expect(back.getBoundingClientRect().bottom, `${path}: crumb above the title`).toBeLessThanOrEqual(edge.getBoundingClientRect().top)
+        for (const field of back.closest('.s-page').querySelectorAll('.s-form > .grp > :is(input, .input, .pinput)')) await expect(Math.abs(field.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: field on the title's edge`).toBeLessThanOrEqual(1)
+      }
+    }
+  },
+}
