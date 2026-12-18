@@ -1,0 +1,2 @@
+.doccard.pinned-card { height: auto; min-height: 140px; }
+.pinned-card .doccard-preview.text-fade-block { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; mask-image: none !important; animation: none !important; }
