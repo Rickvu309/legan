@@ -1020,12 +1020,14 @@ export const SessionPaneReviewOpen = {
   play: async () => {
     const bar = await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
-    const [changed, added] = document.querySelectorAll('.dp .ws-vh-b:is(.is-changed, .is-added)')
-    const x = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, '::before').left)
-    await expect(changed).toHaveClass('is-changed')
-    await expect(added).toHaveClass('is-added')
-    await expect(Math.abs(x(changed) - x(added))).toBeLessThanOrEqual(0.5)
-    await expect(added.getBoundingClientRect().left).toBeGreaterThan(x(added) + 2)
+    const marks = document.querySelectorAll('.dp .ws-editor [data-changed]')
+    await expect(marks).toHaveLength(2)
+    const x = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, '::after').left)
+    await expect(Math.abs(x(marks[0]) - x(marks[1]))).toBeLessThanOrEqual(0.5)
+    await waitFor(() => expect(document.querySelector('.dp .ws-review-active')).not.toBeNull())
+    await expect(Math.abs(document.querySelector('.dp .ws-review-active').getBoundingClientRect().left - x(marks[0]))).toBeLessThanOrEqual(0.5)
+    const scroll = bar.closest('.panel-body, .ds-body').getBoundingClientRect()
+    await expect(Math.abs(scroll.bottom - bar.getBoundingClientRect().bottom - 20)).toBeLessThanOrEqual(1)
   },
 }
 

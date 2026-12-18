@@ -25,7 +25,7 @@ import { PickButton } from '../kit/pick.jsx'
 import { editClaims } from './editClaims.js'
 import { openLink } from './links.js'
 import { slideReference, textReference } from './askAbout.js'
-import { RunReview } from './RunReview.jsx'
+import { useRunReview } from './RunReview.jsx'
 import { changesText } from './runChanges.js'
 import { markReviewed, useReviewRequest, useRunChanges } from './runReview.js'
 import './DocumentSurface.css'
@@ -329,11 +329,15 @@ function useRunMarks(doc, busy) {
     setReviewing({ n: asked.n })
   }, [asked]) // eslint-disable-line react-hooks/exhaustive-deps
   const { span } = changes
-  const shown = !!span?.current && !changes.created && !changes.reviewed && changes.count > 0 && !busy && !reviewing
-  const dismiss = () => { if (span) markReviewed(doc.id, span.after.n) }
-  const group = shown && (
+  const offered = !!span?.current && !changes.created && !changes.reviewed && changes.count > 0 && !busy
+  const shown = offered && !reviewing
+  const dismiss = () => {
+    if (span) markReviewed(doc.id, span.after.n)
+    setReviewing(null)
+  }
+  const group = offered && (
     <div className="ds-changes" role="group" aria-label="Changes from Legan">
-      <Button size="sm" kind="ghost" onClick={() => setReviewing({ n: null })}>
+      <Button size="sm" kind="ghost" aria-pressed={!!reviewing} onClick={() => setReviewing(reviewing ? null : { n: null })}>
         <span className="ds-changes-mark" aria-hidden="true" />Review {changesText(changes.count)}
       </Button>
       <IconButton size="sm" kind="ghost" icon="close" label="Dismiss changes" onClick={dismiss} />
@@ -381,9 +385,19 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const marks = useRunMarks(doc, lock.busy)
   const { idRef, titleRef, titleField, flush } = editing
   const { title } = editing
-  const onTitle = v => { marks.editing(); editing.onTitle(v) }
-  const onBody = body => { marks.editing(); editing.onBody(body) }
-  const surfaceRoot = useRef(null)
+  const reviewCol = useRef(null)
+  const review = useRunReview({
+    doc, readOnly, col: reviewCol,
+    reviewing: view === 'reading' ? marks.reviewing : null,
+    onClose: refocus => {
+      const host = reviewCol.current?.closest('.ds, .panel')
+      marks.closeReview()
+      if (refocus) requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
+    },
+  })
+  const touched = () => { marks.editing(); if (review.active) review.editing() }
+  const onTitle = v => { touched(); editing.onTitle(v) }
+  const onBody = body => { touched(); editing.onBody(body) }
   const first = useRef(null)
   const docRoot = useRef(null)
   const position = useRef(null)
@@ -397,6 +411,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   useLayoutEffect(() => {
     if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
   }, [view])
+  useEffect(() => {
+    if (marks.reviewing && view !== 'reading') onViewChange?.('reading')
+  }, [marks.reviewing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeView = next => {
     marks.closeReview()
@@ -441,19 +458,6 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     })
   }
 
-  if (doc && marks.reviewing) {
-    const closeReview = () => {
-      const host = surfaceRoot.current?.closest('.ds, .panel')
-      marks.closeReview()
-      requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
-    }
-    return children({
-      bodyClassName: 'ws-review-body',
-      toolbar: <>{viewSwitch}{note}<div className="spacer" /></>,
-      body: <div ref={surfaceRoot} className="ds-review-host"><RunReview doc={doc} n={marks.reviewing.n} readOnly={readOnly} onClose={closeReview} /></div>,
-    })
-  }
-
   const runLine = lock.busy ? lock.line : <><div className="spacer" />{marks.group}</>
 
   if (deck) {
@@ -475,16 +479,18 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         toolbar: deckToolbar,
         body: (
           <>
-            <div className="ws-doc">
-              <div className="ws-doc-col">
+            <div className={'ws-doc' + (review.active ? ' ws-reviewing' : '')}>
+              <div className="ws-doc-col" ref={reviewCol}>
                 <span className="ws-doc-icon" aria-hidden="true"><Icon name="deck" size={24} /></span>
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-                <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} /></div>
-                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { marks.editing(); setSlides(doc.id, slides) }}
-                  changed={marks.marked} marksArrived={marks.arrived} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
+                <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} />{review.lead}</div>
+                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
+                  changed={review.marked ?? marks.marked} marksArrived={marks.arrived} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
+                {review.layer}
               </div>
             </div>
+            {review.dock}
             {presenter}
           </>
         ),
@@ -544,8 +550,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     body: (
       <>
         {doc && <DocRail key={doc.id} blocks={doc.body || []} root={docRoot} />}
-        <div className="ws-doc" ref={docRoot} onKeyDown={leaveField}>
-          <div className="ws-doc-col">
+        <div className={'ws-doc' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
+          <div className="ws-doc-col" ref={reviewCol}>
             <span className="ws-doc-icon" aria-hidden="true"><Icon name="docRow" size={24} /></span>
             <div className="ws-doc-titlerow">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={!id}
@@ -555,6 +561,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             <div className="ws-doc-metarow">
               {doc ? <DocMeta doc={doc} readOnly={readOnly} issue={issue} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
+              {review.lead}
             </div>
             {!!pages.length && (
               <div className="ws-doc-pages" role="group" aria-label="Pages">
@@ -565,10 +572,12 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
               <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly}
-                changed={view === 'reading' ? marks.marked : undefined} marksArrived={marks.arrived} />
+                changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} />
             </div>
+            {review.layer}
           </div>
         </div>
+        {review.dock}
         {historyDialog}
       </>
     ),
