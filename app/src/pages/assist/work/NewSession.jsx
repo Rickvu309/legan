@@ -12,6 +12,7 @@ import { WorkFiles, useWorkFiles } from '../workFiles.jsx'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { IssueField } from './IssueField.jsx'
+import { waitingOf } from '../waiting.js'
 import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
@@ -30,6 +31,7 @@ export function NewSession({ issue: linked = null }) {
   const issues = useStore(s => s.issues)
   const agentSessions = useStore(s => s.agentSessions)
   const chats = useStore(s => s.runs)
+  const agentRuns = useStore(s => s.agentRuns)
   const workspace = useMemo(
     () => ({ settings, people, session, teams, projects: allProjects, issues, agentSessions, runs: chats }),
     [settings, people, session, teams, allProjects, issues, agentSessions, chats],
@@ -69,6 +71,7 @@ export function NewSession({ issue: linked = null }) {
   const startsBare = !!issue && (remote || code)
   const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
   const busy = !!existing && isLive(latestRun(existing))
+  const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
   const pickIssue = id => {
     setIssueId(id)
@@ -93,7 +96,7 @@ export function NewSession({ issue: linked = null }) {
     if (!t && !startsBare) return
     if (busy) {
       if (!t) return navigate('/workbench/' + existing.id)
-      return toast(`Legan is working on ${issue.id} now. Send this when it finishes.`, { action: 'Open', onAction: () => navigate('/workbench/' + existing.id) })
+      return toast(waiting ? `${issue.id} hasn’t started yet. Send this once it has.` : `Legan is working on ${issue.id} now. Send this when it finishes.`, { action: 'Open', onAction: () => navigate('/workbench/' + existing.id) })
     }
     if (remote) {
       if (uploads.uploading) return toast('Wait for the files to finish uploading.', { tone: 'error' })
@@ -158,7 +161,8 @@ export function NewSession({ issue: linked = null }) {
         }}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
         <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={setMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
-          placeholder={busy ? `Legan is working on ${issue.id}. Open it to follow along.`
+          placeholder={waiting ? `${issue.id} is ${waiting.label.charAt(0).toLowerCase() + waiting.label.slice(1)}. Open it to see what it needs.`
+            : busy ? `Legan is working on ${issue.id}. Open it to follow along.`
             : existing ? `Continue ${issue.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue.id} (optional)`
                 : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}

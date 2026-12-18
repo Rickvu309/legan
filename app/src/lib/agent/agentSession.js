@@ -44,10 +44,10 @@ export function firstLine(text = '') {
     .trim()
 }
 
-export function statusLine(session) {
+export function statusLine(session, waiting = null) {
   const run = latestRun(session)
   if (isLive(run)) {
-    if (run.state === 'queued') return 'Starting…'
+    if (run.state === 'queued') return waiting?.label ?? 'Starting…'
     const step = session.activities.findLast(a => a.runId === run.id && (a.type === 'action' || a.type === 'thought'))
     return (step?.type === 'action' ? step.action.label : firstLine(step?.body)) || 'Working…'
   }
