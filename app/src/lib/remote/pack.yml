@@ -4,6 +4,7 @@ layer: platform
 public:
   runtime: [index.js]
   auth: [auth.js]
+  testing: [testing/records.js]
 dependencies:
   - app/src/lib
 max_public_names: 17

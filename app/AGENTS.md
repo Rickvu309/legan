@@ -70,6 +70,7 @@ A pack is a folder with a `pack.yml`. It owns every file under it, down to the n
 
 - `npm run check:boundaries` checks every import in under a second. Each failure is one line, `file:line:col  rule  message`, and the message ends with the fix. `npx ts-packwerk context <pack>` shows what one pack may use and what it exposes.
 - Stories, `scripts/`, `.storybook/`, `site/` and `ci/` are outside ts-packwerk. `node ci/seams.mjs` holds them to public files, and holds every top-level folder to the folders it may import. The rules and their checks are in Boundaries in the [root guide](../AGENTS.md).
+- A story calls another area through `shell/actions.js`, as product code does. A story that needs a pack's private helper reaches it through the pack's `testing` interface, a file under its `testing/` folder, as `app/src/lib/remote#testing` does. ts-packwerk leaves `testing` names out of `max_public_names`.
 - Fix a failure in the import first: use the other pack's public file, or move the shared code into a pack both sides may use.
 - Each `pack_todo.yml` records violations that existed when packs were adopted. They pass and a new one fails. After you remove one, run `npx ts-packwerk update-todo`, which only deletes entries, or the check fails on the stale entry.
 - A new entry under `dependencies` or `public`, or a new todo entry, is a design decision. Give the reason in the PR. `npx ts-packwerk update-todo --all` records every current violation, so run it only when the check lists exactly the ones you mean to record.

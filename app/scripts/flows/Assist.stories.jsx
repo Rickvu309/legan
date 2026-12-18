@@ -1,7 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
 import { page } from '../../src/pages/StoryPage.jsx'
-import { startWork } from '../../src/pages/assist/sessions.js'
+import { actions } from '../../src/shell/actions.js'
 
 export default { title: 'Checks/Assist', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
@@ -47,7 +47,7 @@ export const SearchRunsOnEnter = {
   },
 }
 
-const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + startWork({ issue }) })
+const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + actions.startWork({ issue }) })
 
 export const WorkSessionShowsIssueAnswer = {
   ...issueSession('MKT-84'),
