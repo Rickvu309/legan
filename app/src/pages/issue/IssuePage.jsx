@@ -13,13 +13,8 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
-<<<<<<< HEAD
 import { agentDocument, canAssign } from '../assist/access.js'
-import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
-=======
-import { canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork } from '../assist/sessions.js'
->>>>>>> 133e7494 (fix(app): the Build model chip shows what the item's runs use, and a pick is kept)
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
