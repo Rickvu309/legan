@@ -4,6 +4,7 @@ import { exportFile } from './convert.ts'
 import type { ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
+import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
 
@@ -40,7 +41,7 @@ export function createExporter(store: Store, records: WorkspaceHandle, clock: Cl
     if (!doc) return null
     const at = clock.now().toISOString()
     if ('slides' in doc.content) return exportFile({ op: 'pptx', title: doc.title, slides: doc.content.slides, at })
-    return exportFile({ op: 'docx', title: doc.title, body: await withTitles(accountId, records, doc.content.body), at })
+    return exportFile({ op: 'docx', title: doc.title, body: await withTitles(accountId, records, doc.content.body), template: await exportTemplate(records, accountId, doc), at })
   }
 }
 

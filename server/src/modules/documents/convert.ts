@@ -2,11 +2,12 @@ import { Worker } from 'node:worker_threads'
 import type { ExportedFile } from './files.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody, Result, Slide } from './model.ts'
+import type { DocxTemplate } from './docxLayout.ts'
 
 export type ConvertJob =
   | { op: 'readReport'; text: string; previous: DocumentBody; by: string }
   | { op: 'writeReport'; body: DocumentBody }
-  | { op: 'docx'; title: string; body: DocumentBody; at: string }
+  | { op: 'docx'; title: string; body: DocumentBody; template: DocxTemplate | null; at: string }
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
 
 export type ConvertReply =

@@ -1,13 +1,14 @@
 import {
-  AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
+  AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
   Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType,
 } from 'docx'
 import JSZip from 'jszip'
 import { blockRuns, isWebHref, nfc, withoutControls, type Run } from './inline.ts'
+import { half, layoutFor, mmToTwips, textWidth, type DocxTemplate } from './docxLayout.ts'
 import type { DocumentBody } from './model.ts'
 import { fileNameFor, setCoreDates, type ExportedFile, type ExportOptions } from './files.ts'
 
-export type ExportableDocument = { title: string; body: DocumentBody }
+export type ExportableDocument = { title: string; body: DocumentBody; template?: DocxTemplate | null }
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const FONT = 'Arial'
@@ -43,9 +44,9 @@ function inline(b: { text: string; html?: string | undefined }): Child[] {
   })
 }
 
-function table(rows: string[][]): Table {
+function table(rows: string[][], column: number): Table {
   const width = rows[0]?.length ?? 1
-  const col = Math.floor(COLUMN / width)
+  const col = Math.floor(column / width)
   const border = { style: BorderStyle.SINGLE, size: 4, color: 'CDCFD2' }
   return new Table({
     width: { size: col * width, type: WidthType.DXA },
@@ -64,7 +65,9 @@ function table(rows: string[][]): Table {
   })
 }
 
-function body(blocks: DocumentBody): (Paragraph | Table)[] {
+type BodyOptions = { column: number; firstLine: number }
+
+function body(blocks: DocumentBody, options: BodyOptions = { column: COLUMN, firstLine: 0 }): (Paragraph | Table)[] {
   let list = 0
   return blocks.flatMap((b, i) => {
     if (b.type === 'ol' && blocks[i - 1]?.type !== 'ol') list++
@@ -79,10 +82,10 @@ function body(blocks: DocumentBody): (Paragraph | Table)[] {
       case 'quote': return [new Paragraph({ style: 'Quote', children: inline(b) })]
       case 'callout': return [new Paragraph({ style: 'Callout', children: inline(b) })]
       case 'code': return [new Paragraph({ style: 'Code', children: textRuns(b.text) })]
-      case 'table': return [table(b.rows), new Paragraph({})]
+      case 'table': return [table(b.rows, options.column), new Paragraph({})]
       case 'issue': return [new Paragraph({ children: textRuns(`Issue ${b.ref}`) })]
       case 'doc': return [new Paragraph({ children: textRuns(`Document ${b.ref}`) })]
-      case 'p': return [new Paragraph({ children: inline(b) })]
+      case 'p': return [new Paragraph({ ...(options.firstLine ? { indent: { firstLine: options.firstLine } } : {}), children: inline(b) })]
     }
   })
 }
@@ -92,10 +95,51 @@ const bulletLevel = (text: string) => ({
   style: { paragraph: { indent: { left: INDENT * 2, hanging: INDENT } } },
 })
 
+type Look = {
+  font: string
+  size: number
+  color: string
+  paragraph: { after: number; line: number; alignment?: (typeof AlignmentType)['JUSTIFIED'] }
+  headings: [number, number, number]
+  page: { width: number; height: number; margin: { top: number; bottom: number; left: number; right: number; header: number; footer: number } }
+  body: BodyOptions
+}
+
+const HOUSE: Look = {
+  font: FONT,
+  size: 22,
+  color: INK,
+  paragraph: { after: 160, line: 276 },
+  headings: [32, 28, 24],
+  page: { width: PAGE.width, height: PAGE.height, margin: { top: PAGE.margin, bottom: PAGE.margin, left: PAGE.margin, right: PAGE.margin, header: 720, footer: 720 } },
+  body: { column: COLUMN, firstLine: 0 },
+}
+
+function lookOf(template: DocxTemplate): Look {
+  const f = template.format
+  const size = half(f.size)
+  return {
+    font: f.font,
+    size,
+    color: '000000',
+    paragraph: { after: Math.round(f.after * 20), line: Math.round(240 * f.line), ...(f.align === 'justify' ? { alignment: AlignmentType.JUSTIFIED } : {}) },
+    headings: [size, size, size],
+    page: {
+      width: mmToTwips(f.width),
+      height: mmToTwips(f.height),
+      margin: { top: mmToTwips(f.margins.top), bottom: mmToTwips(f.margins.bottom), left: mmToTwips(f.margins.left), right: mmToTwips(f.margins.right), header: mmToTwips(10), footer: mmToTwips(10) },
+    },
+    body: { column: textWidth(f), firstLine: mmToTwips(f.indent) },
+  }
+}
+
 function build(document: ExportableDocument): Document {
   const title = clean(document.title)
+  const template = document.template ?? null
+  const look = template ? lookOf(template) : HOUSE
+  const layout = template ? layoutFor(title, template) : null
   const heading = (size: number, before: number, outlineLevel?: number) => ({
-    run: { font: FONT, size, bold: true, color: INK },
+    run: { font: look.font, size, bold: true, color: look.color },
     paragraph: { spacing: { before, after: 80, line: 240, lineRule: LineRuleType.AUTO }, keepNext: true, keepLines: true, ...(outlineLevel !== undefined ? { outlineLevel } : {}) },
   })
   return new Document({
@@ -105,13 +149,13 @@ function build(document: ExportableDocument): Document {
     styles: {
       default: {
         document: {
-          run: { font: FONT, size: 22, color: INK, language: { value: LANG } },
-          paragraph: { spacing: { after: 160, line: 276, lineRule: LineRuleType.AUTO } },
+          run: { font: look.font, size: look.size, color: look.color, language: { value: LANG } },
+          paragraph: { spacing: { after: look.paragraph.after, line: look.paragraph.line, lineRule: LineRuleType.AUTO }, ...(look.paragraph.alignment ? { alignment: look.paragraph.alignment } : {}) },
         },
         title: heading(42, 0),
-        heading1: heading(32, 320, 0),
-        heading2: heading(28, 280, 1),
-        heading3: heading(24, 240, 2),
+        heading1: heading(look.headings[0], 320, 0),
+        heading2: heading(look.headings[1], 280, 1),
+        heading3: heading(look.headings[2], 240, 2),
         hyperlink: { run: { color: '1A6FB5', underline: {} } },
       },
       paragraphStyles: [
@@ -148,14 +192,23 @@ function build(document: ExportableDocument): Document {
       ],
     },
     sections: [{
-      properties: { page: { size: { width: PAGE.width, height: PAGE.height }, margin: { top: PAGE.margin, bottom: PAGE.margin, left: PAGE.margin, right: PAGE.margin, header: 720, footer: 720 } } },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '62666D' })] })] }) },
-      children: [
-        ...(title && !opensWithTitle(document.body, title) ? [new Paragraph({ heading: HeadingLevel.TITLE, children: textRuns(title) })] : []),
-        ...body(document.body),
-      ],
+      properties: { page: { size: { width: look.page.width, height: look.page.height }, margin: look.page.margin }, ...(layout && !layout.numberOnFirstPage ? { titlePage: true } : {}) },
+      ...(layout?.numberInHeader
+        ? { headers: { default: new Header({ children: [pageNumber(look)] }), first: new Header({ children: [] }) } }
+        : { footers: { default: new Footer({ children: [pageNumber(look)] }) } }),
+      children: layout
+        ? [...layout.before, ...body(document.body, look.body), ...layout.after]
+        : [
+          ...(title && !opensWithTitle(document.body, title) ? [new Paragraph({ heading: HeadingLevel.TITLE, children: textRuns(title) })] : []),
+          ...body(document.body, look.body),
+        ],
     }],
   })
+}
+
+function pageNumber(look: Look): Paragraph {
+  const run = look === HOUSE ? { size: 18, color: '62666D' } : { font: look.font, size: look.size - 2 }
+  return new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], ...run })] })
 }
 
 function opensWithTitle(blocks: DocumentBody, title: string): boolean {
