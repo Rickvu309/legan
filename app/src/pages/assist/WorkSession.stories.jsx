@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { getRoute } from '../../lib/router.js'
@@ -92,6 +93,43 @@ function chat() {
 }
 
 export const SessionFinished = { ...page('/workbench', { setup: () => codeSession() }), name: 'Session finished' }
+export const SessionStepsOpen = {
+  ...page('/workbench', { setup: () => codeSession() }),
+  name: 'Session finished, steps open',
+  play: async ({ canvasElement }) => {
+    const worked = await within(thread(canvasElement)).findByRole('button', { name: /^Worked for/ })
+    await userEvent.click(worked)
+    const fold = worked.closest('.as-worked')
+    await waitFor(() => expect(within(fold).getAllByRole('list', { name: 'Tool steps' })[0]).toBeVisible())
+    await expect(fold.querySelectorAll('.as-fold-head')).toHaveLength(1)
+    const lists = within(fold).getAllByRole('list', { name: 'Tool steps' })
+    await expect(lists).toHaveLength(2)
+    const rows = within(lists[1]).getAllByRole('listitem')
+    await expect(rows[0]).toHaveTextContent('Edited lib/theme.js')
+    await expect(within(rows[0]).getByText('Failed')).toBeVisible()
+    await expect(rows.slice(1).map(r => r.textContent)).toEqual(['Edited settings/Preferences.jsx', 'Edited lib/theme.js', 'Wrote notes/theme.md18 lines'])
+  },
+}
+function OpenWorkedFor({ children }) {
+  useEffect(() => {
+    let stop = false
+    const look = () => {
+      if (stop) return
+      const head = [...document.querySelectorAll('.as-worked > .as-fold-head[aria-expanded="false"]')].at(-1)
+      if (head) head.click()
+      else setTimeout(look, 50)
+    }
+    look()
+    return () => { stop = true }
+  }, [])
+  return children
+}
+
+export const SessionStepsOpenStill = {
+  ...page('/workbench', { setup: () => codeSession() }),
+  name: 'Session finished, steps open, still',
+  decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
+}
 export const SessionFollowUp = { ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
 const pushStep = (n, label, detail) => update(s => ({
   agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
