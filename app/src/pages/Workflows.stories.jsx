@@ -1,5 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from './StoryPage.jsx'
+import { getState } from '../lib/store.js'
+import { getRoute } from '../lib/router.js'
 
 export default {
   title: 'Pages/Workflows',
@@ -289,12 +291,26 @@ export const ContinueDraftInWork = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
-    const draft = await c.findByRole('textbox', { name: 'Ask Legan…' })
+    const draft = await c.findByRole('textbox', { name: 'Ask Legan about MKT-1…' })
     await expect(draft).toHaveValue(prompt)
+    await expect(c.getByRole('button', { name: 'Issue: MKT-1 Draft the Q1 launch email' })).toBeVisible()
     const sources = within(c.getByRole('group', { name: 'Chat sources' }))
     await expect(sources.getByText('MKT-92')).toBeVisible()
     await userEvent.click(sources.getByRole('button', { name: 'Remove MKT-92' }))
     await expect(c.queryByRole('group', { name: 'Chat sources' })).toBeNull()
     await expect(draft).toHaveValue(prompt)
+  },
+}
+
+export const OpenIssueInWork = {
+  name: 'Open issue in Work',
+  ...page('/issue/MKT-84'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Choose build agent' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
+    await expect(await c.findByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })).toBeVisible()
+    await expect(getRoute().path).toBe('/workbench')
+    await expect(getState().agentSessions.some(s => s.issue === 'MKT-84')).toBe(false)
   },
 }

@@ -67,7 +67,7 @@ export default {
   component: Composer,
   args: {
     variant: 'prompt', defaultValue: '', placeholder: 'What would you like to build?', submitLabel: 'Send',
-    disabled: false, submitting: false, onChange: fn(), onSubmit: fn(), onModeChange: fn(),
+    disabled: false, submitting: false, allowEmpty: false, onChange: fn(), onSubmit: fn(), onModeChange: fn(),
   },
   argTypes: {
     variant: { control: 'inline-radio', options: ['prompt', 'comment', 'reply'], description: 'prompt: roomy, with mode pills above. comment: Linear\'s one-line box under an issue that grows as you write. reply: the same line, flush, for the foot of a comment card.' },
@@ -86,10 +86,11 @@ export default {
     submitLabel: { control: 'text', description: 'Accessible name and tooltip of the send button.' },
     disabled: { control: 'boolean' },
     submitting: { control: 'boolean', description: 'Shows the send button busy and blocks another submit.' },
+    allowEmpty: { control: 'boolean', description: 'Lets send work with no text, when something already attached, such as an issue, is the request.' },
     rows: { control: { type: 'number', min: 1, max: 12 }, description: 'Minimum height in lines (prompt 2, comment 1). Grows to 12 lines.' },
     className: { table: { disable: true } },
   },
-  parameters: { layout: 'padded', docs: { description: { component: 'A raised card with a growing text area and a round send button. Send stays off while the text is empty or a submit is running. ⌘↵ or Ctrl+↵ submits.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'A raised card with a growing text area and a round send button. Send stays off while the text is empty, unless allowEmpty is set, or while a submit is running. ⌘↵ or Ctrl+↵ submits.' } } },
   decorators: [Story => <div style={{ maxWidth: 700, margin: '40px auto' }}><Story /></div>],
 }
 
@@ -222,5 +223,17 @@ export const Disabled = {
     const c = within(canvasElement)
     await expect(c.getByRole('textbox')).toBeDisabled()
     await expect(c.getByRole('button', { name: 'Send' })).toBeDisabled()
+  },
+}
+
+export const AllowEmpty = {
+  name: 'Send with no text',
+  args: { modes: MODES, placeholder: 'Add instructions for MKT-84 (optional)', allowEmpty: true },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const send = c.getByRole('button', { name: 'Send' })
+    await expect(send).toBeEnabled()
+    await userEvent.click(send)
+    await expect(args.onSubmit).toHaveBeenCalledWith('', expect.anything())
   },
 }

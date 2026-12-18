@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
-import { getRoute } from '../../../lib/router.js'
+import { getRoute, navigate } from '../../../lib/router.js'
 import { demoState } from '../../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { stopWork } from '../sessions.js'
@@ -37,6 +37,114 @@ export const WorkHomeCode = {
     const { id } = getState().agentSessions.find(s => s.title === 'Tidy the launch notes')
     stopWork(id)
     await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)))).toBe(false))
+  },
+}
+
+export const WorkHomeIssue = {
+  ...page('/workbench'),
+  name: 'Work home, issue',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Issue' }))
+    const search = await screen.findByRole('textbox', { name: 'Search issues…' })
+    await waitFor(() => expect(search).toHaveFocus())
+    const menu = within(screen.getByRole('menu', { name: 'Issue' }))
+    await waitFor(() => expect(menu.getByText('Assigned to you')).toBeVisible())
+    await expect(menu.getByRole('menuitemradio', { name: /^MKT-84 Prepare the audience survey/ })).toBeVisible()
+    await expect(menu.queryByRole('menuitemradio', { name: /^MKT-77 / })).toBeNull()
+    await userEvent.type(search, 'webinar')
+    await expect(menu.getByRole('menuitemradio', { name: /^MKT-85 / })).toHaveTextContent('Q1 webinar')
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByRole('button', { name: 'Issue: MKT-85 Prepare the webinar outline' })).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Project:/ })).toBeNull()
+    await expect(getRoute().query.issue).toBe('MKT-85')
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Ask Legan about MKT-85…' })).toHaveFocus())
+    await expect(c.getByRole('button', { name: 'Start chat' })).toBeDisabled()
+    await userEvent.click(c.getByRole('button', { name: 'Remove MKT-85' }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Issue' })).toHaveFocus())
+    await expect(c.getByRole('button', { name: 'Project: Project' })).toBeVisible()
+    await expect(getRoute().query.issue).toBeUndefined()
+  },
+}
+
+export const WorkHomeIssueStart = {
+  ...page('/workbench?issue=MKT-84'),
+  name: 'Work home, start and continue an issue',
+  play: async ({ canvasElement }) => {
+    let c = await home(canvasElement)
+    const chip = c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })
+    await userEvent.hover(chip)
+    const tip = await screen.findByRole('tooltip')
+    await expect(tip).toHaveTextContent(/^Prepare the audience survey/)
+    await waitFor(() => expect(within(tip).getByText('Q1 launch')).toBeVisible())
+    await userEvent.unhover(chip)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await expect(c.getByRole('textbox', { name: 'Add instructions for MKT-84 (optional)' })).toHaveValue('')
+    const start = c.getByRole('button', { name: 'Start coding' })
+    await expect(start).toBeEnabled()
+    await userEvent.click(start)
+    await waitFor(() => expect(getState().agentSessions.find(s => s.issue === 'MKT-84')).toBeTruthy())
+    const { id } = getState().agentSessions.find(s => s.issue === 'MKT-84')
+    await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
+    await expect(getState().issues.find(i => i.id === 'MKT-84').delegate).toBe('legan')
+    stopWork(id)
+    await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)))).toBe(false))
+    navigate('/workbench?issue=MKT-84')
+    c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await expect(c.getByRole('textbox', { name: 'Continue MKT-84 (optional instructions)' })).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Model:/ })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Continue session' }))
+    await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
+    await expect(getState().agentSessions.filter(s => s.issue === 'MKT-84')).toHaveLength(1)
+    stopWork(id)
+    await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)))).toBe(false))
+  },
+}
+
+export const WorkHomeIssueKeyboard = {
+  ...page('/workbench?issue=MKT-84'),
+  name: 'Work home, issue by keyboard',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chip = c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })
+    chip.focus()
+    await userEvent.keyboard('{Enter}')
+    const search = await screen.findByRole('textbox', { name: 'Search issues…' })
+    const menu = within(screen.getByRole('menu', { name: 'Issue' }))
+    await expect(menu.getByRole('menuitemradio', { name: /^MKT-84 Prepare the audience survey/ })).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitem', { name: 'No issue' })).toBeVisible()
+    await userEvent.type(search, 'zzqx')
+    await expect(menu.getByRole('menuitem', { name: 'No issues match “zzqx”' })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Issue' })).toBeNull())
+    c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' }).focus()
+    await userEvent.keyboard('{Backspace}')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Issue' })).toHaveFocus())
+    await expect(c.getByRole('textbox', { name: 'Ask Legan…' })).toHaveValue('')
+  },
+}
+
+export const WorkHomeIssueBusy = {
+  ...page('/workbench?issue=MKT-84', {
+    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),
+  }),
+  name: 'Work home, issue Legan is working on',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
+    await waitFor(() => expect(menu.getByText('Recent')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    const input = c.getByRole('textbox', { name: 'Legan is working on MKT-84. Open it to follow along.' })
+    await userEvent.type(input, 'Use the March list too{Enter}')
+    await waitFor(() => expect(screen.getByText('Legan is working on MKT-84 now. Send this when it finishes.')).toBeVisible())
+    await expect(input).toHaveValue('Use the March list too')
+    await expect(getRoute().path).toBe('/workbench')
+    await userEvent.clear(input)
+    await userEvent.click(c.getByRole('button', { name: 'Open session' }))
+    await waitFor(() => expect(getRoute().path).toBe('/workbench/recipients'))
   },
 }
 

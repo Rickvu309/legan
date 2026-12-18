@@ -178,11 +178,13 @@ function IssueView({ issue, headerActions, as }) {
 
   const run = kind => {
     const about = `${id}: ${issue.title}`
-    if (kind === 'build' || kind === 'work') {
+    if (kind === 'work') {
+      const session = sessionOfIssue(getState(), id)
+      return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
+    }
+    if (kind === 'build') {
       if (!canStartWork()) return
-      const started = startWork({ issue: id })
-      if (!started) return toast('Legan doesn’t have access here')
-      if (kind === 'work') return navigate('/workbench/' + started)
+      if (!startWork({ issue: id })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)

@@ -6,10 +6,12 @@ import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { newRun, patchRun } from '../runs.js'
 import { MODELS } from '../data.js'
-import { canAssign } from '../access.js'
+import { agentIssue, canAssign } from '../access.js'
 import { useSources } from '../Sources.jsx'
 import { WorkFiles, useWorkFiles } from '../workFiles.jsx'
-import { COMPUTER_LINK, canStartWork, setSessionModel, startWork } from '../sessions.js'
+import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.js'
+import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { IssueField } from './IssueField.jsx'
 import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
@@ -18,7 +20,7 @@ const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', la
 const short = label => label.replace(/^Claude /, '')
 const NO_COMPUTER = {}
 
-export function NewSession() {
+export function NewSession({ issue: linked = null }) {
   useLocalComputer()
   const workspace = useStore()
   const projects = workspace.projects.filter(p => canAssign(workspace, p.team))
@@ -35,8 +37,16 @@ export function NewSession() {
   const [agent, setAgent] = useState(null)
   const [model, setModel] = useState(null)
   const [project, setProject] = useState(initial?.project || null)
+  const [issueId, setIssueId] = useState(initial?.issue || linked || null)
+  const [linkedSeen, setLinkedSeen] = useState(linked)
+  if (linked !== linkedSeen) {
+    setLinkedSeen(linked)
+    setIssueId(linked)
+  }
   const [sources, setSources] = useState(initial?.sources || [])
   const remote = remoteMode()
+  const found = issueId && workspace.issues.find(i => i.id === issueId)
+  const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useWorkFiles()
   const { tools, selected } = useSources(sources, setSources, { onFiles: remote ? uploads.add : undefined })
   const more = usePopover()
@@ -45,6 +55,15 @@ export function NewSession() {
   const wrap = useRef(null)
   useEffect(() => { wrap.current?.querySelector('textarea')?.focus() }, [mode])
   const code = mode === 'action'
+  const startsBare = !!issue && (remote || code)
+  const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
+  const busy = !!existing && isLive(latestRun(existing))
+  const workProject = issue ? issue.project ?? null : project
+  const pickIssue = id => {
+    setIssueId(id)
+    if ((id ?? null) !== (linked ?? null)) navigate(id ? '/workbench?issue=' + encodeURIComponent(id) : '/workbench', { replace: true })
+    if (id) requestAnimationFrame(() => wrap.current?.querySelector('textarea')?.focus())
+  }
   const online = target.status === 'online'
   const runsWith = agent ?? computer.agent ?? AGENT_IDS[0]
   const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
@@ -60,21 +79,25 @@ export function NewSession() {
 
   const send = () => {
     const t = text.trim()
-    if (!t) return
+    if (!t && !startsBare) return
+    if (busy) {
+      if (!t) return navigate('/workbench/' + existing.id)
+      return toast(`Legan is working on ${issue.id} now. Send this when it finishes.`, { action: 'Open', onAction: () => navigate('/workbench/' + existing.id) })
+    }
     if (remote) {
       if (uploads.uploading) return toast('Wait for the files to finish uploading.', { tone: 'error' })
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: initial?.issue, project, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.refs })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.refs })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       return navigate('/workbench/' + id)
     }
-    const p = projects.find(x => x.id === project)
+    const p = workspace.projects.find(x => x.id === workProject)
     const id = code
-      ? startWork({ prompt: t, issue: initial?.issue, project, agent: agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
-      : newRun({ prompt: t, team: p?.team || initial?.team, project, sources, issue: initial?.issue, files: initial?.files, connection: initial?.connection })
+      ? startWork({ prompt: t, issue: issue?.id, project: workProject, agent: existing ? undefined : agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
+      : newRun({ prompt: t, team: issue?.team || p?.team || initial?.team, project: workProject, sources, issue: issue?.id, files: initial?.files, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
-    if (code && model) setSessionModel(id, model)
+    if (code && model && !existing) setSessionModel(id, model)
     if (!code) patchRun(id, { model: chatModel })
     navigate('/workbench/' + id)
   }
@@ -124,13 +147,20 @@ export function NewSession() {
         }}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
         <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={setMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
-          placeholder={code ? 'What should Legan work on?' : 'Ask Legan…'}
-          submitLabel={code ? 'Start coding' : 'Start chat'}
+          placeholder={busy ? `Legan is working on ${issue.id}. Open it to follow along.`
+            : existing ? `Continue ${issue.id} (optional instructions)`
+              : startsBare ? `Add instructions for ${issue.id} (optional)`
+                : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}
+          allowEmpty={startsBare}
+          submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<>
-            {(code || remote) && modelPicker}
-            <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
-              options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
-              onChange={v => setProject(v === 'none' ? null : v)} width={200} />
+            <IssueField state={workspace} issue={issue} onChange={pickIssue} />
+            {(code || remote) && !existing && modelPicker}
+            {!issue && (
+              <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
+                options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
+                onChange={v => setProject(v === 'none' ? null : v)} width={200} />
+            )}
           </>}
           footerRight={tools} />
         {selected}
