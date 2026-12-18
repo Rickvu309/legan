@@ -45,6 +45,51 @@ export const markedIds = entries => new Set((entries ?? [])
 
 export { changeCount }
 
+const idOf = entry => (entry.slide ?? entry.block).id
+
+export function reviewSteps(entries, present = null) {
+  const steps = []
+  let gone = []
+  let last = null
+  const place = anchor => {
+    if (gone.length) steps.push({ kind: 'removed', anchor, items: gone })
+    gone = []
+  }
+  for (const entry of entries ?? []) {
+    if (entry.kind === 'removed') { gone.push(entry.slide ?? entry.block); continue }
+    const id = idOf(entry)
+    if (present && !present.has(id)) continue
+    place({ id, edge: 'start' })
+    if (entry.kind !== 'same') steps.push({ kind: entry.kind, id, entry })
+    last = id
+  }
+  place(last == null ? null : { id: last, edge: 'end' })
+  return steps
+}
+
+const lead = text => text.match(/^[\s\p{P}]*/u)[0]
+const tail = text => text.match(/[\s\p{P}]*$/u)[0]
+
+export function insertedSpans(parts) {
+  const spans = []
+  let pos = 0
+  parts.forEach((part, i) => {
+    if (part.kind === 'del') return
+    if (part.kind === 'ins') {
+      const old = parts[i - 1]?.kind === 'del' ? parts[i - 1].text : ''
+      const head = lead(part.text), end = tail(part.text)
+      const keepHead = old && lead(old) === head ? head.length : head.match(/^\s*/)[0].length
+      const keepEnd = old && tail(old) === end ? end.length : end.match(/\s*$/)[0].length
+      const start = pos + keepHead, stop = pos + part.text.length - keepEnd
+      if (stop > start) spans.push([start, stop])
+    }
+    pos += part.text.length
+  })
+  return spans
+}
+
+export const stepCount = entries => reviewSteps(entries).length
+
 export const changesText = n => (n === 1 ? '1 change' : `${n} changes`)
 
 export const REVIEWED_PREFIX = 'legan.reviewed.'

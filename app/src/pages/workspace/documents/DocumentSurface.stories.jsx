@@ -6,6 +6,7 @@ import { pageParameters } from '../../StoryPage.jsx'
 import { DocumentSurface } from './index.js'
 import { withVersion } from './deckSlides.js'
 import { addDeck } from './storySetups.js'
+import { requestReview } from './runReview.js'
 
 export default {
   title: 'Pages/Document surface',
@@ -200,19 +201,20 @@ export const ChangesAfterRun = {
     const bar = await c.findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('1 of 3'))
     await expect(c.getByText('What Legan changed since version 1')).toBeVisible()
-    await expect(canvasElement.querySelector('.ws-vh-b.is-removed')).toHaveTextContent(RUN_REMOVED)
-    await expect(canvasElement.querySelector('.ws-vh-b.is-added')).toHaveTextContent(RUN_ADDED)
-    await expect(canvasElement.querySelector('.ws-vh-b.is-changed ins')).toHaveTextContent('61')
-    await expect(canvasElement.querySelector('.ws-vh-b.is-changed del')).toHaveTextContent('58')
-    const reviewMarks = [...canvasElement.querySelectorAll('.ws-vh-b:is(.is-changed, .is-added, .is-removed)')]
-    await expect(spread(reviewMarks.map(el => lineX(el, '::before')))).toBeLessThanOrEqual(0.5)
-    for (const filled of canvasElement.querySelectorAll('.ws-vh-b:is(.is-added, .is-removed)')) {
-      await expect(filled.getBoundingClientRect().left).toBeGreaterThan(lineX(filled, '::before') + 2)
-    }
+    await expect(c.getByText(RUN_LINE).closest('[data-changed]')).not.toBeNull()
+    await expect(c.getByText(RUN_ADDED).closest('[data-changed]')).not.toBeNull()
+    await expect(c.queryByText(RUN_REMOVED)).toBeNull()
+    const gone = c.getByRole('button', { name: `Removed: ${RUN_REMOVED}` })
+    await expect(gone.getBoundingClientRect().height).toBeLessThanOrEqual(16)
+    await expect([...CSS.highlights.get('ws-review-ins')].map(range => range.toString())).toEqual(['61'])
+    const active = () => canvasElement.querySelector('.ws-review-active')
+    await waitFor(() => expect(active()).not.toBeNull())
+    await expect(Math.abs(active().getBoundingClientRect().left - lineX(c.getByText(RUN_LINE).closest('[data-changed]'), '::after'))).toBeLessThanOrEqual(0.5)
     const next = within(bar).getByRole('button', { name: 'Next change' })
     await userEvent.click(next)
     await waitFor(() => expect(bar).toHaveTextContent('2 of 3'))
-    await expect(canvasElement.querySelector('.ws-vh-b.is-active')).toHaveTextContent(RUN_REMOVED)
+    await expect(gone).toHaveAttribute('data-active')
+    await expect(active()).toBeNull()
     await userEvent.click(next)
     await waitFor(() => expect(bar).toHaveTextContent('3 of 3'))
     await expect(next).toBeDisabled()
@@ -300,7 +302,7 @@ const markRight = (el, pseudo) => lineX(el, pseudo) + parseFloat(getComputedStyl
 
 const DECK = 'market-entry-deck'
 
-function addRunDeck() {
+function addRunDeck(id = DECK) {
   addDeck()
   update(s => ({
     documents: s.documents.map(d => {
@@ -308,17 +310,17 @@ function addRunDeck() {
       const edited = new Set([1, 2, 3].map(i => d.slides[i]?.id))
       const kept = d.slides.slice(0, -1).map(slide => (edited.has(slide.id) ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide))
       const added = [1, 2, 3].map(n => ({ id: 'run-new-' + n, layout: 'action', title: `New evidence slide ${n}`, body: 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }))
-      const next = { ...d, slides: [...kept, ...added] }
+      const next = { ...d, id, slides: [...kept, ...added] }
       return { ...next, ...withVersion(next, { note: 'Legan checked the numbers', by: 'legan', at: '2026-12-16T10:10:00' }) }
     }),
-    documentVersions: [summary(DECK, 1, { kind: 'deck' }), summary(DECK, 2, { kind: 'deck' }), summary(DECK, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
+    documentVersions: [summary(id, 1, { kind: 'deck' }), summary(id, 2, { kind: 'deck' }), summary(id, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
   }))
 }
 
 export const DeckChangesAfterRun = {
   name: 'Deck changes after a run',
   beforeEach: forget(DECK),
-  render: () => <Start setup={addRunDeck}><Surface id={DECK} view="reading" onAskAbout={askNothing} /></Start>,
+  render: () => <Start setup={() => addRunDeck()}><Surface id={DECK} view="reading" onAskAbout={askNothing} /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const group = await changesGroup(c)
@@ -331,16 +333,35 @@ export const DeckChangesAfterRun = {
     await userEvent.click(within(group).getByRole('button', { name: /^Review \d+ changes?$/ }))
     const bar = await c.findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
-    await expect(c.getByText('Removed slide')).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Removed: / })).toBeInTheDocument()
     const next = within(bar).getByRole('button', { name: 'Next change' })
+    const clearOfBar = () => waitFor(() => expect(canvasElement.querySelector('.ws-review-active').getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top))
     for (let i = 2; i <= 7; i++) {
       await userEvent.click(next)
       await waitFor(() => expect(bar).toHaveTextContent(`${i} of 7`))
     }
-    await expect(canvasElement.querySelector('.dr-slide[data-active]')).toHaveTextContent('New evidence slide 3')
+    await clearOfBar()
+    const last = canvasElement.querySelector('[data-slide="run-new-3"]')
+    await expect(Math.abs(canvasElement.querySelector('.ws-review-active').getBoundingClientRect().top - last.getBoundingClientRect().top - parseFloat(getComputedStyle(last, '::before').top))).toBeLessThanOrEqual(1)
     await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
     await expect(canvasElement.querySelectorAll('.dr-slide[data-changed]')).toHaveLength(0)
+  },
+}
+
+export const DeckReviewStepsClearOfBar = {
+  name: 'Deck review steps land above the bar',
+  beforeEach: forget('deck-review-steps'),
+  render: () => <Start setup={() => { addRunDeck('deck-review-steps'); requestReview('deck-review-steps', 3) }}><Surface id="deck-review-steps" view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Next change' }))
+    await waitFor(() => expect(bar).toHaveTextContent('2 of 7'))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Previous change' }))
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
+    await waitFor(() => expect(canvasElement.querySelector('.ws-review-active').getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top))
   },
 }
 
@@ -411,5 +432,85 @@ export const ChangesWithAskSelection = {
     await waitFor(() => expect(button).toBeVisible())
     await expect(button.getBoundingClientRect().left).toBeGreaterThanOrEqual(markRight(marked, '::after') + 2)
     await expect(marks(canvasElement)).toHaveLength(2)
+  },
+}
+
+const firstMark = root => root.querySelector('[data-changed]')
+const titleOf = root => root.querySelector('.type-title')
+const place = (root, mark) => ({ title: titleOf(root).getBoundingClientRect().top, mark: mark.getBoundingClientRect().top })
+const samePlace = async (now, then) => {
+  await expect(Math.abs(now.title - then.title)).toBeLessThanOrEqual(1)
+  await expect(Math.abs(now.mark - then.mark)).toBeLessThanOrEqual(1)
+}
+
+async function keepsPlace(canvasElement, count, { done = true } = {}) {
+  const c = within(canvasElement)
+  const review = async () => {
+    await userEvent.click(within(await changesGroup(c)).getByRole('button', { name: /^Review \d+ changes?$/ }))
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent(`of ${count}`))
+    return bar
+  }
+  await changesGroup(c)
+  await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
+  await review()
+  await expect(c.getByRole('radio', { name: 'Reading' })).toBeChecked()
+  await userEvent.click(c.getByRole('radio', { name: 'Layout' }))
+  await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+  await expect(c.getByRole('radio', { name: 'Layout' })).toBeChecked()
+  await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
+  await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
+  const mark = firstMark(canvasElement)
+  const rest = place(canvasElement, mark)
+  await review()
+  await expect(c.getByText(/^What Legan changed since version \d+$/)).toBeVisible()
+  await samePlace(place(canvasElement, mark), rest)
+  const toggle = within(await changesGroup(c)).getByRole('button', { name: /^Review \d+ changes?$/ })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(toggle)
+  await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+  await samePlace(place(canvasElement, mark), rest)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await userEvent.click(toggle)
+  await within(await c.findByRole('toolbar', { name: 'Review changes' })).findByRole('button', { name: 'Done' })
+  await samePlace(place(canvasElement, mark), rest)
+  await userEvent.click(within(c.getByRole('toolbar', { name: 'Review changes' })).getByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+  if (done) await samePlace(place(canvasElement, mark), rest)
+}
+
+export const ReviewKeepsPlace = {
+  name: 'Review keeps the page in place',
+  beforeEach: forget('notes-in-place'),
+  render: () => <Start setup={() => addRunNotes('notes-in-place')}><Surface id="notes-in-place" /></Start>,
+  play: ({ canvasElement }) => keepsPlace(canvasElement, 3),
+}
+
+const DECK_IN_PLACE = 'deck-in-place'
+
+export const DeckReviewKeepsPlace = {
+  name: 'Deck review keeps the page in place',
+  beforeEach: forget(DECK_IN_PLACE),
+  render: () => <Start setup={() => addRunDeck(DECK_IN_PLACE)}><Surface id={DECK_IN_PLACE} view="reading" /></Start>,
+  play: ({ canvasElement }) => keepsPlace(canvasElement, 7, { done: false }),
+}
+
+export const ReviewOpen = {
+  name: 'Review open on a document',
+  beforeEach: forget('notes-review-open'),
+  render: () => <Start setup={() => { addRunNotes('notes-review-open'); requestReview('notes-review-open', 2) }}><Surface id="notes-review-open" /></Start>,
+  play: async ({ canvasElement }) => {
+    const bar = await within(canvasElement).findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('of 3'))
+  },
+}
+
+export const DeckReviewOpen = {
+  name: 'Review open on a deck',
+  beforeEach: forget('deck-review-open'),
+  render: () => <Start setup={() => { addRunDeck('deck-review-open'); requestReview('deck-review-open', 3) }}><Surface id="deck-review-open" view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const bar = await within(canvasElement).findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('of 7'))
   },
 }

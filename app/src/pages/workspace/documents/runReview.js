@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { useStore } from '../../../lib/store.js'
-import { REVIEWED_PREFIX, changeCount, markedIds, overflowKeys, parseReviewed, reviewedKey, runEntries, runSpan } from './runChanges.js'
+import { REVIEWED_PREFIX, markedIds, stepCount, overflowKeys, parseReviewed, reviewedKey, runEntries, runSpan } from './runChanges.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
 import { contentOf } from './versionHistory.js'
 
@@ -59,7 +59,7 @@ export function useRunChanges(doc, n = null, { skipReviewed = false, onPage = tr
     if (!ready) return null
     return runEntries(kind, contentOf(kind, before.version), live ? shown ?? [] : contentOf(kind, after.version))
   }, [ready, kind, before.version, after.version, live, shown])
-  const count = entries ? changeCount(entries) : null
+  const count = entries ? stepCount(entries) : null
   const marked = useMemo(() => markedIds(entries), [entries])
   return {
     span,
