@@ -44,6 +44,30 @@ see-no Private teams are hidden
 go /settings/templates
 find button New template
 see-no New draft template
+go /settings/teams/ver
+find link ~Email intake
+see Lands here
+go /settings/preferences
+find button ~Default home view
+see-no Show sources beside drafts
+go /settings/work
+find switch Enable Work
+see-no Keep finished runs
+go /settings/initiatives
+find switch Enable initiatives
+see-no Initiative updates
+go /settings/workspace
+find link Members
+see-no Available on Enterprise
+go /settings/members
+find button Export CSV
+see-no Last seen
+go /members
+drawn
+click button Show: All
+see Applications
+see-no Pending invites
+press Escape
 go /issues
 press ?
 find option ~Keyboard shortcuts
