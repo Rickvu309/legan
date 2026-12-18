@@ -688,3 +688,29 @@ export const InsightsNarrow = {
     await expect(c.getByText('Review the launch FAQ')).toBeVisible()
   },
 }
+const hideCompleted = () => update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList?.prefs, 'team:mkt': { ...s.issuesList?.prefs?.['team:mkt'], completed: 'none' } } } }))
+
+export const HiddenCountOnDisplay = {
+  ...page('/team/mkt/issues', { setup: hideCompleted }),
+  name: 'Hidden count on the Display button',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const display = await c.findByRole('button', { name: 'Display options, 2 hidden' })
+    await expect(display.querySelector('.icon-btn-count')).toHaveTextContent('2')
+    await expect(c.queryByText(/hidden by display options/)).toBeNull()
+    await expect(display).toHaveAccessibleDescription('2 issues hidden by display options')
+    await userEvent.click(display)
+    await expect(await screen.findByRole('dialog', { name: 'Display options' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const HiddenCountOnBoard = {
+  ...page('/team/mkt/issues?view=board', { setup: hideCompleted }),
+  name: 'Hidden count on the Display button, board',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Display options, 2 hidden' })
+    await expect(c.queryByText(/hidden by display options/)).toBeNull()
+  },
+}
