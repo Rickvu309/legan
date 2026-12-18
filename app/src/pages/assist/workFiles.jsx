@@ -7,16 +7,21 @@ const TEXT = {
   failed: 'Legan couldn’t read the text',
 }
 
-export function WorkFiles({ files, onRemove }) {
-  if (!files.length) return null
+const uploading = progress => <>Uploading <span className="as-progress">{Math.round(progress)}%</span></>
+
+export function WorkFiles({ files, onRemove, children }) {
+  if (!files.length && !children) return null
   return (
-    <div className="as-sources" role="group" aria-label="Attached files">
-      {files.map(f => (
-        <ResourceLink key={f.key} title={f.name} onRemove={() => onRemove(f.key)}
-          icon={f.state === 'uploading' ? <ProgressRing size="sm" value={f.progress} label="" /> : 'file'}
-          tone={f.state === 'failed' ? 'error' : 'neutral'}
-          subtitle={f.state === 'uploading' ? `Uploading ${Math.round(f.progress)}%` : f.state === 'failed' ? f.error : TEXT[f.text]} />
-      ))}
+    <div className="as-sources scroll-fade" role="group" aria-label={!children ? 'Attached files' : files.length ? 'Chat sources and files' : 'Chat sources'}>
+      <div className="as-sources-list">
+        {children}
+        {files.map(f => (
+          <ResourceLink key={f.key} title={f.name} onRemove={() => onRemove(f.key)}
+            icon={f.state === 'uploading' ? <ProgressRing size="sm" value={f.progress} label="" /> : 'file'}
+            tone={f.state === 'failed' ? 'error' : 'neutral'}
+            subtitle={f.state === 'uploading' ? uploading(f.progress) : f.state === 'failed' ? f.error : TEXT[f.text]} />
+        ))}
+      </div>
     </div>
   )
 }
