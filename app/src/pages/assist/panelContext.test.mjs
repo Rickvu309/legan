@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contextKind, documentSession, panelWork, suggestionsFor } from './panelContext.js'
+import { blankDocument, contextKind, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 
 test('work started from the panel on an issue belongs to that issue', () => {
   const input = panelWork({ prompt: 'Summarize this issue.', issue: 'ACC-10', project: 'q1', sources: ['ACC-10', 'doc-1'] })
@@ -45,4 +45,13 @@ test('a document opens on the latest conversation that made or changed it', () =
   assert.equal(documentSession(sessions, 'doc-1')?.id, 'changed')
   assert.equal(documentSession(sessions, 'doc-9'), null)
   assert.equal(documentSession(sessions, null), null)
+})
+
+test('a document with no text yet gets writing suggestions, not edits', () => {
+  assert.equal(blankDocument({ body: [{ type: 'p', text: '' }, { type: 'h1', text: '  ' }] }), true)
+  assert.equal(blankDocument({ body: [] }), true)
+  assert.equal(blankDocument({ body: [{ type: 'p', text: 'Count the cold room on Mondays.' }] }), false)
+  assert.equal(blankDocument({ body: [{ type: 'image', src: 'x' }] }), false)
+  assert.equal(blankDocument({}), false)
+  assert.deepEqual(suggestionsFor({ document: 'd1', documentKind: 'blank' }).map(s => s.label), ['Draft it from the title', 'Outline the sections'])
 })
