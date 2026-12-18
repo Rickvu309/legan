@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
-  INERT, MAX_SHARDS, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, describe, estimate, globRegExp, plan, scan, selectStories, shardsFor,
+  INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, describe, estimate, globRegExp, plan, scan, selectStories, shardsFor,
 } from './stories.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
@@ -290,5 +290,17 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     assert.match(tokens.selection.reason, /tokens\.css changed and every story loads it/)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the product aliases match app/vite.config.js, and only the app entries follow them', () => {
+  const config = readFileSync(join(repo, 'app/vite.config.js'), 'utf8')
+  const aliases = Object.fromEntries([...config.matchAll(/find: \/\^\\\.\\\/([\w.]+?)\\?\.js\$\/, replacement: fileURLToPath\(new URL\('([^']+)'/g)]
+    .map(m => ['app/src/' + m[1] + '.js', 'app/' + m[2]]))
+  assert.deepEqual(aliases, PRODUCT_ALIASES)
+  const graph = buildGraph(repo)
+  for (const target of Object.values(PRODUCT_ALIASES)) {
+    assert.ok(graph.appReach.has(target), target)
+    assert.ok(![...graph.storyReach.values()].some(r => r.has(target)), target)
   }
 })
