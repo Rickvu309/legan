@@ -78,6 +78,29 @@ function useLeaving(on) {
   return leaving
 }
 
+const LEGAN_WORKING_SHORT = 'Legan is working'
+
+function WorkingText() {
+  const box = useRef(null)
+  const long = useRef(null)
+  const [fits, setFits] = useState(true)
+  useLayoutEffect(() => {
+    const node = box.current
+    if (!node) return undefined
+    const measure = () => setFits(long.current.offsetWidth <= node.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <span ref={box} className="ds-working-text" title={LEGAN_WORKING} data-fit={fits ? 'long' : 'short'}>
+      <span className="ds-working-short" aria-hidden={fits || undefined}>{LEGAN_WORKING_SHORT}</span>
+      <span ref={long} className="ds-working-long" aria-hidden={!fits || undefined}>{LEGAN_WORKING}</span>
+    </span>
+  )
+}
+
 function useRunLock(id) {
   const working = useStore(s => documentRun(s, id))
   const runId = working ? latestRun(working).id : null
@@ -96,7 +119,7 @@ function useRunLock(id) {
   const line = (locked || leaving) && (
     <div className="ds-working" role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
       <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
-      <span className="ds-working-text text-fade" title={LEGAN_WORKING}>{LEGAN_WORKING}</span>
+      <WorkingText />
       {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
       <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
     </div>

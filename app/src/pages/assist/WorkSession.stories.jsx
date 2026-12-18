@@ -841,7 +841,7 @@ export const SessionDeckLayout = docStory('Session deck in Layout', { docs: ['do
 
 export const SessionDocumentWorking = docStory('Session document while Legan works', { live: true }, async () => {
   const p = await opened('Launch email plan')
-  await waitFor(() => expect(p.getByText(LEGAN_WORKING)).toBeVisible())
+  await waitFor(() => expect(p.getByTitle(LEGAN_WORKING)).toBeVisible())
   await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
   await expect(p.getByRole('img', { name: 'Legan is working on it' })).toBeVisible()
   await userEvent.click(p.getByRole('button', { name: 'Edit anyway' }))
@@ -852,12 +852,18 @@ export const SessionDocumentWorking = docStory('Session document while Legan wor
   await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
   await userEvent.click(p.getByRole('button', { name: 'Edit anyway' }))
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))
-  await waitFor(() => expect(p.queryByText(LEGAN_WORKING)).toBeNull())
+  await waitFor(() => expect(p.queryByTitle(LEGAN_WORKING)).toBeNull())
   await expect(p.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly')
 }, { query: '?pane=doc-run-1' })
 
 export const SessionDocumentWorkingStill = docStory('Session document while Legan works, still', { live: true }, async () => {
-  await waitFor(async () => expect(within(await pane()).getByText(LEGAN_WORKING)).toBeVisible())
+  await pane()
+  await waitFor(() => expect(document.querySelector('.dp .ds-working')).not.toBeNull())
+  const line = document.querySelector('.dp .ds-working')
+  const text = [...line.querySelectorAll('.ds-working-text > span')].find(el => getComputedStyle(el).visibility !== 'hidden')
+  await expect(text).not.toBeUndefined()
+  await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+  await expect(line.getAttribute('title') ?? text.closest('[title]')?.getAttribute('title')).toBe(LEGAN_WORKING)
 }, { query: '?pane=doc-run-1' })
 
 export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async ({ canvasElement }) => {

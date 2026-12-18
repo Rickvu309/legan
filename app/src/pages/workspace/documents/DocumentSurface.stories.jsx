@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.js'
 import { Button } from '../../../design-system'
 import { pageParameters } from '../../StoryPage.jsx'
-import { DocumentSurface } from './index.js'
+import { DocPage, DocumentSurface } from './index.js'
 import { withVersion } from './deckSlides.js'
 import { addDeck } from './storySetups.js'
 import { requestReview } from './runReview.js'
@@ -393,7 +393,7 @@ export const ChangesArriveWhileOpen = {
   render: () => <Start setup={addWorkingNotes}><Surface id={ARRIVING} /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByText('Legan is working on this. Changes show when it finishes.')).toBeVisible())
+    await waitFor(() => expect(c.getByTitle('Legan is working on this. Changes show when it finishes.')).toBeVisible())
     await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
     const line = c.getByText(LINE)
     const scroller = line.closest('.ds-body')
@@ -512,5 +512,55 @@ export const DeckReviewOpen = {
   play: async ({ canvasElement }) => {
     const bar = await within(canvasElement).findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('of 7'))
+  },
+}
+
+const NARROW = 'notes-narrow-working'
+const shownText = line => [...line.querySelectorAll('.ds-working-text > span')].find(el => getComputedStyle(el).visibility !== 'hidden')
+
+export const WorkingLineAt320 = {
+  name: 'Working line on the document page at 320px',
+  render: () => (
+    <Start setup={() => {
+      addFieldNotes(NARROW)
+      update(s => ({ agentSessions: [{ id: 'narrow-session', title: 'Update the notes', document: NARROW, runs: [{ id: 'run-narrow-1', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions] }))
+    }}>
+      <div style={{ display: 'flex', width: 320, height: 640 }}><DocPage documentId={NARROW} params={{ id: NARROW }} query={{}} /></div>
+    </Start>
+  ),
+  play: async ({ canvasElement }) => {
+    const line = await waitFor(() => {
+      const found = canvasElement.querySelector('.ds-working')
+      expect(found).not.toBeNull()
+      return found
+    })
+    const panel = canvasElement.querySelector('.ws-doc-panel')
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth)
+    await expect(line.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right + 0.5)
+    const text = shownText(line)
+    await expect(text).toHaveTextContent(/^Legan is working$/)
+    await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+  },
+}
+
+export const WorkingLineWide = {
+  name: 'Working line where the full sentence fits',
+  render: () => (
+    <Start setup={() => {
+      addFieldNotes('notes-wide-working')
+      update(s => ({ agentSessions: [{ id: 'wide-session', title: 'Update the notes', document: 'notes-wide-working', runs: [{ id: 'run-wide-1', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions] }))
+    }}>
+      <div style={{ display: 'flex', flex: 1, maxWidth: 1100, height: 640 }}><DocPage documentId="notes-wide-working" params={{ id: 'notes-wide-working' }} query={{}} /></div>
+    </Start>
+  ),
+  play: async ({ canvasElement }) => {
+    const line = await waitFor(() => {
+      const found = canvasElement.querySelector('.ds-working')
+      expect(found).not.toBeNull()
+      return found
+    })
+    const text = shownText(line)
+    await expect(text).toHaveTextContent(/^Legan is working on this\. Changes show when it finishes\.$/)
+    await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
   },
 }
