@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { availableParallelism, homedir } from 'node:os'
 import { join } from 'node:path'
 
 const PLAYWRIGHT = '1.65.0'
@@ -15,3 +15,5 @@ export function findChrome() {
   if (existsSync(pinned)) return pinned
   throw new Error(`Missing ${pinned}\nInstall it with: npx --yes playwright@${PLAYWRIGHT} install --only-shell chromium\nor set CHROME=/path/to/chrome-headless-shell`)
 }
+
+export const defaultTabs = String(Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))))
