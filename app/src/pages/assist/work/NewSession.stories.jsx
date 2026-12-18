@@ -244,6 +244,25 @@ export const WorkSessionFollowUpWhileRunning = {
   },
 }
 
+const pops = el => el.getAnimations().filter(a => a.animationName === 'as-pop').length
+
+export const WorkSessionSendSwapPops = {
+  ...page('/workbench', { setup: runningSession }),
+  name: 'Work session, send pops only when it swaps with Stop',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const stop = await c.findByRole('button', { name: 'Stop responding' })
+    await expect(stop).toHaveClass('pressable')
+    await expect(stop).not.toHaveClass('pop')
+    await expect(pops(stop)).toBe(0)
+    update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-running' ? applyEvent(x, 'run-story-running', { type: 'done', text: 'Renamed.' }, new Date().toISOString()) : x) }))
+    const send = await c.findByRole('button', { name: 'Send' })
+    await expect(send).toHaveClass('pressable')
+    await expect(send).toHaveClass('pop')
+    await expect(pops(send)).toBe(1)
+  },
+}
+
 export const WorkHomeIssueBusy = {
   ...page('/workbench?issue=MKT-84', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),

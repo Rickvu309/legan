@@ -120,7 +120,8 @@ kbd { font-family: inherit; }
 .as-latest { position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 1; opacity: 0; transform: translate(-50%, 4px); pointer-events: none; transition: opacity var(--duration-fast) var(--ease-out), transform 0s linear var(--duration-fast); }
 .as-latest[data-show] { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-medium) var(--ease-out); }
 .as-latest .btn { border-radius: var(--r-pill); }
-.as-circle { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--body); transition: background var(--duration-base), color var(--duration-base), opacity var(--duration-base); }
+.as-circle { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
+.as-circle:hover { transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
 .as-circle.send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--heading); }
 .as-circle.send:disabled { color: var(--body); cursor: default; }
 .as-circle.send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
