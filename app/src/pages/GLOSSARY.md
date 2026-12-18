@@ -38,6 +38,22 @@ _Avoid_: Checklist item, step
 A written work with its own revisions and sharing permissions, such as a launch brief.
 _Avoid_: Attachment, revision
 
+**Deck**:
+A Document made of Slides, such as a board update, that downloads as a PowerPoint file.
+_Avoid_: Presentation, slideshow, artifact
+
+**Slide**:
+One page of a Deck, with a layout (Title, Action title, Chart, Two columns, Table or Section), a title, its text, a source line and speaker notes.
+_Avoid_: Page, card
+
+**Reading**:
+The view of a Document or Deck as one flowing column of text, where a person reads and edits the words. A Deck in Reading is an outline with one section per Slide.
+_Avoid_: Outline view, text mode
+
+**Layout**:
+The view of a Document or Deck as it will come out: A4 pages for a Document, Slides at 16:9 for a Deck. Choosing a Slide's layout, reordering, adding and deleting Slides happen here.
+_Avoid_: Print layout, design view, preview
+
 ### Delegation, Work and review
 
 **Work**:
