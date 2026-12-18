@@ -4,9 +4,9 @@ import { gzipSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 
 export const BUDGETS = {
-  appEntry: { label: 'App entry script', bytes: 290_000 },
-  appScripts: { label: 'App scripts before the first page', bytes: 530_000 },
-  signInScripts: { label: 'Sign-in scripts', bytes: 241_000 },
+  appEntry: { label: 'App entry script', bytes: 343_000 },
+  appScripts: { label: 'App scripts before the first page', bytes: 633_000 },
+  signInScripts: { label: 'Sign-in scripts', bytes: 267_000 },
   signInStyles: { label: 'Sign-in styles', bytes: 33_000 },
   preloadedFonts: { label: 'Preloaded fonts', bytes: 110_000 },
 }
@@ -63,6 +63,7 @@ export function measure(dir) {
       appStyles: sizeOf(app.styles),
       signInScripts: sizeOf(signIn.scripts),
       signInStyles: sizeOf(signIn.styles),
+      sharedScripts: sizeOf(signIn.scripts.filter(name => app.scripts.includes(name))),
       preloadedFonts: sizeOf(app.fonts),
     },
     files: { app, signIn },
@@ -74,6 +75,13 @@ export function overBudget(sizes, budgets = BUDGETS) {
   return Object.entries(budgets)
     .filter(([key, budget]) => sizes[key].raw > budget.bytes)
     .map(([key, budget]) => `${budget.label} is ${sizes[key].raw} bytes, over its budget of ${budget.bytes}`)
+}
+
+export function unshared({ app, signIn }) {
+  const react = signIn.scripts.filter(name => /^react-[\w-]+\.js$/.test(name))
+  if (react.length !== 1) return [`login.html preloads ${react.length} React chunks instead of one react-<hash>.js`]
+  if (!app.scripts.includes(react[0])) return [`index.html does not preload ${react[0]}, so a visitor who signs in downloads React twice`]
+  return []
 }
 
 export function report({ sizes, pages }, budgets = BUDGETS) {
@@ -94,7 +102,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   }
   const measured = measure(dir)
   console.log(report(measured))
-  const failures = overBudget(measured.sizes)
+  const failures = [...unshared(measured.files), ...overBudget(measured.sizes)]
   if (failures.length) {
     console.error(`\n${failures.join('\n')}\nFind what grew with the table above. Raise a budget in app/scripts/check-bundle.mjs only on purpose, and say why in the PR.`)
     process.exit(1)

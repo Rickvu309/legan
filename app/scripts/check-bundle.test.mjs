@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BUDGETS, measure, overBudget, readPage } from './check-bundle.mjs'
+import { BUDGETS, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
 
 const routes = { routes: [['/issues', 'issues-list']], packs: { 'issues-list': { scripts: ['issues-list-c.js'], styles: ['issues-list-c.css'] } } }
 
 const appHtml = [
   '<script src="/assets/app/recover.js"></script>',
   '<script type="module" crossorigin src="/assets/app/index-a.js"></script>',
+  '<link rel="modulepreload" crossorigin href="/assets/app/react-r.js">',
   '<link rel="modulepreload" crossorigin href="/assets/app/live-b.js">',
   '<link rel="stylesheet" crossorigin href="/assets/app/live-b.css">',
   '<link rel="stylesheet" crossorigin href="/assets/app/index-a.css">',
@@ -21,6 +22,7 @@ const appHtml = [
 
 const signInHtml = [
   '<script type="module" crossorigin src="/assets/app/login-d.js"></script>',
+  '<link rel="modulepreload" crossorigin href="/assets/app/react-r.js">',
   '<link rel="modulepreload" crossorigin href="/assets/app/live-b.js">',
   '<link rel="stylesheet" crossorigin href="/assets/app/live-b.css">',
 ].join('\n')
@@ -36,20 +38,21 @@ function build(sizes) {
 test('a page names its module entry, the scripts it preloads, its styles, its preloaded fonts once each, and the route table', () => {
   const page = readPage(appHtml)
   assert.deepEqual(page.entry, ['index-a.js'])
-  assert.deepEqual(page.scripts, ['index-a.js', 'live-b.js'])
+  assert.deepEqual(page.scripts, ['index-a.js', 'react-r.js', 'live-b.js'])
   assert.deepEqual(page.styles, ['live-b.css', 'index-a.css'])
   assert.deepEqual(page.fonts, ['InterVariable-primary-f.woff2'])
   assert.deepEqual(page.routes, routes)
 })
 
 test('the app, the sign-in page and each page pack are measured from the files the built pages name', () => {
-  const dir = build({ 'index-a.js': 1000, 'live-b.js': 400, 'live-b.css': 30, 'index-a.css': 70, 'login-d.js': 5, 'InterVariable-primary-f.woff2': 900, 'issues-list-c.js': 300, 'issues-list-c.css': 20 })
+  const dir = build({ 'index-a.js': 1000, 'react-r.js': 2000, 'live-b.js': 400, 'live-b.css': 30, 'index-a.css': 70, 'login-d.js': 5, 'InterVariable-primary-f.woff2': 900, 'issues-list-c.js': 300, 'issues-list-c.css': 20 })
   try {
     const { sizes, pages } = measure(dir)
     assert.equal(sizes.appEntry.raw, 1000)
-    assert.equal(sizes.appScripts.raw, 1400)
+    assert.equal(sizes.appScripts.raw, 3400)
     assert.equal(sizes.appStyles.raw, 100)
-    assert.equal(sizes.signInScripts.raw, 405)
+    assert.equal(sizes.signInScripts.raw, 2405)
+    assert.equal(sizes.sharedScripts.raw, 2400)
     assert.equal(sizes.signInStyles.raw, 30)
     assert.equal(sizes.preloadedFonts.raw, 900)
     assert.deepEqual(pages['issues-list'].scripts.raw, 300)
@@ -67,6 +70,13 @@ test('a file a built page names but the build lacks fails the check instead of c
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('the sign-in page and the app preload one shared React chunk', () => {
+  const page = scripts => ({ scripts })
+  assert.deepEqual(unshared({ app: page(['index-a.js', 'react-r.js']), signIn: page(['login-d.js', 'react-r.js']) }), [])
+  assert.deepEqual(unshared({ app: page(['index-a.js', 'react-s.js']), signIn: page(['login-d.js', 'react-r.js']) }), ['index.html does not preload react-r.js, so a visitor who signs in downloads React twice'])
+  assert.deepEqual(unshared({ app: page(['index-a.js']), signIn: page(['login-d.js', 'live-b.js']) }), ['login.html preloads 0 React chunks instead of one react-<hash>.js'])
 })
 
 test('only sizes above their budget fail, each with its label and both numbers', () => {
