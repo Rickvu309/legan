@@ -14,7 +14,7 @@ test('a first run carries the rules, the work item, the project, the sources and
   const prompt = buildPrompt({
     issue: { id: 'MKT-1', title: 'Viết thư chào mừng', description: 'Gửi cho 248 người.\nNgắn gọn.' },
     document: { id: 'q1-brief', title: 'Q1 launch brief', kind: 'document' },
-    project: { name: 'Q1 launch', client: 'Minh Corp', description: 'Ra mắt quý 1.', notes: [{ name: 'brand.pdf', lines: ['Giọng thân thiện.'] }] },
+    project: { name: 'Q1 launch', client: 'Kestrel Co', description: 'Ra mắt quý 1.', notes: [{ name: 'brand.pdf', lines: ['Giọng thân thiện.'] }] },
     sources: { documents: [{ title: 'Ghi chú', lines: ['# Tiêu đề', '- ý một'] }], issues: [{ id: 'MKT-2', title: 'Danh sách', description: 'Hai dòng\nđây' }] },
     files: ['inputs/hợp đồng.docx', 'report.md'],
     message: '  Viết bản nháp đầu tiên.  ',
@@ -34,7 +34,7 @@ Ngắn gọn.
 
 Document: Q1 launch brief (a document in Legan, id q1-brief)
 
-Project: Q1 launch (client: Minh Corp)
+Project: Q1 launch (client: Kestrel Co)
 Ra mắt quý 1.
 Project documents you may use. Their text is below; the files are not in this folder.
 - brand.pdf

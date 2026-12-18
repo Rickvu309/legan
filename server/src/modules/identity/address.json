@@ -18,7 +18,7 @@
     "workspaces", "www"
   ],
   "vectors": [
-    ["Minh Corp", "quan@minhcorp.vn", "minhcorp"],
+    ["Kestrel Co", "tuan@kestrel.example", "kestrelco"],
     ["Công ty Đông Á", "lan@example.com", "congtydonga"],
     ["Nguyễn Văn Ánh", "anh@example.com", "nguyenvananh"],
     ["Phòng khám Đức Hạnh", "hanh@example.com", "phongkhamduchanh"],
