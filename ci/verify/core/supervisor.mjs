@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
-import { Readable } from 'node:stream'
+import { serveWorker } from '../../local-site.mjs'
 import { agentCalls, agentCommand, freePort, mailbox, SECRETS, serverProcess, startPostgres, startTelegram } from '../../acceptance/local.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir } from './runs.mjs'
 
@@ -65,25 +65,8 @@ function assetsFrom(dist) {
 }
 
 async function startSite(dist, port, backend) {
-  const { default: worker } = await import('../../../site/worker/index.js')
   const env = { ASSETS: assetsFrom(dist), BACKEND_ORIGIN: backend, EDGE_SECRET: '' }
-  const server = createServer(async (req, res) => {
-    try {
-      const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
-      const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
-      const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers, body })
-      const response = await worker.fetch(request, env)
-      res.writeHead(response.status, Object.fromEntries(response.headers))
-      if (response.body) Readable.fromWeb(response.body).pipe(res)
-      else res.end()
-    } catch (error) {
-      res.writeHead(502, { 'content-type': 'text/plain' })
-      res.end(`local site failed: ${error.message}`)
-    }
-  })
-  server.listen(port, '127.0.0.1')
-  await once(server, 'listening')
+  const server = await serveWorker(env, { port })
   return { origin: `http://localhost:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) }
 }
 
