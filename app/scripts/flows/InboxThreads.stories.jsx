@@ -1,4 +1,4 @@
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
@@ -27,15 +27,17 @@ export const AnOpenedNoticeLeadsWithItsEvents = {
   ...page('/inbox/n1', { setup: () => update(s => ({ inbox: [asked, ...s.inbox] })) }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const events = within(await c.findByRole('list', { name: 'Notifications for this issue' }))
-    const rows = events.getAllByRole('listitem')
-    const mkt = getState().inbox.filter(n => n.issue === 'MKT-1' && !n.archived)
-    await expect(rows).toHaveLength(mkt.length)
-    await expect(rows.map(row => row.textContent)).toEqual(mkt.map(n => expect.stringContaining(n.line)))
-    const open = within(rows[0]).getByRole('link', { name: 'Open chat' })
-    await expect(open.getAttribute('href')).toContain('/workbench/brief')
-    for (const row of rows) await expect(within(row).queryAllByRole('link').length).toBeLessThanOrEqual(1)
     const head = canvasElement.querySelector('.in-issue .panel-head')
+    const latest = within(await c.findByRole('group', { name: 'Latest notification' }))
+    await expect(head.contains(latest.getByText('Legan needs your input'))).toBe(true)
+    await expect(latest.getByRole('link', { name: 'Open chat' }).getAttribute('href')).toContain('/workbench/brief')
     await expect(head.querySelector('[aria-label="Follow"], [aria-label="Unfollow"]')).toBeNull()
+    const mkt = getState().inbox.filter(n => n.issue === 'MKT-1' && !n.archived)
+    await userEvent.click(latest.getByRole('button', { name: `${mkt.length - 1} earlier` }))
+    const dialog = await screen.findByRole('dialog', { name: 'Notifications for this issue' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    const rows = within(dialog).getAllByRole('listitem')
+    await expect(rows.map(row => row.textContent)).toEqual(mkt.map(n => expect.stringContaining(n.line)))
+    for (const row of rows) await expect(within(row).queryAllByRole('link').length).toBeLessThanOrEqual(1)
   },
 }

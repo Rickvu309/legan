@@ -265,7 +265,8 @@ export function Inbox({ params }) {
         <SessionPage key={session.id} session={session} />
       ) : selected ? (
         <div className="in-issue">
-          <IssuePage params={{ id: latest.issue }} toolbar={<Events events={history} />} actions={<div className="in-tools">
+          <IssuePage params={{ id: latest.issue }} actions={<div className="in-tools">
+            <LatestEvent events={history} />
             <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={() => go(null)} />
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
@@ -320,6 +321,35 @@ const eventAction = n => {
   if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return null
   if (to.startsWith('/review/')) return { label: 'Open review', to }
   return n.body.card.title ? { label: 'Open ' + n.body.card.title, to } : null
+}
+
+function LatestEvent({ events }) {
+  const t = useNavigationLabel()
+  const earlier = usePopover()
+  const n = events[0]
+  if (!n) return null
+  const action = eventAction(n)
+  return (
+    <div className="in-latest" role="group" aria-label={t('Latest notification')}>
+      <Avatar id={n.who} size={16} />
+      <span className="in-latest-text">
+        <span className="in-event-line">{n.line}</span>
+        {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
+      </span>
+      <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
+      {action && <Button size="sm" to={action.to}>{t(action.label)}</Button>}
+      {events.length > 1 && (
+        <Button ref={earlier.ref} size="sm" kind="ghost" aria-haspopup="dialog" aria-expanded={earlier.open} onClick={earlier.toggle}>
+          {events.length - 1} {t('earlier')}
+        </Button>
+      )}
+      {earlier.open && (
+        <Popover anchor={earlier.anchor} onClose={earlier.close} align="end" width={440} label={t('Notifications for this issue')}>
+          <Events events={events} />
+        </Popover>
+      )}
+    </div>
+  )
 }
 
 function Events({ events }) {
