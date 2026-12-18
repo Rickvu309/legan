@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { ActionMenu, Icon, Panel, WorkSpinner, toast, useHotkey } from '../../../design-system'
+import { ActionMenu, Icon, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, Thread, stampOf, startTask, useConversation, useFollow } from '../chat.jsx'
@@ -15,6 +15,8 @@ export function ChatPage({ run }) {
   const text = run.draft || ''
   const setText = draft => patchRun(run.id, { draft })
   const input = useRef(null)
+  const foot = useRef(null)
+  useToastClearance(foot)
 
   const commit = msgs => patchRun(run.id, { messages: msgs })
   const status = (live, busy) => patchRun(run.id, { live, busy })
@@ -69,7 +71,7 @@ export function ChatPage({ run }) {
             <Thread follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
           </div>
         </div>
-        <div className="as-sess-col foot">
+        <div ref={foot} className="as-sess-col foot">
           <LatestPill follow={follow} />
           <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy}
             sources={run.sources} onSourcesChange={sources => patchRun(run.id, { sources })}

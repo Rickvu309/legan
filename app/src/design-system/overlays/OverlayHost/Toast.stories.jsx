@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { withTestClipboard } from '../../docs/withTestClipboard.js'
-import { copyWithToast, toast } from './OverlayHost.jsx'
+import { copyWithToast, toast, useToastClearance } from './OverlayHost.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 
 export default {
@@ -66,5 +66,38 @@ export const Copy = {
       await waitFor(() => expect(screen.getByText('ID copied')).toBeVisible())
       await expect(await navigator.clipboard.readText()).toBe('MKT-1')
     })
+  },
+}
+
+function Docked({ label, height }) {
+  const ref = useRef(null)
+  useToastClearance(ref)
+  return <section ref={ref} aria-label={label} style={{ position: 'fixed', right: 0, bottom: 0, width: 360, height, background: 'var(--shell)', borderTop: '1px solid var(--separator)' }} />
+}
+
+export const ClearsDockedComposers = {
+  name: 'Clears docked composers',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'useToastClearance(ref) keeps the stack above every element handed to it, the tallest one first. Closing one drops the stack to the next.' } } },
+  render: function Clears() {
+    const [panel, setPanel] = useState(true)
+    return (
+      <Stack align="center">
+        <Button onClick={() => toast('Link copied')}>Show toast</Button>
+        <Button onClick={() => setPanel(false)} disabled={!panel}>Close the panel</Button>
+        {panel && <Docked label="Panel reply" height={160} />}
+        <Docked label="Page reply" height={96} />
+      </Stack>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Show toast' }))
+    const toastBox = (await screen.findByText('Link copied')).closest('.toast')
+    const above = name => c.getByRole('region', { name }).getBoundingClientRect().top
+    await waitFor(() => expect(toastBox.getBoundingClientRect().bottom).toBeLessThanOrEqual(above('Panel reply')))
+    const page = above('Page reply')
+    await userEvent.click(c.getByRole('button', { name: 'Close the panel' }))
+    await waitFor(() => expect(toastBox.getBoundingClientRect().bottom).toBeGreaterThan(page - 40))
+    await expect(toastBox.getBoundingClientRect().bottom).toBeLessThanOrEqual(page)
   },
 }

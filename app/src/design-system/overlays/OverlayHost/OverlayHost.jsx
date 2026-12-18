@@ -22,6 +22,32 @@ export async function copyWithToast(text, message = 'Copied') {
 }
 export const useOverlay = () => useContext(Ctx)
 
+const cleared = new Set()
+const clearToasts = () => {
+  const root = document.documentElement.style
+  if (!cleared.size) return root.removeProperty('--toast-bottom')
+  const height = Math.max(...[...cleared].map(node => window.innerHeight - node.getBoundingClientRect().top))
+  root.setProperty('--toast-bottom', Math.max(0, Math.round(height)) + 'px')
+}
+
+export function useToastClearance(ref) {
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return undefined
+    cleared.add(node)
+    clearToasts()
+    const observer = new ResizeObserver(clearToasts)
+    observer.observe(node)
+    window.addEventListener('resize', clearToasts)
+    return () => {
+      cleared.delete(node)
+      observer.disconnect()
+      window.removeEventListener('resize', clearToasts)
+      clearToasts()
+    }
+  }, [ref])
+}
+
 export function OverlayHost({ children }) {
   const host = useOverlay()
   return host ? children : <Host>{children}</Host>
