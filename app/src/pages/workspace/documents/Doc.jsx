@@ -192,7 +192,7 @@ export function DocPage({ params, query, documentId }) {
   const forgetKept = () => update(s => ({ keptEdits: Object.fromEntries(Object.entries(s.keptEdits ?? {}).filter(([key]) => key !== id)) }))
   const keptNote = kept && !deck && (
     <div className="ws-kept">
-      <Banner tone="pending" actionLabel="Compare with current" dismissLabel="Dismiss note" onDismiss={forgetKept}
+      <Banner tone="pending" actionLabel="Compare" dismissLabel="Dismiss note" onDismiss={forgetKept}
         onAction={() => { forgetKept(); navigate(`/document/${id}?v=history&n=${kept}`) }}>
         Your last edits weren’t applied because this document changed elsewhere. They’re kept as <b>version {kept}</b>.
       </Banner>
