@@ -6,9 +6,9 @@ import { WsDialog } from './common.jsx'
 import { useNewDocumentItems } from './documents/NewDocumentMenu.jsx'
 import { createBlankDocument, openNew } from './documents/documentWork.js'
 import { documentRole } from './documents/documentState.js'
-import { remoteMode } from '../../lib/mode.js'
 import { api } from '../../lib/remote/index.js'
 import { ACCEPT, EMPTY_FILE, KINDS, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, formatSize, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
+import { available } from '../../lib/available.js'
 
 const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
@@ -27,7 +27,7 @@ const NO_TEXT = {
 }
 
 function useFileLines(f) {
-  const stored = remoteMode() && f?.fileId
+  const stored = !available('localFiles') && f?.fileId
   const [read, setRead] = useState(null)
   useEffect(() => {
     if (!stored) return undefined

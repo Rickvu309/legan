@@ -7,8 +7,8 @@ One Node 24 process: Hono over Postgres, TypeScript run directly by Node with no
 Run these commands from `server/`. Tests start a real Postgres through `embedded-postgres`, so they need no Docker and no database of your own.
 
 - `npm ci`: installs the dependencies once.
-- `npm run check`: runs everything CI runs here: `tsc`, oxlint over `server/` and `runner/`, ts-packwerk boundaries, then every test.
-- `node --test 'src/modules/runs/**/*.test.ts'`: runs one module's tests. `node --test src/platform/outbox.test.ts` runs one file.
+- `node --test 'src/modules/runs/**/*.test.ts'`: runs one module's tests. `node --test src/platform/outbox.test.ts` runs one file. Run the tests of what you changed locally, and let CI run the rest.
+- `npm run check`: runs everything CI runs here: `tsc`, oxlint over `server/` and `runner/`, ts-packwerk boundaries, then every test. The full suite takes a machine-wide heavy-check slot (see Landing a change in the [root guide](../AGENTS.md)), so run it locally only to diagnose a failure CI already showed. `npm run typecheck`, `npm run lint` and `npm test -- <files>` stay light.
 - `node ci/dev.mjs up --account you@legan.test`, from the repository root: runs this worktree's server against its own Postgres (data kept in `.legan/pg`), behind the site Worker and the app, on free ports. The server restarts when a file it loads changes. Sign-in mail lands in `.legan/mail.jsonl`, and `curl -b .legan/cookie <site>/api/...` calls the API signed in. `node ci/dev.mjs down` stops it, `--fresh` drops the database. By hand, `DATABASE_URL=postgres://... SITE_ORIGIN=<site origin> npm start` serves on `HOST` (default `0.0.0.0`) and `PORT` (default 8787). `npm run migrate` only applies migrations. The variables are in `src/platform/config.ts`. When you add one, add its name to `variables.ignore` in `.railway/railway.ts` and to the table in [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md). `node ci/checks.mjs` fails until all three agree.
 - `Dockerfile` builds the deployed image. The `image` CI lane (`node ci/run.mjs image`, Docker required) builds it and checks it against Postgres.
 

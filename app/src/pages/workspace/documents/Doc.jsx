@@ -16,14 +16,14 @@ import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, 
 import { fileTitle, saveFile } from './saveFile.js'
 import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { isDeck, versionsOf } from './deckModel.js'
-import { remoteMode } from '../../../lib/mode.js'
 import { api, flushDocument, onDocumentSave, remote, same } from '../../../lib/remote/index.js'
 import { refusalText } from './versionHistory.js'
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.js'
-import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.js'
+import { daysSince, editStamp, editedWhen, firstRevision, timeNow, todayLong, updatedDay } from './documentDates.js'
 import { templateOf } from './documentWork.js'
 import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
 import { PickButton, docUrl } from '../common.jsx'
+import { available } from '../../../lib/available.js'
 
 onDocumentSave(e => {
   if (e.newVersion) return
@@ -33,7 +33,7 @@ onDocumentSave(e => {
 })
 
 export function commitRevision(id) {
-  if (remoteMode()) return
+  if (!available('localDocuments')) return
   const d = getState().documents.find(x => x.id === id)
   if (!d?.revisions?.length) return
   if (bodyKey(d.body) === bodyKey(d.revisions[0].body)) return
@@ -181,7 +181,7 @@ export function DocPage({ params, query, documentId }) {
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
     const nid = documentId
-    const history = remoteMode() ? {} : { revision: 1, revisions: [{ n: 1, who: getState().session.me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }] }
+    const history = firstRevision(getState().session.me, cloneBlocks(body), timeNow())
     insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, ...scope, body, ...history, ...touch() }, true)
     idRef.current = nid
     setNewId(nid)
@@ -203,11 +203,11 @@ export function DocPage({ params, query, documentId }) {
   useEffect(() => () => {
     flush()
     if (!idRef.current) return
-    if (remoteMode()) void flushDocument(idRef.current).catch(() => {})
-    else commitRevision(idRef.current)
+    if (available('localDocuments')) commitRevision(idRef.current)
+    else void flushDocument(idRef.current).catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!remoteMode()) return undefined
+    if (available('localDocuments')) return undefined
     const hidden = () => { if (document.visibilityState === 'hidden') flush() }
     document.addEventListener('visibilitychange', hidden, { capture: true })
     addEventListener('pagehide', flush, { capture: true })
@@ -217,7 +217,7 @@ export function DocPage({ params, query, documentId }) {
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!remoteMode() || !doc || pending.current) return
+    if (available('localDocuments') || !doc || pending.current) return
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     shown.current = doc.body
     setReplaced(n => n + 1)
@@ -241,11 +241,11 @@ export function DocPage({ params, query, documentId }) {
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
   const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
   const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
-  const canHistory = preferences?.history !== false && !deck && (remoteMode() ? !!doc : !!doc?.revisions?.length)
+  const canHistory = preferences?.history !== false && !deck && (available('localDocuments') ? !!doc?.revisions?.length : !!doc)
   const openHistory = () => {
     flush()
-    if (remoteMode()) void flushDocument(id).catch(() => {})
-    else commitRevision(id)
+    if (available('localDocuments')) commitRevision(id)
+    else void flushDocument(id).catch(() => {})
     navigate(`/document/${id}?v=history`, { replace: true })
   }
   const closeHistory = () => navigate('/document/' + id, { replace: true })
@@ -260,7 +260,7 @@ export function DocPage({ params, query, documentId }) {
     download: !deck ? [
       { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: () => download() },
       { id: 'pdf', label: 'Download as PDF', icon: 'docPrint', onSelect: () => { setView('layout'); setPrint(true) } },
-    ] : remoteMode() ? [
+    ] : !available('localDocuments') ? [
       { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'dkDeck', onSelect: () => download() },
     ] : undefined,
   })
@@ -320,7 +320,7 @@ export function DocPage({ params, query, documentId }) {
     if (template) return exportTemplated(id, { onFill: () => setFlagged(true) })
     const state = getState()
     try {
-      if (!remoteMode()) return await (await import('./documentWord.js')).saveWord(documentContent(state.documents.find(d => d.id === id), state))
+      if (available('localDocuments')) return await (await import('./documentWord.js')).saveWord(documentContent(state.documents.find(d => d.id === id), state))
       await flushDocument(id)
       await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
       const file = await api().documents.export(id)
@@ -407,7 +407,7 @@ export function DocPage({ params, query, documentId }) {
     )
   }
 
-  const historyDialog = history && (remoteMode() || !!doc.revisions?.length) && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
+  const historyDialog = history && (!available('localDocuments') || !!doc.revisions?.length) && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
 
   if (view === 'layout' && doc) {
     return (

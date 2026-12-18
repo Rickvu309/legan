@@ -69,7 +69,7 @@ export async function check(app, slugs, progress, options = {}) {
     output = mkdtempSync(join(tmpdir(), 'legan-stories-'))
     cleanup = true
     try {
-      run('Storybook build', [storybook, 'build', '--quiet', '--output-dir', output])
+      run('Storybook build', ['scripts/heavy-slot.mjs', 'node cli check: Storybook build', '--', process.execPath, storybook, 'build', '--quiet', '--output-dir', output])
     } catch (error) {
       rmSync(output, { recursive: true, force: true })
       throw error
