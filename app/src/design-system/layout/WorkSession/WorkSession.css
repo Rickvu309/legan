@@ -66,7 +66,7 @@
 .wsess-done { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
 .wsess-done .ico { max-width: 14px; max-height: 14px; }
 .wsess-lost { display: block; width: 16px; height: 16px; color: var(--pending); }
-.wsess-lost circle { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4.2 2.48; transform: rotate(-45deg); transform-origin: 8px 8px; }
+.wsess-lost circle { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4.2 2.48; stroke-dashoffset: 1.05; }
 .wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent); }
 .wsess-spinner { display: block; overflow: visible; color: var(--muted); }
 .wsess-item-lead .wsess-spinner { width: calc(var(--wsess-mark) * 16 / 13.75); height: calc(var(--wsess-mark) * 16 / 13.75); }

@@ -613,7 +613,7 @@ export const MarksDifferAtAGlance = {
       waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
       lost: ring.getBoundingClientRect().width + 1.5 * scale(lost),
     }
-    for (const size of Object.values(outer)) await expect(Math.abs(size - 10)).toBeLessThan(0.25)
+    await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
     await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
     await expect(markOf(/^Vendor list cleanup/)).toHaveClass('wsess-item-kind')
   },
