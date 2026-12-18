@@ -12,4 +12,4 @@
 .icon-btn[aria-expanded=true], .btn.ghost[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
 .icon-btn:active, .btn.ghost:active { background: var(--press); }
 .icon-btn.has-count { position: relative; }
-.icon-btn-count { position: absolute; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1; top: -4px; left: calc(100% - 12px); height: 14px; min-width: 14px; padding: 0 3px; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--on-accent); background: var(--accent); box-shadow: 0 0 0 1.5px var(--shell); pointer-events: none; }
+.icon-btn-count { position: absolute; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1; top: -4px; right: -5px; height: 14px; min-width: 14px; padding: 0 3px; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--on-accent); background: var(--accent); box-shadow: 0 0 0 1.5px var(--shell); pointer-events: none; }
