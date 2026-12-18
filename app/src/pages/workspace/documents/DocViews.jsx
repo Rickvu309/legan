@@ -4,13 +4,14 @@ import { Input, Icon, IconButton, Menu, usePopover } from '../../../design-syste
 import { useStore } from '../../../lib/store.js'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
 import { toHtml } from './richText.js'
+import { scrollerOf } from './scroller.js'
 import './DocViews.css'
 
 function fragments(root, id) {
   return [...root.querySelectorAll('[data-block]')].filter(el => el.dataset.block === id).map(el => el.getBoundingClientRect())
 }
 export function rememberPosition(root) {
-  const pane = root.closest('.panel-body')
+  const pane = scrollerOf(root)
   if (pane.scrollTop < 2) return { top: true }
   const bounds = pane.getBoundingClientRect()
   const title = root.querySelector('[data-block="title"]')
@@ -28,7 +29,7 @@ export function restorePosition(root, pending) {
   const saved = pending.current
   if (!saved) return
   pending.current = null
-  const pane = root.closest('.panel-body')
+  const pane = scrollerOf(root)
   if (saved.top || saved.end) { pane.scrollTop = saved.end ? pane.scrollHeight : 0; return }
   const rects = fragments(root, saved.id)
   let offset = saved.progress * rects.reduce((h, r) => h + r.height, 0)
@@ -49,7 +50,7 @@ export function DocRail({ blocks, root }) {
   const nav = useRef(null)
   const jumped = useRef(null)
   useEffect(() => {
-    const pane = root.current.closest('.panel-body')
+    const pane = scrollerOf(root.current)
     const nodes = [...root.current.querySelectorAll('.wx-h[data-block]')]
     const sync = () => {
       if (jumped.current === pane.scrollTop) return
@@ -78,7 +79,7 @@ export function DocRail({ blocks, root }) {
   }, [open])
   if (!headings.length) return null
   const jump = id => {
-    const pane = root.current.closest('.panel-body')
+    const pane = scrollerOf(root.current)
     const target = [...root.current.querySelectorAll('[data-block]')].find(el => el.dataset.block === id)
     if (target) {
       pane.scrollTop = pane.scrollTop + target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 64
@@ -189,7 +190,7 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }) {
   const [mode, setMode] = useState('auto')
   const [scale, setScale] = useState(1)
   const [number, setNumber] = useState(1)
-  const pane = () => root.current.closest('.panel-body')
+  const pane = () => scrollerOf(root.current)
   useLayoutEffect(() => {
     setPages(paginate(content.blocks, probe.current))
     probe.current.textContent = ''
