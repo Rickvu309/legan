@@ -61,3 +61,16 @@ export const WorkDoneVisit = {
     await expect(getState().workView.doneOpen).toBe(false)
   },
 }
+
+export const WorkSending = {
+  ...page('/workbench/ses-sending', {
+    setup: () => update(s => ({ pendingWork: { ...s.pendingWork, 'ses-sending': { input: { title: 'Count the weekly stock', message: 'Count the weekly stock' }, at: new Date().toISOString() } } })),
+  }),
+  name: 'Work, a start that is still sending has its row',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const row = (await nav.findByRole('link', { name: /^Count the weekly stock/ })).closest('.wsess-item')
+    await expect(row).toHaveTextContent('Sending…')
+    await expect(within(row).queryByRole('button', { name: 'Mark as done' })).toBeNull()
+  },
+}

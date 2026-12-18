@@ -83,6 +83,7 @@ const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.
 
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
+  const pending = useStore(s => s.pendingWork)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
@@ -106,8 +107,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, chats, projects, teams, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, chats, projects, teams, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch] = useSteadyOrder(fresh)
   const unread = sessions.filter(isUnread)
@@ -131,9 +132,9 @@ export function WorkSidebar({ runs: chats, selectedId }) {
     badgeLabel: i.issueStatus && 'Issue ' + statusLabel(i.issueStatus),
     time: !hidden.includes('time') && i.time ? short(i.time) : undefined,
     href: hrefTo('/workbench/' + i.id),
-    action: rowAction(i, archived),
-    menu: () => workItemMenu(i, { archived }),
-    preview: <WorkPreview id={i.id} />,
+    action: i.pending ? undefined : rowAction(i, archived),
+    menu: i.pending ? undefined : () => workItemMenu(i, { archived }),
+    preview: i.pending ? undefined : <WorkPreview id={i.id} />,
     children: i.children.map(row),
   })
   const tree = items => <WorkSessionTree items={items.map(row)} activeId={selectedId} />

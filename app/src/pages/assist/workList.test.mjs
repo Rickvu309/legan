@@ -176,3 +176,19 @@ test('projects that share a name are told apart by team, then by date; a unique 
   const twins = [{ id: 'a', name: 'Website', team: 'mkt', target: 'Jan 15' }, { id: 'b', name: 'Website', team: 'mkt', createdAt: '2026-03-02T10:00:00.000Z' }]
   assert.deepEqual([...projectHints(twins, teams)], [['a', 'MKT, Jan 15'], ['b', 'MKT, Mar 2']])
 })
+
+test('a start that is still sending has one row under the id its session will have, and the session replaces it', () => {
+  const pending = { 'ses-1': { input: { title: 'Weekly stock report', message: 'Write it' }, at: NOW } }
+  const alone = workList({ pending })
+  assert.deepEqual(alone.loose.map(i => [i.id, i.title, i.subtitle, i.live]), [['ses-1', 'Weekly stock report', 'Sending…', false]])
+  const started = addRun(base('ses-1', { title: 'Weekly stock report' }), 'ses-1-r', { now: NOW })
+  const both = workList({ pending, sessions: [started] })
+  assert.deepEqual(ids(both.loose), ['ses-1'])
+  assert.equal(both.loose[0].pending, undefined)
+  assert.deepEqual([alone.loose[0].status, alone.loose[0].icon], [both.loose[0].status, both.loose[0].icon])
+})
+
+test('a stopped run marks its row stopped, not done', () => {
+  const stopped = applyEvent(running('s'), 's-r', { type: 'stopped' }, NOW)
+  assert.equal(workList({ sessions: [stopped] }).loose[0].status, 'stopped')
+})
