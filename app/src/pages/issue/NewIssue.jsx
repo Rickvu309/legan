@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES } from '../../design-system'
+import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, ProgressRing, STATUSES, PRIORITIES } from '../../design-system'
 import { useStore, getState, insert, update, uid } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from '../assist/access.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { available } from '../../lib/available.js'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.js'
+import { AGENTS } from '../../lib/agent/computer.js'
+import { useUploads } from '../../lib/uploads/uploads.js'
 import { documentRole } from '../workspace/documents/documentState.js'
 import { issueDefaults } from './creation.js'
+import { useRunTarget } from './runTarget.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
@@ -84,9 +86,21 @@ function NewIssue({ opts, chosen, close }) {
   const [files, setFiles] = useState([])
   const [sources, setSources] = useState([])
   const [connection, setConnection] = useState(null)
-  const [runsWith, setRunsWith] = useState(null)
+  const [chosenModel, setChosenModel] = useState(null)
   const localFiles = available('localFiles')
+  const connectable = available('localRunner')
+  const uploads = useUploads()
+  const { agentIds } = useRunTarget()
+  const runsWith = chosenModel && agentIds.includes(chosenModel.agent) ? chosenModel : null
   const modelLabel = runsWith ? AGENTS[runsWith.agent].models.find(m => m.value === runsWith.model).label : 'Legan Default'
+  const fileChips = localFiles
+    ? files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) }))
+    : uploads.files.map(f => ({ key: f.key, label: f.name, icon: 'attach', state: f.state, progress: f.progress, error: f.error, rm: () => uploads.remove(f.key) }))
+  const stillUploading = () => {
+    if (!uploads.uploading) return false
+    toast('Wait for the files to finish uploading.')
+    return true
+  }
   const [error, setError] = useState(false)
   const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
   const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null), moreChip = useRef(null), tplButton = useRef(null), subRefs = useRef([])
@@ -120,12 +134,15 @@ function NewIssue({ opts, chosen, close }) {
 
   const create = build => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
+    if (stillUploading()) return
+    const attached = localFiles ? files : uploads.ready.map(f => f.name)
     const id = nextIssueId(d.team)
     const f = dueFields(d.due)
     const meId = me()
     insert('issues', {
       id, team: d.team, title: d.title.trim(), description: d.description.trim(), status: d.status, priority: d.priority,
       assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links,
+      ...(!localFiles && uploads.ready.length > 0 && { files: uploads.ready }),
     }, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
@@ -136,7 +153,7 @@ function NewIssue({ opts, chosen, close }) {
       update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }] } }))
     }
     const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
-    files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
+    attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
@@ -147,7 +164,8 @@ function NewIssue({ opts, chosen, close }) {
   const send = () => {
     const t = text.trim()
     if (!t) { prompt.current?.focus(); return }
-    const context = { project, sources, files: localFiles ? files : [], connection }
+    if (stillUploading()) return
+    const context = { project, sources, files: localFiles ? files : uploads.ready.map(f => ({ fileId: f.fileId })), connection }
     if (mode === 'chat') {
       if (actions.askLegan?.(t, { type: 'compose', ...context })) close()
     } else {
@@ -176,19 +194,20 @@ function NewIssue({ opts, chosen, close }) {
   const selectedConnection = connections.find(c => c.id === connection)
   const toggleSource = id => setSources(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
   const ctxChips = [
-    ...(localFiles ? files : []).map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
+    ...fileChips,
     ...documents.filter(d => sources.includes(d.id)).map(d => ({ key: d.id, label: d.title, icon: 'docLink', rm: () => toggleSource(d.id) })),
     ...(mode === 'chat' && selectedConnection ? [{ key: 'conn', label: selectedConnection.name, icon: 'connection', rm: () => setConnection(null) }] : []),
   ]
   const issueChips = [
-    ...files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
+    ...fileChips,
     ...d.links.map(l => ({ key: 'l' + l, label: l, icon: 'docLink', rm: () => toggleLink(l) })),
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
   const pickFile = e => {
-    const names = [...(e.target.files || [])].map(f => f.name)
-    if (names.length) setFiles(f => [...new Set([...f, ...names])])
+    const picked = [...(e.target.files || [])]
+    if (!localFiles) uploads.add(picked)
+    else if (picked.length) setFiles(f => [...new Set([...f, ...picked.map(x => x.name)])])
     e.target.value = ''
   }
 
@@ -301,7 +320,7 @@ function NewIssue({ opts, chosen, close }) {
               <div className="ni-foot chatbar">
                 {mode === 'action' && (
                   <>
-                    <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>
+                    {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
                     <button className="ni-drop" aria-label="Model" onClick={e => open('agent', e)}><Icon name="isCAgent" />{modelLabel}<Icon name="isCCaret" /></button>
                   </>
                 )}
@@ -347,7 +366,7 @@ function NewIssue({ opts, chosen, close }) {
       )}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [] })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [] })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) } },
         ]} />
       )}
       {pop?.kind === 'tpl' && (
@@ -356,9 +375,9 @@ function NewIssue({ opts, chosen, close }) {
       )}
       {pop?.kind === 'add' && (
         <Menu anchor={pop.el} onClose={shut} align="end" side="top" width={184} className="add-menu" items={[
-          ...(localFiles ? [{ id: 'file', label: 'File', icon: 'attach', onSelect: () => file.current?.click() }] : []),
+          { id: 'file', label: 'File', icon: 'attach', onSelect: () => file.current?.click() },
           { id: 'ctx', label: 'Context', icon: 'isAddContext', disabled: !documents.length, submenu: documents.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', checked: sources.includes(doc.id), onSelect: () => toggleSource(doc.id) })), submenuWidth: 240 },
-          { id: 'conn', label: 'Connections', icon: 'connection', disabled: !connections.length, submenu: connectionItems, submenuWidth: 200 },
+          ...(connectable ? [{ id: 'conn', label: 'Connections', icon: 'connection', disabled: !connections.length, submenu: connectionItems, submenuWidth: 200 }] : []),
         ]} />
       )}
       {pop?.kind === 'conn' && (
@@ -368,12 +387,12 @@ function NewIssue({ opts, chosen, close }) {
         ]} />
       )}
       {pop?.kind === 'agent' && <Menu anchor={pop.el} onClose={shut} width={200} label="Model" items={[
-        { id: 'default', label: 'Legan Default', radio: true, checked: !runsWith, onSelect: () => setRunsWith(null) },
-        ...AGENT_IDS.flatMap(id => [
+        { id: 'default', label: 'Legan Default', radio: true, checked: !runsWith, onSelect: () => setChosenModel(null) },
+        ...agentIds.flatMap(id => [
           { header: AGENTS[id].label },
           ...AGENTS[id].models.map(m => ({
             id: `${id}-${m.value}`, label: m.label, radio: true, checked: runsWith?.agent === id && runsWith.model === m.value,
-            onSelect: () => setRunsWith({ agent: id, model: m.value }),
+            onSelect: () => setChosenModel({ agent: id, model: m.value }),
           })),
         ]),
       ]} />}
@@ -383,7 +402,9 @@ function NewIssue({ opts, chosen, close }) {
 
 function FileChip({ c }) {
   return (
-    <span className="ni-file"><Icon name={c.icon} />{c.label}
+    <span className={'ni-file' + (c.state === 'failed' ? ' failed' : '')}>
+      {c.state === 'uploading' ? <ProgressRing size="sm" value={c.progress} label="" /> : <Icon name={c.icon} />}{c.label}
+      {c.state === 'failed' && <span className="ni-file-error">{c.error}</span>}
       <button aria-label={'Remove ' + c.label} onClick={c.rm}><Icon name="close" /></button>
     </span>
   )
