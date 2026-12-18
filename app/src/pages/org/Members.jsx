@@ -237,7 +237,7 @@ export function Person({ params }) {
             {tab === 'activity' && (feed.length === 0
               ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '24px 6px' }}>No recent activity.</div>
               : feed.map(f => (
-                <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="oprow" style={{ paddingLeft: 12 }}>
+                <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="oprow skip-offscreen" style={{ paddingLeft: 12 }}>
                   <Avatar id={f.who} size={18} /><span className="title" style={{ width: 'auto', flex: 1 }}>{f.text}</span><span className="id" style={{ width: 'auto' }}>{f.issueId}</span><span className="dt">{f.time}</span>
                 </a>)))}
           </div>

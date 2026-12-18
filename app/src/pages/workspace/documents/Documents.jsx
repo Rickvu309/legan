@@ -367,7 +367,7 @@ export function Documents({ query, path }) {
                 const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'libTemplate' : 'docRow') : d.kind === 'deck' ? 'dkDeck' : 'docRow'
                 const state = [focusId === d.id && 'focused', selected.has(d.id) && 'selected', rowMenu?.doc.id === d.id && 'menu-open', context.has(d.id) && 'context'].filter(Boolean)
                 return (
-                  <div key={d.id} data-doc={d.id} role="row" aria-selected={selected.has(d.id)} className={['ws-row', ...state].join(' ')}
+                  <div key={d.id} data-doc={d.id} role="row" aria-selected={selected.has(d.id)} className={['ws-row', 'skip-offscreen', ...state].join(' ')}
                     onClick={e => (e.metaKey || e.ctrlKey || e.shiftKey ? select(e, d.id) : open(d))} onContextMenu={e => onCtx(e, d)}
                     onMouseMove={e => onPointer(e, d.id)} onFocus={e => { if (e.target.matches(':focus-visible')) setFocusId(d.id) }}>
                     <span role="cell" className="wx-c">
