@@ -6,6 +6,7 @@ import { answer } from './match.js'
 import { clock } from './runs.js'
 import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
+import { toolSummary } from './toolSummary.js'
 import { pageLink } from '../../lib/pageLink.js'
 import { available } from '../../lib/available.js'
 
@@ -152,8 +153,9 @@ export function WorkedFor({ seconds, stopped, children, className = '' }) {
 }
 
 export function ToolsFold({ steps, className = '' }) {
+  const { text, failed } = toolSummary(steps)
   return (
-    <Fold className={'as-tools-fold ' + className} head={steps.length === 1 ? 'Used 1 tool' : `Used ${steps.length} tools`}>
+    <Fold className={'as-tools-fold ' + className} head={<>{text}{failed && <span className="as-tools-failed">, {failed}</span>}</>}>
       <ul className="as-tools">
         {steps.map((s, i) => (
           <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')}>
