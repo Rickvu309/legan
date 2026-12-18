@@ -413,9 +413,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { given, inputs, left: others.length - given.length }
   }
 
-  const onSettled: AgentWork['onSettled'] = async message => {
-    const { runId, accountId, state } = message.payload
-    if (state !== 'done') return
+  const keep = async (message: OutboxMessage<RunSettled>): Promise<void> => {
+    const { runId, accountId } = message.payload
     const handed = (await db.query<{ document_id: string; creates: DocumentKind | null }>('select document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
     const second = `run:${runId}:new`
     if ((await store.remembered(db, accountId, `run:${runId}`)) && (!handed?.creates || (await store.remembered(db, accountId, second)))) return
@@ -434,6 +433,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const target = await targetOf(accountId, run)
     const kind: DocumentKind | null = rootFile(run, FILE_FOR.document) ? 'document' : rootFile(run, FILE_FOR.deck) ? 'deck' : null
     report(!target ? { outcome: 'ignored', why: 'no_target' } : target.doc ? await toExisting(accountId, run, target.doc.id) : await create(accountId, run, target.issue, kind))
+  }
+
+  const onSettled: AgentWork['onSettled'] = async message => {
+    if (message.payload.state !== 'done') return
+    await keep(message)
+    await runs.resultsKept(message.payload.accountId, message.payload.runId as RunId)
   }
 
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {

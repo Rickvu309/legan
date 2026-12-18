@@ -43,11 +43,13 @@ export type RunsHandle = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   events(accountId: AccountId, runId: RunId, after?: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
-  sweep(): Promise<{ lost: number; shown: number; reasons: number }>
+  sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number }>
   promptRules(provider: PromptRules): void
   session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx; live?: (documentId: string) => Promise<boolean> }): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
+  keepResults(): void
+  resultsKept(accountId: AccountId, runId: RunId): Promise<void>
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -130,7 +132,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { provider: PromptRules | null } = { provider: null }
+    const rules: { provider: PromptRules | null; keeper: boolean } = { provider: null, keeper: false }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
 
@@ -138,8 +140,10 @@ export const runs: Module<RunsHandle> = {
     const sweepOnce = async () => {
       const lost = await store.sweepLeases()
       const shown = await store.sweepCounters()
-      const reasons = sweeps++ % REASONS_EVERY === 0 ? await store.sweepReasons() : 0
-      return { lost, shown, reasons }
+      const fifth = sweeps++ % REASONS_EVERY === 0
+      const reasons = fifth ? await store.sweepReasons() : 0
+      const saving = fifth ? await store.sweepSaving() : 0
+      return { lost, shown, reasons, saving }
     }
     let sweeping: Promise<unknown> = Promise.resolve()
     let pending = 0
@@ -271,6 +275,10 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
+      keepResults() {
+        rules.keeper = true
+      },
+      resultsKept: (accountId, runId) => store.kept(accountId, runId),
       promptRules(provider) {
         if (rules.provider) throw new Error('runs already has a prompt rules provider')
         rules.provider = provider
