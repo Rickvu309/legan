@@ -4,6 +4,7 @@ import { Unavailable } from './Unavailable.jsx'
 export default {
   title: 'App/Unavailable',
   component: Unavailable,
+  tags: ['!autodocs'],
   parameters: { layout: 'fullscreen', docs: { description: { component: 'The page Legan shows when it cannot start. No network asks the person to check their connection. A server error says the work is safe and to try again in a minute. Reload keeps the address, so Try again reopens the same place.' } } },
 }
 
