@@ -17,10 +17,12 @@ export function Field(all) {
   return (
     <Stack gap={1.5} fullWidth className={'fld ' + className} {...props}>
       {label && (
-        <Inline as="label" htmlFor={id} gap={1} className="fld-label">
-          <Text size="xs" weight="medium" tone="heading">{label}</Text>
-          {needed && <span className="fld-req" aria-hidden="true">*</span>}
-        </Inline>
+        <label htmlFor={id} className="fld-label">
+          <Inline as="span" gap={1}>
+            <Text size="xs" weight="medium" tone="heading">{label}</Text>
+            {needed && <span className="fld-req" aria-hidden="true">*</span>}
+          </Inline>
+        </label>
       )}
       {cloneElement(child, {
         id, required: needed,
@@ -28,9 +30,9 @@ export function Field(all) {
         'aria-invalid': error ? true : child.props['aria-invalid'],
       })}
       {(message || validates) && (
-        <Text id={messageId} as="p" size="xs" tone={error ? 'error' : 'muted'} role={error ? 'alert' : undefined} className="fld-msg">
-          {message || null}
-        </Text>
+        <div className="fld-msg">
+          {message && <Text id={messageId} as="p" size="xs" tone={error ? 'error' : 'muted'} role={error ? 'alert' : undefined}>{message}</Text>}
+        </div>
       )}
     </Stack>
   )
