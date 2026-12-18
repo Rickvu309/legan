@@ -564,7 +564,7 @@ test('latestForIssue names the conversation of a work item whose last run starte
 
 const inboxChanges = async (s: Setup, accountId: AccountId) => (await s.changes(accountId)).filter(c => c.collection === 'inbox')
 
-test('a run that finishes, fails or asks writes one unread Inbox row for its conversation, and a later run of that conversation says it is working, then brings the row back', async () => {
+test('a run that finishes, fails or asks writes one unread Inbox row for its conversation, and a later run of that conversation says it waits, then that it is working, then brings the row back', async () => {
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
@@ -580,13 +580,14 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
   assert.equal(read?.status, 'applied')
   const answer = await s.runs.answer(accountId, run.id, { text: '2025', requestId: 'ans-inbox' })
   const working = await s.record(accountId, 'inbox', 'ses-inbox')
-  assert.deepEqual([working?.['run'], working?.['outcome'], working?.['line'], working?.['read'], working?.['at']], [answer.id, 'working', 'Legan is working on this', true, asked?.['at']])
+  assert.deepEqual([working?.['run'], working?.['outcome'], working?.['line'], working?.['read'], working?.['at']], [answer.id, 'queued', 'Waiting to start', true, asked?.['at']])
   const [next] = await s.claim(token)
   if (!next) throw new Error('nothing claimed')
+  assert.deepEqual([(await s.record(accountId, 'inbox', 'ses-inbox'))?.['outcome'], (await s.record(accountId, 'inbox', 'ses-inbox'))?.['at']], ['working', asked?.['at']])
   await s.report(token, answer.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.' }])
   const done = await s.record(accountId, 'inbox', 'ses-inbox')
   assert.deepEqual([done?.['run'], done?.['outcome'], done?.['line'], done?.['read'], done?.['snoozed']], [answer.id, 'done', 'Legan finished working on this', false, null])
-  assert.equal((await inboxChanges(s, accountId)).filter(c => c.origin === 'server:runs').length, 3)
+  assert.equal((await inboxChanges(s, accountId)).filter(c => c.origin === 'server:runs').length, 4)
 
   const chat = await s.start(accountId, { sessionId: 'ses-chat' })
   const [third] = await s.claim(token)
@@ -596,10 +597,83 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
   assert.deepEqual([failed?.['issue'], failed?.['session'], failed?.['line']], [null, 'ses-chat', 'Legan couldn’t finish'])
 
   const again = await s.runs.rerun(accountId, chat.id, { requestId: 'rerun-inbox' })
-  assert.equal((await s.record(accountId, 'inbox', 'ses-chat'))?.['line'], 'Legan is working on this')
+  assert.equal((await s.record(accountId, 'inbox', 'ses-chat'))?.['line'], 'Waiting to start')
   await s.runs.stop(accountId, again.id)
   const stopped = await s.record(accountId, 'inbox', 'ses-chat')
   assert.deepEqual([stopped?.['run'], stopped?.['outcome'], stopped?.['line'], stopped?.['read']], [again.id, 'stopped', 'You stopped Legan', true])
+})
+
+test('the Inbox row of a conversation says only what the server has confirmed: waiting to start, then working once a computer takes the run, then lost contact, unread', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const first = await s.start(accountId, { sessionId: 'ses-truth' })
+  const [one] = await s.claim(token)
+  if (!one) throw new Error('nothing claimed')
+  await s.report(token, first.id, one.leaseToken, [{ seq: 1, type: 'done', text: 'Xong.' }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-read', collection: 'inbox', id: 'ses-truth', op: 'patch', data: { read: true } }])
+  const line = async () => {
+    const row = await s.record(accountId, 'inbox', 'ses-truth')
+    return [row?.['outcome'], row?.['line'], row?.['read']]
+  }
+
+  const again = await s.runs.rerun(accountId, first.id, { requestId: 'truth-again' })
+  assert.deepEqual(await line(), ['queued', 'Waiting to start', true])
+  const [two] = await s.claim(token)
+  if (!two) throw new Error('nothing claimed')
+  assert.deepEqual(await line(), ['working', 'Legan is working on this', true])
+
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, again.id))?.state, 'lost')
+  assert.deepEqual(await line(), ['lost', 'Legan lost contact with the computer', false])
+  const lostAt = (await s.runs.get(accountId, again.id))?.lostAt
+  assert.equal((await s.record(accountId, 'inbox', 'ses-truth'))?.['at'], lostAt)
+
+  assert.equal((await s.report(token, again.id, two.leaseToken, [{ seq: 1, type: 'text', text: 'still here' }])).status, 200)
+  assert.deepEqual(await line(), ['working', 'Legan is working on this', true])
+})
+
+test('a session run carries when a computer took it and, while lost, when contact was lost', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-times' })
+  const sessionRun = async () => {
+    const list = (await s.record(accountId, 'agentSessions', 'ses-times'))?.['runs'] as Array<Record<string, unknown>> | undefined
+    return list?.find(r => r['id'] === run.id)
+  }
+  const queued = await sessionRun()
+  assert.equal(queued?.['state'], 'queued')
+  assert.equal('claimedAt' in (queued ?? {}), false)
+  assert.equal('lostAt' in (queued ?? {}), false)
+
+  s.platform.clock.advance(3 * 60 * 60 * 1000)
+  const claimedAt = s.platform.clock.now().toISOString()
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const working = await sessionRun()
+  assert.deepEqual([working?.['state'], working?.['startedAt'], working?.['claimedAt']], ['running', run.createdAt, claimedAt])
+  assert.equal('lostAt' in (working ?? {}), false)
+
+  s.platform.clock.advance(20_000)
+  assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
+  const lastHeard = s.platform.clock.now().getTime()
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  const lost = await sessionRun()
+  const lostAt = new Date(lastHeard + 60_000).toISOString()
+  assert.deepEqual([lost?.['state'], lost?.['claimedAt'], lost?.['lostAt'], lost?.['endedAt']], ['lost', claimedAt, lostAt, undefined])
+  assert.equal((await s.runs.get(accountId, run.id))?.lostAt, lostAt)
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['lostAt'], lostAt)
+
+  await s.runs.stop(accountId, run.id)
+  assert.equal((await sessionRun())?.['lostAt'], lostAt)
+  assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 2, type: 'stopped' }])).status, 200)
+  const stopped = await sessionRun()
+  assert.equal(stopped?.['state'], 'stopped')
+  assert.equal('lostAt' in (stopped ?? {}), false)
+  assert.equal(stopped?.['claimedAt'], claimedAt)
 })
 
 test('a stopped run writes no Inbox row, and a switch turned off in Settings › Notifications means no row for that kind', async () => {
