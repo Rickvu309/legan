@@ -1,6 +1,5 @@
-import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon, LeganLogo } from '../../design-system'
-import { actions } from '../../shell/actions.js'
-import { WHATS_NEW, openContact } from '../../shell/HelpMenu.jsx'
+import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon } from '../../design-system'
+import { openContact } from '../../shell/HelpMenu.jsx'
 import { favoriteEntries } from '../../shell/Shell.jsx'
 import { navigate } from '../../lib/router.js'
 import { getState, useStore } from '../../lib/store.js'
@@ -57,8 +56,6 @@ export function showHelp() {
       { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
       ...available('supportInbox') ? [{ id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: () => setTimeout(openContact, 0) }] : [],
       { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => setTimeout(showShortcuts, 0) },
-      { id: 'ask', label: 'Ask Legan…', iconNode: <LeganLogo size={16} />, onSelect: () => setTimeout(() => actions.askLegan?.(), 0) },
-      ...WHATS_NEW.map(entry => ({ id: entry.id, label: entry.label, icon: 'calendar', group: 'What’s new', onSelect: () => navigate(entry.to) })),
     ]} />
   ))
 }
