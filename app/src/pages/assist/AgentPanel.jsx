@@ -18,6 +18,7 @@ import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
 import { documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
+import { documentRun } from '../workspace/documents/index.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -61,7 +62,7 @@ export function openAgentPanel(prompt, context) {
     toast('Share this issue with Legan first')
     return
   }
-  const session = match('/workbench/:id', getRoute().path) ? undefined : documentSession(state.agentSessions, doc?.id)?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
+  const session = match('/workbench/:id', getRoute().path) ? undefined : (documentRun(state, doc?.id) ?? documentSession(state.agentSessions, doc?.id))?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
   showChat({
     session,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
