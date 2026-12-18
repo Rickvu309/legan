@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
 import type { AccountId, Env, Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import rules from './address.json' with { type: 'json' }
 import { identity, testSignIn, type Account } from './index.ts'
 
 const seen: { account: Account | null; byEmail: Account | null }[] = []
 const reader: Module = {
   name: 'reader',
-  migrations: new URL('../../platform/fixtures/no-migrations/', import.meta.url),
+  migrations: NO_MIGRATIONS,
   start: (_platform, use) => {
     const handle = use(identity)
     return {
