@@ -18,6 +18,23 @@ export const telegramSteps = bot => [
 
 export const TELEGRAM_RULE = 'Reply to a Legan message to add to that task. Any other message adds to your newest task while Legan works on it or waits for your answer, and otherwise starts a new task. Begin with /new to always start a new task.'
 
+const HELD_REASON = {
+  unknown_sender: 'Sender is not on your allowed list',
+  dmarc: 'Could not confirm it came from that address',
+  too_large: 'Too large to read',
+  malformed: 'Could not be read',
+}
+
+export const heldRows = held => held.map(mail => ({
+  id: mail.id,
+  at: mail.at,
+  address: mail.from?.address ?? null,
+  sender: mail.from?.name || mail.from?.address || 'Unknown sender',
+  subject: mail.subject || 'No subject',
+  reason: HELD_REASON[mail.reason] ?? 'Not accepted',
+  canAllow: mail.reason === 'unknown_sender' && Boolean(mail.from?.address),
+}))
+
 export function failureOf(error) {
   if (!error) return null
   if (error.signedOut) return { kind: 'signed_out', message: '' }
