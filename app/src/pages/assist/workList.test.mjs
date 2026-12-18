@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { holdOrder, projectLabel, projectNames, visibleIds, workList } from './workList.js'
+import { chatCount, holdOrder, projectLabel, projectNames, visibleIds, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -254,4 +254,14 @@ test('a start that is still sending has one row under the id its session will ha
 test('a stopped run marks its row stopped, not done', () => {
   const stopped = applyEvent(running('s'), 's-r', { type: 'stopped' }, NOW)
   assert.equal(workList({ sessions: [stopped] }).loose[0].status, 'stopped')
+})
+
+test('a fold counts its chats and subthreads, not the faded parents shown for context', () => {
+  const sessions = [
+    prompted('a', 9), finished('a1', { parent: 'a', doneAt: LATER }), finished('b', { doneAt: LATER }), finished('b1', { parent: 'b', doneAt: LATER }),
+  ]
+  const list = workList({ sessions })
+  assert.equal(chatCount(list.done), 3)
+  assert.equal(list.done.some(i => i.faded), true)
+  assert.equal(chatCount([]), 0)
 })
