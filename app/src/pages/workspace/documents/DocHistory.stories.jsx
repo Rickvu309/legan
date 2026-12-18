@@ -108,7 +108,7 @@ export const RestoredRow = {
 }
 
 const LEGAN_LINE = 'Legan added a summary of the January trial.'
-const TAB_LINE = 'A line typed in another tab.'
+const TAB_LINE = 'Delivery moves to the January 20 window.'
 
 function addCompare() {
   const me = getState().session.me
