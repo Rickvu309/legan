@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join, resolve } from 'node:path'
 import { mailbox } from '../../acceptance/local.mjs'
+import { ownerOf } from '../../../app/scripts/heavy-slot.mjs'
 import { sizeOf, tail } from './logs.mjs'
 import { processesUnder } from '../../verify/core/homes.mjs'
 import { commandOf } from '../../verify/core/runs.mjs'
@@ -25,9 +26,17 @@ export function missingInstalls() {
 const readState = () => (existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : null)
 const owns = pid => Boolean(pid) && commandOf(pid).includes(servePath)
 
+export function touch() {
+  try {
+    utimesSync(statePath, new Date(), new Date())
+  } catch {}
+}
+
 export function current() {
   const state = readState()
-  return state?.ready && owns(state.pid) ? state : null
+  if (!state?.ready || !owns(state.pid)) return null
+  touch()
+  return state
 }
 
 export const urls = state => ({ site: state.site, login: `${state.site}/login`, server: state.server, vite: state.vite, mail: mailPath })
@@ -39,7 +48,7 @@ export async function start({ fresh = false, limitMs = 180_000 } = {}) {
   const devLog = join(home, 'dev.log')
   const devLogFrom = sizeOf(devLog)
   const log = openSync(devLog, 'a')
-  const child = spawn(process.execPath, [servePath], { detached: true, stdio: ['ignore', log, log], cwd: repo })
+  const child = spawn(process.execPath, [servePath], { detached: true, stdio: ['ignore', log, log], cwd: repo, env: { ...process.env, LEGAN_STACK_OWNER: String(ownerOf() ?? '') } })
   child.unref()
   const started = Date.now()
   for (;;) {

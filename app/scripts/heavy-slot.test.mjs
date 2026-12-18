@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { REFUSED } from './heavy-slot.mjs'
+import { NEEDS_REASON, REFUSED, settings, sweep } from './heavy-slot.mjs'
 
 const script = join(import.meta.dirname, 'heavy-slot.mjs')
 const sleeper = `process.stdout.write('held\\n'); setInterval(() => {}, 1000)`
@@ -16,8 +16,8 @@ function slotDir(t) {
 }
 
 function envFor(dir, extra = {}) {
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CI' && name !== 'LEGAN_HEAVY_HELD'))
-  return { ...inherited, LEGAN_HEAVY_DIR: dir, LEGAN_HEAVY_SLOTS: '1', LEGAN_HEAVY_WAIT: '0', ...extra }
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !['CI', 'LEGAN_HEAVY_HELD', 'LEGAN_LOCAL'].includes(name)))
+  return { ...inherited, TMPDIR: dir, LEGAN_HEAVY_DIR: dir, LEGAN_HEAVY_SLOTS: '1', LEGAN_HEAVY_WAIT: '0', LEGAN_LOCAL: 'iterating on a failure CI showed', ...extra }
 }
 
 const runNow = (env, label, ...command) => spawnSync(process.execPath, [script, label, '--', ...command], { env, encoding: 'utf8' })
@@ -110,4 +110,113 @@ test('CI skips the slots', t => {
   const run = runNow(env, 'ci check', process.execPath, '-e', 'console.log("ran")')
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(readdirSync(dir), [])
+})
+
+test('outside CI a heavy check needs a stated reason, and refuses at once with the way to get it from CI', t => {
+  const dir = slotDir(t)
+  for (const reason of [undefined, 'too short']) {
+    const env = envFor(dir)
+    if (reason === undefined) delete env.LEGAN_LOCAL
+    else env.LEGAN_LOCAL = reason
+    const run = runNow(env, 'npm run test:stories', process.execPath, '-e', 'console.log("ran")')
+    assert.equal(run.status, NEEDS_REASON)
+    assert.doesNotMatch(run.stdout, /ran/)
+    assert.match(run.stderr, /Not started: "npm run test:stories" is a heavy check, and heavy checks run on CI/)
+    assert.match(run.stderr, /node ci\/dev\.mjs land --title "type\(scope\): subject" --body-file <file>/)
+    assert.match(run.stderr, /node ci\/dev\.mjs land --status --wait/)
+    assert.match(run.stderr, /LEGAN_LOCAL="<why it must run here, 12 characters or more>" <the same command>/)
+  }
+  assert.deepEqual(slots(dir), [])
+})
+
+test('each granted local run is logged with its reason, and --log sums them up', t => {
+  const dir = slotDir(t)
+  const env = envFor(dir, { LEGAN_LOCAL: 'check-ui failed on CI run 42' })
+  const run = runNow(env, 'npm run check:ui', process.execPath, '-e', '')
+  assert.equal(run.status, 0, run.stderr)
+  const [line, ...rest] = readFileSync(join(dir, 'runs.jsonl'), 'utf8').trim().split('\n').map(text => JSON.parse(text))
+  assert.deepEqual(rest, [])
+  assert.equal(line.label, 'npm run check:ui')
+  assert.equal(line.reason, 'check-ui failed on CI run 42')
+  assert.equal(typeof line.seconds, 'number')
+  assert.ok(line.worktree)
+  const log = spawnSync(process.execPath, [script, '--log'], { env, encoding: 'utf8' })
+  assert.equal(log.status, 0, log.stderr)
+  assert.match(log.stdout, /1 local heavy run since/)
+  assert.match(log.stdout, /npm run check:ui .* check-ui failed on CI run 42/)
+})
+
+test('the default is one slot per 24 cores and no wait', () => {
+  const { capacity, waitMs } = settings({})
+  assert.equal(capacity, Math.max(1, Math.floor(availableParallelism() / 24)))
+  assert.equal(waitMs, 0)
+})
+
+function sleeperProcess(t, args = []) {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...args], { stdio: 'ignore' })
+  t.after(() => child.kill('SIGKILL'))
+  return { child, exited: new Promise(resolve => child.once('exit', (code, signal) => resolve(signal ?? code))) }
+}
+
+test('the sweep stops a stack past the idle limit whose agent is gone, and keeps one whose agent is alive', async t => {
+  const dir = slotDir(t)
+  const gone = spawnSync(process.execPath, ['-e', '']).pid
+  const orphaned = sleeperProcess(t)
+  const owned = sleeperProcess(t)
+  const fresh = sleeperProcess(t)
+  const old = Date.now() - 31 * 60_000
+  const stack = (pid, owner, start) => JSON.stringify({ pid, label: 'node ci/verify.mjs stack up', worktree: dir, start, stack: true, owner })
+  writeFileSync(join(dir, 'slot-0.json'), stack(orphaned.child.pid, gone, old))
+  writeFileSync(join(dir, `stack-${owned.child.pid}.json`), stack(owned.child.pid, process.pid, old))
+  writeFileSync(join(dir, `stack-${fresh.child.pid}.json`), stack(fresh.child.pid, gone, Date.now()))
+  writeFileSync(join(dir, `stack-${gone}.json`), stack(gone, gone, old))
+  const said = []
+  const swept = sweep({ LEGAN_HEAVY_DIR: dir }, line => said.push(line), { tmp: dir })
+  assert.deepEqual(swept.stacks, [orphaned.child.pid])
+  assert.equal(await orphaned.exited, 'SIGTERM')
+  assert.equal(owned.child.exitCode, null)
+  assert.equal(fresh.child.exitCode, null)
+  assert.equal(existsSync(join(dir, `stack-${gone}.json`)), false)
+  assert.match(said.join('\n'), /swept: stopped node ci\/verify\.mjs stack up in \S+, up 31m\d\ds with its agent gone/)
+})
+
+test('the sweep stops a Chrome left behind by a check that exited, and leaves one its check still runs', async t => {
+  const dir = slotDir(t)
+  const left = spawnSync('sh', ['-c', `${process.execPath} -e 'setInterval(() => {}, 1000)' -- --user-data-dir=${join(dir, 'legan-stories-left')} >/dev/null 2>&1 & echo $!`], { encoding: 'utf8' })
+  const leftPid = Number(left.stdout.trim())
+  t.after(() => { try { process.kill(leftPid, 'SIGKILL') } catch {} })
+  const kept = sleeperProcess(t, ['--', `--user-data-dir=${join(dir, 'legan-stories-kept')}`])
+  const other = sleeperProcess(t, ['--', `--user-data-dir=${join(dir, 'someone-else')}`])
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const swept = sweep({ LEGAN_HEAVY_DIR: dir }, () => {}, { tmp: dir, orphanMs: 0 })
+  assert.ok(swept.chromes.includes(leftPid), `swept ${swept.chromes} but not ${leftPid}`)
+  assert.ok(!swept.chromes.includes(kept.child.pid))
+  assert.ok(!swept.chromes.includes(other.child.pid))
+})
+
+test('a stack stops itself after the idle limit with no command touching it, and its record goes', async t => {
+  const dir = slotDir(t)
+  const touched = join(dir, 'state.json')
+  writeFileSync(touched, '{}')
+  const module = join(import.meta.dirname, 'heavy-slot.mjs')
+  const stack = `import { registerStack, stopWhenIdle } from ${JSON.stringify(module)}
+registerStack('fake stack')
+stopWhenIdle(${JSON.stringify(touched)}, limit => { console.log('idle after ' + limit); process.exit(0) })
+setInterval(() => {}, 1000)`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', stack], { env: envFor(dir, { LEGAN_STACK_IDLE_MINUTES: '0.02' }), stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => child.kill('SIGKILL'))
+  let out = ''
+  child.stdout.on('data', chunk => { out += chunk })
+  const exited = new Promise(resolve => child.once('exit', resolve))
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.ok(existsSync(join(dir, `stack-${child.pid}.json`)))
+  const started = Date.now()
+  const keepTouching = setInterval(() => utimesSync(touched, new Date(), new Date()), 200)
+  await new Promise(resolve => setTimeout(resolve, 2500))
+  clearInterval(keepTouching)
+  assert.equal(child.exitCode, null)
+  assert.equal(await exited, 0)
+  assert.ok(Date.now() - started >= 2500)
+  assert.match(out, /idle after 1s/)
+  assert.equal(existsSync(join(dir, `stack-${child.pid}.json`)), false)
 })
