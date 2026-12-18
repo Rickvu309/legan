@@ -30,7 +30,7 @@ function sessionItem(s, issues, agentRuns) {
 function pendingItem(id, { input, at, error }) {
   return {
     id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(input.message) || 'Untitled session', subtitle: error ? 'Couldn’t start' : 'Sending…',
-    status: error ? 'failed' : 'idle', unread: false, icon: null, issue: input.issueId ?? null, issueStatus: null,
+    status: error ? 'failed' : 'running', unread: false, icon: input.documentId ? 'documents' : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at, createdAt: at, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
     project: input.projectId ?? null, parent: null, children: [],
   }
