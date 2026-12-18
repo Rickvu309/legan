@@ -66,9 +66,9 @@ export const ProjectSections = {
     const textBottom = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom }
     const resources = c.getByRole('button', { name: 'Resources' }).closest('section')
     const description = c.getByRole('button', { name: 'Description' }).closest('section')
-    const afterResources = resources.nextElementSibling.getBoundingClientRect().top - resources.querySelector('.ws-reslist').getBoundingClientRect().bottom
-    const afterDescription = description.nextElementSibling.getBoundingClientRect().top - textBottom(description.querySelector('.ws-pdesc2'))
-    await expect(Math.abs(afterDescription - afterResources)).toBeLessThanOrEqual(12)
+    const afterResources = resources.nextElementSibling.getBoundingClientRect().top - textBottom([...resources.querySelectorAll('.reslink-title, .ws-res-hint')].at(-1))
+    const afterDescription = description.nextElementSibling.getBoundingClientRect().top - textBottom([...description.querySelectorAll('.ws-b')].at(-1))
+    await expect(Math.abs(afterDescription - afterResources)).toBeLessThanOrEqual(8)
     const milestones = c.getByRole('button', { name: 'Milestones' })
     const list = within(c.getByRole('region', { name: 'Milestones' }))
     await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
