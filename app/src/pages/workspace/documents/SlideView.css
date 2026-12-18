@@ -1,4 +1,5 @@
-.dk-slide { container-type: inline-size; width: 100%; aspect-ratio: 16 / 9; background: var(--paper); color: var(--paper-ink); position: relative; overflow: hidden; font-family: var(--font-sans); font-feature-settings: var(--features-prose); }
+.dk-slide { width: 100%; aspect-ratio: 16 / 9; background: var(--paper); color: var(--paper-ink); position: relative; overflow: hidden; font-family: var(--font-sans); font-feature-settings: var(--features-prose); }
+.dk-slide-canvas { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; container-type: inline-size; transform: scale(var(--slide-scale, 1)); transform-origin: 0 0; }
 .dk-slide-page { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4.6cqw 5.2cqw 2.6cqw; }
 .dk-slide p, .dk-slide h2, .dk-slide h3, .dk-slide ul, .dk-slide figure { margin: 0; }
 .dk-slide textarea, .dk-slide input { display: block; width: 100%; padding: 0; resize: none; overflow: hidden; color: inherit; border-radius: .3cqw; }

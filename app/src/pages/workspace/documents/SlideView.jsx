@@ -4,25 +4,44 @@ import './SlideView.css'
 import './deckIcons.js'
 import { chartNumbers, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
+const DESIGN_WIDTH = 1280
+
+function useSlideScale() {
+  const frame = useRef(null)
+  useLayoutEffect(() => {
+    const node = frame.current
+    if (!node) return undefined
+    const scale = () => node.style.setProperty('--slide-scale', String(node.clientWidth / DESIGN_WIDTH))
+    scale()
+    const observer = new ResizeObserver(scale)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  return frame
+}
+
 export function SlideView({ slide, number, section, onChange, label, className = '' }) {
+  const frame = useSlideScale()
   const editable = !!onChange
   const set = changes => onChange?.(changes)
   const Body = LAYOUTS[slide.layout] || ActionBody
   return (
-    <div className={'dk-slide ' + className} data-layout={slide.layout} role={editable ? 'group' : label === '' ? undefined : 'img'}
+    <div ref={frame} className={'dk-slide ' + className} data-layout={slide.layout} role={editable ? 'group' : label === '' ? undefined : 'img'}
       aria-hidden={label === '' || undefined} aria-label={label === '' ? undefined : label || `Slide ${number}: ${slide.title || 'Untitled'}`}>
-      <div className="dk-slide-page">
-        {slide.layout !== 'title' && slide.layout !== 'section' && <span className="dk-slide-tracker" aria-hidden="true" />}
-        <Body slide={slide} editable={editable} set={set} section={section} />
-        {slide.layout !== 'title' && (
-          <footer className="dk-slide-foot">
-            {editable
-              ? <Input bare className="dk-slide-source" value={slide.source} placeholder="Add a source footnote" aria-label="Source"
-                onChange={e => set({ source: e.target.value })} />
-              : <span className="dk-slide-source">{slide.source}</span>}
-            <span className="dk-slide-num">{number}</span>
-          </footer>
-        )}
+      <div className="dk-slide-canvas">
+        <div className="dk-slide-page">
+          {slide.layout !== 'title' && slide.layout !== 'section' && <span className="dk-slide-tracker" aria-hidden="true" />}
+          <Body slide={slide} editable={editable} set={set} section={section} />
+          {slide.layout !== 'title' && (
+            <footer className="dk-slide-foot">
+              {editable
+                ? <Input bare className="dk-slide-source" value={slide.source} placeholder="Add a source footnote" aria-label="Source"
+                  onChange={e => set({ source: e.target.value })} />
+                : <span className="dk-slide-source">{slide.source}</span>}
+              <span className="dk-slide-num">{number}</span>
+            </footer>
+          )}
+        </div>
       </div>
     </div>
   )
