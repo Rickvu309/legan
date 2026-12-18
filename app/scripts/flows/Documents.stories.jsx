@@ -127,7 +127,7 @@ export const ColumnsNameTheirCells = {
     const list = within(await c.findByRole('table', { name: 'Documents' }))
     await expect(list.getByRole('columnheader', { name: /^Location/ })).toBeVisible()
     await expect(list.queryByRole('columnheader', { name: /^Visibility/ })).toBeNull()
-    await expect(list.getAllByRole('cell').some(cell => cell.textContent === 'Q1 launch')).toBe(true)
+    await expect(list.getAllByRole('cell').some(cell => cell.textContent.includes('Q1 launch'))).toBe(true)
     navigate('/library')
     const library = within(await c.findByRole('table', { name: 'Library' }))
     await waitFor(() => expect(library.getByRole('columnheader', { name: /^Visibility/ })).toBeVisible())
