@@ -258,3 +258,41 @@ export const MarkdownWorstCase = {
     expect(status.getClientRects()[0].height).toBeLessThan(40)
   },
 }
+
+function failedStepChat() {
+  chatId = newRun({ prompt: 'Read the recipient lists' })
+  patchRun(chatId, {
+    messages: [
+      { id: 'story-u1', role: 'user', text: 'Read the recipient lists', at: new Date().toISOString() },
+      {
+        id: 'story-a1', role: 'agent', worked: 40, text: 'Two lists read, one could not be opened.',
+        steps: [
+          { id: 'step-1', tool: 'Read', title: 'Read recipients-1.csv', status: 'done' },
+          { id: 'step-2', tool: 'Read', title: 'Read recipients-2.csv', status: 'error' },
+        ],
+      },
+    ],
+  })
+  return '/workbench/' + chatId
+}
+
+export const FailedCountHugsSummary = {
+  ...page('/workbench', { setup: failedStepChat }),
+  name: 'Thread: the failed count follows the tool summary with no gap before its comma',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    await userEvent.click(await within(doc.body).findByRole('button', { name: /Worked for/ }))
+    let failed = null
+    await waitFor(() => {
+      failed = doc.querySelector('.as-tools-fold .as-tools-failed')
+      expect(failed).not.toBeNull()
+    })
+    expect(failed.textContent).toBe(', 1 failed')
+    const summary = failed.previousSibling
+    expect(summary.nodeType).toBe(3)
+    const range = doc.createRange()
+    range.selectNodeContents(summary)
+    const gap = failed.getClientRects()[0].left - range.getBoundingClientRect().right
+    expect(Math.abs(gap)).toBeLessThan(1)
+  },
+}
