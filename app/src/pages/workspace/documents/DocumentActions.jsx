@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system'
+import { pageLink } from '../../../lib/pageLink.js'
 import { navigate } from '../../../lib/router.js'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.js'
 import { availableTeam } from '../../../lib/teamState.js'
-import { docUrl, slug } from '../common.jsx'
+import { slug } from '../kit/lists.js'
 import { firstRevision, timeNow, todayShort } from './documentDates.js'
 import { deleteDocument } from './Doc.jsx'
 import { openShareDialog } from './DocShare.jsx'
@@ -24,6 +25,7 @@ registerIcons({
   docClipboard: '<svg viewBox="0 0 14 14"><path d="M5 2.2H4c-.9 0-1.5.7-1.5 1.5v7.2c0 .9.7 1.5 1.5 1.5h6c.9 0 1.5-.7 1.5-1.5V3.7c0-.9-.7-1.5-1.5-1.5H9" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" fill="none"/><rect x="5" y="1.3" width="4" height="2" rx=".8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
 })
 
+export const docUrl = id => pageLink('/document/' + id)
 export const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
 export const touch = () => ({ updated: todayShort(), group: 'week', touched: Date.now(), saved: timeNow(), editor: getState().session.me })
 export const documentIds = () => {

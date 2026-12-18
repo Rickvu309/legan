@@ -1,30 +1,10 @@
-import { useEffect, useId, useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { projectsWithProgress } from './projectProgress.js'
-import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Kbd, Menu, Popover, Dialog, useHotkey, usePopover } from '../../design-system'
-import { pageLink } from '../../lib/pageLink.js'
+import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Menu, Popover, usePopover } from '../../design-system'
 import { useStore } from '../../lib/store.js'
+import { TODAY_SHORT, shortDate, toIso } from './kit/dates.js'
 import './icons.js'
 import './ws.css'
-
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-export const dv = s => {
-  if (!s) return 0
-  const m = MON.indexOf(String(s).slice(0, 3))
-  return (m === 11 ? 12 : 13 + m) * 100 + (parseInt(String(s).slice(4)) || 0)
-}
-export const longDate = s => (s ? s + ', ' + (String(s).startsWith('Dec') ? 2026 : 2027) : '')
-const toIso = s => {
-  const m = MON.indexOf(String(s).slice(0, 3)), d = parseInt(String(s).slice(4))
-  if (m < 0 || !d) return ''
-  return `${m === 11 ? 2026 : 2027}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-}
-const t0 = Date.now()
-export const nowTime = () => {
-  const m = 8 * 60 + 55 + Math.floor((Date.now() - t0) / 60000)
-  const h = Math.floor(m / 60) % 24
-  return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-}
-export const TODAY_SHORT = 'Jan 15'
 
 export const HEALTH = HEALTH_STATES.filter(state => state.id !== 'no-updates').map(({ id, label }) => ({ id: label, health: id }))
 export const healthRank = value => HEALTH.findIndex(item => item.id === value)
@@ -115,14 +95,6 @@ export function useProjects() {
   return useMemo(() => projectsWithProgress(projects, issues), [projects, issues])
 }
 
-const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
-export const dayOf = s => {
-  const v = dv(s)
-  if (!v) return 0
-  const k = Math.floor(v / 100) === 12 ? 0 : Math.floor(v / 100) - 12
-  return MONTH_DAYS.slice(0, k).reduce((a, b) => a + b, 0) + (v % 100)
-}
-
 export const progressSeries = c => {
   const total = c ? c.done + c.active + c.todo : 0
   if (!total) return []
@@ -139,31 +111,11 @@ export const scopeSeries = c => {
 
 export const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
 
-export const slug = (s, taken = []) => {
-  const base = s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'
-  let id = base, n = 2
-  while (taken.includes(id)) id = base + '-' + n++
-  return id
-}
-
-export const projectOrTeam = (d, projects, teams) =>
-  (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
-
 export const MetaGap = () => <span className="ws-sep" aria-hidden="true"> </span>
 
 export const firstName = p => (p?.first || p?.name?.split(' ').pop() || '')
 
 export function usePeople() { return useStore(s => s.people) }
-
-export function sortBy(list, sort, getters) {
-  const get = getters[sort.key]
-  if (!get) return list
-  const m = sort.dir === 'desc' ? -1 : 1
-  return [...list].sort((a, b) => {
-    const x = get(a), y = get(b)
-    return m * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y)))
-  })
-}
 
 export function MenuButton({ icon, label, items, width = 224, active, search, placeholder }) {
   const p = usePopover()
@@ -193,65 +145,11 @@ export function InfoButton({ icon, label, title, rows, note }) {
   )
 }
 
-export function WsDialog({ title, onClose, width = 540, top, children, label }) {
-  return (
-    <Dialog onClose={onClose} width={width} top={top} label={label || title} className="ws-dlg">
-      <div className="ws-dhead">
-        <div className="ws-dlg-title">{title}</div>
-        <IconButton icon="close" size="sm" label="Close" onClick={onClose} />
-      </div>
-      {children}
-    </Dialog>
-  )
-}
-
 export function personItems(people, current, onPick, extra = []) {
   return [
     ...extra,
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: current === p.id, onSelect: () => onPick(p.id) })),
   ]
-}
-
-export const ChordKeys = ({ keys }) => (
-  <span className="keys ws-chord">{keys.split(' ').map((k, i) => [i > 0 && <span key={'t' + i} className="keys-then">then</span>, <Kbd key={k + i} kind="plain">{k}</Kbd>])}</span>
-)
-
-export function usePick(items, { hotkey, numberKeys, disabled } = {}) {
-  const p = usePopover()
-  useHotkey(hotkey || '', () => p.show(), { enabled: !!hotkey && !disabled })
-  useEffect(() => {
-    if (!p.open || !numberKeys) return
-    const pickByNumber = e => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !/^[0-9]$/.test(e.key)) return
-      const list = items.filter(it => !it.separator && !it.header)
-      const item = list.some(it => it.shortcut) ? list.find(it => it.shortcut === e.key) : list[+e.key - 1]
-      if (!item || item.disabled) return
-      e.preventDefault()
-      e.stopPropagation()
-      item.onSelect?.()
-      if (!item.keepOpen) p.close()
-    }
-    window.addEventListener('keydown', pickByNumber, true)
-    return () => window.removeEventListener('keydown', pickByNumber, true)
-  }, [p.open, numberKeys, items, p.close])
-  return p
-}
-
-export const PickMenu = ({ pick, items, width = 200, search, placeholder, align, searchShortcut, menuClassName }) => pick.open && (
-  <Menu anchor={pick.anchor} onClose={pick.close} items={items} width={width} search={search} placeholder={placeholder} align={align}
-    className={menuClassName} searchShortcut={searchShortcut && <ChordKeys keys={searchShortcut} />} />
-)
-
-export function PickButton({ items, children, className = '', label, disabled, hotkey, numberKeys, ...menu }) {
-  const p = usePick(items, { hotkey, numberKeys, disabled })
-  return (
-    <>
-      <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-haspopup="menu" aria-expanded={p.open} disabled={disabled} onClick={p.toggle}>
-        {label && <span className="sr-only">{label} </span>}{children}
-      </button>
-      <PickMenu pick={p} items={items} {...menu} />
-    </>
-  )
 }
 
 export const STATUS_MENU = { width: 307, search: true, placeholder: 'Change status…', searchShortcut: 'P S', hotkey: 'p s', numberKeys: true, menuClassName: 'ws-statusmenu' }
@@ -261,7 +159,7 @@ export function StoryDatePopover({ anchor, value, onChange, onClose, label }) {
   const weekStart = useStore(s => s.settings.preferences.weekStart)
   return <DatePopover weekStart={weekStart} anchor={anchor} label={label} onClose={onClose}
     value={toIso(value)} today={toIso(TODAY_SHORT)} minDate="2026-12-01"
-    onChange={date => onChange(date ? MON[date.getMonth()] + ' ' + date.getDate() : '')} />
+    onChange={date => onChange(date ? shortDate(date) : '')} />
 }
 
 export function DateButton({ value, onChange, children, className = '', label }) {
@@ -277,4 +175,3 @@ export function DateButton({ value, onChange, children, className = '', label })
   )
 }
 
-export const docUrl = id => pageLink('/document/' + id)

@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system'
 import { patch, useStore } from '../../../lib/store.js'
 import { available } from '../../../lib/available.js'
-import { PickButton, docUrl } from '../common.jsx'
-import { documentPlace, moveItems } from './DocumentActions.jsx'
+import { PickButton } from '../kit/pick.jsx'
+import { docUrl, documentPlace, moveItems } from './DocumentActions.jsx'
 import { documentRole, documentTeam } from './documentState.js'
 
 export const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
