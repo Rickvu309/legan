@@ -190,3 +190,45 @@ export const BuildModelWithAgentOpen = {
     expect(chip.closest('.iss-tools')).not.toBeNull()
   },
 }
+
+const SESSION_TITLE = 'Draft the Q1 launch email'
+const withIssueSession = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'email' ? { ...x, issue: 'MKT-1' } : x) }))
+
+const expectSessionPanel = async () => {
+  const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
+  await waitFor(() => expect(panel.getByRole('button', { name: SESSION_TITLE })).toBeVisible())
+  expect(panel.queryByText('New chat')).toBeNull()
+  expect(panel.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
+}
+
+export const AgentOpensIssueSession = {
+  ...page('/issue/MKT-1', { setup: withIssueSession }),
+  name: 'Agent opens the issue’s session',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    await expectSessionPanel()
+  },
+}
+
+export const BuildOpensIssueSession = {
+  ...page('/issue/MKT-1', { setup: withIssueSession }),
+  name: 'Open session in place of Build',
+  play: async () => {
+    expect(screen.queryByRole('button', { name: 'Build' })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Open session' }))
+    await expectSessionPanel()
+  },
+}
+
+export const BuildOpensIssueSessionDark = { ...page('/issue/MKT-1', { setup: withIssueSession }), name: 'Open session in place of Build, dark', globals: { theme: 'dark' } }
+
+export const AgentWithoutSession = {
+  ...page('/issue/MKT-1'),
+  name: 'Agent on an issue with no session',
+  play: async () => {
+    expect(await screen.findByRole('button', { name: 'Build' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
+    expect(panel.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask Legan…')
+  },
+}
