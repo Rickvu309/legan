@@ -182,16 +182,16 @@ test('a fixed hit still listed passes with a notice, and --prune removes it from
   }
 })
 
-test('renaming a label or a selector next to a listed hit neither frees its entry nor flags it again', () => {
+test('renaming a name or a selector next to a listed hit neither frees its entry nor flags it again', () => {
   const root = mkdtempSync(join(tmpdir(), 'legan-motion-rename-'))
   try {
     cpSync(join(APP, 'src'), join(root, 'src'), { recursive: true })
     mkdirSync(join(root, 'scripts'))
     cpSync(join(APP, TODO_FILE), join(root, TODO_FILE))
-    const sidebar = join(root, 'src', 'pages', 'assist', 'work', 'WorkSidebar.jsx')
+    const sidebar = join(root, 'src', 'design-system', 'layout', 'Sidebar', 'Sidebar.jsx')
     const before = readFileSync(sidebar, 'utf8')
-    assert.match(before, /label="Find chat" keys="Ctrl F"/)
-    writeFileSync(sidebar, before.replace('label="Find chat" keys="Ctrl F"', 'label="Search chats" keys="Ctrl F"'))
+    assert.match(before, /const exit = useExit\(/)
+    writeFileSync(sidebar, before.replace('const exit = useExit(', 'const leave = useExit('))
     const chip = join(root, 'src', 'design-system', 'components', 'data-display', 'MentionChip', 'MentionChip.css')
     writeFileSync(chip, readFileSync(chip, 'utf8').replaceAll('.mchip', '.mention-chip'))
     const run = harness(root, '--json')
