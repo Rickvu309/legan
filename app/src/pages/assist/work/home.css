@@ -31,6 +31,8 @@
 .as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
 .as-hero-col .as-sources { margin-top: var(--space-1-5); }
+.as-hero-reason { display: flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-3); font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+.as-hero-reason:not(:empty) { min-height: 18px; margin-top: var(--space-1-5); }
 
 .as-issue { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border-radius: var(--r-pill); }
 .as-issue-pick.btn { min-width: 0; max-width: 100%; padding: 0 6px; }

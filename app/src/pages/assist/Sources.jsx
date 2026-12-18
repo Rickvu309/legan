@@ -29,7 +29,7 @@ export function useSources(ids, onChange, { onFiles } = {}) {
     <>
       <IconButton ref={menu.ref} icon="asPlusC" label="Add to chat" aria-expanded={menu.open}
         aria-haspopup="menu" disabled={!onFiles && !issues.length && !docs.length} onClick={menu.toggle} />
-      {onFiles && <input ref={picker} type="file" multiple hidden onChange={e => { onFiles([...e.target.files]); e.target.value = '' }} />}
+      {onFiles && <input ref={picker} type="file" multiple hidden aria-label="Upload files" onChange={e => { onFiles([...e.target.files]); e.target.value = '' }} />}
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} search side="top" align="end"
         className="as-attach" width={280} placeholder="Add to chat…" items={[
           ...(onFiles ? [{ id: 'upload', label: 'Upload files…', icon: 'attach', onSelect: () => picker.current?.click() }] : []),
