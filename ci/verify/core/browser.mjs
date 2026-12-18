@@ -23,12 +23,13 @@ const KEYS = {
 }
 const MODIFIERS = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8, Mod: process.platform === 'darwin' ? 4 : 2 }
 
-function startChrome({ width, height }) {
+export function startChrome({ width, height }) {
   const profile = mkdtempSync(join(tmpdir(), 'verify-legan-chrome-'))
   const child = spawn(findChrome(), [
     '--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, '--hide-scrollbars', '--force-prefers-reduced-motion', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const closed = new Promise(resolve => child.once('close', resolve))
   const endpoint = new Promise((resolve, reject) => {
     let seen = ''
     child.stderr.on('data', chunk => {
@@ -38,7 +39,16 @@ function startChrome({ width, height }) {
     })
     child.once('exit', code => reject(new Error(`Chrome exited with ${code} before it opened its debugging port`)))
   })
-  return { child, profile, endpoint }
+  return { child, profile, endpoint, closed }
+}
+
+export async function stopChrome({ child, profile, closed }, { wait = 5000 } = {}) {
+  child.kill('SIGKILL')
+  await new Promise(resolve => {
+    setTimeout(resolve, wait).unref()
+    closed.then(resolve)
+  })
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }
 
 function connect(url) {
@@ -274,9 +284,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
 
   const close = async () => {
     cdp.close()
-    chrome.child.kill('SIGKILL')
-    await new Promise(resolve => (chrome.child.exitCode === null ? chrome.child.once('exit', resolve) : resolve()))
-    rmSync(chrome.profile, { recursive: true, force: true })
+    await stopChrome(chrome)
   }
 
   return {
