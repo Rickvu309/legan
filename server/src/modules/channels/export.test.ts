@@ -114,3 +114,50 @@ test('when the linked document was edited while the agent worked, the reply keep
   assert.deepEqual(names(s), ['report.md'])
   assert.match(s.platform.mail.sent[0]?.text ?? '', /was edited while Legan worked, so Legan’s version was not applied/)
 })
+
+async function secondRun(s: Setup, accountId: AccountId, computer: Awaited<ReturnType<typeof started>>['computer']) {
+  const address = await s.handle.replyAddress(accountId, 'ISS-1')
+  await sendEmail(s, fixture('2-reply.eml').replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
+  await s.handle.processNext()
+  await s.platform.outbox.drain()
+  const [second] = await computer.claim()
+  assert.ok(second)
+  s.platform.mail.sent.length = 0
+  return second
+}
+
+test('a run that edits the report and makes a deck replies with the Word file and then the PowerPoint, once', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.finish(spec, 'Bản một.', [{ path: 'report.md', content: REPORT }])
+  await drainUntilSent(s)
+  const second = await secondRun(s, accountId, computer)
+  assert.match(second.prompt, /This work item has no deck yet\./)
+  await computer.finish(second, 'Đã sửa báo cáo và làm slide.', [{ path: 'report.md', content: `${REPORT}\n## Tiền cọc\n\nHai tháng.\n` }, { path: 'deck.json', content: DECK }, { path: 'ghi-chu.txt', content: 'ghi chú' }])
+  await drainUntilSent(s)
+
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.deepEqual(names(s), ['ghi-chu.txt', 'Báo cáo rà soát hợp đồng.docx', 'Kế hoạch thuê nhà.pptx'])
+  assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[1]?.content))
+  assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[2]?.content))
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã sửa báo cáo và làm slide.')
+
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${second.id}:again`, { runId: second.id, accountId }))
+  await s.platform.outbox.drain()
+  assert.equal(s.platform.mail.sent.length, 1)
+})
+
+test('when the report was edited while Legan worked, the reply keeps report.md, still carries the new deck, and says why', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.finish(spec, 'Bản một.', [{ path: 'report.md', content: REPORT }])
+  await drainUntilSent(s)
+  const second = await secondRun(s, accountId, computer)
+  const doc = await s.records.get(accountId, 'documents', `doc-${spec.id}`)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${spec.id}`, op: 'patch', baseRev: doc?.rev, data: { title: 'Sửa tay' } }])
+  await computer.finish(second, 'Bản hai.', [{ path: 'report.md', content: '# Bản hai\n\nĐã thêm tiền cọc.\n' }, { path: 'deck.json', content: DECK }])
+  await drainUntilSent(s)
+
+  assert.deepEqual(names(s), ['report.md', 'Kế hoạch thuê nhà.pptx'])
+  assert.equal(s.platform.mail.sent[0]?.text, 'Bản hai.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.')
+})
