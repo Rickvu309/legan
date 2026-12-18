@@ -1,18 +1,18 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
-import { extname, join, normalize } from 'node:path'
-import { serveWorker } from '../../local-site.mjs'
-import { agentCalls, agentCommand, freePort, mailbox, SECRETS, serverProcess, startPostgres, startTelegram } from '../../acceptance/local.mjs'
+import { join } from 'node:path'
+import { agentCalls, agentCommand, mailbox, SECRETS } from '../../acceptance/local.mjs'
+import { startLegan } from './legan.mjs'
+import { assetsFrom } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir } from './runs.mjs'
 
 const [run, optionsJson] = process.argv.slice(2)
 const options = JSON.parse(optionsJson)
 const work = scratchDir(run)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' }
 const say = line => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`)
 const writeState = state => writeFileSync(statePath(run), JSON.stringify(state, null, 2) + '\n', { mode: 0o600 })
 
@@ -46,28 +46,6 @@ async function buildSite() {
     cpSync(join(repo, 'site/dist'), dist, { recursive: true })
   })
   return dist
-}
-
-function assetsFrom(dist) {
-  return {
-    async fetch(input) {
-      const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
-      const candidates = path.endsWith('/') ? [path + 'index.html'] : [path, path + '.html']
-      for (const candidate of candidates) {
-        const file = join(dist, normalize(candidate))
-        if (file.startsWith(dist) && existsSync(file) && extname(file)) {
-          return new Response(readFileSync(file), { headers: { 'content-type': TYPES[extname(file)] || 'application/octet-stream' } })
-        }
-      }
-      return new Response(readFileSync(join(dist, '404.html')), { status: 404, headers: { 'content-type': TYPES['.html'] } })
-    },
-  }
-}
-
-async function startSite(dist, port, backend) {
-  const env = { ASSETS: assetsFrom(dist), BACKEND_ORIGIN: backend, EDGE_SECRET: '' }
-  const server = await serveWorker(env, { port })
-  return { origin: `http://localhost:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) }
 }
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -136,18 +114,7 @@ async function main() {
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => stopAll(signal))
 
   const dist = await buildSite()
-  const pg = await startPostgres(work)
-  stops.push(() => pg.stop())
-  const telegram = await startTelegram()
-  stops.push(() => telegram.stop())
-  const serverPort = await freePort()
-  const sitePort = options.port ?? await freePort()
-  const site = await startSite(dist, sitePort, `http://127.0.0.1:${serverPort}`)
-  stops.push(() => site.close())
-  const server = serverProcess({ work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url })
-  stops.unshift(() => server.stop())
-  say('starting the server and running migrations')
-  await server.start()
+  const { telegram, site, server } = await startLegan({ work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
   const mail = mailbox(server.mailLog)
   const agent = agentCommand(work, options.claude ?? '')
   const telegramUser = 700_000_000 + Math.floor(Math.random() * 1_000_000)

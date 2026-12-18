@@ -191,6 +191,7 @@ jobs:
           playwright-version: ${{ env.PLAYWRIGHT }}
       - if: hashFiles('site/package-lock.json') != ''
         run: npm ci --prefix site
+      - run: npm ci --prefix server
       - run: node ci/run.mjs site
 
   image:
