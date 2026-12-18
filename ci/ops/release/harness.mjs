@@ -100,7 +100,10 @@ async function listen(handler) {
   const server = createServer(handler)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) }
+  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => {
+    server.close(resolve)
+    server.closeAllConnections()
+  }) }
 }
 
 const body = req => new Promise(resolve => {
@@ -112,6 +115,8 @@ const body = req => new Promise(resolve => {
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0 } = {}) {
   const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
+  const timers = new Set()
+  const later = (fn, ms) => timers.add(setTimeout(fn, ms))
   const addDeployment = (commit, meta = { message: commit }) => {
     for (const d of state.deployments) if (d.status === 'SUCCESS') d.status = 'REMOVED'
     const deployment = { id: `dep-${state.deployments.length + 1}`, status: 'SUCCESS', createdAt: new Date(clock += 60_000).toISOString(), meta, canRollback: true }
@@ -136,7 +141,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       const json = await body(req)
       if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
       if (what === 'variable') state.pending = json.value
-      if (what === 'up') setTimeout(() => {
+      if (what === 'up') later(() => {
         state.backend = state.pending
         addDeployment(state.pending, { message: json.message })
       }, upDelayMs)
@@ -149,7 +154,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
         const d = state.deployments.find(d => d.id === json.id)
         if (!d?.canRollback) return send(res, 200, { data: null, errors: [{ message: 'Deployment cannot be rolled back' }] })
         const commit = d.meta.message
-        setTimeout(() => {
+        later(() => {
           addDeployment(commit, d.meta)
           state.backend = commit
         }, upDelayMs)
@@ -163,9 +168,9 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
         state.previousSite = state.site
         state.site = { commit: json.commit, dirty: json.dirty }
       }
-      if (what === 'restart') setTimeout(() => {
+      if (what === 'restart') later(() => {
         state.downUntil = Date.now() + restartDownMs
-        if (restartVersion) setTimeout(() => { state.backend = restartVersion }, restartDownMs / 2)
+        if (restartVersion) later(() => { state.backend = restartVersion }, restartDownMs / 2)
       }, 100)
       return send(res, 200, {})
     }
@@ -189,7 +194,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, seed, site: siteServer.origin, backend: backendServer.origin, close: () => Promise.all([siteServer.close(), backendServer.close()]) }
+  return { state, seed, site: siteServer.origin, backend: backendServer.origin, close: () => {
+    for (const timer of timers) clearTimeout(timer)
+    return Promise.all([siteServer.close(), backendServer.close()])
+  } }
 }
 
 export function makeRepo({ backendOrigin }) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { account, fixture, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
+import { account, emailOf, fixture, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
@@ -34,7 +34,7 @@ test('a DMARC-aligned message from an allowed address is accepted for that accou
   assert.equal(claim.kind, 'new')
   assert.equal(claim.continuesItemId, null)
   assert.equal(claim.mutationId, `channels:${claim.id}`)
-  const parsed = claim.email?.parsed
+  const parsed = emailOf(claim)?.parsed
   assert.equal(parsed?.messageId, '<CAF1a2b3c4d5@mail.khachhang.vn>')
   assert.equal(parsed?.subject, 'Rà soát hợp đồng thuê nhà trước thứ Sáu')
   assert.equal(parsed?.from?.address, 'an@khachhang.vn')
@@ -87,7 +87,7 @@ test('a message with no Message-ID is keyed by the hash of its bytes', async t =
   assert.equal((await sendEmail(s, raw)).status, 202)
   assert.equal((await sendEmail(s, raw)).status, 200)
   const claim = await s.handle.claimNextInbound()
-  assert.equal(claim?.email?.parsed?.messageId, null)
+  assert.equal(emailOf(claim)?.parsed?.messageId, null)
   assert.equal(await s.handle.claimNextInbound(), null)
 })
 

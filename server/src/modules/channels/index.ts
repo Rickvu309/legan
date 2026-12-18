@@ -7,20 +7,19 @@ import { identity } from '../identity/index.ts'
 import { runs, type RunSettled } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
-import { createBots, type TelegramBot, type TelegramState } from './bots.ts'
-import { matchesHash } from './crypto.ts'
-import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
-import { createProcessor, NOTICE_TOPIC, type Notice } from './process.ts'
-import { createQueue, type InboundClaim, type InboundMessage, type SentMessage } from './queue.ts'
-import { receiveEmail } from './receive-email.ts'
+import { startChannels, type Registry } from './channel.ts'
+import { openRawEmail } from './email/adapter.ts'
+import { createProcessor, NOTICE_TOPIC, openInChat, type Notice } from './process.ts'
+import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
+import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
-import { createSender } from './send.ts'
-import { receiveTelegram, SAY_TOPIC, type Say } from './receive-telegram.ts'
+import { createSendKit, createSender } from './send.ts'
 import { INBOUND_NOTIFY } from './store.ts'
-import { TelegramError } from './telegram-api.ts'
-import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
+import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
+import { SAY_TOPIC, type Say } from './telegram/receive.ts'
+import { TelegramError } from './telegram/telegram-api.ts'
 
-export type { ChannelState, EmailSender, InboundClaim, InboundMessage, SentMessage, TelegramBot, TelegramState }
+export type { ChannelState, EmailSender, InboundClaim, SentMessage, TelegramBot, TelegramState }
 
 export type ChannelsHandle = {
   inboundNotifyChannel: string
@@ -54,21 +53,7 @@ const MAX_SAY_ATTEMPTS = 5
 
 const NOT_FOUND = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
-async function readCapped(request: Request, max: number): Promise<Uint8Array | null> {
-  const declared = Number(request.headers.get('content-length') ?? '0')
-  if (declared > max) return null
-  if (!request.body) return new Uint8Array()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
-    size += chunk.byteLength
-    if (size > max) return null
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks)
-}
-
-export const channels: Module<ChannelsHandle> = {
+export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
   name: 'channels',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
@@ -80,10 +65,12 @@ export const channels: Module<ChannelsHandle> = {
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
-    const sender = createSender(platform, stored, queue, bots)
-    const replies = createReplies({ platform, records, work, sender, docs: use(documents), stored })
+    const kit = createSendKit(platform, stored, queue)
+    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, stored, records, kit, latestOpenInChat: openInChat(platform.db, records) })
+    const sender = createSender(kinds)
+    const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
-    const processClaim = createProcessor({ platform, records, stored, work, queue, bots, onSettledLate: settleLater })
+    const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, onSettledLate: settleLater })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
@@ -119,48 +106,12 @@ export const channels: Module<ChannelsHandle> = {
       inboundNotifyChannel: INBOUND_NOTIFY,
       processNext,
       ...queue,
+      openRawEmail: (accountId, inboundId) => openRawEmail(platform, 'email', accountId, inboundId),
       ...accounts,
       connectTelegram: bots.connect,
       disconnectTelegram: bots.disconnect,
       routes(app) {
-        app.post('/channels/email/inbound', async ctx => {
-          const secret = c.emailSecret
-          if (!secret) throw NOT_FOUND()
-          const body = await readCapped(ctx.req.raw, MAX_SIGNED_BYTES)
-          if (!body) throw new HttpError(413, 'too_large', 'The message is larger than Legan accepts.')
-          const check = checkSignature(secret.reveal(), name => ctx.req.header(name), body, platform.clock.now().getTime())
-          if (!check.ok) {
-            ctx.get('log').warn('channels.email_refused', { reason: check.reason })
-            throw new HttpError(401, 'signature_refused', 'The request is not signed by the Legan email Worker.')
-          }
-          const result = await receiveEmail(platform, signedIn, check.envelope, body)
-          ctx.get('log').info('channels.email_received', { stored: result.stored, status: result.status, reason: result.reason })
-          return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason }, result.stored ? 202 : 200)
-        })
-
-        app.post('/channels/telegram/hook/:hookId', async ctx => {
-          const hook = await bots.byHook(ctx.req.param('hookId'))
-          if (!hook) throw NOT_FOUND()
-          if (!matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hook.secretHash)) {
-            ctx.get('log').warn('channels.telegram_refused', { botId: hook.botId })
-            throw new HttpError(401, 'secret_refused', 'The webhook secret does not match.')
-          }
-          const body = await readCapped(ctx.req.raw, MAX_UPDATE_BYTES)
-          let json: unknown = null
-          try {
-            json = body ? JSON.parse(Buffer.from(body).toString('utf8')) : null
-          } catch {
-            json = null
-          }
-          const update = parseUpdate(json)
-          if (!update) {
-            ctx.get('log').warn('channels.telegram_unreadable', { botId: hook.botId, bytes: body?.byteLength ?? null })
-            return ctx.json({ ok: true })
-          }
-          const result = await receiveTelegram(platform, hook, update)
-          ctx.get('log').info('channels.telegram_received', { botId: hook.botId, stored: result.stored, status: result.status, reason: result.reason })
-          return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason })
-        })
+        for (const [, channel] of kinds.all()) channel.adapter.routes(app)
 
         app.get('/channels', async ctx => ctx.json(await accounts.state(await signedIn.requireAccount(ctx))))
 
@@ -190,7 +141,9 @@ export const channels: Module<ChannelsHandle> = {
       },
     }
   },
-}
+})
+
+export const channels: Module<ChannelsHandle> = channelsWith(CHANNELS)
 
 function startWorker(platform: Platform, processNext: () => Promise<boolean>) {
   let running = false

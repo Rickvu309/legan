@@ -111,7 +111,7 @@ type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string; state: RunState; issueId: string | null; documentId: string | null }
 export const WAITING_TOPICS = ['runs.waiting.channels'] as const
@@ -462,7 +462,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
   }
 
-  async function ensureSession(tx: Tx, row: RunRow, input: QueueInput) {
+  async function ensureSession(tx: Tx, row: RunRow, input: QueueInput, live: boolean) {
     await tx.query(
       `insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, '[]', '[]', null, null) on conflict do nothing`,
       [row.account_id, row.session_id],
@@ -484,6 +484,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       data: {
         issue: row.issue_id,
         document: row.document_id,
+        documents: row.document_id && live ? [row.document_id] : [],
         project: row.project_id,
         title: input.title ?? '',
         agent: row.agent,
@@ -584,7 +585,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!first) throw new Error('A run with this request id vanished.')
         return view(first)
       }
-      await ensureSession(tx, inserted, input)
+      await ensureSession(tx, inserted, input, context.document !== null)
       await show(tx, inserted, true)
       await records.notify(accountId, ORIGIN, {
         mutationId: `runs:${inserted.id}:inbox-start`,

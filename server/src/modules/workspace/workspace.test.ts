@@ -368,6 +368,16 @@ test('issues and activity change on the server only through the workspace functi
   await assert.rejects(ws.addActivity(a, 'server:channels', { mutationId: 'runs:x:activity', id: 'act-x', entry }), (e: WorkspaceError) => e.code === 'invalid_mutation_id')
 })
 
+const sourced = (kind: string) => ({ issue: 'ISS-9', kind: 'comment' as const, who: null, text: 'hi', at: '2026-01-01T00:00:00.000Z', replies: [] as [], attach: [], source: { kind, from: 'p@example.com', name: null } })
+
+test('a message source kind is any channel id slug, and nothing else', async () => {
+  const a = account()
+  assert.equal((await ws.addActivity(a, 'server:channels', { mutationId: 'channels:in-9:activity', id: 'act-in-9', entry: sourced('memo-box') })).status, 'applied')
+  for (const kind of ['Email', 'x', '9chat', 'chat room', 'a'.repeat(32)]) {
+    await assert.rejects(ws.addActivity(a, 'server:channels', { mutationId: 'channels:in-8:activity', id: 'act-in-8', entry: sourced(kind) }), (e: WorkspaceError) => e.code === 'invalid_source', kind)
+  }
+})
+
 test('issue reads a live work item as typed fields, with null for a missing or malformed field', async () => {
   const a = account()
   await ws.mutate(a, 'browser', [

@@ -179,7 +179,7 @@ export function pendingSession(id, { input, at, error }) {
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
     sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed],
-    runs: [{ id: id + '-start', state: error ? 'failed' : 'queued', agent: input.agent, startedAt: at }],
+    runs: [{ id: id + '-start', state: error ? 'failed' : 'queued', agent: input.agent, ...(input.model && { model: input.model }), startedAt: at }],
   }
 }
 

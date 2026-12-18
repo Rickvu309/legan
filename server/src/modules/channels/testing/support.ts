@@ -12,7 +12,11 @@ import { identity, testSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
-import { channels, type ChannelsHandle } from '../index.ts'
+import type { Registry } from '../channel.ts'
+import type { EmailPayload } from '../email/receive.ts'
+import { channelsWith, type ChannelsHandle, type InboundClaim } from '../index.ts'
+import { CHANNELS } from '../registry.ts'
+import type { TelegramPayload } from '../telegram/receive.ts'
 
 export const EMAIL_SECRET = 'email-secret-0123456789-abcdefghijklmnop'
 export const BOT_TOKEN = '7000123456:AAH-test_token-abcdefghijklmnopqrstuv'
@@ -41,7 +45,10 @@ export type Setup = {
   rejected: Set<string>
 }
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string; registry?: Registry }
+
+export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
+export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
 
 async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Setup['telegramAnswer'], webhooks: Map<string, Webhook>, rejected: Set<string>) {
   let messageId = 9000
@@ -97,7 +104,8 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
 }
 
 export async function setup(t: TestContext, options: SetupOptions = {}): Promise<Setup> {
-  const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false } = options
+  const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false, registry = CHANNELS } = options
+  const channels = channelsWith(registry)
   const telegramCalls: TelegramCall[] = []
   const telegramAnswer: Setup['telegramAnswer'] = { next: null }
   const webhooks = new Map<string, Webhook>()
