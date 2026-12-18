@@ -89,8 +89,21 @@ export const SettingsTeam = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
     await expect(await c.findByText('Only its members can see this team')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /^General/ }))
-    const rename = await screen.findByRole('dialog', { name: 'Rename team' })
-    await waitFor(() => expect(rename).toBeVisible())
+    const edit = await screen.findByRole('dialog', { name: 'Edit team' })
+    await waitFor(() => expect(edit).toBeVisible())
+    const d = within(edit)
+    await expect(d.getByRole('textbox', { name: 'Team name' })).toHaveValue('Marketing')
+    const key = d.getByRole('textbox', { name: 'Team identifier' })
+    await expect(key).toHaveValue(getState().teams.find(t => t.id === 'mkt').key)
+    await userEvent.clear(key)
+    await userEvent.type(key, getState().teams.find(t => t.id !== 'mkt').key)
+    await userEvent.click(d.getByRole('button', { name: 'Save' }))
+    await expect(await d.findByText(/is already used$/)).toBeVisible()
+    await userEvent.clear(key)
+    await userEvent.type(key, 'mkg')
+    await userEvent.click(d.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit team' })).toBeNull())
+    await expect(c.getByRole('button', { name: /^General/ })).toHaveTextContent('MKG')
   },
 }
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
