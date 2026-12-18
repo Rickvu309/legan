@@ -457,3 +457,35 @@ export const BuildChipShowsRunModel = {
     await waitFor(() => expect(getState().agentSessions.find(x => x.id === 'ses-haiku').model).toBe('sonnet'))
   },
 }
+
+const replyRecord = (run, minute, delivery, text, attach = []) => ({ id: 'act-reply-' + run, issue: ID, kind: 'event', who: null, text, at: at(9, minute), attach, delivery })
+const DELIVERIES = [
+  replyRecord('run_story_sent', 40, { channel: 'email', what: 'result', outcome: 'sent', reason: null }, 'Legan replied by email with the brief.', [{ fileId: 'file_story_brief', name: 'q1-launch-brief.pdf' }]),
+  replyRecord('run_story_refused', 41, { channel: 'telegram', what: 'question', outcome: 'not_sent', reason: 'not_connected' }, 'Legan’s question could not be sent on Telegram because Telegram is not connected.'),
+  replyRecord('run_story_lost', 42, { channel: 'telegram', what: 'result', outcome: 'unknown', reason: 'lost_contact' }, 'Legan lost contact with Telegram while sending its reply, so it may not have arrived.'),
+]
+const withDeliveries = () => {
+  const path = channelRequest()
+  update(s => ({ agentSessions: s.agentSessions.filter(x => x.id !== SESSION), activity: { ...s.activity, [ID]: [...s.activity[ID].filter(a => a.id === 'act-' + MAIL), ...DELIVERIES] } }))
+  return path
+}
+const deliveryRow = async text => (await screen.findByText(text)).closest('li')
+
+export const ChannelReplies = {
+  ...page('/issue', { setup: withDeliveries }),
+  name: 'What happened to each reply on a channel',
+  play: async () => {
+    const outcomes = []
+    for (const r of DELIVERIES) {
+      const row = await deliveryRow(r.text)
+      const mark = row.querySelector('.ev-delivery')
+      expect(mark).not.toBeNull()
+      outcomes.push([...mark.classList].find(c => c.startsWith('is-')))
+      if (r.delivery.outcome === 'sent') expect(within(row).getByText('q1-launch-brief.pdf')).toBeInTheDocument()
+    }
+    expect(outcomes).toEqual(['is-sent', 'is-not_sent', 'is-unknown'])
+    const shapes = DELIVERIES.map(r => screen.getByText(r.text).closest('li').querySelector('.ev-delivery').innerHTML)
+    expect(new Set(shapes).size).toBe(3)
+  },
+}
+export const ChannelRepliesDark = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }
