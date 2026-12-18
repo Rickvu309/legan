@@ -37,7 +37,7 @@ test('the untouched template fails on every sentence it holds', () => {
 test('a body in the old Why / What changed form fails on its lead and its missing Before / after', () => {
   const found = faults({ body: '## Why\n\nLabels sat left.\n\n## What changed\n\nCentered.\n\n## Verification\n\nPassed.\n', paths: page, repository, template })
   assert.equal(found.length, 2)
-  assert.match(found[0], /neither a \*\*Now:\*\* line/)
+  assert.match(found[0], /neither lead/)
   assert.match(found[1], /no ## Before \/ after section/)
 })
 
@@ -76,6 +76,13 @@ test('local files and placeholders fail outside code blocks', () => {
   assert.match(found[3], /placeholder: TODO/)
   assert.match(faults({ body: body('No visible change: the server answers the same.\n\nIt rejects `LEG-<n>` and TODO.'), paths: [], repository, template })[0], /placeholder: TODO\./)
   assert.deepEqual(faults({ body: body('No visible change: the server answers the same.\n\n```\n/tmp/legan/log.txt TODO\n```'), paths: [], repository, template }), [])
+})
+
+test('a body may open with the show-legan page instead of Now / Proof', () => {
+  const page = body('No visible change: the runner keeps the same screens.').replace(/^\*\*Now:\*\*.*\n\*\*Proof:\*\*.*\n/, '**Yes: a new account can connect a computer**\n\n**Result.** Yes, a new account can connect a computer (Passed)\n\n*Can a person connect a computer?*\n')
+  assert.deepEqual(faults({ body: page, paths: [], repository, template }), [])
+  const buried = page.replace('**Result.**', 'Intro.\n\nMore.\n\nStill more.\n\n**Result.**')
+  assert.match(faults({ body: buried, paths: [], repository, template })[0], /neither lead/)
 })
 
 test('a person sees the app, Storybook and the site, but not tests or logic', () => {

@@ -2,7 +2,7 @@
 
 `ci/pr-body.mjs` checks the body of every pull request, and the `ci` check fails until it passes. Run `node ci/pr-body.mjs <file>` on the body before `gh pr create`. CI runs `node ci/pr-body.mjs --pr <number>`, which reads the body from GitHub at the time it runs, so a rerun after editing the body checks the new one.
 
-- The first line starts with `**Now:**`, and a `**Proof:**` line follows. A reviewer learns the result and the evidence before any detail.
+- The body opens with one of two leads, so a reviewer learns the result and the evidence before any detail. The plain lead is a first line starting with `**Now:**` and a `**Proof:**` line after it. The page lead is the show-legan page: its `**Result.**` line within the first four lines.
 - The body has a `## Before / after` section.
 - When the branch changes what a person sees, the section holds at least two screenshots, the same state on `main` and on the branch. Each is an image on this repository's `proof` release or one dropped into the pull request on GitHub. One screenshot fails: a reviewer cannot compare it with anything. The line `No visible change: <reason>` also passes, with a reason of at least 12 characters, for a change to a visible file that looks the same.
 - When the branch changes nothing a person sees, the section says before and after in words, or holds the `No visible change:` line.

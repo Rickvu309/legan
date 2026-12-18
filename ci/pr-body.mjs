@@ -67,8 +67,10 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
   const prose = lines.filter(line => !line.code)
   const first = prose.find(line => line.text.trim())?.text.trim() ?? ''
 
-  if (!first.startsWith('**Now:**') || !prose.some(line => line.text.trim().startsWith('**Proof:**')))
-    found.push('The body opens with neither a **Now:** line nor a **Proof:** line. Open it with what is true after this change, then what you ran and saw.')
+  const plain = first.startsWith('**Now:**') && prose.some(line => line.text.trim().startsWith('**Proof:**'))
+  const page = prose.filter(line => line.text.trim()).slice(0, 4).some(line => line.text.trim().startsWith('**Result.**'))
+  if (!plain && !page)
+    found.push('The body opens with neither lead. Open it with a **Now:** line (what is true after this change) and a **Proof:** line (what you ran and saw), or with the show-legan page and its **Result.** line.')
 
   for (const { number, text } of prose) {
     const line = text.trim()
