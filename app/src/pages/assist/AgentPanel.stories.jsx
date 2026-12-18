@@ -408,7 +408,7 @@ export const AgentPanelHistory = {
     expect(unread[0].closest('[role=menuitem]')).toHaveTextContent('Check the supplier invoices')
     await userEvent.click(within(menu).getByRole('menuitem', { name: /Plan the riverside opening/ }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Plan the riverside opening, chat history' })).toBeInTheDocument())
-    expect(screen.getByRole('textbox', { name: /Reply to Legan/ })).toBeInTheDocument()
+    expect(await within(await panel()).findByRole('textbox', { name: /Reply to Legan/ })).toBeInTheDocument()
   },
 }
 
