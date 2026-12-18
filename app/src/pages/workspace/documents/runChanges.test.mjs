@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { changesText, diffSlides, markedIds, overflowKeys, parseReviewed, reviewedKey, runEntries, runSpan } from './runChanges.js'
+
+const v = (n, extra = {}) => ({ document: 'd1', n, reason: 'edit', rev: n, at: `2026-12-16T09:${String(n).padStart(2, '0')}:00Z`, applied: true, ...extra })
+
+test('the version before a run is the newest one older than the run’s first version', () => {
+  const versions = [v(1), v(2), v(3, { reason: 'agent', run: 'r1' }), v(4, { reason: 'agent', run: 'r1' }), v(5, { reason: 'agent', run: 'r1' })]
+  const span = runSpan(versions)
+  assert.equal(span.run, 'r1')
+  assert.equal(span.after.n, 5)
+  assert.equal(span.before.n, 2)
+  assert.equal(span.current, true)
+})
+
+test('a later edit by a person leaves the run’s version no longer current', () => {
+  const span = runSpan([v(1), v(2, { reason: 'agent', run: 'r1' }), v(3)])
+  assert.equal(span.after.n, 2)
+  assert.equal(span.current, false)
+})
+
+test('a version that was not applied is neither the run’s result nor the version before it', () => {
+  const versions = [v(1), v(2, { applied: false }), v(3, { reason: 'agent', run: 'r1' }), v(4, { reason: 'agent_not_applied', run: 'r2', applied: false })]
+  const span = runSpan(versions)
+  assert.equal(span.after.n, 3)
+  assert.equal(span.before.n, 1)
+  assert.equal(span.current, true)
+})
+
+test('a run that created the document has nothing before it', () => {
+  const span = runSpan([v(1, { reason: 'agent', run: 'r1' })])
+  assert.equal(span.before, null)
+})
+
+test('asking for one version finds the run that made it, even an older one', () => {
+  const versions = [v(1, { reason: 'agent', run: 'r1' }), v(2, { reason: 'agent', run: 'r2' }), v(3, { reason: 'agent', run: 'r3' })]
+  const span = runSpan(versions, 2)
+  assert.equal(span.run, 'r2')
+  assert.equal(span.before.n, 1)
+  assert.equal(span.current, false)
+  assert.equal(runSpan(versions, 9), null)
+  assert.equal(runSpan([v(1)], 1), null)
+})
+
+test('no versions, or none from a run, gives no span', () => {
+  assert.equal(runSpan(undefined), null)
+  assert.equal(runSpan([v(1), v(2)]), null)
+})
+
+const s = (id, title, extra = {}) => ({ id, layout: 'action', title, body: '', ...extra })
+
+test('slides are matched by id: edited, added and removed slides are told apart', () => {
+  const before = [s('a', 'Cover'), s('b', 'Old answer'), s('c', 'Dropped'), s('d', 'Same')]
+  const after = [s('a', 'Cover'), s('b', 'New answer'), s('d', 'Same'), s('e', 'New slide')]
+  const entries = diffSlides(before, after)
+  assert.deepEqual(entries.map(e => [e.kind, e.slide.id]), [['same', 'a'], ['changed', 'b'], ['removed', 'c'], ['same', 'd'], ['added', 'e']])
+})
+
+test('a removed first slide comes before the slides that stayed', () => {
+  const entries = diffSlides([s('x', 'Gone'), s('a', 'Kept')], [s('a', 'Kept')])
+  assert.deepEqual(entries.map(e => [e.kind, e.slide.id]), [['removed', 'x'], ['same', 'a']])
+})
+
+test('marked ids hold only blocks and slides that are on the page now', () => {
+  const blocks = runEntries('document', [{ id: 'p1', type: 'p', text: 'Send on Jan 15.' }, { id: 'p2', type: 'p', text: 'Drop this.' }],
+    [{ id: 'p1', type: 'p', text: 'Send on Jan 16.' }, { id: 'p3', type: 'p', text: 'New line.' }])
+  assert.deepEqual([...markedIds(blocks)].toSorted(), ['p1', 'p3'])
+  const slides = runEntries('deck', [s('a', 'One'), s('b', 'Two')], [s('a', 'One, edited')])
+  assert.deepEqual([...markedIds(slides)], ['a'])
+})
+
+test('the change count reads as a phrase', () => {
+  assert.equal(changesText(1), '1 change')
+  assert.equal(changesText(3), '3 changes')
+})
+
+test('each document keeps its reviewed version under its own key', () => {
+  assert.equal(reviewedKey('d1'), 'legan.reviewed.d1')
+  assert.notEqual(reviewedKey('d1'), reviewedKey('d2'))
+})
+
+test('a stored reviewed version reads back as a whole number, or 0 when missing or bad', () => {
+  assert.equal(parseReviewed('4'), 4)
+  assert.equal(parseReviewed(null), 0)
+  assert.equal(parseReviewed(''), 0)
+  assert.equal(parseReviewed('x'), 0)
+  assert.equal(parseReviewed('2.5'), 0)
+  assert.equal(parseReviewed('-1'), 0)
+})
+
+test('past the limit, the oldest reviewed keys go and other keys stay', () => {
+  const keys = ['theme', ...Array.from({ length: 6 }, (_, i) => reviewedKey('d' + i))]
+  assert.deepEqual(overflowKeys(keys, reviewedKey('d5'), 4), [reviewedKey('d0'), reviewedKey('d1')])
+  assert.deepEqual(overflowKeys(keys, reviewedKey('d9'), 10), [])
+})

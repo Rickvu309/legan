@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, Spinner, Toggle, toast } from '../../../design-system'
+import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, Spinner, Toggle, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
 import { patch, useStore } from '../../../lib/store.js'
@@ -48,37 +48,63 @@ export function DocHistory(props) {
   return available('localDocuments') ? <LocalDocHistory {...props} /> : <ServerDocHistory {...props} />
 }
 
-function HistoryView({ doc, entries, highlight, setHighlight, pane, bar }) {
+export function scrollToChange(root, i, instant = false) {
+  root?.querySelector(`[data-change="${i}"]`)?.scrollIntoView({ block: 'center', behavior: instant || reduced() ? 'instant' : 'smooth' })
+}
+
+export function ChangeSteps({ total, at, onGo }) {
+  return (
+    <>
+      <span className="ws-vh-count" aria-live="polite">{total ? at + 1 : 0}<span> of {total}</span></span>
+      <IconButton icon="chevronDown" className="ws-vh-up" label="Previous change" disabled={at <= 0} onClick={() => onGo(at - 1)} />
+      <IconButton icon="chevronDown" label="Next change" disabled={at >= total - 1} onClick={() => onGo(at + 1)} />
+    </>
+  )
+}
+
+export function HistoryView({ doc, entries, highlight, setHighlight, pane, bar, label = 'History', lead, focusFirst = false }) {
   const toggleId = useId()
   const [at, setAt] = useState(0)
   const total = highlight ? changeCount(entries) : 0
   let count = 0, change = -1
   const numbers = entries.map(e => (e.block.type === 'ol' && e.kind !== 'removed' ? ++count : (count = 0)))
-  useLayoutEffect(() => { setAt(0); if (pane.current) pane.current.scrollTop = 0 }, [entries]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    setAt(0)
+    if (!pane.current) return
+    pane.current.scrollTop = 0
+    if (focusFirst) scrollToChange(pane.current, 0, true)
+  }, [entries]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = i => {
     setAt(i)
-    pane.current?.querySelector(`[data-change="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    scrollToChange(pane.current, i)
   }
   return (
     <div className="ws-vh-main">
       <div className="ws-vh-doc" ref={pane} tabIndex={-1}>
         <h1 className="ws-vh-title type-title">{doc.title}</h1>
+        {lead}
         {bar.state ?? entries.map((entry, i) => {
           if (entry.kind !== 'same' && highlight) change++
           return <Block key={entry.kind + i} entry={entry} highlight={highlight} number={numbers[i]}
             change={entry.kind !== 'same' && highlight ? change : undefined} active={entry.kind !== 'same' && change === at} />
         })}
       </div>
-      <div className="ws-vh-bar" role="toolbar" aria-label="History">
-        <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
-        <label htmlFor={toggleId}>Highlight changes</label>
-        <span className="ws-vh-count">{total ? at + 1 : 0}<span> of {total}</span></span>
-        <IconButton icon="chevronDown" className="ws-vh-up" label="Previous change" disabled={at <= 0} onClick={() => go(at - 1)} />
-        <IconButton icon="chevronDown" label="Next change" disabled={at >= total - 1} onClick={() => go(at + 1)} />
+      <div className="ws-vh-bar" role="toolbar" aria-label={label}>
+        {setHighlight && <>
+          <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
+          <label htmlFor={toggleId}>Highlight changes</label>
+        </>}
+        <ChangeSteps total={total} at={at} onGo={go} />
         {bar.restore}
       </div>
     </div>
   )
+}
+
+export function restoreLocalBody(doc, body, me) {
+  const revs = doc.revisions ?? []
+  const n = (revs[0]?.n ?? 0) + 1
+  patch('documents', doc.id, { revision: n, body: cloneBlocks(body), revisions: [{ n, who: me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }, ...revs], restoredAt: Date.now(), ...touch() })
 }
 
 const serverDay = iso => {
@@ -210,8 +236,7 @@ function LocalDocHistory({ doc, readOnly, onClose }) {
     pane.current?.querySelector(`[data-change="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
   const restore = () => {
-    const n = current + 1
-    patch('documents', doc.id, { revision: n, body: cloneBlocks(rev.body), revisions: [{ n, who: me, date: todayLong(), time: timeNow(), body: cloneBlocks(rev.body) }, ...revs], restoredAt: Date.now(), ...touch() })
+    restoreLocalBody(doc, rev.body, me)
     toast('Version restored')
     onClose()
   }

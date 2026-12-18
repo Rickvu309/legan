@@ -7,6 +7,7 @@ import { retryStart } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
+import { requestReview } from '../workspace/documents/index.js'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
 
@@ -772,6 +773,64 @@ export const SessionOldDocumentStaysClosed = docStory('Session with an older doc
   await expect(await c.findByRole('button', { name: 'Documents and details' })).toHaveAttribute('aria-expanded', 'false')
   await expect(splitMode(canvasElement)).toBe('single')
 })
+
+function withRunBodies() {
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== 'doc-run-1') return d
+      const [title, line] = d.body
+      const before = [title, { ...line, text: 'Send the launch email to 200 recipients on Jan 14.' }]
+      const after = [title, line, { id: 'run-line-2', type: 'p', text: 'Leave out anyone who unsubscribed in 2026.' }]
+      return { ...d, body: after, revisions: [{ n: 2, who: 'legan', date: 'Dec 16, 2026', body: after }, { n: 1, who: 'legan', date: 'Dec 16, 2026', body: before }] }
+    }),
+  }))
+}
+const runStory = (name, play, query = '') => ({
+  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); return to + query } }),
+  name,
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play,
+})
+
+export const SessionDocumentChanges = runStory('Session document after a run, changes marked', async ({ canvasElement }) => {
+  const p = await opened('Launch email plan', 'split', canvasElement)
+  const group = await p.findByRole('group', { name: 'Changes from Legan' })
+  await waitFor(() => expect(within(group).getByRole('button', { name: 'Review 2 changes' })).toBeVisible())
+  await expect(within(group).getByRole('button', { name: 'Review 2 changes' })).not.toHaveAttribute('aria-checked')
+  await expect(p.getByRole('radiogroup', { name: 'View' }).contains(group)).toBe(false)
+  await waitFor(() => expect(canvasElement.querySelectorAll('.dp .ws-editor [data-changed]')).toHaveLength(2))
+  await expect(canvasElement.querySelector('.ws-marks-new')).toBeNull()
+}, '?pane=doc-run-1')
+
+export const SessionCardOpensChanges = runStory('Session card opens the version’s changes', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Updated.*2 changes.*Version 2/ })
+  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).not.toHaveTextContent(/change/)
+  await userEvent.click(card)
+  const p = within(await pane())
+  const bar = await p.findByRole('toolbar', { name: 'Review changes' })
+  await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
+  await waitFor(() => expect(p.getByText('What Legan changed since version 1')).toBeVisible())
+  await userEvent.click(within(bar).getByRole('button', { name: 'Next change' }))
+  await waitFor(() => expect(bar).toHaveTextContent('2 of 2'))
+  await expect(within(bar).getByRole('button', { name: 'Restore previous version' })).toBeEnabled()
+})
+
+export const SessionPaneReviewOpen = {
+  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  name: 'Session pane opened on a version’s changes',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async () => {
+    const bar = await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
+    const [changed, added] = document.querySelectorAll('.dp .ws-vh-b:is(.is-changed, .is-added)')
+    const x = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, '::before').left)
+    await expect(changed).toHaveClass('is-changed')
+    await expect(added).toHaveClass('is-added')
+    await expect(Math.abs(x(changed) - x(added))).toBeLessThanOrEqual(0.5)
+    await expect(added.getBoundingClientRect().left).toBeGreaterThan(x(added) + 2)
+  },
+}
 
 export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane reads as an outline', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const p = await opened('Launch review deck', 'split', canvasElement)

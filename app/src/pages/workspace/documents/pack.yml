@@ -18,6 +18,7 @@ door:
     documentMenu.js: [documentMenuItems]
     documentRun.js: [documentRun]
     documentView.js: [useSurfaceView]
+    runReview.js: [requestReview, useRunChangeCount]
   pages.js:
     Documents.jsx: [DeletedDocuments, Documents]
     NewDocumentMenu.jsx: [useNewDocumentItems]
@@ -27,4 +28,4 @@ dependencies:
   - app/src/lib/remote
   - app/src/shell
   - app/src/pages/workspace/kit
-max_public_names: 34
+max_public_names: 36

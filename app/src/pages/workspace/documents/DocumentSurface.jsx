@@ -25,6 +25,9 @@ import { PickButton } from '../kit/pick.jsx'
 import { editClaims } from './editClaims.js'
 import { openLink } from './links.js'
 import { slideReference, textReference } from './askAbout.js'
+import { RunReview } from './RunReview.jsx'
+import { changesText } from './runChanges.js'
+import { markReviewed, useReviewRequest, useRunChanges } from './runReview.js'
 import './DocumentSurface.css'
 
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
@@ -314,6 +317,38 @@ function useBodyEditing({ id, doc, newDocument }) {
   return { idRef, title, titleRef, titleField, onTitle, onBody, flush, incoming, addPage }
 }
 
+function useRunMarks(doc, busy) {
+  const changes = useRunChanges(doc, null, { skipReviewed: true })
+  const [reviewing, setReviewing] = useState(null)
+  const [asked, take] = useReviewRequest(doc?.id)
+  const [watched, setWatched] = useState(false)
+  if (busy && !watched) setWatched(true)
+  useEffect(() => {
+    if (!asked) return
+    take()
+    setReviewing({ n: asked.n })
+  }, [asked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { span } = changes
+  const shown = !!span?.current && !changes.created && !changes.reviewed && changes.count > 0 && !busy && !reviewing
+  const dismiss = () => { if (span) markReviewed(doc.id, span.after.n) }
+  const group = shown && (
+    <div className="ds-changes" role="group" aria-label="Changes from Legan">
+      <Button size="sm" kind="ghost" onClick={() => setReviewing({ n: null })}>
+        <span className="ds-changes-mark" aria-hidden="true" />Review {changesText(changes.count)}
+      </Button>
+      <IconButton size="sm" kind="ghost" icon="close" label="Dismiss changes" onClick={dismiss} />
+    </div>
+  )
+  return {
+    marked: shown ? changes.marked : undefined,
+    arrived: watched,
+    group,
+    reviewing,
+    closeReview: () => setReviewing(null),
+    editing: () => { if (shown) dismiss() },
+  }
+}
+
 function ArrangeSurface({ toolbar, body, bodyClassName }) {
   return (
     <div className="ds">
@@ -343,7 +378,12 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const lock = useRunLock(doc ? id : null)
   const readOnly = !claim.editing || lock.locked
   const editing = useBodyEditing({ id, doc, newDocument })
-  const { idRef, title, titleRef, titleField, onTitle, onBody, flush } = editing
+  const marks = useRunMarks(doc, lock.busy)
+  const { idRef, titleRef, titleField, flush } = editing
+  const { title } = editing
+  const onTitle = v => { marks.editing(); editing.onTitle(v) }
+  const onBody = body => { marks.editing(); editing.onBody(body) }
+  const surfaceRoot = useRef(null)
   const first = useRef(null)
   const docRoot = useRef(null)
   const position = useRef(null)
@@ -359,6 +399,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }, [view])
 
   const changeView = next => {
+    marks.closeReview()
     if (next === view) return
     flush()
     if (docRoot.current) position.current = rememberPosition(docRoot.current)
@@ -400,12 +441,27 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     })
   }
 
+  if (doc && marks.reviewing) {
+    const closeReview = () => {
+      const host = surfaceRoot.current?.closest('.ds, .panel')
+      marks.closeReview()
+      requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
+    }
+    return children({
+      bodyClassName: 'ws-review-body',
+      toolbar: <>{viewSwitch}{note}<div className="spacer" /></>,
+      body: <div ref={surfaceRoot} className="ds-review-host"><RunReview doc={doc} n={marks.reviewing.n} readOnly={readOnly} onClose={closeReview} /></div>,
+    })
+  }
+
+  const runLine = lock.busy ? lock.line : <><div className="spacer" />{marks.group}</>
+
   if (deck) {
     const deckToolbar = (
       <>
         {viewSwitch}
         {note}
-        {lock.busy ? lock.line : <div className="spacer" />}
+        {runLine}
         <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
         {!lock.busy && <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>}
@@ -425,8 +481,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} /></div>
-                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => setSlides(doc.id, slides)}
-                  onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
+                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { marks.editing(); setSlides(doc.id, slides) }}
+                  changed={marks.marked} marksArrived={marks.arrived} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
               </div>
             </div>
             {presenter}
@@ -456,7 +512,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     <>
       {viewSwitch}
       {note}
-      {lock.busy ? lock.line : <div className="spacer" />}
+      {runLine}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {!lock.busy && askButton}
     </>
@@ -508,7 +564,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="template" />{template.name}</span></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
-              <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly} />
+              <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly}
+                changed={view === 'reading' ? marks.marked : undefined} marksArrived={marks.arrived} />
             </div>
           </div>
         </div>
