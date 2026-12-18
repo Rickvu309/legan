@@ -98,3 +98,11 @@
 .il-hidden-note.il-board-foot { flex: none; height: 40px; }
 .popover.il-disp { padding: 0; }
 .il-row .issue-note:has(> .il-needs-input) { order: -1; display: inline-flex; align-items: center; margin: 0 var(--space-2) 0 0; }
+.collection-body:has(> .il-side) { container-type: inline-size; }
+@container (max-width: 640px) {
+  .collection-main:has(~ .il-side) { display: none; }
+  .il-side { flex: 1; width: auto; min-width: 0; margin: 0 var(--space-2) var(--space-2); }
+  .il-picks { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .il-pick { flex-direction: row; align-items: center; gap: var(--space-3); }
+  .il-pick-label { flex: none; width: 64px; height: auto; }
+}

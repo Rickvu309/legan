@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -622,5 +623,51 @@ export const NewInitiativeNameRequired = {
     await expect(name).toBeInvalid()
     await waitFor(() => expect(alert).toBeVisible())
     await userEvent.keyboard('{Escape}')
+  },
+}
+function InsightsOpen() {
+  useEffect(() => {
+    const open = setInterval(() => {
+      const button = document.querySelector('button[aria-label="Insights"]')
+      if (!button) return
+      clearInterval(open)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }, 20)
+    return () => clearInterval(open)
+  }, [])
+  return page('/team/mkt/issues').render()
+}
+
+export const InsightsNarrow = {
+  render: () => <InsightsOpen />,
+  name: 'Insights fits a 320px page',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const page = await waitFor(() => {
+      const el = canvasElement.querySelector('.collection')
+      expect(el).toBeTruthy()
+      return el
+    })
+    page.style.maxWidth = '320px'
+    const side = await c.findByRole('complementary', { name: 'Insights' })
+    await expect(c.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => {
+      const room = page.getBoundingClientRect()
+      const box = side.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(room.left)
+      expect(box.right).toBeLessThanOrEqual(room.right)
+      expect(side.scrollWidth).toBeLessThanOrEqual(side.clientWidth)
+    })
+    for (const name of ['Measure', 'Slice', 'Segment']) {
+      const pick = within(side).getByRole('button', { name: new RegExp('^' + name + ':') })
+      expect(pick.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+      const value = pick.querySelector('.sel-label')
+      expect(value.scrollWidth, name).toBeLessThanOrEqual(value.clientWidth)
+    }
+    const more = within(side).getByRole('button', { name: 'More' })
+    expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+    await expect(c.getByText('Review the launch FAQ')).toBeVisible()
   },
 }
