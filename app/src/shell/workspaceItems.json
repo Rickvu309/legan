@@ -1,5 +1,5 @@
 [
-  { "key": "documents", "label": "Documents", "icon": "documents", "to": "/documents", "tip": "Go to Documents" },
+  { "key": "documents", "label": "My documents", "icon": "documents", "to": "/documents", "tip": "Go to my documents" },
   { "key": "home", "label": "Home", "icon": "home", "to": "/workspace", "tip": "Go to home", "keys": "G then H" },
   { "key": "initiatives", "label": "Initiatives", "icon": "initiatives", "to": "/initiatives", "tip": "Go to initiatives", "keys": "G then N" },
   { "key": "projects", "label": "Projects", "icon": "projects", "to": "/projects", "tip": "Go to projects", "keys": "G then P" },

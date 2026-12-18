@@ -181,7 +181,7 @@ export function HomeSidebar() {
   return (
     <Sidebar id="home" label={label('Home')} navigation>
       <div className="side-head">
-        <span className="side-title">{label('Home')}</span>
+        <Text className="side-title" tone="inherit" truncate>{useStore(s => s.workspace?.name) || label('Home')}</Text>
         <IconButton ref={menu.ref} icon="more" label={label('Sidebar options')} tooltip={false} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
         <IconButton icon="compose" label={label('New issue')} kind="tinted" className="home-compose" onClick={() => actions.newIssue?.()}
           tooltip={<span className="tip-lines">
@@ -190,7 +190,7 @@ export function HomeSidebar() {
           </span>} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}
-      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to issues')} keys="G then M">{label('Issues')}</NavItem>
+      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to my issues')} keys="G then M">{label('My issues')}</NavItem>
       {nav('documents')}
 
       <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !o.workspace }))} aria-expanded={open.workspace}>
@@ -237,7 +237,7 @@ export function HomeSidebar() {
           <TeamRow team={t} active={active} expanded={expanded} onToggle={() => toggleTeam(t.id, expanded)} />
           <Collapse open={expanded}>
             <div className="home-team-pages">
-              <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
+              <NavItem to={base} name={named('Overview')} icon="home" current={path === base && !docs}>{label('Overview')}</NavItem>
               {showsTriage(t, { issues, channels, teams }) && (
                 <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || triaging}>
                   {label('Triage')}{waiting > 0 && <>{' '}<span className="count">{waiting}</span></>}
