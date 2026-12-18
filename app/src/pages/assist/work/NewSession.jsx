@@ -14,6 +14,7 @@ import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { IssueField } from './IssueField.jsx'
 import { waitingOf } from '../waiting.js'
 import { useDraft } from '../drafts.js'
+import { REASON_ACTIONS, sendReason } from './sendReason.js'
 import { AGENTS, AGENT_IDS, modelOf, setComputer, workTarget } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
@@ -90,19 +91,9 @@ export function NewSession({ issue: linked = null }) {
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const destinations = useRef(null)
-  const uploading = uploads.files.filter(f => f.state === 'uploading').length
-  const failed = uploads.files.filter(f => f.state === 'failed').length
-  const files = n => n === 1 ? '1 file' : `${n} files`
-  const others = computers.some(c => c.id !== chosen?.id && c.status === 'online')
-  const reason = busy
-    ? { text: waiting ? `${issue.id} is ${waiting.label.charAt(0).toLowerCase() + waiting.label.slice(1)}. Open it to see what it needs.` : `Legan is working on ${issue.id}. Open it to follow along.` }
-    : !remote ? null
-      : !chosen ? { text: 'Legan needs a computer to work.', action: 'Add computer', onAction: addComputer }
-        : chosen.status !== 'online' ? { text: `“${chosen.name}” is offline.`, ...(others ? { action: 'Choose another', onAction: () => destinations.current?.click() } : { action: 'Add computer', onAction: addComputer }) }
-          : failed ? { text: `${files(failed)} couldn’t upload. Remove ${failed === 1 ? 'it' : 'them'} to send.` }
-            : uploading ? { text: `Uploading ${files(uploading)}…` }
-              : null
-  const blocked = !!reason && !busy
+  const reason = sendReason({ busy, waiting, issue, remote, chosen, computers, files: uploads.files })
+  const blocked = !!reason?.blocked
+  const onReason = reason?.action === 'choose' ? () => destinations.current?.click() : addComputer
 
   const opened = (id, background) => {
     if (!background) return navigate('/workbench/' + id)
@@ -191,7 +182,7 @@ export function NewSession({ issue: linked = null }) {
         <div className="as-hero-reason" role="status">
           {reason && <>
             <span>{reason.text}</span>
-            {reason.action && <Button size="sm" variant="ghost" onClick={reason.onAction}>{reason.action}</Button>}
+            {reason.action && <Button size="sm" variant="ghost" onClick={onReason}>{REASON_ACTIONS[reason.action]}</Button>}
           </>}
         </div>
         {selected}
