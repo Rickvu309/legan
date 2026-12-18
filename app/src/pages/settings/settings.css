@@ -2,8 +2,7 @@
 .s-side { scrollbar-width: none; }
 .s-side::-webkit-scrollbar { display: none; }
 .s-side .side-inner { position: relative; height: 100%; min-height: 0; }
-.icon-btn.s-help { position: absolute; left: 3px; bottom: 6px; width: 26px; height: 24px; border-radius: var(--r-item); color: var(--muted); }
-.s-side .s-nav { padding-bottom: 40px; }
+.icon-btn.s-help { flex: none; align-self: flex-start; margin: var(--space-1) 0 6px 3px; width: 26px; height: 24px; border-radius: var(--r-item); color: var(--muted); }
 .s-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 7px; flex: none; height: 28px; margin: 16px 0 0 4px; padding: 0 12px 0 6px; border-radius: 9999px; font-size: 13px; font-weight: 500; color: var(--muted); cursor: default; user-select: none; }
 .s-back:hover { color: var(--heading); }
 .s-search { display: flex; align-items: center; gap: 7px; flex: none; height: 28px; margin-top: 12px; padding: 0 12px 0 10px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); color: var(--muted); }
