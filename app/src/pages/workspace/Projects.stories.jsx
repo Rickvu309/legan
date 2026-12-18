@@ -55,6 +55,41 @@ export const ProjectDetail = {
     await expect(c.queryByRole('complementary', { name: 'Project details' })).toBeNull()
   },
 }
+export const ProjectSections = {
+  ...page('/project/q1-launch'), name: 'Project sections',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Description' })
+    const sections = [...canvasElement.querySelectorAll('.ws-pmain > section')]
+    await expect(sections.length).toBeGreaterThanOrEqual(3)
+    for (const section of sections) await expect(section.querySelector(':scope > .ws-psec-head button[aria-expanded]')).not.toBeNull()
+    const textBottom = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom }
+    const resources = c.getByRole('button', { name: 'Resources' }).closest('section')
+    const description = c.getByRole('button', { name: 'Description' }).closest('section')
+    const afterResources = resources.nextElementSibling.getBoundingClientRect().top - textBottom([...resources.querySelectorAll('.reslink-title, .ws-res-hint')].at(-1))
+    const afterDescription = description.nextElementSibling.getBoundingClientRect().top - textBottom([...description.querySelectorAll('.ws-b')].at(-1))
+    await expect(Math.abs(afterDescription - afterResources)).toBeLessThanOrEqual(8)
+    const milestones = c.getByRole('button', { name: 'Milestones' })
+    const list = within(c.getByRole('region', { name: 'Milestones' }))
+    await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
+    await expect(list.getByText('Brief and budget')).toBeVisible()
+    await userEvent.click(milestones)
+    await expect(milestones).toHaveAttribute('aria-expanded', 'false')
+    await expect(list.queryByText('Brief and budget')).toBeNull()
+  },
+}
+export const ProjectMilestonesAdd = {
+  ...page('/project/q1-launch'), name: 'Project milestones add',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const heading = await c.findByRole('button', { name: 'Milestones' })
+    heading.focus()
+    await userEvent.tab()
+    const add = within(heading.closest('section')).getByRole('button', { name: 'Add milestone' })
+    await expect(add).toHaveFocus()
+    await waitFor(() => expect(getComputedStyle(add).opacity).toBe('1'))
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
