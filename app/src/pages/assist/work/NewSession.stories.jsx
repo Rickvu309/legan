@@ -236,12 +236,12 @@ export const WorkSessionFollowUpWhileRunning = {
     await userEvent.type(reply, 'Use Appearance')
     const before = boxOf(pill)
     await userEvent.keyboard('{Enter}')
-    await expect(await c.findByText('Legan is still working.')).toBeVisible()
+    await waitFor(() => expect(c.getByText('Legan is still working.')).toBeVisible())
     await expect(getComputedStyle(c.getByText('Legan is still working.')).animationName).toBe('fade')
     await expect(boxOf(pill)).toEqual(before)
     await expect(reply).toHaveValue('Use Appearance')
     await expect(reply).toBeEnabled()
-    await expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible())
   },
 }
 
