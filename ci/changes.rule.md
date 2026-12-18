@@ -15,6 +15,7 @@
 - Any other change under `ci/`, its Markdown included, runs everything.
 - A change under `app/.storybook/`, its Markdown included, runs app everything.
 - Markdown outside `app/src/` runs nothing.
+- Any other file under `.agents/` or `.claude/` runs the static lane. Those folders hold the project skills, and the static lane runs their helpers' tests with `node --test .agents/skills/*/bin/*.test.mjs`. Nothing in the app, the server or the site imports them.
 - `app/oxlint.config.ts` and `app/lint/outtrue-baseline.json` run the static lane. Only oxlint reads them.
 - The root `packwerk.yml` runs the static, cli-unit and server lanes. It holds the app's layers and the server's `server-*` layers, and the server lane runs the same repository-wide ts-packwerk check.
 - A `pack.yml` or `pack_todo.yml` at any depth outside `server/` runs the static and cli-unit lanes. ts-packwerk reads them in static, and `cli test` (`cli-unit`) copies them and runs ts-packwerk over app/src with newly generated areas. Tightening the entry pack's dependencies passes static and fails `cli test`. check-harness reads only .js, .jsx and .css, and Vite and Storybook import no .yml.
