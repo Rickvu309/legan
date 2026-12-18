@@ -8,7 +8,9 @@ export type Activity = {
   type: 'prompt' | 'thought' | 'action' | 'elicitation' | 'response' | 'error'
   body?: string
   action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed' }
-  signal?: 'stop'
+  signal?: 'stop' | 'lost'
+  title?: string
+  computer?: string
   reason?: string
   files?: string[]
 }
@@ -25,8 +27,11 @@ function planOf(value: unknown): PlanItem[] | null {
 }
 
 export const STOPPED_BODY = 'Stopped before finishing.'
+export const LOST_BODY = 'Legan stopped hearing from this computer. It may have done part of the work.'
 
-export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[]): Folded {
+export type LostContact = { at: string; computer: string | null }
+
+export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[], lost: LostContact | null = null): Folded {
   const activities: Activity[] = []
   const indexById = new Map<string, number>()
   let plan: PlanItem[] | null | undefined
@@ -91,6 +96,11 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
   if (!ended && state === 'stopped') {
     close('failed')
     push({ ...end, at: endedAt ?? events.at(-1)?.at ?? '', type: 'response', signal: 'stop', body: STOPPED_BODY })
+  }
+  if (!ended && state === 'lost' && lost) {
+    close('failed')
+    const title = `Lost contact with ${lost.computer ? `“${lost.computer}”` : 'the computer'}`
+    push({ ...end, at: lost.at, type: 'error', signal: 'lost', ...(lost.computer && { computer: lost.computer }), title, body: LOST_BODY })
   }
   return { activities, plan }
 }

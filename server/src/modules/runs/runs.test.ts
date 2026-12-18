@@ -718,6 +718,38 @@ test('a session run carries when a computer took it and, while lost, when contac
   assert.equal(stopped?.['claimedAt'], claimedAt)
 })
 
+test('a lost run ends its history with one lost-contact block at the time contact was lost, which goes away only if the run really comes back', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId, 'Bàn làm việc')
+  const run = await s.start(accountId, { sessionId: 'ses-lost-end' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'Working on it.' }, { seq: 3, type: 'step', id: 's1', tool: 'Write', label: 'Write report.md', detail: '' }])
+  const activities = async () => ((await s.record(accountId, 'agentSessions', 'ses-lost-end'))?.['activities'] ?? []) as Array<Record<string, unknown>>
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  const lostAt = (await s.runs.get(accountId, run.id))?.lostAt
+  assert.ok(lostAt)
+  const lost = await activities()
+  assert.deepEqual(lost.map(a => [a['type'], a['signal'] ?? null]), [['prompt', null], ['thought', null], ['action', null], ['error', 'lost']])
+  assert.equal((lost[2]?.['action'] as { state: string } | undefined)?.state, 'failed')
+  assert.deepEqual(lost.at(-1), {
+    id: `${run.id}-end`, runId: run.id, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc',
+    title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.',
+  })
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  assert.deepEqual(await activities(), lost)
+
+  assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 4, type: 'text', text: 'Back.' }])).status, 200)
+  const back = await activities()
+  assert.equal(back.some(a => a['signal'] === 'lost'), false)
+  assert.equal((back.find(a => a['type'] === 'action')?.['action'] as { state: string } | undefined)?.state, 'active')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 5, type: 'done', text: 'Xong.' }])
+  assert.deepEqual((await activities()).at(-1)?.['type'], 'response')
+})
+
 test('a stopped run writes no Inbox row, and a switch turned off in Settings › Notifications means no row for that kind', async () => {
   const s = await setup()
   const accountId = newAccount()
