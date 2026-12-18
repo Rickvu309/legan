@@ -746,11 +746,17 @@ export const WorkHomeDropState = {
   },
 }
 
+const listOf = value => value.split(/,\s*(?![^(]*\))/)
+
 export const WorkChatSuggestMotion = {
   name: 'Work chat, Start this task motion',
-  render: () => <div style={{ padding: 40 }}><button type="button" className="as-suggest">Start this task</button></div>,
+  render: () => <div style={{ padding: 40 }} />,
   play: async ({ canvasElement }) => {
-    const style = getComputedStyle(within(canvasElement).getByRole('button', { name: 'Start this task' }))
+    const button = document.createElement('button')
+    button.className = 'as-suggest'
+    button.textContent = 'Start this task'
+    canvasElement.firstElementChild.append(button)
+    const style = getComputedStyle(button)
     await expect(style.transitionProperty).toBe('background, color, transform')
     const probe = document.createElement('span')
     probe.style.transition = 'opacity var(--speed-highlight-out) var(--ease-quad-out)'
@@ -758,7 +764,7 @@ export const WorkChatSuggestMotion = {
     const easing = getComputedStyle(probe).transitionTimingFunction
     const out = getComputedStyle(probe).transitionDuration
     probe.remove()
-    await expect(style.transitionTimingFunction.split(', ').slice(0, 2)).toEqual([easing, easing])
-    await expect(style.transitionDuration.split(', ').slice(0, 2)).toEqual([out, out])
+    await expect(listOf(style.transitionTimingFunction).slice(0, 2)).toEqual([easing, easing])
+    await expect(listOf(style.transitionDuration).slice(0, 2)).toEqual([out, out])
   },
 }
