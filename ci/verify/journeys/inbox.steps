@@ -14,21 +14,21 @@ go /workbench
 click textbox Message Legan
 type [stand-in:report] Inbox finished check
 press Mod+Shift+Enter
-find textbox Ask Legan…
+find textbox Message Legan
 wait run settled
 server new inbox has "outcome":"done"
 go /workbench
 click textbox Message Legan
 type [stand-in:ask] Inbox question check
 press Mod+Shift+Enter
-find textbox Ask Legan…
+find textbox Message Legan
 wait run settled
 server new inbox has "outcome":"waiting_input"
 go /workbench
 click textbox Message Legan
 type Inbox failure check
 press Mod+Shift+Enter
-find textbox Ask Legan…
+find textbox Message Legan
 wait run settled
 server new inbox has "outcome":"failed"
 go /inbox
@@ -90,7 +90,7 @@ drawn
 find option ~Unread Legan Inbox failure check
 shot woken
 go /workbench
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:report] Inbox watched check
 press Enter
 url /workbench/
