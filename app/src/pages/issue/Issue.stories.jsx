@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
@@ -266,3 +266,21 @@ export const TriageButtons = {
 }
 
 export const TriageButtonsDark = { ...page('/issue', { setup: channelRequest }), name: 'Accept and Decline read as buttons, dark', globals: { theme: 'dark' } }
+
+const notFound = (path, back) => ({
+  ...page(path),
+  play: async () => {
+    const id = path.split('/').pop()
+    expect(await screen.findByText('Issue not found')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Search issues' }))
+    await waitFor(() => expect(getRoute().path).toBe('/search'))
+    expect(getRoute().query.q).toBe(id)
+    navigate(path)
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to issues' }))
+    await waitFor(() => expect(getRoute().path).toBe(back))
+  },
+})
+
+export const IssueNotFound = { ...notFound('/issue/ZZZ-999', '/issues'), name: 'Issue not found' }
+export const IssueNotFoundInTeam = { ...notFound('/issue/MKT-999', '/team/mkt/issues'), name: 'Issue not found in a known team' }
+export const IssueNotFoundDark = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
