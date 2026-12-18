@@ -303,7 +303,7 @@ test('film holds a click-started transition, samples it into a labelled strip an
   assert.equal(grow.elements[0].ownLayoutMoved, true)
   assert.ok(grow.elements[0].layoutMoved.includes('sibling h2'), grow.elements[0].layoutMoved.join())
   assert.ok(grow.elements[0].layoutMoved.some(line => line.startsWith('ancestor main')), grow.elements[0].layoutMoved.join())
-  assert.match(grow.summary.join('\n'), /section#panel moved the layout of .*sibling h2/)
+  assert.match(grow.summary.join('\n'), /section#panel\.open moved the layout of .*sibling h2/)
 
   const slide = JSON.parse(readFileSync(join(dir, '03-slide.json'), 'utf8'))
   assert.deepEqual(slide.notSeekable.map(s => s.target), ['div#bar'])
