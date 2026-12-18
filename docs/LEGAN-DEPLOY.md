@@ -67,10 +67,19 @@ printf %s "$EDGE_SECRET" | railway variable set EDGE_SECRET --stdin --service ap
 
 Keep this shell open. Step 1.5 puts the same value on the Worker.
 
-Set each other variable the same way, with `printf %s "$VALUE" | railway variable set NAME --stdin --service api --skip-deploys`. Set only the variables that `server/src/platform/config.ts` on `main` reads today. A variable the code does not read yet does no harm, but a wrong format in one it does read stops the server at start.
+Set each other variable the same way, with `printf %s "$VALUE" | railway variable set NAME --stdin --service api --skip-deploys`. Set only the variables that `server/src/platform/config.ts` on `main` reads today. A variable the code does not read yet does no harm, but a wrong format in one it does read stops the server at start. The table lists every variable `config.ts` reads, including the ones you never set by hand.
 
 | Variable | Where the value comes from | Secret |
 | --- | --- | --- |
+| `DATABASE_URL` | Set by `railway config apply` as a reference to `postgres`. Never set it by hand | yes |
+| `SITE_ORIGIN` | Set by `railway config apply` to `https://legan.app` | no |
+| `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
+| `FILES_DIR` | Set by `railway config apply` to `/data/files`, on the volume | no |
+| `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
+| `PORT` | Railway sets it. The image defaults it to 8787. Never set it by hand | no |
+| `RAILWAY_GIT_COMMIT_SHA` | Railway sets it when it builds from a GitHub commit. Never set it by hand | no |
+| `LEGAN_VERSION` | Set to the deployed commit at every deploy, in section 2 | no |
+| `EDGE_SECRET` | `openssl rand -hex 32`, set above. The same value goes on the `legan-web` Worker in step 1.5 | yes |
 | `RESEND_API_KEY` | Resend dashboard, API Keys, Create API key, Permission Sending access, Domain `legan.app` only. It sends sign-in mail and every other mail not sent from `TASK_EMAIL_DOMAIN`. Set it with `MAIL_FROM` or neither: one without the other stops the server at start. Without both, sign-in answers `mail_failed` | yes |
 | `TASK_RESEND_API_KEY` | Resend dashboard, API Keys, Create API key, Permission Sending access, Domain `in.legan.app` only. It sends replies to task email, the mail from `TASK_EMAIL_FROM`, and nothing else. It needs `TASK_EMAIL_FROM`: one without it stops the server at start. Unset, replies use `RESEND_API_KEY`, which Resend refuses with 403 when that key is limited to `legan.app` | yes |
 | `MAIL_FROM` | The sender on the Resend-verified domain, for example `Legan <sign-in@legan.app>` | no |
@@ -80,7 +89,7 @@ Set each other variable the same way, with `printf %s "$VALUE" | railway variabl
 | `TASK_EMAIL_FROM` | The sender of replies to task email, an address on `TASK_EMAIL_DOMAIN` that Resend has verified, for example `Legan <task@in.legan.app>`. It needs `RESEND_API_KEY` and `MAIL_FROM`, and its replies go out with `TASK_RESEND_API_KEY`; an address on another domain stops the server at start. Without it, task email still becomes work but gets no email reply | no |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Leave all unset while files live on the volume: with none set the server uses the disk store at `FILES_DIR`. Setting some but not all stops the server at start. See section 7 | yes |
 
-`.railway/railway.ts` lists every one of these names under `variables.ignore`, so `railway config apply` never changes or deletes them. When a module adds a variable to `config.ts`, add its name to that list in the same PR.
+`.railway/railway.ts` sets the five `railway config apply` rows under `env` and lists every name set by hand under `variables.ignore`, so `railway config apply` never changes or deletes them. When a module adds a variable to `config.ts`, add its name to that list and a row to this table in the same PR. `node ci/checks.mjs` fails when a name is missing from either place, or when either names a variable `config.ts` does not read.
 
 Check the names, never the values: `railway variable list --service api --json | jq -r 'keys[]'`. Without the `jq`, that command prints the values.
 
