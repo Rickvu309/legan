@@ -4,7 +4,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { icons } from '../../design-system'
+import { icons, toast } from '../../design-system'
 
 const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
 const ring = el => el.getElementsByTagName('circle')[0]?.outerHTML
@@ -13,6 +13,11 @@ const registered = name => {
   box.innerHTML = icons[name] ?? '<svg></svg>'
   return box.firstChild.innerHTML
 }
+
+const box = el => el.getBoundingClientRect()
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+const replyBox = panel => panel.getElementsByClassName('ap-foot')[0]
+const toastCard = text => text.closest('.toast')
 
 export default {
   title: 'Pages/Issue',
@@ -334,3 +339,31 @@ export const ReplySendsWorkDocuments = {
     await expectWorkSources('MKT-87')
   },
 }
+export const ToastClearsAgentPanel = {
+  ...page('/issue/MKT-1'),
+  name: 'A toast clears the agent panel',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const panel = await screen.findByRole('complementary', { name: 'Agent' })
+    toast('VER-1 created', { action: 'View' })
+    const shown = toastCard(await screen.findByText('VER-1 created'))
+    await waitFor(() => expect(shown.getAnimations().filter(a => a.playState === 'running')).toEqual([]))
+    const reply = box(replyBox(panel))
+    const note = box(shown)
+    expect(overlaps(note, reply)).toBe(false)
+    const card = box(panel)
+    expect(note.left).toBeGreaterThanOrEqual(card.left)
+    expect(note.right).toBeLessThanOrEqual(card.right - 15.5)
+    expect(note.top).toBeGreaterThanOrEqual(0)
+    expect(note.bottom).toBeLessThanOrEqual(window.innerHeight)
+  },
+}
+
+const panelWithToast = () => {
+  update({ agentPanel: { key: 'toast-story', path: '/issue/MKT-1', issue: 'MKT-1' } })
+  setTimeout(() => toast('VER-1 created', { action: 'View', duration: 600000 }), 400)
+  return '/issue/MKT-1'
+}
+
+export const ToastInsideAgentPanel = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel' }
+export const ToastInsideAgentPanelDark = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' } }
