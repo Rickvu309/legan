@@ -300,6 +300,7 @@ export const WorkspaceTabReports = {
     const row = list.getByRole('link', { name: /Summary of the supplier calls/ }).closest('[role=row], tr')
     await expect(row).toHaveTextContent(/Legan/)
     await expect(row).not.toHaveTextContent(/No owner/)
+    await expect(row).toHaveTextContent(/just now/)
     await expect(list.queryByRole('link', { name: /Summary of the launch thread/ })).toBeNull()
   },
 }
