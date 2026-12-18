@@ -212,7 +212,7 @@ css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes 
 css/shimmer-owner | src/design-system/layout/WorkSession/WorkSession.css | .wsess-preview-state.working { background-clip: text; animation }
 css/shimmer-owner | src/pages/assist/assist.css | .as-shimmer { background-clip: text; animation }
 css/shimmer-owner | src/pages/assist/session.css | .ses-state[data-state=active] { background-clip: text; animation }
-js/keys-use-mod | src/pages/assist/work/WorkSidebar.jsx | <IconButton icon="asSearch14" label="Find session" keys="Ctrl F" pressed={finding}
+js/keys-use-mod | src/pages/assist/work/WorkSidebar.jsx | <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" pressed={finding}
 js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.jsx | useFlip(barRef, [filters.map(f => f.id).join(',')], { duration: 200 })
 js/motion-token-only | src/design-system/hooks/useFlip.js | easing = 'cubic-bezier(.165, .84, .44, 1)',
 js/motion-token-only | src/design-system/hooks/useFlip.js | el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { duration: 300, easing: 'cubic-bezier(.28, .48, .04, 1)' })
