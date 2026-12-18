@@ -22,7 +22,7 @@ onDocumentSave(e => {
   if (e.newVersion) return
   const options = { tone: 'error', replaceKey: 'doc-save-' + e.id }
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
-  else if (e.status === 'conflict') toast(`Your edits to “${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history`) })
+  else if (e.status === 'conflict') toast(`Your edits to “${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
 })
 

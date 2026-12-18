@@ -1,4 +1,5 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getRoute } from '../../../lib/router.js'
 import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 
@@ -177,7 +178,7 @@ function addTwoWays() {
 }
 
 export const CompareTwoWays = {
-  ...page(`/document/${ID}?v=history`, { setup: addTwoWays }),
+  ...page(`/document/${ID}?v=history&n=4`, { setup: addTwoWays }),
   name: 'Compare with current or the version before',
   play: async () => {
     const d = within(await dialog())
@@ -198,12 +199,39 @@ export const CompareTwoWays = {
 }
 
 export const NotAppliedCompare = {
-  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  ...page(`/document/${ID}?v=history&n=40`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
   name: 'A not-applied version over the current one',
   play: async () => {
     const d = within(await dialog())
     await waitFor(() => expect(d.getByText('Restoring version 40 brings back 1 block and rewrites 1 block.')).toBeVisible())
     await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
     await expect(d.getByText('Compared with the current text')).toBeVisible()
+  },
+}
+
+export const VersionInAddress = {
+  ...page(`/document/${ID}?v=history&n=36`, { setup: () => addHistory(manyVersions()) }),
+  name: 'A version opened from its address',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(option(d, 36)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 35))
+    await waitFor(() => expect(getRoute().query).toEqual({ v: 'history', n: '35' }))
+    await expect(option(d, 35)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(getRoute().query.n).toBe('34'))
+    await expect(d.queryByRole('status')).toBeNull()
+  },
+}
+
+export const VersionGone = {
+  ...page(`/document/${ID}?v=history&n=99`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A link to a version that is gone',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('There is no version 99. Showing the newest.'))
+    await expect(option(d, 40)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 39))
+    await waitFor(() => expect(d.queryByText(/There is no version/)).toBeNull())
   },
 }
