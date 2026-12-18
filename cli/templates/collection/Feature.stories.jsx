@@ -25,7 +25,7 @@ export const Fresh = {
   name: 'Fresh workspace',
   play: async ({ canvasElement }) => {
     const main = within(await within(canvasElement).findByRole('main'))
-    await userEvent.click(await main.findByRole('button', { name: 'New ' + feature.item }))
+    await userEvent.click(await main.findByRole('button', { name: new RegExp('^New ' + feature.item) }))
     const form = within(await screen.findByRole('dialog'))
     await expect(form.getByRole('button', { name: 'Create' })).toBeDisabled()
     await userEvent.type(form.getByRole('textbox'), 'Client onboarding{Enter}')

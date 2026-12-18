@@ -2,7 +2,14 @@ import { closeSync, lstatSync, mkdirSync, openSync, rmdirSync, unlinkSync, write
 import { join } from 'node:path'
 import { inventory, load, ownsPath, read } from './project.js'
 
-const templates = { collection: 'file', issues: 'issues', settings: 'railSettings' }
+const templates = {
+  collection: 'file',
+  issues: 'issues',
+  settings: 'railSettings',
+  table: 'views',
+  detail: 'documents',
+  board: 'projects',
+}
 
 const pack = `layer: feature
 public: [data.js, feature.json, index.jsx]
@@ -60,7 +67,7 @@ export function validateFeature(project, feature) {
 export async function planFeature(app, slug, options = {}) {
   validateSlug(slug)
   const template = options.template ?? 'collection'
-  if (!Object.hasOwn(templates, template)) throw new Error('Use --template collection, issues or settings.')
+  if (!Object.hasOwn(templates, template)) throw new Error('Use --template collection, issues, settings, table, detail or board.')
   if (template !== 'collection' && options.item !== undefined) throw new Error('--item only applies to a collection.')
   const directory = 'src/pages/' + slug
   if (lstatSync(join(app, directory), { throwIfNoEntry: false })) throw new Error(directory + ' already exists. No files changed.')

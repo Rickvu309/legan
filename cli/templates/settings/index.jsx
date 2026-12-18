@@ -1,8 +1,17 @@
 import { useId } from 'react'
-import { Panel, SettingsCard, SettingsRow, SettingsSection, Stack, Text, Toggle } from '../../design-system'
+import {
+  EmptyState, Panel, Select, SettingsCard, SettingsPage, SettingsRow,
+  SettingsSection, Stack, Toggle, toast,
+} from '../../design-system'
 import { update, useStore } from '../../lib/store.js'
 import { storeKey } from './data.js'
 import feature from './feature.json'
+
+const CADENCE_OPTIONS = [
+  { value: 'daily', label: 'Daily summary' },
+  { value: 'weekly', label: 'Weekly summary' },
+  { value: 'off', label: 'Off' },
+]
 
 export const routes = [
   { path: feature.to, area: 'home', layout: 'home', Component: __FEATURE__Page },
@@ -11,27 +20,68 @@ export const routes = [
 function __FEATURE__Page() {
   const prefix = useId()
   const teams = useStore(state => state.teams)
-  const enabled = useStore(state => state[storeKey])
-  const count = teams.filter(team => enabled.includes(team.id)).length
+  const prefs = useStore(state => state[storeKey])
+  const count = teams.filter(team => prefs.teams.includes(team.id)).length
 
-  function toggle(id, checked) {
+  function setDigest(digest) {
+    update(state => ({ [storeKey]: { ...state[storeKey], digest } }))
+    const option = CADENCE_OPTIONS.find(item => item.value === digest)
+    toast('Summary cadence set to ' + (option?.label || digest))
+  }
+
+  function toggleMentions(mentions) {
+    update(state => ({ [storeKey]: { ...state[storeKey], mentions } }))
+    toast(mentions ? 'Direct mention alerts enabled' : 'Direct mention alerts muted')
+  }
+
+  function toggleTeam(team, checked) {
     update(state => ({
-      [storeKey]: checked ? [...state[storeKey], id] : state[storeKey].filter(key => key !== id),
+      [storeKey]: {
+        ...state[storeKey],
+        teams: checked ? [...state[storeKey].teams, team.id] : state[storeKey].teams.filter(id => id !== team.id),
+      },
     }))
+    toast((checked ? 'Enabled ' : 'Disabled ') + feature.label.toLowerCase() + ' for ' + team.name)
   }
 
   return (
-    <Panel title={<Text tone="heading" weight="medium" truncate>{feature.label}</Text>}>
-      <Stack padding={5} style={{ maxWidth: 680, marginInline: 'auto' }}>
-        <SettingsSection title="Teams" description={'Enabled for ' + count + ' of ' + teams.length}>
-          <SettingsCard>
-            {teams.map(team => (
-              <SettingsRow key={team.id} label={team.name} htmlFor={prefix + team.id}
-                control={<Toggle id={prefix + team.id} label={team.name} checked={enabled.includes(team.id)}
-                  onChange={checked => toggle(team.id, checked)} />} />
-            ))}
-          </SettingsCard>
-        </SettingsSection>
+    <Panel title={feature.label}>
+      <Stack padding={4}>
+        <SettingsPage title={feature.label}
+          description={'Manage ' + feature.label.toLowerCase() + ' delivery and team defaults.'}>
+          <SettingsSection title="Delivery">
+            <SettingsCard>
+              <SettingsRow label="Summary cadence" description="How often workspace updates are sent."
+                control={(
+                  <Select variant="field" ariaLabel="Summary cadence" options={CADENCE_OPTIONS}
+                    value={prefs.digest} onChange={setDigest} />
+                )} />
+              <SettingsRow label="Direct mentions" description="Notify immediately when someone mentions you."
+                htmlFor={prefix + '-mentions'}
+                control={(
+                  <Toggle id={prefix + '-mentions'} label="Direct mentions"
+                    checked={prefs.mentions} onChange={toggleMentions} />
+                )} />
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection title="Teams" description={'Enabled for ' + count + ' of ' + teams.length}>
+            {teams.length === 0 ? (
+              <EmptyState variant="compact" title="No teams yet"
+                text="Create a team to configure team-level preferences." />
+            ) : (
+              <SettingsCard>
+                {teams.map(team => (
+                  <SettingsRow key={team.id} label={team.name} htmlFor={prefix + '-' + team.id}
+                    control={(
+                      <Toggle id={prefix + '-' + team.id} label={team.name}
+                        checked={prefs.teams.includes(team.id)}
+                        onChange={checked => toggleTeam(team, checked)} />
+                    )} />
+                ))}
+              </SettingsCard>
+            )}
+          </SettingsSection>
+        </SettingsPage>
       </Stack>
     </Panel>
   )

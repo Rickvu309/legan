@@ -1,7 +1,15 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import {
+  createParser,
+  filterTokens,
+  introspectPart,
+  matchesIntent,
+  readFullCatalog,
+  readSemanticTokens,
+  searchSemanticIcons,
+} from './introspect.js'
 
 export const read = path => readFileSync(path, 'utf8')
 export const load = (app, path) => import(pathToFileURL(join(app, path)).href)
@@ -18,12 +26,6 @@ export function findApp(root) {
     if (root !== undefined || dir === dirname(dir)) break
   }
   throw new Error('Run legan-ds inside a Legan checkout or pass --root <checkout>.')
-}
-
-function parser(app) {
-  const require = createRequire(join(app, 'package.json'))
-  const { parse } = require('@babel/parser')
-  return (code, sourceFilename) => parse(code, { sourceType: 'module', plugins: ['jsx'], sourceFilename }).program
 }
 
 function features(app) {
@@ -47,7 +49,7 @@ function features(app) {
 }
 
 export function routes(app, manifests = features(app)) {
-  const parse = parser(app)
+  const parse = createParser(app)
   const registered = new Map(manifests.map(feature => [feature.key, feature.to]))
   const pages = join(app, 'src/pages')
   const result = []
@@ -88,6 +90,10 @@ export async function icons(app) {
   return Object.keys(icons).sort()
 }
 
+export async function semanticIcons(app, query = '') {
+  return searchSemanticIcons(await icons(app), query)
+}
+
 export async function inventory(app) {
   const manifests = features(app)
   return {
@@ -98,39 +104,42 @@ export async function inventory(app) {
   }
 }
 
-export async function tokens(app) {
+export async function tokens(app, query = '', category) {
   const { readThemes } = await load(app, 'scripts/token-contract.mjs')
-  const { shared, roles } = readThemes(read(join(app, 'src/design-system/tokens/tokens.css')))
-  return [
-    ...Array.from(shared, ([name, value]) => ({ name, value })),
-    ...Array.from(roles.light, ([name, light]) => ({ name, light, dark: roles.dark.get(name) })),
-  ]
+  const list = await readSemanticTokens(app, readThemes)
+  return filterTokens(list, query, category)
 }
 
-const normalize = value => value.toLowerCase().replace(/[\s_-]/g, '')
+const normalize = value => value.toLowerCase().replace(/[\s_.-]/g, '')
+const VALID_LAYERS = ['atoms', 'molecules', 'organisms', 'templates', 'hooks', 'utilities']
 
-export async function parts(app, query = '', layer) {
+export async function parts(app, query = '', layer, intent) {
   const { readParts } = await load(app, '.storybook/partCatalog.mjs')
-  const catalog = Object.entries(readParts()).map(([title, info]) => ({
-    title, layer: title.split('/')[0], ...info,
-  }))
-  if (layer && !catalog.some(p => normalize(p.layer) === normalize(layer))) {
-    throw new Error('Use --layer atoms, molecules, organisms or templates.')
+  const catalog = await readFullCatalog(app, readParts)
+  if (layer && !VALID_LAYERS.includes(normalize(layer))) {
+    throw new Error('Use --layer atoms, molecules, organisms, templates, hooks or utilities.')
   }
-  return catalog.filter(p => (!layer || normalize(layer) === normalize(p.layer)) &&
-    [p.title, ...p.exports].some(value => normalize(value).includes(normalize(query))))
+  return catalog.filter(p => {
+    if (layer && normalize(layer) !== normalize(p.layer)) return false
+    if (intent && !matchesIntent(p, intent)) return false
+    if (!query) return true
+    if ([p.title, p.description, ...p.exports].some(value => normalize(value || '').includes(normalize(query)))) return true
+    return matchesIntent(p, query)
+  })
 }
 
 export async function showPart(app, name) {
-  const found = await parts(app, name)
-  const exact = found.find(p => p.exports.some(exp => normalize(exp) === normalize(name)))
-    || found.find(p => normalize(p.title.split('/').at(-1)) === normalize(name))
+  const { readParts } = await load(app, '.storybook/partCatalog.mjs')
+  const catalog = await readFullCatalog(app, readParts)
+  const norm = normalize(name)
+  const exact = catalog.find(p => p.exports.some(exp => normalize(exp) === norm))
+    || catalog.find(p => normalize(p.title.split('/').at(-1)) === norm)
+    || catalog.find(p => normalize(p.title) === norm)
+  const found = exact ? [exact] : catalog.filter(p => [p.title, ...p.exports].some(v => normalize(v).includes(norm)))
   const part = exact || (found.length === 1 ? found[0] : null)
   if (!part) {
     if (!found.length) throw new Error(`Unknown part "${name}". Try legan-ds list.`)
     throw new Error('Choose one of ' + found.map(p => p.exports[0]).join(', ') + '.')
   }
-  const code = read(join(app, '.storybook/examples', part.example))
-    .replace(/(from\s+['"])\.\.\/\.\.\/src\/design-system(?=['"])/g, '$1../../design-system').trim()
-  return { ...part, docs: 'https://design.legan.app/?path=/docs/' + part.id, code }
+  return introspectPart(app, part, name)
 }
