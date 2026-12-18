@@ -100,10 +100,12 @@ export const WorkSameNameBareProjects = {
       agentSessions: s.agentSessions.map(x => BARE[x.id] ? { ...x, project: BARE[x.id] } : x),
     })),
   }),
-  name: 'Work, two same-name projects with no team or date get a number',
+  name: 'Work, two same-name projects with no team or date get a number in the name',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
-    await expect(await nav.findByRole('group', { name: 'Due diligence, 2' })).toHaveTextContent('2')
+    const second = await nav.findByRole('group', { name: 'Due diligence (2)' })
+    await expect(second.querySelector('.wsess-group-label')).toHaveTextContent('Due diligence (2)')
+    await expect(second.querySelector('.wsess-group-hint')).toBeNull()
     await expect(nav.getByRole('group', { name: 'Due diligence' })).toBeVisible()
   },
 }
