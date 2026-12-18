@@ -63,6 +63,12 @@ export const ProjectSections = {
     const sections = [...canvasElement.querySelectorAll('.ws-pmain > section')]
     await expect(sections.length).toBeGreaterThanOrEqual(3)
     for (const section of sections) await expect(section.querySelector(':scope > .ws-psec-head button[aria-expanded]')).not.toBeNull()
+    const textBottom = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom }
+    const resources = c.getByRole('button', { name: 'Resources' }).closest('section')
+    const description = c.getByRole('button', { name: 'Description' }).closest('section')
+    const afterResources = resources.nextElementSibling.getBoundingClientRect().top - resources.querySelector('.ws-reslist').getBoundingClientRect().bottom
+    const afterDescription = description.nextElementSibling.getBoundingClientRect().top - textBottom(description.querySelector('.ws-pdesc2'))
+    await expect(Math.abs(afterDescription - afterResources)).toBeLessThanOrEqual(12)
     const milestones = c.getByRole('button', { name: 'Milestones' })
     const list = within(c.getByRole('region', { name: 'Milestones' }))
     await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
