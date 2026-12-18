@@ -112,7 +112,7 @@ kbd { font-family: inherit; }
 .as-reply textarea:focus-visible { outline: none; }
 .as-reply-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; cursor: text; }
 .as-reply-foot > * { cursor: default; }
-.as-reply-held { display: flex; align-items: center; gap: var(--space-1); padding-inline: 10px; font: var(--type-caption); color: var(--muted); }
+.as-reply-held { display: flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-4); font: var(--type-caption); color: var(--muted); }
 .as-reply-held:not(:empty) { margin-top: var(--space-1-5); }
 .as-reply .as-reply-model { flex: none; padding: 0 6px; color: var(--body); }
 .as-latest { position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 1; opacity: 0; transform: translate(-50%, 4px); pointer-events: none; transition: opacity var(--duration-fast) var(--ease-out), transform 0s linear var(--duration-fast); }
