@@ -5,7 +5,7 @@ import { applyBatch, inTx } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { ACTIVITY_COLLECTION, ISSUES_COLLECTION, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, type ActivityEntry, type Issue, type NewIssue, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, noticeAdded, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
@@ -74,6 +74,7 @@ export type WorkspaceHandle = {
   linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
   createIssue(accountId: AccountId, origin: ServerOrigin, write: Write<{ issue: NewIssue }>, options?: Options): Promise<MutationResult>
   setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
+  notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice }>, options?: Options): Promise<MutationResult | null>
   listenerCount(): number
 }
 
@@ -85,6 +86,7 @@ export const workspace: Module<WorkspaceHandle> = {
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace' }],
       [ACTIVITY_COLLECTION, { owner: 'workspace' }],
+      [INBOX_COLLECTION, { owner: 'workspace' }],
     ])
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
@@ -113,6 +115,11 @@ export const workspace: Module<WorkspaceHandle> = {
       linkActivity: (accountId, origin, write, options) => own(accountId, origin, activityLinked(write), options),
       createIssue: (accountId, origin, write, options) => own(accountId, origin, issueCreated(write), options),
       setIssueDocument: (accountId, origin, write, options) => own(accountId, origin, issueDocumentSet(write), options),
+      async notify(accountId, origin, write, options = {}) {
+        const settings = await readOne(options.tx ?? platform.db, accountId, SETTINGS_RECORD.collection, SETTINGS_RECORD.id)
+        if (!noticeWanted(settings?.data ?? null, write.notice.outcome)) return null
+        return own(accountId, origin, noticeAdded(write), options)
+      },
     }
     return { ...handle, routes: app => workspaceRoutes(app, handle, platform, requireAccount) }
   },

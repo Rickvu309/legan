@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { FormDialog, Field, Icon, LeganLogo, Menu, Textarea, openDialog, toast } from '../design-system'
 import { navigate } from '../lib/router.js'
-import { available } from '../lib/available.js'
 import { actions } from './actions.js'
 
 export const WHATS_NEW = [
@@ -43,7 +42,7 @@ export function HelpMenu({ anchor, onClose }) {
   return (
     <Menu anchor={anchor} onClose={onClose} side="top" width={225} className="help-menu" label="Help and changelog" items={[
       { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
-      ...available('supportInbox') ? [{ id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: openContact }] : [],
+      { id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: openContact },
       { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => actions.shortcuts?.() },
       { id: 'ask', label: 'Ask Legan…', iconNode: <LeganLogo size={16} />, onSelect: () => actions.askLegan?.() },
       { separator: true },
