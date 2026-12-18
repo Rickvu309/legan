@@ -6,6 +6,8 @@ const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)
 
+export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(s.activities.find(a => a.type === 'prompt')?.body) || 'Untitled session'
+
 function sessionItem(s, issues, agentRuns) {
   const run = latestRun(s)
   const live = isLive(run)
@@ -14,7 +16,7 @@ function sessionItem(s, issues, agentRuns) {
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
   return {
-    id: s.id, kind: 'session', title: s.title, subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live ? 'running' : MARK[sessionState(s)],
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live ? 'running' : MARK[sessionState(s)],
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: last?.at ?? s.createdAt, createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,

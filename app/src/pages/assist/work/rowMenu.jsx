@@ -6,6 +6,7 @@ import { canAssign } from '../access.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { RenameChat } from '../AgentPanel.jsx'
 import { runAgain, stopWork } from '../sessions.js'
+import { itemFor } from '../workList.js'
 import {
   archive, itemOf, kindOf, markDone, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
@@ -14,7 +15,7 @@ export const openRename = id => {
   const x = itemOf(getState(), id)
   if (!x) return
   const heading = kindOf(getState(), id) === 'chat' ? 'Rename chat' : 'Rename session'
-  openDialog(close => <RenameChat heading={heading} title={x.title} onSave={v => rename(id, v)} close={close} />)
+  openDialog(close => <RenameChat heading={heading} title={itemFor(getState(), id)?.title ?? x.title} onSave={v => rename(id, v)} close={close} />)
 }
 
 const SNOOZES = [['hour', 'For an hour', 'Snoozed for an hour'], ['tomorrow', 'Until tomorrow', 'Snoozed until tomorrow'], ['week', 'Until next week', 'Snoozed until next week']]
@@ -67,7 +68,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
     {
       id: 'copy', label: 'Copy', icon: 'copy', submenuWidth: 200, submenu: [
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
-        { id: 'title', label: 'Copy title', icon: 'copy', onSelect: () => copyWithToast(record.title, 'Title copied') },
+        { id: 'title', label: 'Copy title', icon: 'copy', onSelect: () => copyWithToast(item.title ?? record.title, 'Title copied') },
         answer && { id: 'answer', label: 'Copy response', icon: 'copy', onSelect: () => copyWithToast(answer, 'Response copied') },
       ].filter(Boolean),
     },
