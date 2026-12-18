@@ -225,6 +225,13 @@ function stepTable(steps) {
   ]
 }
 
+function filmLines(dir, file) {
+  const facts = readJson(join(dir, `${basename(file, '.png')}.json`))
+  if (facts?.format !== 'legan-film/1') return []
+  const head = `Film of \`${cell(facts.step)}\`${facts.reduced ? ' with reduced motion' : ''}, frames at ${facts.labels.join(', ')}:`
+  return [head, '', ...facts.summary.map(line => `- ${cell(line)}`), '']
+}
+
 const shotsOf = model => model.steps.flatMap((step, i) => step.shots.map(file => ({ file, step: i + 1 })))
 
 export function picturesOf(model) {
@@ -266,7 +273,7 @@ export function renderProof(model, { image = (file, dir) => (dir === model.dir ?
   } else {
     lines.push('', ...stepTable(model.steps))
     const shots = shotsOf(model)
-    if (shots.length) lines.push('', ...shots.flatMap(({ file, step }) => [`**${labelOf(file)}**, after step ${step}`, '', `![${labelOf(file)}](${image(file, model.dir)})`, '']))
+    if (shots.length) lines.push('', ...shots.flatMap(({ file, step }) => [`**${labelOf(file)}**, after step ${step}`, '', `![${labelOf(file)}](${image(file, model.dir)})`, '', ...filmLines(model.dir, file)]))
   }
   const where = provenance(model)
   if (where.length) lines.push('', '<details><summary>Where this ran</summary>', '', ...where, '', '</details>')
