@@ -108,6 +108,21 @@ export const InitiativeProjectsProgress = {
     await expect(heads).not.toContain('Status')
   },
 }
+export const InitiativeHealthOnce = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative health, said once above the rows',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('table', { name: 'Projects' })
+    await waitFor(() => expect(canvasElement.querySelector('.ws-latest')).not.toBeNull())
+    const health = getState().initiatives.find(i => i.id === 'q1-growth').health
+    const outside = c.getAllByText(health).filter(el => !el.closest('table'))
+    await expect(outside).toHaveLength(1)
+    const update = getState().updates.find(u => u.kind === 'project')
+    navigate('/project/' + update.target)
+    await waitFor(() => expect(canvasElement.querySelector('.ws-latest .wx-hl')).not.toBeNull())
+  },
+}
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
 export const IssueReactions = {
