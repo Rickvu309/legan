@@ -63,6 +63,12 @@ kbd { font-family: inherit; }
 
 .as-sources { display: flex; flex-wrap: wrap; gap: var(--space-1-5); max-height: min(120px, 20vh); overflow: auto; padding: var(--space-1); }
 .as-sources .reslink { flex: none; }
+.as-sources .reslink-title { max-width: 240px; }
+.as-sources .reslink-sub { flex-shrink: 0; }
+.as-sources .reslink:has(.reslink-dot.is-error) .reslink-sub { color: var(--error-text); }
+.as-sources .as-progress { display: inline-block; min-width: 5ch; text-align: end; font-variant-numeric: tabular-nums; }
+.as-sources.scroll-fade { display: block; --scroll-fade-end: var(--space-2); --scroll-fade-bg: var(--panel); }
+.as-sources-list { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .as-sources:not(:has(.reslink)) { display: none; }
 .as-sources + .as-reply { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }

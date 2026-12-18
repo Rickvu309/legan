@@ -64,7 +64,7 @@ export function NewSession({ issue: linked = null }) {
   const found = issueId && workspace.issues.find(i => i.id === issueId)
   const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useUploads()
-  const { tools, selected } = useSources(sources, setSources, { onFiles: remote ? uploads.add : undefined })
+  const { tools, chips } = useSources(sources, setSources, { onFiles: remote ? uploads.add : undefined })
   const models = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
   const wrap = useRef(null)
@@ -182,8 +182,7 @@ export function NewSession({ issue: linked = null }) {
             )}
           </>}
           footerRight={tools} />
-        {selected}
-        <WorkFiles files={uploads.files} onRemove={uploads.remove} />
+        <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips || undefined}</WorkFiles>
         <div className="as-hero-reason" role="status">
           {reason && <>
             <span>{reason.text}</span>

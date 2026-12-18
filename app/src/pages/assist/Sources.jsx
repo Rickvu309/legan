@@ -40,14 +40,13 @@ export function useSources(ids, onChange, { onFiles } = {}) {
         ]} />}
     </>
   )
-  const selected = ids.length > 0 && (
-    <div className="as-sources" role="group" aria-label="Chat sources">
-      {ids.map(id => {
-        const doc = docs.find(d => d.id === id)
-        if (!doc && !issues.some(i => i.id === id)) return null
-        return <ResourceLink key={id} title={doc?.title || id} icon={doc ? 'docLink' : 'issues'} onRemove={() => toggle(id)} />
-      })}
-    </div>
+  const chips = ids.length > 0 && ids.map(id => {
+    const doc = docs.find(d => d.id === id)
+    if (!doc && !issues.some(i => i.id === id)) return null
+    return <ResourceLink key={id} title={doc?.title || id} icon={doc ? 'docLink' : 'issues'} onRemove={() => toggle(id)} />
+  })
+  const selected = chips && (
+    <div className="as-sources" role="group" aria-label="Chat sources">{chips}</div>
   )
-  return { tools, selected }
+  return { tools, selected, chips }
 }
