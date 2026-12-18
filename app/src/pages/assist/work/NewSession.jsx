@@ -27,10 +27,14 @@ export function NewSession({ issue: linked = null }) {
   const session = useStore(s => s.session)
   const teams = useStore(s => s.teams)
   const allProjects = useStore(s => s.projects)
-  const projects = useMemo(() => {
-    const state = { settings, people, session, teams }
-    return allProjects.filter(p => canAssign(state, p.team))
-  }, [settings, people, session, teams, allProjects])
+  const issues = useStore(s => s.issues)
+  const agentSessions = useStore(s => s.agentSessions)
+  const chats = useStore(s => s.runs)
+  const workspace = useMemo(
+    () => ({ settings, people, session, teams, projects: allProjects, issues, agentSessions, runs: chats }),
+    [settings, people, session, teams, allProjects, issues, agentSessions, chats],
+  )
+  const projects = useMemo(() => allProjects.filter(p => canAssign(workspace, p.team)), [allProjects, workspace])
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const { synced, list: computers } = useMemo(() => computersOf({ computers: listed, computer }), [listed, computer])
