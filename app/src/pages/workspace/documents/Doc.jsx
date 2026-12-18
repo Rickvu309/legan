@@ -204,11 +204,18 @@ export function DocPage({ params, query, documentId }) {
     if (!idRef.current && empty && !titleRef.current.trim()) return
     const nid = ensure(titleRef.current, body)
     patch('documents', nid, leaving ? { body } : { body, ...touch() })
+    remote()?.unpin('documents', nid)
   }
   const leave = () => flush(true)
   const shown = useRef(null)
   const [replaced, setReplaced] = useState(0)
-  const onBody = body => { pending.current = body; shown.current = body; clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }
+  const onBody = body => {
+    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current)
+    pending.current = body
+    shown.current = body
+    clearTimeout(timer.current)
+    timer.current = setTimeout(flush, 350)
+  }
   useEffect(() => () => {
     flush()
     if (!idRef.current) return
