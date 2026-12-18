@@ -91,10 +91,8 @@ export function NotFound({ path = '' }) {
     : [{ label: 'Home', to: '/workspace' }, { label: ref }]
   return (
     <Panel title={<Crumbs items={crumbs} />}>
-      <EmptyState title={m ? 'Issue not found' : 'Page not found'} text={`Check the link for ${ref} or search ${workspace.name}.`}>
-        <Button kind="primary" onClick={() => navigate('/search')}>Search issues</Button>
-        <Button onClick={() => navigate('/issues')}>Go to My issues</Button>
-      </EmptyState>
+      <EmptyState title={m ? 'Issue not found' : 'Page not found'} text={`Check the link for ${ref}, or search for it.`}
+        action={<Button kind="primary" onClick={() => navigate('/search')}>Search {workspace.name}</Button>} />
     </Panel>
   )
 }
