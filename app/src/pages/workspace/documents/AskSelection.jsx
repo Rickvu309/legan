@@ -24,6 +24,13 @@ function selectedText(root, range) {
   }).filter(t => t.trim()).join('\n')
 }
 
+function visibleTop(el) {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(node).overflowY)) return Math.max(0, node.getBoundingClientRect().top)
+  }
+  return 0
+}
+
 export function readSelection(root) {
   const sel = getSelection()
   if (!root || !sel?.rangeCount || sel.isCollapsed) return null
@@ -35,12 +42,12 @@ export function readSelection(root) {
   const rects = [...range.getClientRects()].filter(r => r.width || r.height)
   const first = rects[0] ?? range.getBoundingClientRect()
   const last = rects.at(-1) ?? first
-  const above = first.top - box.top - HEIGHT - GAP
+  const fits = first.top - HEIGHT - GAP >= visibleTop(root)
   return {
     text,
     blockId: blockOf(range),
     range: range.cloneRange(),
-    top: Math.round(above >= 0 ? above : last.bottom - box.top + GAP),
+    top: Math.round(fits ? first.top - box.top - HEIGHT - GAP : last.bottom - box.top + GAP),
     left: Math.round(Math.max(0, Math.min(first.left - box.left, box.width - ROOM))),
   }
 }

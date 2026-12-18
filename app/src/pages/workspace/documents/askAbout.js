@@ -26,8 +26,9 @@ export function sectionOf(blocks, blockId) {
 export function textReference({ blocks, blockId, text, title }) {
   const quote = tidyQuote(text)
   if (!quote) return null
-  const label = tidyLabel(sectionOf(blocks, blockId) || title) || 'Selected text'
-  return { label, text: quote }
+  const section = sectionOf(blocks, blockId)
+  const label = section.toLowerCase() === oneLine(title).toLowerCase() ? '' : tidyLabel(section)
+  return { label: label || 'Selected text', text: quote }
 }
 
 export function slideText(slide) {
