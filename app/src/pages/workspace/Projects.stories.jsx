@@ -184,6 +184,7 @@ export const ProjectFileStates = {
       const sub = row.querySelector('.reslink-sub')
       const dot = row.querySelector('.reslink-dot')
       await expect(sub.contains(dot)).toBe(true)
+      await expect(dot.getBoundingClientRect().width).toBeGreaterThan(4)
       const before = document.createRange()
       before.setStart(sub, 0)
       before.setEndBefore(dot)
