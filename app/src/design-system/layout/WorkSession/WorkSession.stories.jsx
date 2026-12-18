@@ -4,7 +4,7 @@ import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
-import { expectMotion } from '../../testing/motion.js'
+import { expectMotion, expectNoEntranceOnLoad } from '../../testing/motion.js'
 
 export default {
   title: 'Organisms/Layout/Work session',
@@ -15,8 +15,8 @@ export default {
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
-    status: { control: 'inline-radio', options: ['idle', 'running', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run. Running shows the dotted spinner; waiting, queued until a computer can take it, a hollow ring; needs-review a dot.' },
-    unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, with no dot.' },
+    status: { control: 'inline-radio', options: ['idle', 'running', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows the dotted spinner; waiting, queued until a computer can take it, a hollow ring; needs-review a filled yellow dot; failed a red dot.' },
+    unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
     badge: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'A 14px glyph before the icon, such as the status of the issue the session works on.' },
@@ -300,6 +300,62 @@ export const GroupsWithTheSameName = {
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
     await expect(long.closest('.wsess-group-row')).toHaveAttribute('data-flip-key', 'g-long')
+  },
+}
+
+const FLIPS = [['idle', false], ['running', false], ['needs-review', false], ['failed', false], ['waiting', false], ['done', true], ['done', false]]
+
+function LeadSlot() {
+  const [step, setStep] = useState(0)
+  const [status, unread] = FLIPS[step]
+  return (
+    <Stack gap={3} style={{ width: 244, padding: 12, background: 'var(--shell)' }}>
+      <Button size="sm" onClick={() => setStep(n => (n + 1) % FLIPS.length)}>Next state</Button>
+      <div>
+        <WorkSessionGroup label="Q1 launch">
+          <WorkSessionTree items={[
+            { id: 'flip', title: 'Draft the Q1 launch email', subtitle: 'Revision 2 is ready', status, unread, icon: 'server', time: '4m' },
+            { id: 'read', title: 'Compare the two NDA templates', subtitle: 'The 2025 template adds a term', icon: 'documents', time: '3h' },
+            { id: 'new', title: 'Split recipients by plan', subtitle: '3 segments ready', unread: true, icon: 'server', time: '20m' },
+          ]} />
+        </WorkSessionGroup>
+      </div>
+    </Stack>
+  )
+}
+
+const lead = row => row.getElementsByClassName('wsess-item-lead')[0]
+
+export const LeadSlotStates = {
+  name: 'Lead slot',
+  parameters: { controls: { disable: true } },
+  render: () => <LeadSlot />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expectNoEntranceOnLoad(canvasElement)
+    const title = () => c.getByText('Draft the Q1 launch email')
+    const row = () => title().closest('.wsess-item')
+    const left = title().getBoundingClientRect().left
+    const label = c.getByText('Q1 launch', { selector: '.wsess-group-label' })
+    await expect(label.getBoundingClientRect().left).toBe(left)
+    await expect(c.getByText('Compare the two NDA templates').getBoundingClientRect().left).toBe(left)
+    await expect(lead(row()).children).toHaveLength(0)
+    const seen = []
+    for (const [status] of FLIPS.slice(1)) {
+      await userEvent.click(c.getByRole('button', { name: 'Next state' }))
+      await expect(row()).toHaveClass('is-' + status)
+      await expect(title().getBoundingClientRect().left).toBe(left)
+      const sub = c.getByText('Revision 2 is ready')
+      await expect(Math.abs(sub.getBoundingClientRect().left - left)).toBeLessThanOrEqual(0.5)
+      const mark = lead(row()).firstElementChild
+      seen.push(mark ? mark.getAttribute('class').replace(' fade-in', '') : 'empty')
+      if (mark) await expect(mark).toHaveClass('fade-in')
+    }
+    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'empty'])
+    const unreadRow = c.getByText('Split recipients by plan').closest('.wsess-item')
+    await expect(lead(unreadRow).firstElementChild).toHaveClass('wsess-dot is-unread')
+    await expect(getComputedStyle(lead(unreadRow).firstElementChild).width).toBe('6px')
+    await expect(lead(c.getByText('Compare the two NDA templates').closest('.wsess-item')).children).toHaveLength(0)
   },
 }
 
