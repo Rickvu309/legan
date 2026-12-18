@@ -175,6 +175,81 @@ const stillReply = (name, call) => ({
 export const SessionReplySendingStill = stillReply('Session reply sending, still', () => new Promise(() => {}))
 export const SessionReplyNotSentStill = stillReply('Session reply not sent, still', () => Promise.reject(new Error('Legan can’t be reached.')))
 
+const START = { id: 'ses-story-start', requestId: 'req-story-start', run: 'run-story-start', ask: 'Count the weekly stock and list what runs out first.', machine: 'mach-story', computer: 'Studio Mac' }
+
+function hostedStart() {
+  update(s => ({
+    computers: [{ id: START.machine, name: START.computer, status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }],
+    pendingWork: {
+      ...s.pendingWork,
+      [START.id]: {
+        input: { requestId: START.requestId, sessionId: START.id, title: 'Count the weekly stock', message: START.ask, agent: 'claude', machineId: START.machine },
+        at: ago(0), error: null,
+      },
+    },
+  }))
+  return '/workbench/' + START.id
+}
+
+function watchStatus(segment) {
+  const blank = []
+  let on = true
+  const look = () => {
+    const text = segment.querySelector('[role="status"]')?.textContent.trim()
+    if (!text) blank.push(performance.now())
+    if (on) requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+  return () => { on = false; return blank }
+}
+
+export const SessionHostedStart = {
+  ...page('/workbench', { setup: hostedStart }),
+  name: 'Session hosted start, sending to claimed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const prompt = (await c.findByText(START.ask, { selector: '.as-bubble' })).closest('.ses-prompt')
+    const segment = prompt.closest('.ses-seg')
+    const status = within(segment).getByRole('status')
+    await expect(status).toHaveTextContent('Sending…')
+    await expect(canvasElement.querySelector('.ses-thread .as-shimmer')).toBeNull()
+    await expect(await c.findByRole('link', { name: /^Count the weekly stock/ })).toBeVisible()
+    await Promise.all(prompt.getAnimations({ subtree: true }).map(a => a.finished))
+    const stop = watchStatus(segment)
+
+    update(s => ({ pendingWork: { ...s.pendingWork, [START.id]: { ...s.pendingWork[START.id], sent: true } } }))
+    await waitFor(() => expect(status).toHaveTextContent(`Sent to ${START.computer}`))
+
+    update(s => ({
+      agentRuns: [{ id: START.run, session: START.id, state: 'queued', agent: 'claude', requestedMachine: START.machine, events: 0 }, ...(s.agentRuns ?? [])],
+      agentSessions: [{
+        id: START.id, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: ago(0), seenAt: ago(0),
+        agent: 'claude', sessionId: null, plan: null, folder: 'work-' + START.id,
+        runs: [{ id: START.run, requestId: START.requestId, state: 'queued', startedAt: ago(0), agent: 'claude' }],
+        activities: [{ id: START.run + '-ask', requestId: START.requestId, runId: START.run, at: ago(0), type: 'prompt', body: START.ask }],
+      }, ...s.agentSessions],
+    }))
+    await waitFor(() => expect(getState().pendingWork[START.id]).toBeUndefined())
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await expect(prompt.isConnected).toBe(true)
+    await expect(prompt.getAnimations({ subtree: true })).toEqual([])
+    await expect(within(segment).getByRole('status')).toBe(status)
+    await expect(status).toHaveTextContent(`Sent to ${START.computer}`)
+    await expect(canvasElement.querySelector('.ses-thread .as-shimmer')).toBeNull()
+
+    update(s => ({
+      agentRuns: s.agentRuns.map(r => (r.id === START.run ? { ...r, state: 'running', machine: START.machine } : r)),
+      agentSessions: s.agentSessions.map(x => (x.id === START.id ? { ...x, runs: x.runs.map(r => ({ ...r, state: 'running', claimedAt: ago(0) })) } : x)),
+    }))
+    await waitFor(() => expect(status).toHaveTextContent('Thinking…'))
+    await expect(status).toHaveClass('as-shimmer')
+    await expect(within(segment).getByRole('status')).toBe(status)
+    await new Promise(ok => setTimeout(ok, 400))
+    await expect(stop()).toEqual([])
+    await expect(prompt.isConnected).toBe(true)
+  },
+}
+
 export const SessionReplySent = replyStory('Session reply reaches the server', async ({ canvasElement }) => {
   const { box, bubble } = await typeReply(canvasElement)
   const { requestId } = replies.calls[0]
@@ -197,7 +272,7 @@ export const SessionReplySent = replyStory('Session reply reaches the server', a
       activities: [...x.activities, { id: 'run-story-reply-ask', requestId, runId: 'run-story-reply', at: ago(0), type: 'prompt', body: REPLY }],
     } : x),
   }))
-  await waitFor(() => expect(status).toHaveTextContent('Starting…'))
+  await waitFor(() => expect(status).toHaveTextContent(/^Sent$/))
   await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
   await expect(bubble.isConnected).toBe(true)
   await expect(bubble.closest('.ses-seg')).toBe(segment)
