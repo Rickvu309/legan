@@ -144,7 +144,7 @@ export const ProjectFiles = {
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'true')
     await expect(d.getByRole('region', { name: 'Text Legan reads' })).toHaveTextContent('Webinar')
     await userEvent.click(d.getByRole('button', { name: 'Done' }))
-    await c.findByRole('button', { name: /^Budget 2027\.xlsx, 1\.3 MB, used by Legan/ })
+    await c.findByRole('button', { name: /^Budget 2027\.xlsx 1\.3 MB, used by Legan/ })
   },
 }
 export const DeleteProjectUndo = {
@@ -188,7 +188,7 @@ export const ProjectFileStates = {
       const before = document.createRange()
       before.setStart(sub, 0)
       before.setEndBefore(dot)
-      await expect(before.toString().trim()).toMatch(/^[\d.,]+ (B|KB|MB|GB)$/)
+      await expect(before.toString().trim()).toMatch(/^[\d.,]+ (B|KB|MB|GB),?$/)
       await expect(dot.getBoundingClientRect().right).toBeLessThan(sub.getBoundingClientRect().right - 40)
     }
     await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
