@@ -38,7 +38,7 @@
 .home-pins-head { display: flex; min-height: var(--control-md); align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .home-content :is(.home-pins-head, .home-section) h2 { font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: var(--leading-normal); color: var(--body); }
 .home-pins.doccard-grid { gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.home-pins .doccard { width: 100%; height: 140px; }
+.home-pins .doccard { width: 100%; }
 .home-panel .empty-compact p.empty-caption:first-of-type { font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 18px; color: var(--heading); }
 .home-panel .empty-compact p.empty-caption + p.empty-caption { margin-top: var(--space-1); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
 .home-panel .empty-art { margin-bottom: var(--space-6); }
@@ -115,7 +115,7 @@
   .home-section > header h2 button { gap: var(--space-1); }
   .home-details { column-gap: var(--space-3); }
   .home-pins.doccard-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-  .home-pins .doccard { display: grid; height: auto; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--space-2); padding: var(--space-3); }
+  .home-pins .doccard.pinned-card { display: grid; height: auto; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--space-2); padding: var(--space-3); }
   .home-pins .doccard > :not(.doccard-icon) { grid-column: 2; }
   .home-pins .doccard-icon { margin: 0; grid-row: span 2; padding-top: var(--space-0-5); }
   .home-pins .doccard-preview { display: none; }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pageLink } from '../../../lib/pageLink.js'
 import {
-  copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
+  copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
@@ -13,8 +13,8 @@ import { activityTime, documentRole, documentTeam, documentsForTab, recentDeleti
 import { docUrl, useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
 import { useNewDocumentItems } from './NewDocumentMenu.jsx'
-import { DocumentFilters, filterProps, flip, useDocumentFields, useDocumentView } from './HomeDocuments.jsx'
-import { ago, createStamp, createdOn, createdSort, dateGroup, dates, daysSince, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.js'
+import { DocumentFilters, PinnedCard, filterProps, flip, useDocumentFields, useDocumentView } from './HomeDocuments.jsx'
+import { ago, createStamp, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.js'
 import { filterDocuments, withParents } from './documentFilters.js'
 
 registerIcons({
@@ -24,8 +24,6 @@ registerIcons({
 const projectOrTeam = (d, projects, teams) =>
   (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
 const recentGroup = d => activityTime(d) ? 'Today' : dateGroup(d)
-const daysAgo = n => (n <= 0 ? 'today' : n === 1 ? '1 day ago' : n < 7 ? n + ' days ago' : n < 14 ? '1 week ago' : n < 30 ? Math.floor(n / 7) + ' weeks ago' : n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago')
-const updatedAgo = d => 'Updated ' + daysAgo(daysSince(updatedDay(d), editStamp(d)))
 const viewedLast = d => (d.viewed || 0) > (d.touched || 0)
 const lastActivity = d => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityTime(d) || editStamp(d)).replace('Today', 'today')
 const whereOf = (d, projects, teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
@@ -48,13 +46,6 @@ const LISTS = {
 const TOGGLES = { viewed: 'Show viewed documents', parents: 'Show non-matching parent documents' }
 const LIBRARY = ['Project files', 'Writing samples', 'Templates']
 const initialView = tab => ({ sort: LISTS[tab].sort, group: LISTS[tab].group, hidden: LISTS[tab].hidden || [], closed: [], filters: [], viewed: true, parents: true })
-
-function DocCard({ doc, onContextMenu, onKeyDown }) {
-  return (
-    <DocumentCard data-doc={doc.id} icon="docRow" title={doc.title} subtitle={updatedAgo(doc)} href={hrefTo('/document/' + doc.id)}
-      onContextMenu={onContextMenu} onKeyDown={onKeyDown} />
-  )
-}
 
 function TitleMenu({ allowPins, dismissed, onShowPins }) {
   const [editing, setEditing] = useState(false)
@@ -322,7 +313,7 @@ export function Documents({ query, path }) {
 
   const pinCount = Math.min(5, recentFirst.length)
   const pins = ['recent', 'mine'].includes(tab) && (pinned.length && !chooser.open ? (
-    <DocumentCardGrid className="ws-dgrid">{pinned.map(d => <DocCard key={d.id} doc={d} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
+    <DocumentCardGrid className="ws-dgrid">{pinned.map(d => <PinnedCard key={d.id} doc={d} me={me} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
   ) : (!pinView.dismissed || chooser.open) && (
     <PinWell className="ws-docs-pins" text="Keep the documents you go back to most at the top" onDismiss={() => setPinView({ dismissed: true })}>
       <Button onClick={pinRecent} title={recentFirst.map(d => d.title).join(', ')}>{pinCount > 1 ? `Pin ${pinCount} most recent` : 'Pin most recent'}</Button>
