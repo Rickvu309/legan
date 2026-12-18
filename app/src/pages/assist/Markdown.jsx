@@ -1,5 +1,5 @@
-import { Fragment } from 'react'
-import { CodeBlock } from '../../design-system'
+import { Fragment, useState } from 'react'
+import { Checkbox, CodeBlock } from '../../design-system'
 
 export function Markdown({ text, breaks = false }) {
   return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
@@ -11,6 +11,9 @@ const NUMBER = /^\s*(\d+)[.)]\s+(.*)$/
 const QUOTE = /^\s*>\s?(.*)$/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
 const FENCE = /^\s*```/
+const FENCE_LANGUAGE = /^\s*```\s*([\w+#.-]+)/
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
+const TASK = /^\[([ xX])\]\s+(.*)$/
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
 
@@ -29,10 +32,11 @@ function blocks(lines, breaks) {
     const key = out.length
     if (!line.trim()) { i++; continue }
     if (FENCE.test(line)) {
+      const language = FENCE_LANGUAGE.exec(line)?.[1]
       i++
       const code = take(l => !FENCE.test(l))
       i++
-      out.push(<CodeBlock key={key} code={code.join('\n')} />)
+      out.push(<CodeBlock key={key} code={code.join('\n')} language={language} />)
       continue
     }
     const heading = HEADING.exec(line)
@@ -48,7 +52,7 @@ function blocks(lines, breaks) {
       i += 2
       const rows = take(l => l.includes('|') && l.trim()).map(cells)
       out.push(
-        <div key={key} className="as-md-table">
+        <div key={key} className="as-md-table" tabIndex={0} role="region" aria-label="Table">
           <table>
             <thead><tr>{head.map((c, j) => <th key={j}>{inline(c)}</th>)}</tr></thead>
             <tbody>{rows.map((r, k) => <tr key={k}>{head.map((_, j) => <td key={j}>{inline(r[j] ?? '')}</td>)}</tr>)}</tbody>
@@ -57,13 +61,12 @@ function blocks(lines, breaks) {
       )
       continue
     }
-    if (BULLET.test(line)) {
-      out.push(<ul key={key}>{take(l => BULLET.test(l)).map((l, k) => <li key={k}>{inline(BULLET.exec(l)[1])}</li>)}</ul>)
-      continue
-    }
-    if (NUMBER.test(line)) {
-      const start = Number(NUMBER.exec(line)[1])
-      out.push(<ol key={key} start={start === 1 ? undefined : start}>{take(l => NUMBER.test(l)).map((l, k) => <li key={k}>{inline(NUMBER.exec(l)[2])}</li>)}</ol>)
+    if (BULLET.test(line) || NUMBER.test(line)) {
+      const items = take(l => ITEM.test(l)).map(l => {
+        const [, indent, mark, body] = ITEM.exec(l)
+        return { depth: indent.replace(/\t/g, '  ').length, ordered: /\d/.test(mark), start: parseInt(mark, 10), body }
+      })
+      out.push(<Fragment key={key}>{list(items)}</Fragment>)
       continue
     }
     if (QUOTE.test(line)) {
@@ -76,7 +79,43 @@ function blocks(lines, breaks) {
   return out
 }
 
-const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/
+function list(items, nested = false) {
+  const base = items[0].depth
+  const entries = []
+  for (let k = 0; k < items.length; k++) {
+    const children = []
+    while (k + 1 < items.length && items[k + 1].depth >= base + 2) children.push(items[++k])
+    entries.push({ item: items[k - children.length], children })
+  }
+  const { ordered, start } = items[0]
+  const Tag = ordered ? 'ol' : 'ul'
+  return (
+    <Tag className={nested ? 'as-md-sub' : undefined} start={ordered && start !== 1 ? start : undefined}>
+      {entries.map(({ item, children }, k) => {
+        const task = TASK.exec(item.body)
+        return (
+          <li key={k} className={task ? 'as-md-task' : undefined}>
+            {task && <Checkbox checked={task[1] !== ' '} disabled label={task[2]} />}
+            {inline(task ? task[2] : item.body)}
+            {children.length > 0 && list(children, true)}
+          </li>
+        )
+      })}
+    </Tag>
+  )
+}
+
+function MarkdownImage({ src, alt }) {
+  const [ratio, setRatio] = useState(null)
+  const [broken, setBroken] = useState(false)
+  if (broken) return <span className="as-md-img broken" role="img" aria-label={alt}>{alt}</span>
+  return (
+    <img className={'as-md-img' + (ratio ? ' loaded' : '')} src={src} alt={alt} loading="lazy" style={ratio ? { aspectRatio: ratio } : undefined}
+      onLoad={e => setRatio(`${e.currentTarget.naturalWidth} / ${e.currentTarget.naturalHeight}`)} onError={() => setBroken(true)} />
+  )
+}
+
+const INLINE = /!\[([^\]]*)\]\(([^)\s]+)\)|`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/
 
 function inline(text) {
   const out = []
@@ -85,14 +124,14 @@ function inline(text) {
     const m = INLINE.exec(rest)
     if (!m) { out.push(rest); break }
     if (m.index) out.push(rest.slice(0, m.index))
-    const [whole, code, bold, bold2, em, em2, label, href] = m
+    const [whole, alt, src, code, bold, bold2, em, em2, label, href] = m
     const key = out.length
-    if (code != null) out.push(<code key={key} className="cblock-inline">{code}</code>)
+    if (src != null) out.push(/^https:\/\//i.test(src) ? <MarkdownImage key={key} src={src} alt={alt} /> : alt)
+    else if (code != null) out.push(<code key={key} className="cblock-inline">{code}</code>)
     else if (bold ?? bold2) out.push(<strong key={key}>{inline(bold ?? bold2)}</strong>)
     else if (em ?? em2) out.push(<em key={key}>{inline(em ?? em2)}</em>)
-    else out.push(/^https?:\/\//i.test(href)
-      ? <a key={key} href={href} target="_blank" rel="noreferrer">{inline(label)}</a>
-      : label)
+    else if (/^https?:\/\//i.test(href)) out.push(<a key={key} href={href} target="_blank" rel="noreferrer">{inline(label)}</a>)
+    else out.push(<Fragment key={key}>{inline(label)}</Fragment>)
     rest = rest.slice(m.index + whole.length)
   }
   return out
