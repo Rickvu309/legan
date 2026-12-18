@@ -64,6 +64,9 @@ export function ageText(min) {
 const newest = list => list.filter(v => v != null).reduce((a, b) => Math.min(a, b), Infinity)
 const known = v => (v === Infinity ? null : v)
 
+const written = b => typeof b?.text === 'string' && b.text.trim()
+const firstLine = body => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text.trim()
+
 function entries(state) {
   const out = []
   const issueAge = new Map(state.issues.map(i => [i.id, minutesSince(i.updated ?? i.created)]))
@@ -92,7 +95,7 @@ function entries(state) {
     const project = state.projects.find(p => p.id === d.project)
     const team = documentTeam(d, state.projects)
     const issue = d.issue ? state.issues.find(i => i.id === d.issue) : null
-    const context = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name || d.body?.find(b => typeof b.text === 'string' && b.text.trim())?.text.trim()
+    const context = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name || firstLine(d.body)
     out.push({
       type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
