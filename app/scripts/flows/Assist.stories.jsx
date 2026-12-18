@@ -124,14 +124,14 @@ export const SessionHeaderMenu = {
     const read = await screen.findByRole('menuitem', { name: 'Mark as read' })
     await waitFor(() => expect(read).toBeVisible())
     await userEvent.click(screen.getByRole('menuitem', { name: /^Rename…/ }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Rename session' }))
-    const name = dialog.getByRole('textbox', { name: 'Session name' })
+    const dialog = within(await screen.findByRole('dialog', { name: 'Rename chat' }))
+    const name = dialog.getByRole('textbox', { name: 'Chat name' })
     await userEvent.clear(name)
     await userEvent.type(name, 'Q1 launch email{Enter}')
     await waitFor(() => expect(canvasElement.querySelector('.as-sess-name')).toHaveTextContent('Q1 launch email'))
     canvasElement.ownerDocument.activeElement?.blur()
     await userEvent.keyboard('{Shift>}R{/Shift}')
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Rename session' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Rename chat' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
