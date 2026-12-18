@@ -42,7 +42,7 @@ export const WorkMarkDoneUndo = {
     await waitFor(() => expect(screen.getByText('Marked as done')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(getState().runs.find(r => r.id === 'run-q1-check').doneAt).toBeNull())
-    await expect(await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).toBeVisible()
+    await waitFor(async () => expect(await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).toBeVisible())
   },
 }
 
