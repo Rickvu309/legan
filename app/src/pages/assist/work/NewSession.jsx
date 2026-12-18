@@ -17,6 +17,7 @@ import { sendReason } from './sendReason.js'
 import { useFileDrop } from '../fileDrop.js'
 import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, setComputer, workTarget } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
+import { DockChip, ModelChip } from './ModelChip.jsx'
 import './home.css'
 import { available } from '../../../lib/available.js'
 
@@ -64,24 +65,6 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
           { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd },
         ]} />
     )}
-  </>
-}
-
-function DockChip({ label, icon, lead, aria, items, width = 240, search, minWidth, chipRef }) {
-  const menu = usePopover()
-  const setRef = el => {
-    menu.ref.current = el
-    if (chipRef) chipRef(el)
-  }
-  return <>
-    <Button ref={setRef} kind="ghost" size="sm" icon={lead ? undefined : icon} className="as-model" aria-haspopup="menu" aria-expanded={menu.open}
-      aria-label={aria} style={{ minWidth }} onClick={menu.toggle}>
-      {lead}
-      <span className="as-model-name">{label}</span>
-      <Icon name="chevronDown" className="as-model-caret" />
-    </Button>
-    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={width} label={aria.split(':')[0]} search={search}
-      placeholder={search ? 'Search projects…' : undefined} items={items} />}
   </>
 }
 
@@ -231,32 +214,10 @@ export function NewSession({ issue: linked = null }) {
 
   const modeTools = <ComputerChip chosen={chosen} computers={computers} synced={synced} checking={checking} onAdd={addComputer} chipRef={computerChip} />
 
-  const agentModels = agentIds.flatMap(id => [
-    { header: AGENTS[id].label },
-    ...AGENTS[id].models.map(m => ({
-      id: `${id}-${m.value}`, label: m.label, radio: true, checked: runsWith === id && runs.value === m.value,
-      onSelect: () => runWith(id, m.value),
-    })),
-  ])
   const why = (header, action) => [{ header }, action]
   const minWidth = checkingWidth.current || undefined
-  const modelChip = !remote && !code
-    ? <DockChip icon="asModel" label={modelShortName(chatModel) ?? chatModel} aria={`Model: ${chatModel}`} width={220}
-        items={MODELS.map(m => ({ id: m, label: m, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
-    : existing
-      ? <DockChip icon="asModel" label={AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label} aria={`Model: ${AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label}, kept by ${issue.id}`}
-          items={why(`${issue.id} keeps the model it started with.`, { id: 'open', label: `Open ${issue.id}`, icon: 'arrowRight', onSelect: () => navigate('/workbench/' + existing.id) })} />
-      : checking
-        ? <DockChip chipRef={measureChecking} lead={<span className="as-model-spin" aria-hidden="true"><WorkSpinner label="" /></span>} label="Checking agents…" aria="Model: checking agents"
-            items={why(`Checking Claude Code and Codex on “${chosen.name}”…`, { id: 'settings', label: 'Computer settings…', icon: 'computer', onSelect: () => navigate(COMPUTER_LINK) })} />
-        : !chosen
-          ? <DockChip icon="asModel" label={usual.chip} aria={`Model: ${usual.name}`} minWidth={minWidth}
-              items={why('Add a computer to choose a model.', { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: addComputer })} />
-          : !agentIds.length
-            ? <DockChip icon="asModel" label="No agent ready" aria="Model: no agent ready" minWidth={minWidth}
-                items={why(`No agent is ready on “${chosen.name}”.`, { id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: addComputer })} />
-            : <DockChip icon="asModel" label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip} minWidth={minWidth}
-                aria={`Model: ${offered ? runs.label : usual.name}`} items={agentModels} />
+  const modelChip = <ModelChip chat={!remote && !code} chatModel={chatModel} existing={existing} issueId={issue?.id} checking={checking} chosen={chosen} agentIds={agentIds}
+    runsWith={runsWith} runs={runs} offered={offered} usual={usual} onPick={runWith} onAdd={addComputer} measureChecking={measureChecking} minWidth={minWidth} />
 
   const issueProject = issue && workspace.projects.find(p => p.id === issue.project)
   const chosenProject = projects.find(p => p.id === project)
