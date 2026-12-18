@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { detachProject } from './projectDelete.js'
+
+const state = () => ({
+  projects: [{ id: 'a', name: 'A' }, { id: 'p', name: 'Thẩm định', files: [{ id: 'f1', fileId: 'f1', name: 'hợp-đồng.docx' }] }, { id: 'b', name: 'B' }],
+  initiatives: [{ id: 'i1', projects: ['p', 'a'] }, { id: 'i2', projects: ['b'] }],
+  updates: [{ id: 'u1', kind: 'project', target: 'p' }, { id: 'u2', kind: 'project', target: 'a' }],
+  issues: [{ id: 'X-1', project: 'p' }, { id: 'X-2', project: 'a' }],
+  documents: [{ id: 'd1', project: 'p', team: 't' }, { id: 'd2', project: 'a' }],
+  drafts: { p: 'note', a: 'other' },
+})
+
+const apply = (s, changes) => ({ ...s, ...changes })
+
+test('deleting a project can be undone, and Undo brings back its files and everything it held', () => {
+  const before = state()
+  const { changes, restore } = detachProject(before, 'p')
+  const after = apply(before, changes)
+  assert.equal(after.projects.some(x => x.id === 'p'), false)
+  assert.equal(after.issues.find(i => i.id === 'X-1').project, null)
+  assert.equal(after.documents.find(d => d.id === 'd1').project, undefined)
+  assert.deepEqual(after.initiatives[0].projects, ['a'])
+  const back = apply(after, restore(after))
+  assert.deepEqual(back.projects, before.projects)
+  assert.deepEqual(back.projects[1].files, before.projects[1].files)
+  assert.deepEqual(back.issues, before.issues)
+  assert.deepEqual(back.documents, before.documents)
+  assert.deepEqual(back.initiatives[0].projects.sort(), ['a', 'p'])
+  assert.deepEqual(back.updates.map(u => u.id).sort(), ['u1', 'u2'])
+  assert.deepEqual(back.drafts, before.drafts)
+})
+
+test('Undo leaves alone what the person changed after the delete', () => {
+  const before = state()
+  const { changes, restore } = detachProject(before, 'p')
+  const after = apply(before, changes)
+  const moved = { ...after, issues: after.issues.map(i => i.id === 'X-1' ? { ...i, project: 'a' } : i) }
+  assert.equal(apply(moved, restore(moved)).issues.find(i => i.id === 'X-1').project, 'a')
+  const twice = apply(moved, restore(moved))
+  assert.equal(restore(twice), null)
+})
+
+test('a project that is not there cannot be deleted', () => {
+  assert.equal(detachProject(state(), 'missing'), null)
+})

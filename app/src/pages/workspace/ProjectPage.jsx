@@ -212,7 +212,7 @@ function ProjectBody({ p, tab, compose }) {
     ? (v ? `${who} set the target to ${v}` : `${who} cleared the target`)
     : (v ? `${who} set the start date to ${v}` : `${who} cleared the start date`))
   const go = (t, write) => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
-  const del = () => { deleteProject(p.id); navigate('/projects') }
+  const del = () => { deleteProject(p.id, { onRestore: () => navigate('/project/' + p.id) }); navigate('/projects') }
   const link = pageLink()
   const overview = tab === 'overview'
 
