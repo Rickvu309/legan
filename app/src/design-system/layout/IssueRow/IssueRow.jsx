@@ -59,10 +59,12 @@ export const IssueRow = forwardRef(function IssueRow({
 IssueRow.keyColumn = function keyColumn(ids) {
   const longest = new Map()
   for (const id of ids) {
-    const key = String(id).replace(/["\\]/g, '')
-    const team = key.split('-')[0]
+    const key = String(id)
+    const dash = key.indexOf('-')
+    const team = dash < 0 ? key : key.slice(0, dash)
     if ((longest.get(team)?.length ?? -1) < key.length) longest.set(team, key)
   }
   if (!longest.size) return undefined
-  return { '--issue-key-width': '0px', '--issue-key-sizer': `"${[...longest.values()].join('\\A ')}"` }
+  const keys = [...longest.values()].map(key => key.replace(/["\\]/g, ''))
+  return { '--issue-key-width': '0px', '--issue-key-sizer': `"${keys.join('\\A ')}"` }
 }
