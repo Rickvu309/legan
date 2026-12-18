@@ -1,14 +1,8 @@
 {
   "privacy": {
-    "app/scripts/agent-session.test.mjs": 1,
     "app/scripts/flows/Assist.stories.jsx": 1,
-    "app/scripts/home.test.mjs": 3,
-    "app/scripts/screen-models.test.mjs": 8,
     "app/src/pages/issue/Issue.stories.jsx": 1,
     "app/src/pages/issues-list/Issues.stories.jsx": 2,
     "site/worker/address.test.mjs": 1
-  },
-  "server-call": {
-    "app/src/pages/assist/work/NewSession.stories.jsx": 1
   }
 }
