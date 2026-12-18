@@ -557,3 +557,20 @@ export const StoppingHoldsTheSpinner = {
     await expect(c.getByRole('button', { name: /^Q1 launch email/ })).toHaveAccessibleName(/Stopping$/)
   },
 }
+
+export const RunningAndStopping = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Invoice reminders" subtitle="Stopping…" status="stopping" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const held = c.getByRole('img', { name: 'Stopping' })
+    await expect(held).toHaveClass('is-static')
+    await expect(held.getAnimations({ subtree: true })).toEqual([])
+    await expect(c.getByRole('img', { name: 'Working' }).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
+  },
+}
