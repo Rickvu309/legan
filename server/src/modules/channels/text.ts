@@ -14,11 +14,40 @@ export function stripQuoted(text: string): string {
   return kept || text.trim()
 }
 
-export function titleFrom(subject: string | null, text: string, fallback: string): string {
+const TITLE_LIMIT = 80
+const SENTENCE = /^(.+?[.!?…])(?=\s|$)/u
+const DANGLING = /[\s,;:–—\-“"‘'([«]+$/u
+
+function unclosedQuote(text: string): number {
+  const open = text.lastIndexOf('“')
+  if (open > text.lastIndexOf('”')) return open
+  const straight = [...text.matchAll(/"/g)]
+  return straight.length % 2 ? (straight.at(-1)?.index ?? -1) : -1
+}
+
+function shorten(text: string): string {
+  if (text.length <= TITLE_LIMIT) return text
+  const window = text.slice(0, TITLE_LIMIT)
+  const space = window.lastIndexOf(' ')
+  if (space < 0) return window.slice(0, TITLE_LIMIT - 1) + '…'
+  let cut = window.slice(0, space)
+  const clause = Math.max(cut.lastIndexOf(','), cut.lastIndexOf(';'), cut.lastIndexOf(':'))
+  if (clause > TITLE_LIMIT / 2) cut = cut.slice(0, clause)
+  const quote = unclosedQuote(cut)
+  if (quote > 0) cut = cut.slice(0, quote)
+  return cut.replace(DANGLING, '') + '…'
+}
+
+function firstSentence(text: string): string {
   const line = text.split('\n').find(l => l.trim())
-  const title = (subject && oneLine(subject.replace(/^((re|fwd?|tr|aw)\s*:\s*)+/i, ''))) || (line ? oneLine(line) : '')
-  if (!title) return fallback
-  return title.length > 80 ? title.slice(0, 79).trimEnd() + '…' : title
+  const flat = line ? oneLine(line.normalize('NFC')) : ''
+  const sentence = SENTENCE.exec(flat)?.[1] ?? flat
+  return sentence.replace(/\.$/, '')
+}
+
+export function titleFrom(subject: string | null, text: string, fallback: string): string {
+  const title = (subject && oneLine(subject.replace(/^((re|fwd?|tr|aw)\s*:\s*)+/i, ''))) || firstSentence(text)
+  return title ? shorten(title) : fallback
 }
 
 export function replySubject(subject: string | null): string {
