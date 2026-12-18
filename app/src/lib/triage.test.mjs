@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  acceptChanges, ago, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, messageBody, messageTitle, nextPick, routeMessage, senderName,
-  showsTriage, triageList, triageTeam,
+  acceptChanges, ago, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, KNOWN_SOURCES, nextPick, routeMessage, senderName,
+  showsTriage, sourceOf, triageList, triageTeam,
 } from './triage.js'
 
 const teams = [
@@ -24,16 +24,40 @@ const email = {
 }
 const telegram = { id: 'msg-2', channel: 'telegram', from: '@quanvu', text: '/new Viết 3 gạch đầu dòng\nLưu thành loi-ich.md', receivedAt: '2026-12-16T02:41:00.000Z' }
 
+const made = m => issueFromMessage(m, { id: 'CL-1', team: 'cl', creator: 'mv' })
+
 test('the subject is the title and the body is the description', () => {
-  assert.equal(messageTitle(email), 'Soạn thư chào mừng')
-  assert.equal(messageBody(email), 'Legan ơi,\n\nSoạn giúp mình một thư ngắn.')
+  assert.equal(made(email).title, 'Soạn thư chào mừng')
+  assert.equal(made(email).description, 'Legan ơi,\n\nSoạn giúp mình một thư ngắn.')
 })
 
 test('a Telegram message uses its first line as the title, without /new', () => {
-  assert.equal(messageTitle(telegram), 'Viết 3 gạch đầu dòng')
-  assert.equal(messageBody(telegram), 'Viết 3 gạch đầu dòng\nLưu thành loi-ich.md')
-  assert.equal(messageTitle({ channel: 'telegram', text: '/new' }), 'Request from Telegram')
-  assert.equal(messageTitle({ channel: 'telegram', text: 'x'.repeat(120) }).length, 80)
+  assert.equal(made(telegram).title, 'Viết 3 gạch đầu dòng')
+  assert.equal(made(telegram).description, 'Viết 3 gạch đầu dòng\nLưu thành loi-ich.md')
+  assert.equal(made({ channel: 'telegram', text: '/new' }).title, 'Request from Telegram')
+  assert.equal(made({ channel: 'telegram', text: 'x'.repeat(120) }).title.length, 80)
+})
+
+test('each known channel has its own words', () => {
+  assert.deepEqual(KNOWN_SOURCES, ['email', 'telegram'])
+  assert.deepEqual(sourceOf('email'), { id: 'email', label: 'Email', icon: 'mail', noun: 'an email', via: 'by email' })
+  assert.deepEqual(sourceOf('telegram'), { id: 'telegram', label: 'Telegram', icon: 'telegram', noun: 'a Telegram message', via: 'on Telegram' })
+})
+
+test('a channel this build does not know still reads right', () => {
+  assert.deepEqual(sourceOf('memo'), { id: 'memo', label: 'Memo', icon: 'chat', noun: 'a Memo message', via: 'on Memo' })
+  assert.equal(sourceOf('toString').label, 'ToString')
+  assert.equal(sourceOf(undefined).label, 'Channel')
+  assert.equal(made({ channel: 'memo', text: '' }).title, 'Request from Memo')
+})
+
+test('a request from an unknown channel lands with its own words', () => {
+  const memo = { id: 'msg-9', channel: 'memo', from: 'kim@example.com', fromName: 'Kim Bell', text: 'Draft the agenda', receivedAt: '2026-12-16T03:00:00.000Z' }
+  const r = intake({ ...state, channels: { ...channels, memo: { status: 'connected', team: 'cl' } } }, memo, { time: '10:00 AM', force: true })
+  assert.equal(r.issue.source.kind, 'memo')
+  assert.equal(r.activity.text, 'created the issue from a Memo message')
+  assert.equal(r.notification.line, 'New request in Client work Triage from Memo')
+  assert.equal(r.notification.body.card.icon, 'chat')
 })
 
 test('an allowed sender goes to Triage; anyone else is held; automatic mail is ignored', () => {

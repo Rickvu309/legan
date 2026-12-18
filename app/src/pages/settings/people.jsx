@@ -9,6 +9,7 @@ import { openInvite } from '../org/Members.jsx'
 import { inTriage } from '../../lib/triage.js'
 import { stamped, whenText } from '../../lib/when.js'
 import { useFeedingChannels } from './remoteChannelPages.jsx'
+import { CHANNELS } from './channels.js'
 
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -349,8 +350,9 @@ export function TeamSettings({ id }) {
       <SettingsSection className="s-section" title="Issues">
         <SettingsCard flush>
           <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={hrefTo('/team/' + team.id + '/triage')}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>
-          <SettingsRow icon="mail" label="Email intake" description="Requests sent to the forwarding address" href={hrefTo('/settings/connections/email')}><Val>{intake('email')}</Val><Go /></SettingsRow>
-          <SettingsRow icon="telegram" label="Telegram intake" description="Requests from the linked Telegram account" href={hrefTo('/settings/connections/telegram')}><Val>{intake('telegram')}</Val><Go /></SettingsRow>
+          {Object.entries(CHANNELS).map(([kind, c]) => (
+            <SettingsRow key={kind} icon={c.icon} label={`${c.label} intake`} description={c.intake} href={hrefTo(c.route)}><Val>{intake(kind)}</Val><Go /></SettingsRow>
+          ))}
           <SettingsRow icon="sLabels" label="Labels" description="Shared by every team in the workspace" href={hrefTo('/settings/labels')}><Go /></SettingsRow>
           <SettingsRow icon="teamOps" label="Templates" description="Start issues and documents from a template" href={hrefTo('/settings/templates')}><Go /></SettingsRow>
         </SettingsCard>
