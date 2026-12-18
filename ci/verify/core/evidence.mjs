@@ -166,10 +166,27 @@ const tally = steps => {
   return `${v.verdict}, ${v.passed} of ${v.total} steps passed${v.skipped ? `, ${v.skipped} not run` : ''}`
 }
 
+const sameCommit = (x, y) => Boolean(x && y && (x.startsWith(y) || y.startsWith(x)))
+
+function servedLine(meta) {
+  const b = meta.served?.before ?? {}
+  const a = meta.served?.after ?? {}
+  const one = name => {
+    const [x, y] = [b[name], a[name]]
+    if (!x && !y) return 'nothing it named'
+    return !x || !y || x === y ? `\`${short(y ?? x)}\`` : `\`${short(x)}\` then \`${short(y)}\``
+  }
+  return one('site') === one('backend') ? `site and backend both ${one('site')}` : `site ${one('site')} and backend ${one('backend')}`
+}
+
 function whereLine(meta) {
   if (!meta) return 'This folder predates the evidence format: it has no meta.json, so the commit, the account and the stand-ins are unknown.'
   const fakes = meta.fakes?.length ? `stand-ins for ${meta.fakes.map(f => FAKE_NAMES[f] ?? f).join(', ')}` : 'no stand-ins'
-  return `${meta.where === 'live' ? 'On the live site' : 'On a local stack'} built from \`${short(meta.tree?.commit)}\`${meta.tree?.dirty ? ' with uncommitted changes' : ''}, ${fakes}.`
+  const tree = `\`${short(meta.tree?.commit)}\`${meta.tree?.dirty ? ' with uncommitted changes' : ''}`
+  if (meta.where === 'live') return `On the live site, which served ${servedLine(meta)}; driver from ${tree}, ${fakes}.`
+  const site = meta.served?.after?.site
+  const elsewhere = site && meta.tree?.commit && !sameCommit(site, meta.tree.commit) ? `, though its site served \`${short(site)}\`` : ''
+  return `On a local stack built from ${tree}${elsewhere}, ${fakes}.`
 }
 
 function provenance(model) {
@@ -180,7 +197,7 @@ function provenance(model) {
   const moved = (x, y) => (x === y ? `\`${short(x)}\`` : `\`${short(x)}\` before, \`${short(y)}\` after: it changed during the run`)
   const calls = readNetwork(model.dir)
   const lines = [
-    `- Tree: \`${short(meta.tree?.commit)}\` on \`${meta.tree?.branch ?? 'no branch'}\`${meta.tree?.dirty ? ', with uncommitted changes' : ', clean'}${meta.base ? `; base \`${meta.base.ref}\` at \`${short(meta.base.commit)}\`` : ''}`,
+    `- ${meta.where === 'live' ? 'Driver' : 'Tree'}: \`${short(meta.tree?.commit)}\` on \`${meta.tree?.branch ?? 'no branch'}\`${meta.tree?.dirty ? ', with uncommitted changes' : ', clean'}${meta.base ? `; base \`${meta.base.ref}\` at \`${short(meta.base.commit)}\`` : ''}`,
     `- Served: site ${moved(b.site, a.site)}, backend ${moved(b.backend, a.backend)}, health ${a.health ?? 'unread'}`,
     `- Account: ${meta.account?.alias ? `\`${meta.account.alias}\`` : 'no alias'}${meta.account?.workspace ? `, workspace \`${meta.account.workspace}\`` : ''}`,
     ...(meta.fakes?.length ? [`- Stand-ins, so claim nothing they decided: ${meta.fakes.map(f => FAKES[f] ?? f).join(' ')}`] : ['- Stand-ins: none']),
@@ -268,6 +285,11 @@ export function writeFolder(dir, { meta, steps, network }) {
   return verdictOf(model.steps)
 }
 
+export function standInsOf({ live = false, state = null, runner = null } = {}) {
+  const agent = runner ? runner.standIn !== 'real' : !live && state?.agent !== 'claude'
+  return [...(live ? [] : ['mail', 'telegram', 'inbound-mail']), ...(agent ? ['agent'] : [])]
+}
+
 export async function startEvidence(dir, { run = null, site = null, live = false, base = null, account = {}, kind = 'drive', fakes = null } = {}) {
   mkdirSync(dir, { recursive: true })
   const state = run ? readState(run) : null
@@ -281,10 +303,9 @@ export async function startEvidence(dir, { run = null, site = null, live = false
       ? { commit: git(['rev-parse', state.commit]) ?? state.commit, branch: null, dirty: null }
       : { commit, branch: git(['branch', '--show-current']) || null, dirty: (git(['status', '--porcelain', '--untracked-files=no']) ?? '') !== '' }
   const baseInfo = base ? { ref: String(base), commit: git(['rev-parse', String(base)]) } : null
-  const standIns = fakes ?? (live ? [] : ['mail', 'telegram', 'inbound-mail', ...(state?.agent === 'claude' ? [] : ['agent'])])
   return {
     dir,
-    async finish(results = [], { planned = [], network = null } = {}) {
+    async finish(results = [], { planned = [], network = null, runner = null } = {}) {
       const steps = results.map(normalizeStep)
       const ran = results.length
       const firstFailed = steps.findIndex(s => s.status === 'failed')
@@ -294,7 +315,7 @@ export async function startEvidence(dir, { run = null, site = null, live = false
         format: FORMAT, kind, run, where: live ? 'live' : 'local', site: origin, tree, base: baseInfo,
         served: { before, after: await served(origin) },
         account: { alias: aliasOf(account), ...(account.slug ? { workspace: String(account.slug) } : {}) },
-        fakes: standIns, started, finished: new Date().toISOString(),
+        fakes: fakes ?? standInsOf({ live, state, runner }), started, finished: new Date().toISOString(),
         machine: { node: process.versions.node, platform: process.platform, load: Number(loadavg()[0].toFixed(1)), cpus: cpus().length },
       }
       return writeFolder(dir, { meta, steps, network: calls })

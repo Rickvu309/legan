@@ -90,6 +90,39 @@ test('finish writes meta, a CTRF report, a masked network log and proof.md from 
   for (const file of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, file), 'latin1'), /@verify-legan\.test/, file)
 })
 
+async function liveDrive(dir, versions) {
+  return withSite(async (site, setVersion) => {
+    setVersion(versions[0])
+    const evidence = await startEvidence(dir, { site, live: true, account: { slug: 'acceptancecoffee' } })
+    setVersion(versions[1] ?? versions[0])
+    await evidence.finish(passing)
+    return { proof: readFileSync(join(dir, 'proof.md'), 'utf8'), meta: JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) }
+  })
+}
+
+test('a live drive headlines what the site and the backend served, and the checkout only as the driver', async () => {
+  const { proof, meta } = await liveDrive(join(scratch, 'live-a', '14-drive'), ['cbada5976481e5843d519fab278475a8cd99d6e9'])
+  const driver = meta.tree.commit.slice(0, 7)
+  const head = proof.split('\n')[0]
+  assert.match(head, new RegExp(`On the live site, which served site \`a1b2c3d\` and backend \`cbada59\`; driver from \`${driver}\`( with uncommitted changes)?, no stand-ins\\.$`))
+  assert.doesNotMatch(head, /built from/)
+  assert.match(proof, new RegExp(`- Driver: \`${driver}\``))
+})
+
+test('a live drive names one commit once when the site and the backend serve the same one, and both when it moved', async () => {
+  const same = await liveDrive(join(scratch, 'live-b', '01-drive'), ['a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0'])
+  assert.match(same.proof.split('\n')[0], /which served site and backend both `a1b2c3d`; driver from/)
+  const moved = await liveDrive(join(scratch, 'live-c', '01-drive'), ['cbada5976481e5843d519fab278475a8cd99d6e9', '9f005ac96b7005c92b31fdad8139d3a08dc65b65'])
+  assert.match(moved.proof.split('\n')[0], /which served site `a1b2c3d` and backend `cbada59` then `9f005ac`; driver from/)
+})
+
+test('a local stack whose site serves another commit than the tree says so', async () => {
+  const dir = join(scratch, 'local-other', '01-drive')
+  await writeDrive(dir, { results: passing, planned: [] })
+  const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'))
+  assert.match(readFileSync(join(dir, 'proof.md'), 'utf8').split('\n')[0], new RegExp(`On a local stack built from \`${meta.tree.commit.slice(0, 7)}\`( with uncommitted changes)?, though its site served \`a1b2c3d\`, stand-ins for mail, Telegram, inbound email, the agent\\.$`))
+})
+
 test('a passing folder passes --check and prints where it ran', async () => {
   good = join(scratch, 'good', '01-drive')
   await writeDrive(good, { results: passing, planned: [] })
