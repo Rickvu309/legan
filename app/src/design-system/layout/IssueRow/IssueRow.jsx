@@ -68,3 +68,7 @@ IssueRow.keyColumn = function keyColumn(ids) {
   const keys = [...longest.values()].map(key => key.replace(/["\\]/g, ''))
   return { '--issue-key-width': '0px', '--issue-key-sizer': `"${keys.join('\\A ')}"` }
 }
+
+IssueRow.Key = function Key({ id, column }) {
+  return <span className="issue-key-col" style={column}>{id}</span>
+}
