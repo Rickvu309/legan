@@ -29,8 +29,8 @@ export function fileNote({ kind, text, lineCount, truncated, reading } = {}) {
   if (reading) return { tone: 'pending', text: 'Reading the text…' }
   if (text === 'failed') return { tone: 'error', text: 'Couldn’t read the text. Save it again as DOCX or PDF' }
   if (text === 'unsupported') return { tone: 'error', text: 'Legan can’t read this kind of file. Save it as DOCX, XLSX, PPTX or PDF' }
-  if (text === 'none' && kind !== 'img') return { tone: 'review', text: 'No text found, so Legan sees only its name' }
-  if (truncated) return { tone: 'review', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }
+  if (text === 'none' && kind !== 'img') return { tone: 'pending', text: 'No text found, so Legan sees only its name' }
+  if (truncated) return { tone: 'pending', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }
   return null
 }
 

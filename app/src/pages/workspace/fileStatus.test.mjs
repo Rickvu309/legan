@@ -22,7 +22,7 @@ test('a readable file keeps used by Legan and has no warning', () => {
 
 test('a picture with no text is not a warning, other files with no text are', () => {
   assert.equal(fileNote({ kind: 'img', text: 'none' }), null)
-  assert.equal(fileNote({ kind: 'pdf', text: 'none' }).tone, 'review')
+  assert.equal(fileNote({ kind: 'pdf', text: 'none' }).tone, 'pending')
 })
 
 test('a file cut short says how many lines Legan kept, in the row and the preview', () => {

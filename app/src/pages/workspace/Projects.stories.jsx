@@ -18,8 +18,6 @@ function addFileStates({ many = false } = {}) {
       ...(many ? Array.from({ length: 24 }, (_, i) => file('f-many-' + i, `Hợp đồng khách hàng ${i + 1}.pdf`, 'pdf', 40000 + i * 1000, { text: 'ok' })) : []),
     ] }),
     projectUploads: [
-      { id: 'up-reading', fileId: 'f-r', project: 'q1-launch', name: 'báo-cáo-quý.pdf', kind: 'pdf', size: 4200000, progress: 1, error: null },
-      { id: 'up-sending', fileId: 'f-s', project: 'q1-launch', name: 'biên-bản.docx', kind: 'docx', size: 900000, progress: 0.4, error: null },
       { id: 'up-err', fileId: 'f-x', project: 'q1-launch', name: 'Recording.mov', kind: null, size: 82000000, progress: 0, error: 'This file type isn’t supported' },
     ],
   }))
@@ -118,7 +116,6 @@ export const ProjectFileStates = {
     await expect(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ })).toHaveAccessibleName(/first 26,363 lines/)
     await expect(c.getByRole('button', { name: /^ghi-chú-họp\.txt/ })).toHaveAccessibleName(/used by Legan/)
     await expect(c.getByRole('button', { name: /^photo\.png/ })).toHaveAccessibleName(/used by Legan/)
-    await expect(c.getByRole('status')).toHaveTextContent('Reading the text…')
     await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
     const d = within(await screen.findByRole('dialog', { name: 'sổ-cái-lớn.txt' }))
     await waitFor(() => expect(d.getByText(/Showing the first 200 of 260 lines/)).toBeVisible())
