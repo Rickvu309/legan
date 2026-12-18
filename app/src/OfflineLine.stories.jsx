@@ -30,6 +30,7 @@ const keep = fake => { current = fake }
 export default {
   title: 'App/Offline line',
   component: OfflineLine,
+  tags: ['!autodocs'],
   parameters: { layout: 'fullscreen', docs: { description: { component: 'One quiet line across the top of every page when Legan has been offline for a few seconds. The page moves down by its height, so it covers no control, and it leaves when the connection is back.' } } },
 }
 
