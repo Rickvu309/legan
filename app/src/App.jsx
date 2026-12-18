@@ -1,6 +1,6 @@
 import { homePath } from './shell/sidebarItems.js'
 import { hiddenPath } from './lib/available.js'
-import { Suspense, lazy, useEffect, useMemo, useRef } from 'react'
+import { Suspense, lazy, startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, match, navigate, hrefTo } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
@@ -8,18 +8,58 @@ import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.jsx'
 import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
+import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.js'
 
 const Styleguide = lazy(() => import('./styleguide/Styleguide.jsx').then(m => ({ default: m.Styleguide })))
 
-const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
-const hosts = Object.values(modules).map(m => m.Host).filter(Boolean)
-const routes = Object.values(modules).flatMap(m => m.routes || [])
-  .sort((a, b) => specificity(b.path) - specificity(a.path))
+const routes = [...pageRoutes].sort((a, b) => specificity(b.path) - specificity(a.path))
 function specificity(p) { return p.split('/').reduce((n, seg) => n + (seg.startsWith(':') ? 1 : seg ? 3 : 0), 0) }
 
 function resolve(path) {
   for (const r of routes) { const params = match(r.path, path); if (params) return { route: r, params } }
   return null
+}
+
+const packsOf = (...hits) => hits.includes(null) ? packNames : [...new Set(hits.filter(Boolean).map(hit => hit.route.pack))]
+const componentOf = route => loadedPack(route.pack)?.routes.find(r => r.path === route.path)?.Component
+
+function pathOfHref(href) {
+  const url = new URL(href, location.href)
+  if (url.origin !== location.origin) return null
+  const prefix = hrefTo('')
+  if (prefix.startsWith('#')) return url.hash.startsWith('#/') ? url.hash.slice(1).split('?')[0] : null
+  return url.pathname.startsWith(prefix + '/') ? url.pathname.slice(prefix.length) : null
+}
+
+function prefetchOnIntent(event) {
+  const link = event.target.closest?.('a[href]')
+  const path = link && pathOfHref(link.href)
+  if (path) packsOf(resolve(path)).forEach(pack => loadPack(pack).catch(() => {}))
+}
+
+function usePagePacks(packs, raw) {
+  const [, setLoads] = useState(0)
+  const [failed, setFailed] = useState(null)
+  const missing = packs.filter(pack => !loadedPack(pack))
+  const wanted = missing.join()
+  useEffect(() => onPackLoad(() => startTransition(() => setLoads(n => n + 1))), [])
+  useEffect(() => {
+    if (!wanted) return
+    let current = true
+    Promise.all(wanted.split(',').map(loadPack)).catch(() => { if (current) setFailed(raw) })
+    return () => { current = false }
+  }, [wanted, raw])
+  return { ready: !missing.length, failed: failed === raw }
+}
+
+function PageFailed() {
+  return (
+    <Panel title="">
+      <EmptyState title="Legan didn’t finish loading" text="Check your connection, then reload the page.">
+        <Button kind="primary" onClick={() => location.reload()}>Reload</Button>
+      </EmptyState>
+    </Panel>
+  )
 }
 
 function NotFound() {
@@ -55,12 +95,25 @@ export function App() {
     const [p, q = ''] = under.split('?')
     return { path: p, query: Object.fromEntries(new URLSearchParams(q)), hit: resolve(p) }
   }, [under])
+  const page = !signedIn || isAuth || isSystem || path === '/' || hiddenPath(path) ? null
+    : { path, query, hit, modal, under, underlay }
+  const { ready, failed } = usePagePacks(page ? packsOf(page.hit, page.underlay?.hit) : [], raw)
+  const lastReady = useRef(null)
+  if (page && ready) lastReady.current = page
+  const shown = ready ? page : failed ? null : lastReady.current
 
   useEffect(() => {
     if (isSystem) return
     if (!signedIn && !isAuth) navigate('/login', { replace: true })
     if (signedIn && (isAuth || path === '/' || hiddenPath(path))) navigate(home, { replace: true })
   }, [signedIn, isAuth, isSystem, path, home])
+
+  useEffect(() => { if (signedIn) prefetchPacks() }, [signedIn])
+  useEffect(() => {
+    const intents = ['pointerover', 'pointerdown', 'focusin']
+    intents.forEach(type => document.addEventListener(type, prefetchOnIntent, { capture: true, passive: true }))
+    return () => intents.forEach(type => document.removeEventListener(type, prefetchOnIntent, { capture: true }))
+  }, [])
 
   const wrap = node => (
     <DesignSystemProvider people={people} agent={agent} labels={labels} theme={theme} routeHref={hrefTo}>
@@ -70,23 +123,26 @@ export function App() {
 
   if (isSystem) return wrap(<Suspense fallback={null}><Styleguide /></Suspense>)
   if (!signedIn) return wrap(<Auth />)
-  if (isAuth || path === '/' || hiddenPath(path)) return wrap(null)
+  if (!page) return wrap(null)
 
-  const Modal = modal && hit.route.Component
-  const view = underlay || { path, query, hit }
-  const Component = view.hit?.route.Component || actions.NotFound || NotFound
+  const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })
+  const view = shown?.underlay || shown || page.underlay || page
   const layout = view.hit?.route.layout || 'home'
   const area = view.hit?.route.area || 'home'
-  const page = <Component params={view.hit?.params || {}} query={view.query} path={view.path} />
+  const Component = shown && (view.hit ? componentOf(view.hit.route) : actions.NotFound || NotFound)
+  const Modal = shown?.modal && componentOf(shown.hit.route)
+  const content = Component
+    ? <Component params={view.hit?.params || {}} query={view.query} path={view.path} />
+    : failed ? <PageFailed /> : layout === 'bare' ? null : <Panel title="" aria-busy="true" />
   return wrap(
     <>
-      {hosts.map((Host, i) => <Host key={i} />)}
-      {layout === 'bare' ? page : (
+      {hosts}
+      {layout === 'bare' ? content : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
-          {page}
+          {content}
         </WorkspaceFrame>
       )}
-      {Modal && <Modal params={hit.params} query={query} path={path} under={under} />}
+      {Modal && <Modal params={shown.hit.params} query={shown.query} path={shown.path} under={shown.under} />}
     </>
   )
 }

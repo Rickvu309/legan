@@ -3,7 +3,7 @@ metadata:
 layer: feature
 public: [Auth.jsx, Login.jsx]
 dependencies:
-  - app/src/design-system#runtime
+  - app/src/design-system#signin
   - app/src/lib
   - app/src/lib/remote#auth
 max_public_names: 3

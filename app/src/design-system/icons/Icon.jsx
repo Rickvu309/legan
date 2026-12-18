@@ -1,8 +1,8 @@
 import { memo } from 'react'
-import { icons } from './icons.js'
-
 const extra = {}
+const shared = {}
 export function registerIcons(map) { Object.assign(extra, map) }
+export function provideIcons(map) { Object.assign(shared, map) }
 
 const parsed = new Map()
 
@@ -21,7 +21,7 @@ function shape(svg, size) {
 }
 
 export const Icon = memo(function Icon({ name, size, color, className = '', style }) {
-  const svg = extra[name] || icons[name]
+  const svg = extra[name] || shared[name]
   if (!svg) { console.warn('Missing icon', name); return <span className={'ico ' + className} style={{ width: size || 14, height: size || 14 }} /> }
   const { width, height, html } = shape(svg, size)
   return (

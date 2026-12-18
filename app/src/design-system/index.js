@@ -8,8 +8,13 @@ export { DesignSystemProvider, useDesignSystem } from './provider/DesignSystemPr
 export { copyText } from './foundations/clipboard.js'
 export { LABEL_COLORS, AVATAR_COLORS, isHexColor } from './tokens/palette.js'
 
+import { provideIcons } from './icons/Icon.jsx'
+import { icons } from './icons/icons.js'
+
+provideIcons(icons)
+
 export { Icon, registerIcons } from './icons/Icon.jsx'
-export { icons } from './icons/icons.js'
+export { icons }
 
 export { Text } from './components/primitives/Text/Text.jsx'
 export { Stack, Inline } from './components/primitives/Stack/Stack.jsx'
@@ -100,4 +105,5 @@ export { useFlip } from './hooks/useFlip.js'
 export { useDelayedPending } from './hooks/useDelayedPending.js'
 
 import './foundations/utilities.css'
+import './foundations/press.css'
 import './foundations/interaction.css'

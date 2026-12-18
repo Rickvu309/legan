@@ -313,6 +313,49 @@ test('app shell responses attach Link preload headers for scripts, styles and pr
   }
 })
 
+test('the app shell preloads only the chunks of the page it was asked for and never sends the route table', async () => {
+  const table = {
+    routes: [['/team/:id/issues', 'issues-list'], ['/team/:id', 'org'], ['/issues', 'issues-list'], ['/settings/:section', 'settings']],
+    packs: {
+      'issues-list': { scripts: ['issues-list-A1b2C3d4.js', 'Board-E5f6G7h8.js'], styles: ['issues-list-I9j0K1l2.css'] },
+      org: { scripts: ['org-M3n4O5p6.js'], styles: [] },
+      settings: { scripts: ['settings-Q7r8S9t0.js', '../evil.js'], styles: [] },
+    },
+  }
+  assets.bodies.set('/assets/app/', [
+    '<!doctype html><html><head>',
+    '<script type="module" crossorigin src="/assets/app/index-CQYqdrw0.js"></script>',
+    '</head><body><div id="root"></div>',
+    `<script type="application/json" id="legan-route-preloads">${JSON.stringify(table)}</script>`,
+    '</body></html>',
+  ].join('\n'))
+  const shell = '</assets/app/index-CQYqdrw0.js>; rel=modulepreload; crossorigin'
+  const cases = {
+    '/acme/issues': [shell, '</assets/app/issues-list-A1b2C3d4.js>; rel=modulepreload; crossorigin', '</assets/app/Board-E5f6G7h8.js>; rel=modulepreload; crossorigin', '</assets/app/issues-list-I9j0K1l2.css>; rel=preload; as=style; crossorigin'],
+    '/acme/team/mkt/issues?tab=all': [shell, '</assets/app/issues-list-A1b2C3d4.js>; rel=modulepreload; crossorigin', '</assets/app/Board-E5f6G7h8.js>; rel=modulepreload; crossorigin', '</assets/app/issues-list-I9j0K1l2.css>; rel=preload; as=style; crossorigin'],
+    '/acme/team/mkt': [shell, '</assets/app/org-M3n4O5p6.js>; rel=modulepreload; crossorigin'],
+    '/acme/settings/labels': [shell, '</assets/app/settings-Q7r8S9t0.js>; rel=modulepreload; crossorigin'],
+    '/acme': [shell],
+    '/acme/': [shell],
+    '/acme/no/such/page': [shell],
+    '/app/issues': [shell],
+  }
+  for (const [path, link] of Object.entries(cases)) {
+    assets.seen = []
+    const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
+    assert.equal(res.status, 200, path)
+    assert.equal(res.headers.get('link'), link.join(', '), path)
+    assert.deepEqual(assets.seen, ['/assets/app/'], path)
+    const body = await res.text()
+    assert.ok(!body.includes('legan-route-preloads') && body.includes('<div id="root"></div>'), path)
+  }
+
+  assets.bodies.set('/assets/app/', '<html><head><script type="module" crossorigin src="/assets/app/index-CQYqdrw0.js"></script></head><body><script type="application/json" id="legan-route-preloads">{not json</script></body></html>')
+  const broken = await worker.fetch(new Request('https://legan.app/acme/issues'), env(API))
+  assert.equal(broken.headers.get('link'), shell)
+  assert.ok(!(await broken.text()).includes('legan-route-preloads'))
+})
+
 test('reserved words, files and odd first segments are never a workspace', async () => {
   for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/install.ps1', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/canopy.0123456789.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
     assets.seen = []
