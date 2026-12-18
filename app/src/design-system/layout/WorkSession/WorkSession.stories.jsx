@@ -299,6 +299,20 @@ export const GroupsWithTheSameName = {
     await expect(hint).toBeVisible()
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
+export const SidebarPreviewBeside = {
+  name: 'Sidebar, preview beside the list',
+  parameters: { controls: { disable: true } },
+  render: () => <WorkSidebar />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = c.getByRole('navigation', { name: 'Work sessions' })
+    const row = c.getByRole('button', { name: /^Compare the two NDA templates/ })
+    await userEvent.hover(row)
+    const card = await within(document.body).findByRole('tooltip', {}, { timeout: 1500 })
+    await expect(card).toHaveTextContent('The 2025 template adds a three-year term')
+    await expect(getComputedStyle(card).pointerEvents).toBe('none')
+    await expect(card.getBoundingClientRect().left).toBeGreaterThanOrEqual(list.getBoundingClientRect().right)
+    await userEvent.unhover(row)
   },
 }
 
