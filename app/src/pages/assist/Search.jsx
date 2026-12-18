@@ -49,9 +49,9 @@ export function Search({ query }) {
   const hits = useMemo(() => term ? searchAll(state, term, { type, done: view.done, filters, order }) : [],
     [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, term, type, view.done, filters, order])
   const recentRows = recents.length ? [...recents.map(item => ({ type: 'recent', id: item, title: item })), { type: 'clear', id: 'clear', title: 'Clear history' }] : []
-  const [shown, setShown] = useState(hits)
-  useEffect(() => { if (settled || hits.length) setShown(hits) }, [hits, settled])
-  const live = typed ? (settled ? hits : shown) : []
+  const [held, setHeld] = useState(hits)
+  useEffect(() => { if (settled || hits.length) setHeld(hits) }, [hits, settled])
+  const live = typed ? (settled ? hits : held) : []
   const rows = typed ? live : recentRows
   const expanded = rows.length > 0
   const missed = typed && settled && !hits.length && {
