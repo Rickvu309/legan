@@ -27,17 +27,19 @@ export function documentLocationChange(doc, changes, projects) {
   return changes
 }
 
-export function documentsForTab({ documents, library, projects, me }, tab, teamId) {
+export const listedOwner = (doc, me) => doc.owner ?? (doc.createdBy === 'legan' ? me : null)
+
+export function documentsForTab({ documents, library, projects, me, place = () => ({}) }, tab, teamId) {
   const available = documents.filter(doc => documentRole(doc, me))
   if (teamId) return available.filter(doc => canLinkFromHome(doc) && documentTeam(doc, projects) === teamId)
-  if (tab === 'workspace') return available.filter(doc => !doc.draft && doc.visibility === 'Workspace')
+  if (tab === 'workspace') return available.map(doc => doc.visibility ? doc : { ...doc, ...place(doc) }).filter(doc => !doc.draft && doc.visibility === 'Workspace')
   if (tab === 'library') {
     const byId = new Map(available.map(doc => [doc.id, doc]))
     return library.filter(row => byId.has(row.doc)).map(row => ({
       ...byId.get(row.doc), libGroup: row.group, libKind: row.kind,
     }))
   }
-  if (tab === 'mine') return available.filter(doc => doc.owner === me)
+  if (tab === 'mine') return available.filter(doc => listedOwner(doc, me) === me)
   if (tab === 'shared') return available.filter(doc => doc.owner !== me && doc.access?.some(entry => entry.person === me))
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }

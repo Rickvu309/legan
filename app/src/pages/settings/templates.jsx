@@ -135,6 +135,8 @@ export function Templates() {
   )
 }
 
+const CRUMBS = { to: '/settings/templates', label: 'Templates' }
+
 export function EditTemplate({ id, type }) {
   const documentTemplate = useStore(s => (id === 'new' ? type === 'document' : s.documentTemplates.some(t => t.id === id)))
   if (documentTemplate) return <EditDocumentTemplate key={id} id={id} />
@@ -158,7 +160,7 @@ function EditWorkTemplate({ id, type }) {
   const back = () => navigate(templatesPath(tType))
 
   if (!existing && !isNew) {
-    return <div style={{ height: '100%' }}><EmptyState title="Template not found" text="It may have been deleted."><Button kind="primary" onClick={back}>Back to templates</Button></EmptyState></div>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
   }
   const ownerId = existing?.owner ?? me().id
   const teamName = teams.find(t => t.id === team)?.name ?? 'Team'
@@ -173,7 +175,7 @@ function EditWorkTemplate({ id, type }) {
   const isDraft = tType === 'draft'
 
   return (
-    <Page title={isNew ? 'New template' : 'Edit template'}
+    <Page crumbs={CRUMBS} title={isNew ? 'New template' : 'Edit template'}
       sub={<>
         <button ref={teamMenu.ref} type="button" className="pick" onClick={teamMenu.toggle} aria-haspopup="menu" aria-label={'Change team: ' + teamName}>{teamName}</button>
         <MetaGap />{TYPE_LABEL[tType]}<MetaGap />{nameOf(ownerId)}

@@ -3,7 +3,7 @@ import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js
 import { available } from '../../lib/available.js'
 import { teamVisibility, privateTeam } from '../../lib/teamState.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
+import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast } from '../../design-system'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { useMemberTable } from '../org/Members.jsx'
 import { inTriage } from '../../lib/triage.js'
@@ -70,7 +70,8 @@ export function MemberAccess({ id }) {
   const people = useStore(s => s.people)
   const [role, setRole] = useState(person?.role)
   const [on, setOn] = useState(() => new Set(person ? teams.filter(t => t.members.includes(person.id)).map(t => t.id) : []))
-  if (!person) return <div style={{ height: '100%' }}><EmptyState title="Member not found" text="This person is no longer in the workspace."><Button kind="primary" onClick={() => navigate('/settings/members')}>Back to members</Button></EmptyState></div>
+  const crumbs = { to: '/settings/members', label: 'Members' }
+  if (!person) return <Page crumbs={crumbs}><EmptyState title="Member not found" text="This person is no longer in the workspace." /></Page>
   const admins = people.filter(p => p.role === 'Admin').length
 
   const save = () => {
@@ -90,7 +91,7 @@ export function MemberAccess({ id }) {
   const flip = tid => setOn(s => { const n = new Set(s); n.has(tid) ? n.delete(tid) : n.add(tid); return n })
 
   return (
-    <Page title="Member access" crumbs={{ to: '/settings/members', icon: 'members', label: 'Members', current: person.name }}>
+    <Page title="Member access" crumbs={crumbs}>
       <div className="s-user">
         <Avatar person={person} size={32} />
         <div><div className="n">{person.name}</div><div className="e">{person.email}</div></div>
@@ -215,7 +216,7 @@ export function Teams() {
   }
 
   return (
-    <Page title="Teams" actions={<>
+    <Page title="Teams" sub="Agents read a team’s items only when they are linked to work." actions={<>
       <Button onClick={exportCsv}>Export CSV</Button>
       <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
     </>}>
@@ -248,12 +249,13 @@ export function Teams() {
             </a>
           ) },
           { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
-          available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => metaOf(t, issues).visibility },
+          available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
+            ? <Tooltip label="Only its members see this team"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
+            : metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => t.members.length },
           { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).issues },
           { key: 'created', label: 'Created', width: 84, render: t => metaOf(t, issues).created },
         ].filter(Boolean)} />}
-      <div className="s-note">{available('members') && 'Private teams are visible only to their members. '}Agents read a team’s items only when linked to the work.</div>
     </Page>
   )
 }

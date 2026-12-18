@@ -339,8 +339,8 @@ function LatestEvent({ events }) {
       <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
       {action && <Button size="sm" to={action.to}>{t(action.label)}</Button>}
       {events.length > 1 && (
-        <Button ref={earlier.ref} size="sm" kind="ghost" aria-haspopup="dialog" aria-expanded={earlier.open} onClick={earlier.toggle}>
-          {events.length - 1} {t('earlier')}
+        <Button ref={earlier.ref} size="sm" kind="ghost" className="in-earlier" aria-haspopup="dialog" aria-expanded={earlier.open} onClick={earlier.toggle}>
+          {events.length - 1} {t('earlier')}<Icon name="chevronDown" />
         </Button>
       )}
       {earlier.open && (

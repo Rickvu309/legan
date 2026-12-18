@@ -14,7 +14,7 @@ door:
     HomeDocuments.jsx: [NoDocuments, PinnedCard, RecentDocuments, useDocumentView, useHomeDocuments]
     documentDates.js: [recentlyEdited]
     documentState.js: [canEditDocument, canLinkFromHome, documentRole, documentsForTab]
-    documentWork.js: [createBlankDocument, openNew]
+    documentWork.js: [createBlankDocument, openNew, placement]
     documentMenu.js: [documentMenuItems]
     documentRun.js: [documentRun]
     documentView.js: [useSurfaceView]
@@ -28,4 +28,4 @@ dependencies:
   - app/src/lib/remote
   - app/src/shell
   - app/src/pages/workspace/kit
-max_public_names: 36
+max_public_names: 37

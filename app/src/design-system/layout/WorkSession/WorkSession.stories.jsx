@@ -18,7 +18,7 @@ export default {
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
     statusLabel: { control: 'text', description: 'The word for the state in the row’s accessible name, from the app’s state labels. Without it the row names its mark: Working, Needs input, Lost contact and so on.' },
     done: { control: 'boolean', description: 'The person marked it done. With no state mark or unread dot, the lead slot shows a faint check, so a done child kept under an open parent reads as done.' },
-    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'lost', 'done', 'stopped', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows a turning arc; stopping holds it still; waiting, queued until a computer can take it, a hollow muted ring; needs-review a filled yellow dot; lost, the computer dropped out, a yellow alert; failed a red dot. Done and stopped show the kind icon.' },
+    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'lost', 'done', 'stopped', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows a turning arc; stopping holds it still; waiting, queued until a computer can take it, a hollow muted ring; needs-review a filled yellow dot; failed, and lost when the computer dropped out, a red dot: the run ended without finishing. Done and stopped show the kind icon.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
@@ -608,15 +608,15 @@ export const MarksDifferAtAGlance = {
     await expect(arc.opacity).toBe('1')
     await expect(Math.round(parseFloat(arc.strokeWidth) * spinner.getBoundingClientRect().width / 16 * 4) / 4).toBe(1.5)
     const lost = markOf(/^Renewal notice/)
-    await expect(lost).toHaveClass('wsess-lost')
-    const ring = lost.firstElementChild
-    await expect(getComputedStyle(ring).stroke).toBe(colourOf('--pending'))
+    await expect(lost).toHaveClass('wsess-dot', 'is-failed')
+    await expect(getComputedStyle(lost).backgroundColor).toBe(colourOf('--error'))
+    await expect(lost.getAnimations()).toEqual([])
     const scale = svg => svg.getBoundingClientRect().width / 16
     const outer = {
       running: spinner.firstElementChild.getBoundingClientRect().width + 2.12 * scale(spinner),
       input: markOf(/^Tighten the Q1 launch brief/).getBoundingClientRect().width,
       waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
-      lost: ring.getBoundingClientRect().width + 2.12 * scale(lost),
+      lost: lost.getBoundingClientRect().width,
     }
     await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
     await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)

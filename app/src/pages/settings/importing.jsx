@@ -55,10 +55,6 @@ export function ImportWorker() {
 const skippedLabel = n => `${n} ${n === 1 ? 'row' : 'rows'} skipped`
 const teamLabel = (teams, id) => teams.find(t => t.id === id)?.name ?? 'multiple teams'
 
-function Meta({ children }) {
-  return <div style={{ fontSize: 13, lineHeight: '16px', fontWeight: 500, color: 'var(--muted)', padding: '0 16px', marginTop: -8, marginBottom: 17 }}>{children}</div>
-}
-
 function Step({ icon, title, sub, children, onClick, last }) {
   return (
     <div className={'s-step' + (onClick ? ' link' : '') + (last ? ' last' : '')} onClick={onClick} role={onClick ? 'link' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => { if (e.key === 'Enter') onClick() } : undefined}>
@@ -92,13 +88,12 @@ export function ImportPage() {
   const running = job?.status === 'running'
 
   return (
-    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until shared.`}>
+    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until you share them or link them to work.`}>
       {job && (
         <SettingsSection className="s-section" title={running ? 'Import in progress' : 'Last import'}>
-          <Meta>{job.file}<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{whenText(job.started)}</Meta>
           <SettingsCard flush>
             <div className="s-steps">
-              <Step icon="statusDone" title={`Uploaded ${job.file}`} sub={`${job.rows} rows`} />
+              <Step icon="statusDone" title={`Uploaded ${job.file}`} sub={<>{job.rows} rows<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{whenText(job.started)}</>} />
               <Step icon="statusDone" title="Matched columns" sub={job.columns.join(', ')} />
               <Step icon={running ? 'statusInProgress' : 'statusDone'} title={`${running ? 'Creating' : 'Created'} issues in ${teamName}`} sub={`${running ? job.processed : job.created} of ${job.total} ${running ? 'processed' : 'issues'}`}>
                 {running && <span className="bar"><Bar value={(job.processed / job.total) * 100} /></span>}
@@ -106,8 +101,8 @@ export function ImportPage() {
               {job.skipped.length > 0 && <Step last icon="sSkip" title={skippedLabel(job.skipped.length)} onClick={() => navigate('/settings/import/results')} />}
               <div className="s-stepfoot" style={{ margin: '19px -16px 0', padding: '12px 16px 16px' }}>
                 {running
-                  ? <><Button style={{ width: 112 }} onClick={cancel}>Cancel import</Button><span>Agents can’t read imported items until they’re linked to work.</span></>
-                  : <><Button onClick={() => navigate('/settings/import/results')}>View results</Button><span>Agents can’t read imported items until they’re linked to work.</span></>}
+                  ? <Button style={{ width: 112 }} onClick={cancel}>Cancel import</Button>
+                  : <Button onClick={() => navigate('/settings/import/results')}>View results</Button>}
               </div>
             </div>
           </SettingsCard>
@@ -149,6 +144,8 @@ function WorkspaceImport({ close }) {
   )
 }
 
+const CRUMBS = { to: '/settings/import', label: 'Import' }
+
 export function MapColumns() {
   const stored = useStore(s => s.importDraft)
   const draft = useMemo(() => stored ?? (available('integrations') ? sampleDraft() : null), [stored])
@@ -188,7 +185,7 @@ function MapDraft({ draft }) {
   }
 
   return (
-    <Page title="Map columns" sub={<>{draft.file}<MetaGap />{draft.rows.length} rows<MetaGap />Import to {teamLabel(teams, destination)}</>}>
+    <Page crumbs={CRUMBS} title="Map columns" sub={<>{draft.file}<MetaGap />{draft.rows.length} rows<MetaGap />Import to {teamLabel(teams, destination)}</>}>
       <div className="s-maphead s-mapgrid"><div>CSV column</div><div>First value</div><div>Issue field</div></div>
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
@@ -246,7 +243,7 @@ function CorrectRows({ close, count }) {
 export function ImportResults() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
-  if (!job) return <div style={{ height: '100%' }}><EmptyState title="No import yet" text="Import a CSV file to see results here."><Button kind="primary" onClick={() => navigate('/settings/import')}>Go to import</Button></EmptyState></div>
+  if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No import yet" text="Import a CSV file to see results here." /></Page>
   const done = job.status === 'done'
   const teamName = teamLabel(teams, job.team)
   const correctable = job.skipped.filter(needsOwner).length
@@ -258,7 +255,7 @@ export function ImportResults() {
     toast('Downloaded skipped-rows.csv')
   }
   return (
-    <Page title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{whenText(done ? job.finished : job.started)}</>}>
+    <Page crumbs={CRUMBS} title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{whenText(done ? job.finished : job.started)}</>}>
       <div style={{ marginTop: 44.4, display: 'flex', flexDirection: 'column', gap: 14, padding: '0 16px' }}>
         <div className="s-result">
           <Icon name={done ? 'statusDone' : 'statusInProgress'} style={{ marginTop: 1 }} />
@@ -283,10 +280,11 @@ export function ImportResults() {
           </div>
         </>
       ) : null}
-      <div className="s-actions" style={{ marginTop: 28, justifyContent: 'flex-start' }}>
-        <Button onClick={() => navigate('/settings/import')}>Back to import</Button>
-        {done && created > 0 && <Button onClick={openIssues}>View issues</Button>}
-      </div>
+      {done && created > 0 && (
+        <div className="s-actions" style={{ marginTop: 28, justifyContent: 'flex-start' }}>
+          <Button onClick={openIssues}>View issues</Button>
+        </div>
+      )}
     </Page>
   )
 }

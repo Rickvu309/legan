@@ -1,18 +1,17 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../../lib/store.js'
-import { hrefTo } from '../../lib/router.js'
 import { api } from '../../lib/remote/index.js'
 import { available } from '../../lib/available.js'
 import { triageTeam } from '../../lib/triage.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, Spinner, Stack, openDialog, copyWithToast, toast } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast } from '../../design-system'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
-  channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  TELEGRAM_RULE, channelCards, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.js'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
+const CRUMB = { to: '/settings/connections', label: 'Integrations' }
 const WAIT_FOR_START = 4000
 
 let cache = { state: null, failure: null, loading: false, learned: {} }
@@ -86,20 +85,17 @@ function Body({ current, children }) {
   return <Loading />
 }
 
+const landsIn = team => team ? `${team.name}’s Triage` : 'Triage once you join a team'
+const useTriageTeam = () => useStore(s => s.teams.find(t => !t.archived && t.joined !== false))
+
 const status = (on, text) => <><span className={on ? 's-live' : 's-live off'} />{text}</>
 
-function OpenTriage() {
-  const team = useStore(s => s.teams.find(t => !t.archived && t.joined !== false))
-  return (
-    <SettingsRow label="Open Triage" description={team ? `New requests land in ${team.name}’s Triage.` : 'Join a team to receive requests.'}
-      href={team ? hrefTo(`/team/${team.id}/triage`) : undefined} disabled={!team}>
-      <Icon name="sChev" />
-    </SettingsRow>
-  )
-}
 
 async function addSender(address) {
-  const sender = await api().channels.addSender(address)
+  return learnSender(await api().channels.addSender(address))
+}
+
+function learnSender(sender) {
   const learned = sender.verifyAddress ? { ...cache.learned, [sender.address]: { verifyAddress: sender.verifyAddress, verifyExpiresAt: sender.verifyExpiresAt } } : cache.learned
   set({ learned })
   change(state => withSender(state, sender))
@@ -187,19 +183,19 @@ function Sender({ row }) {
 
 export function RemoteEmail() {
   const current = useChannels()
+  const team = useTriageTeam()
   const view = emailView(current.state)
-  const sub = !current.state ? null : view.available ? status(true, <>Ready<MetaGap />{view.address}</>) : status(false, 'Not available')
+  const sub = !current.state ? null : view.available ? status(true, 'Ready') : status(false, 'Not available')
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Email' }} {...brand('email')} sub={sub}>
+    <Page crumbs={CRUMB} {...brand('email')} sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Email" /> : <>
           <SettingsSection className="s-section" title="Requests">
             <SettingsCard flush>
-              <SettingsRow label="Address" description="Send or forward requests here from an allowed sender. Each one becomes an issue in Triage.">
+              <SettingsRow label="Address" description={`Send or forward requests here from an allowed sender. Each one becomes an issue in ${landsIn(team)}.`}>
                 <span className="ch-actions"><Val strong>{view.address}</Val>
                   <IconButton icon="copy" size="sm" label="Copy address" onClick={() => copyWithToast(view.address, 'Address copied')} /></span>
               </SettingsRow>
-              <OpenTriage />
             </SettingsCard>
           </SettingsSection>
           <SettingsSection className="s-section" title="Allowed senders" description="Only mail from these addresses becomes work. A new address works after you send one email from it."
@@ -210,9 +206,48 @@ export function RemoteEmail() {
               </SettingsCard>
             )}
           </SettingsSection>
+          <HeldMail senders={view.senders} />
         </>}
       </Body>
     </Page>
+  )
+}
+
+function HeldMail({ senders }) {
+  const d = useDates()
+  const [held, setHeld] = useState(null)
+  const [busy, setBusy] = useState(null)
+  useEffect(() => {
+    let live = true
+    api().channels.held().then(list => { if (live) setHeld(list) }, () => { if (live) setHeld(false) })
+    return () => { live = false }
+  }, [])
+  if (held === null) return null
+  const allow = async row => {
+    setBusy(row.id)
+    try {
+      senderAdded(learnSender(await api().channels.allowHeld(row.id)))
+    } catch (error) {
+      toast(failureOf(error).message)
+    }
+    setBusy(null)
+  }
+  const rows = held ? heldRows(held, senders) : []
+  return (
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
+      {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
+        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div>
+        : (
+          <SettingsCard flush>
+            {rows.map(row => (
+              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
+                {row.canAllow && <Button size="sm" loading={busy === row.id} disabled={busy !== null} onClick={() => void allow(row)}>Allow this sender</Button>}
+                {row.senderStatus && <Val>{row.senderStatus}</Val>}
+              </SettingsRow>
+            ))}
+          </SettingsCard>
+        )}
+    </SettingsSection>
   )
 }
 
@@ -280,23 +315,24 @@ function Steps({ view }) {
 }
 
 export function RemoteTelegram() {
+  const team = useTriageTeam()
   const peek = useSyncExternalStore(subscribe, snapshot)
   const current = useChannels({ waitForStart: telegramView(peek.state).step === 'start' })
   const view = telegramView(current.state)
   const d = useDates()
   const sub = !current.state ? null
     : !view.available ? status(false, 'Not available')
-    : view.step === 'linked' ? status(true, linkedLabel(view.linked))
+    : view.step === 'linked' ? status(true, 'Connected')
     : view.step === 'start' ? status(false, `Waiting for Start in @${view.bot.username}`)
     : status(false, 'Not connected')
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Telegram' }} {...brand('telegram')} sub={sub}>
+    <Page crumbs={CRUMB} {...brand('telegram')} sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Telegram" /> : view.step === 'linked' ? <>
           <SettingsSection className="s-section" title="Requests">
             <SettingsCard flush>
-              <SettingsRow label="Bot" description="Send work to this bot in Telegram. Only you can use it."><Val strong>@{view.bot.username}</Val></SettingsRow>
-              <OpenTriage />
+              <SettingsRow label="Bot" description={`Send work to this bot in Telegram. Only you can use it. Requests land in ${landsIn(team)}.`}><Val strong>@{view.bot.username}</Val></SettingsRow>
+              <SettingsRow label="Messages" description={TELEGRAM_RULE} />
             </SettingsCard>
           </SettingsSection>
           <SettingsSection className="s-section" title="Connection">
