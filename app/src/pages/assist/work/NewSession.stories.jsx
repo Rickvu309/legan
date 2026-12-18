@@ -175,6 +175,60 @@ export const WorkHomeStopKeepsFocus = {
   },
 }
 
+export const WorkHomeFollowUpWhileWorking = {
+  ...page('/workbench'),
+  name: 'Work home, follow-up while Legan works',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.type(c.getByRole('textbox', { name: 'Ask Legan…' }), 'Summarize the launch notes{Enter}')
+    const reply = await c.findByRole('textbox', { name: 'Reply' })
+    await c.findByRole('button', { name: 'Stop responding' })
+    await userEvent.type(reply, 'Use Appearance{Enter}')
+    const line = await c.findByText('Legan is still working.')
+    await expect(line).toBeVisible()
+    await expect(line.closest('[role=status]')).toHaveClass('as-reply-held')
+    await expect(reply).toHaveValue('Use Appearance')
+    await expect(reply).toBeEnabled()
+    await userEvent.click(c.getByRole('button', { name: 'Stop Legan' }))
+    await waitFor(() => expect(c.queryByText('Legan is still working.')).toBeNull())
+    await expect(reply).toHaveFocus()
+    await expect(reply).toHaveValue('Use Appearance')
+    await expect(c.getByRole('button', { name: 'Send' })).toBeEnabled()
+  },
+}
+
+const minutesAgo = minutes => new Date(Date.now() - minutes * 60000).toISOString()
+const runningSession = () => {
+  const run = 'run-story-running'
+  update(s => ({
+    agentSessions: [{
+      id: 'story-running', issue: null, document: null, project: null, title: 'Rename the theme section', creator: s.session.me, createdAt: minutesAgo(3), seenAt: minutesAgo(1),
+      agent: 'claude', sessionId: 'story-running', plan: null, folder: 'work-story-running',
+      runs: [{ id: run, state: 'running', startedAt: minutesAgo(2), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: run + '-ask', runId: run, at: minutesAgo(2), type: 'prompt', body: 'Rename the theme section in settings.' },
+        { id: run + ':t1', runId: run, at: minutesAgo(2), type: 'thought', body: 'I’ll find the section title and the other settings pages that name it.' },
+        { id: run + ':s1', runId: run, at: minutesAgo(1), type: 'action', action: { tool: 'Read', label: 'Read settings/Preferences.jsx', detail: '', state: 'active' } },
+      ],
+    }, ...s.agentSessions],
+  }))
+  return '/workbench/story-running'
+}
+
+export const WorkSessionFollowUpWhileRunning = {
+  ...page('/workbench', { setup: runningSession }),
+  name: 'Work session, follow-up while Legan works',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const reply = await c.findByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Use Appearance{Enter}')
+    await expect(await c.findByText('Legan is still working.')).toBeVisible()
+    await expect(reply).toHaveValue('Use Appearance')
+    await expect(reply).toBeEnabled()
+    await expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible()
+  },
+}
+
 export const WorkHomeIssueBusy = {
   ...page('/workbench?issue=MKT-84', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),

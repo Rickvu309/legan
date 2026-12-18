@@ -407,6 +407,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
     e.preventDefault()
     field.current?.focus()
   }
+  const [held, setHeld] = useState(false)
+  if (held && (!busy || !ready)) setHeld(false)
   const keepFocus = e => e.preventDefault()
   const thenType = action => () => { action?.(); field.current?.focus({ preventScroll: true }) }
   return (
@@ -419,6 +421,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
             if (!busy) onSend()
+            else if (ready) setHeld(true)
           }} />
         <div className="as-reply-foot">
           {model && (
@@ -430,6 +433,12 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
             ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onMouseDown={keepFocus} onClick={thenType(onStop)}><Icon name="asStop" /></button></Tooltip>
             : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onMouseDown={keepFocus} onClick={thenType(onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
+      </div>
+      <div className="as-reply-held" role="status">
+        {held && <>
+          <span>Legan is still working.</span>
+          <Button size="sm" variant="ghost" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
+        </>}
       </div>
     </>
   )
