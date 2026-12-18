@@ -204,3 +204,25 @@ export const LeavesWithAFade = {
     await waitFor(() => expect(ghosts()).toEqual([]))
   },
 }
+
+export const HandoffLeavesNoGhost = {
+  name: 'Moving on or pressing leaves no fading copy',
+  parameters: { controls: { disable: true } },
+  render: () => <List />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const body = within(document.body)
+    const [first, second] = ROWS.map(r => c.getByRole('link', { name: r.id }))
+    await userEvent.hover(first)
+    await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email'), { timeout: 1500 })
+    await userEvent.unhover(first)
+    await userEvent.hover(second)
+    await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ'))
+    await expect(ghosts()).toEqual([])
+    await userEvent.pointer({ keys: '[MouseLeft>]', target: second })
+    await frame()
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await expect(ghosts()).toEqual([])
+    await userEvent.pointer({ keys: '[/MouseLeft]', target: second })
+  },
+}

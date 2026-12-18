@@ -1,17 +1,20 @@
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAnchorPosition } from '../Popover/Popover.jsx'
 import { isViaKey, useInstant } from '../modality.js'
-import { useExit } from '../exit.js'
+import { exitGhost } from '../exit.js'
 import { DURATION } from '../../foundations/motion.js'
 import './HoverCard.css'
 
 const WARM = 300
 const EXIT = [[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]]
 
-function Card({ cardRef, ...props }) {
-  const exit = useExit(EXIT, DURATION.fast)
-  return <div ref={el => { exit.current = el; cardRef.current = el }} {...props} />
+function Card({ cardRef, silent, ...props }) {
+  useLayoutEffect(() => {
+    const el = cardRef.current
+    return () => { if (!silent.current) exitGhost(el, EXIT, DURATION.fast) }
+  }, [cardRef, silent])
+  return <div ref={cardRef} {...props} />
 }
 let lastKey = null
 let closedAt = -Infinity
@@ -40,6 +43,7 @@ export function HoverCard({
   const timer = useRef(null)
   const pressed = useRef(false)
   const armed = useRef(false)
+  const silent = useRef(false)
   const instant = useInstant()
   const open = !!anchor && !disabled && !!content
   const pos = useAnchorPosition(card, open ? anchor : null, { side, align, gap })
@@ -63,7 +67,8 @@ export function HoverCard({
   }, [disabled])
   useEffect(() => {
     if (!open) return
-    const close = () => { clear(); setAnchor(null) }
+    silent.current = false
+    const close = () => { clear(); silent.current = true; setAnchor(null) }
     if (current) current()
     current = close
     return () => {
@@ -93,12 +98,12 @@ export function HoverCard({
           armed.current = true
           show(event.currentTarget.firstElementChild, openDelay)
         }}
-        onPointerDown={() => { pressed.current = true; armed.current = false; clear(); setAnchor(null) }}
+        onPointerDown={() => { pressed.current = true; armed.current = false; clear(); silent.current = true; setAnchor(null) }}
         onFocus={event => isViaKey() && lastKey === 'Tab' && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={() => { pressed.current = false; armed.current = false; hide() }} onBlur={hide}>
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>
       {open && createPortal(
-        <Card id={id} role="tooltip" cardRef={card} className={'hcard ' + className} style={{ ...pos, width }}
+        <Card id={id} role="tooltip" cardRef={card} silent={silent} className={'hcard ' + className} style={{ ...pos, width }}
           data-instant={instant || quick || undefined} onPointerEnter={clear} onPointerLeave={hide}>
           {content}
         </Card>, document.body,
