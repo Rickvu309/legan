@@ -57,8 +57,6 @@ export function Host() {
   return null
 }
 
-const r = (path, Component) => ({ path, area: 'home', layout: 'home', Component })
-
 function AutomationRoute(props) {
   const { path, query } = props
   const settings = useStore(s => s.settings.features?.automations)
@@ -78,14 +76,14 @@ function AutomationRoute(props) {
 }
 
 export const routes = [
-  r('/views', Views),
-  r('/view/:id', ViewPage),
-  r('/automations', AutomationRoute),
-  r('/automation/new', AutomationRoute),
-  r('/automation/:id', AutomationRoute),
-  r('/members', Members),
-  r('/person/:id', Person),
-  r('/invitation/:id', Invitation),
-  r('/teams', Teams),
-  r('/team/:id', TeamHome),
+  { path: '/views', area: 'home', layout: 'home', Component: Views },
+  { path: '/view/:id', area: 'home', layout: 'home', Component: ViewPage },
+  { path: '/automations', area: 'home', layout: 'home', Component: AutomationRoute },
+  { path: '/automation/new', area: 'home', layout: 'home', Component: AutomationRoute },
+  { path: '/automation/:id', area: 'home', layout: 'home', Component: AutomationRoute },
+  { path: '/members', area: 'home', layout: 'home', Component: Members },
+  { path: '/person/:id', area: 'home', layout: 'home', Component: Person },
+  { path: '/invitation/:id', area: 'home', layout: 'home', Component: Invitation },
+  { path: '/teams', area: 'home', layout: 'home', Component: Teams },
+  { path: '/team/:id', area: 'home', layout: 'home', Component: TeamHome },
 ]

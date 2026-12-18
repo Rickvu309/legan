@@ -87,6 +87,7 @@ export function localPath(file, specifier, src) {
 
 export function checkLayers({ ds, files, parts, read, report, inspect = f => inspectModule(read(f)) }) {
   const entry = join(ds, 'index.js')
+  const entries = new Set([entry, join(ds, 'signin.js')])
   const layerOf = new Map()
   const catalog = new Map()
   for (const dir of parts) {
@@ -110,7 +111,7 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
   const owner = file => parts.find(dir => under(file, dir))
   const part = file => layerOf.get(owner(file)) || 'Foundations'
   for (const file of files) {
-    if (!/\.jsx?$/.test(file) || file.endsWith('.stories.jsx') || file === entry || under(file, join(ds, 'docs')) || file.endsWith('/MotionLab.jsx')) continue
+    if (!/\.jsx?$/.test(file) || file.endsWith('.stories.jsx') || entries.has(file) || under(file, join(ds, 'docs')) || file.endsWith('/MotionLab.jsx')) continue
     const edges = []
     for (const dep of inspect(file).imports) {
       if (!dep.path) {
@@ -124,7 +125,7 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
         report(file, dep.line, 'No module found for ' + dep.path)
         continue
       }
-      if (target === entry || under(target, join(ds, 'docs')) || target.endsWith('.stories.jsx') || target.endsWith('/MotionLab.jsx')) {
+      if (entries.has(target) || under(target, join(ds, 'docs')) || target.endsWith('.stories.jsx') || target.endsWith('/MotionLab.jsx')) {
         report(file, dep.line, 'Runtime parts must import the implementation directly, never the public entry or a specimen')
       } else if (layers.indexOf(part(target)) > layers.indexOf(part(file))) {
         report(file, dep.line, `${part(file)} cannot import ${part(target)} (${dep.path}). Pass content through a slot or move the composition up.`)

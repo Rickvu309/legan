@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Stack, Text } from '../design-system'
+import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Stack, Text } from '../design-system/signin.js'
 import { COPY } from './copy.js'
 import './auth.css'
 

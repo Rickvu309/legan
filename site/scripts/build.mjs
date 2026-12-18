@@ -146,7 +146,7 @@ const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)
 for (const page of ['index.html', 'login.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
 
-const primaryFont = readdirSync(appOut).find(name => /^InterVariable-(?!Italic-)[\w-]+\.woff2$/.test(name))
+const primaryFont = readdirSync(appOut).find(name => /^InterVariable-primary-[\w-]+\.woff2$/.test(name))
 if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
 const fontPreload = `<link rel="preload" href="/assets/app/${primaryFont}" as="font" type="font/woff2" crossorigin>`
 copyFileSync(join(src, 'recover.js'), join(appOut, 'recover.js'))

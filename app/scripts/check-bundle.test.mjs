@@ -1,0 +1,84 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { BUDGETS, measure, overBudget, readPage } from './check-bundle.mjs'
+
+const routes = { routes: [['/issues', 'issues-list']], packs: { 'issues-list': { scripts: ['issues-list-c.js'], styles: ['issues-list-c.css'] } } }
+
+const appHtml = [
+  '<script src="/assets/app/recover.js"></script>',
+  '<script type="module" crossorigin src="/assets/app/index-a.js"></script>',
+  '<link rel="modulepreload" crossorigin href="/assets/app/live-b.js">',
+  '<link rel="stylesheet" crossorigin href="/assets/app/live-b.css">',
+  '<link rel="stylesheet" crossorigin href="/assets/app/index-a.css">',
+  '<link rel="preload" as="font" type="font/woff2" href="/assets/app/InterVariable-primary-f.woff2" crossorigin>',
+  '<link rel="preload" href="/assets/app/InterVariable-primary-f.woff2" as="font" type="font/woff2" crossorigin>',
+  '<link rel="stylesheet" href="/outside.css">',
+  `<script type="application/json" id="legan-route-preloads">${JSON.stringify(routes)}</script>`,
+].join('\n')
+
+const signInHtml = [
+  '<script type="module" crossorigin src="/assets/app/login-d.js"></script>',
+  '<link rel="modulepreload" crossorigin href="/assets/app/live-b.js">',
+  '<link rel="stylesheet" crossorigin href="/assets/app/live-b.css">',
+].join('\n')
+
+function build(sizes) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-bundle-'))
+  writeFileSync(join(dir, 'index.html'), appHtml)
+  writeFileSync(join(dir, 'login.html'), signInHtml)
+  for (const [name, bytes] of Object.entries(sizes)) writeFileSync(join(dir, name), 'x'.repeat(bytes))
+  return dir
+}
+
+test('a page names its module entry, the scripts it preloads, its styles, its preloaded fonts once each, and the route table', () => {
+  const page = readPage(appHtml)
+  assert.deepEqual(page.entry, ['index-a.js'])
+  assert.deepEqual(page.scripts, ['index-a.js', 'live-b.js'])
+  assert.deepEqual(page.styles, ['live-b.css', 'index-a.css'])
+  assert.deepEqual(page.fonts, ['InterVariable-primary-f.woff2'])
+  assert.deepEqual(page.routes, routes)
+})
+
+test('the app, the sign-in page and each page pack are measured from the files the built pages name', () => {
+  const dir = build({ 'index-a.js': 1000, 'live-b.js': 400, 'live-b.css': 30, 'index-a.css': 70, 'login-d.js': 5, 'InterVariable-primary-f.woff2': 900, 'issues-list-c.js': 300, 'issues-list-c.css': 20 })
+  try {
+    const { sizes, pages } = measure(dir)
+    assert.equal(sizes.appEntry.raw, 1000)
+    assert.equal(sizes.appScripts.raw, 1400)
+    assert.equal(sizes.appStyles.raw, 100)
+    assert.equal(sizes.signInScripts.raw, 405)
+    assert.equal(sizes.signInStyles.raw, 30)
+    assert.equal(sizes.preloadedFonts.raw, 900)
+    assert.deepEqual(pages['issues-list'].scripts.raw, 300)
+    assert.deepEqual(pages['issues-list'].styles.raw, 20)
+    assert.ok(sizes.appEntry.gzip > 0 && sizes.appEntry.gzip < 1000)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a file a built page names but the build lacks fails the check instead of counting as zero', () => {
+  const dir = build({ 'index-a.js': 10 })
+  try {
+    assert.throws(() => measure(dir), /-[bc]\.(js|css) is named in the built pages but missing/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('only sizes above their budget fail, each with its label and both numbers', () => {
+  const at = bytes => ({ raw: bytes, gzip: 0 })
+  const sizes = Object.fromEntries(Object.entries(BUDGETS).map(([key, budget]) => [key, at(budget.bytes)]))
+  assert.deepEqual(overBudget(sizes), [])
+  sizes.signInScripts = at(BUDGETS.signInScripts.bytes + 1)
+  assert.deepEqual(overBudget(sizes), [`Sign-in scripts is ${BUDGETS.signInScripts.bytes + 1} bytes, over its budget of ${BUDGETS.signInScripts.bytes}`])
+})
+
+test('the budgets stay about ten percent above what the product build reached, so a regression fails', () => {
+  assert.ok(BUDGETS.appEntry.bytes <= 450_000)
+  assert.ok(BUDGETS.signInStyles.bytes < 146_000 * 0.4)
+  assert.ok(BUDGETS.preloadedFonts.bytes < 352_240 / 2)
+})

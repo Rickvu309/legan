@@ -3,7 +3,7 @@ import { partCatalog, storyThemes, managerTokens } from './partCatalog.mjs'
 
 const withHead = head => head + `
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <link rel="preload" href="./fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/InterVariable-primary.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./fonts/inter.css">`
 
 export default {
