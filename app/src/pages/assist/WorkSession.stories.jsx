@@ -28,10 +28,10 @@ const said = (runId, n, body, type = 'thought') => ({ id: `${runId}:t${n}`, runI
 const REASON = {
   no_computer: 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.',
   all_offline: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.',
-  chosen_removed: 'The computer chosen for this work was removed. Stop this run and start it again on another computer.',
+  chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
 }
 
-function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
+function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, rerun = false, computer = null, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities = [
@@ -55,7 +55,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     const claimedAt = ago(30 - i)
     const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
     list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), agent: 'claude', model: 'sonnet' })
-    activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` })
+    if (!(last && rerun)) activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` })
     if (state === 'queued') continue
     activities.push(
       said(run, 1, 'I’ll rename the section and check the other settings pages use the same word.'),
@@ -64,9 +64,10 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     )
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The section is called **Appearance** now, as on the other settings pages.' })
     if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
-    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: 'The settings page could not be built.' })
+    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : 'The settings page could not be built.', ...(failed === 'restarted' && { reason: 'runner_restarted' }) })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
+  if (computer) update(s => ({ computer: { ...s.computer, name: 'Bàn làm việc', status: computer } }))
   update(s => ({
     ...(waiting && { agentRuns: [{ id: list.at(-1).id, state: 'queued', queuedCause: waiting, queuedReason: REASON[waiting] }] }),
     agentSessions: [{
@@ -144,6 +145,10 @@ const holdStop = behave => () => {
 }
 const thread = canvasElement => canvasElement.querySelector('.as-sess-scroll')
 const sidebarRow = async (c, title) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')
+const RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
+const computersLink = el => within(el).queryByRole('link', { name: /^Open / })
+const END_ACTION = /^(Continue|Try again|Run again)$/
+const endActions = canvasElement => within(thread(canvasElement)).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
 const issueCard = async (c, doing) => (await c.findByText(doing, { selector: '.ses-state' })).closest('.ses-card')
 const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
 
@@ -235,12 +240,12 @@ export const SessionPendingStop = {
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopping\b/))
     held.start.resolve({ id: PENDING_RUN, state: 'queued' })
     held.stop.resolve({ id: PENDING_RUN, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await expect(c.getByRole('button', { name: 'Send' })).toBeVisible()
     update(s => ({ agentSessions: [stoppedSession(s), ...s.agentSessions] }))
     await waitFor(() => expect(getState().stoppedWork?.[PENDING]).toBeUndefined())
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopped\b/))
   },
@@ -279,7 +284,42 @@ export const SessionRunningThenDone = {
     await expect(thought).not.toHaveClass('ses-late')
   },
 }
-export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
+export const SessionStopped = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }),
+  name: 'Session stopped',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await waitFor(() => expect(t.getByText('You stopped this run.')).toBeVisible())
+    await expect(t.queryByText('Stopped before finishing.')).toBeNull()
+    await expect(endActions(canvasElement)).toEqual(['Continue'])
+    await userEvent.click(t.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.length).toBe(3))
+  },
+}
+
+export const SessionRerun = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, rerun: true }) }),
+  name: 'Session ran again',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await expect(line).toBeVisible()
+  },
+}
+
+export const SessionRerunRefused = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  name: 'Session run again refused',
+  beforeEach: () => {
+    scriptRuns({ rerun: () => Promise.reject(new Error('This computer can’t take work right now.')) })
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await userEvent.click(await t.findByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(t.getByText('This computer can’t take work right now.')).toBeVisible())
+  },
+}
 export const SessionFailed = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session failed',
@@ -289,11 +329,12 @@ export const SessionFailed = {
     await waitFor(() => expect(row).toHaveClass('is-failed'))
     await expect(row).toHaveTextContent('The settings page could not be built.')
     await waitFor(() => expect(within(thread(canvasElement)).getByText('The settings page could not be built.')).toBeVisible())
+    await expect(endActions(canvasElement)).toEqual(['Try again'])
   },
 }
 
 export const SessionLost = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'offline' }) }),
   name: 'Session lost contact',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -302,6 +343,76 @@ export const SessionLost = {
     await expect(row).not.toHaveTextContent('Stale')
     await expect(row).not.toHaveTextContent('Legan stopped hearing')
     await waitFor(() => expect(within(thread(canvasElement)).getByText('Worked for 42 seconds')).toBeVisible())
+    const t = within(thread(canvasElement))
+    const block = t.getByText('Lost contact with “Bàn làm việc”').closest('.ses-end')
+    await expect(within(block).getByText('Legan stopped hearing from this computer. It may have done part of the work.')).toBeVisible()
+    await expect(within(block).getByText(/^\d{1,2}:\d{2}\s[AP]M$/)).toBeVisible()
+    await expect(t.getAllByText(/Lost contact/)).toHaveLength(1)
+    await expect(thread(canvasElement).querySelector('.callout.tone-error')).toBeNull()
+    await expect(computersLink(block)).toBeVisible()
+    await expect(within(block).queryAllByRole('button')).toHaveLength(0)
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionLostComputerBack = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
+  name: 'Session lost contact, its computer back',
+  play: async ({ canvasElement }) => {
+    const block = (await within(thread(canvasElement)).findByText('Lost contact with “Bàn làm việc”')).closest('.ses-end')
+    await expect(computersLink(block)).toBeVisible()
+    await waitFor(() => expect(endActions(canvasElement)).toEqual(['Run again']))
+  },
+}
+
+export const SessionRestarted = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'restarted', computer: 'online' }) }),
+  name: 'Session ended by a runner restart',
+  play: async ({ canvasElement }) => {
+    await within(thread(canvasElement)).findByText(RESTARTED)
+    await waitFor(() => expect(endActions(canvasElement)).toEqual(['Run again']))
+  },
+}
+
+const cardActions = card => within(card).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
+
+export const IssueSessionLostComputerBack = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'MKT-84', computer: 'online' }) }),
+  name: 'Issue session lost contact, its computer back',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'lost contact')
+    await expect(within(card).getByText('Legan stopped hearing from this computer. It may have done part of the work.')).toBeVisible()
+    await expect(computersLink(card)).toBeVisible()
+    await waitFor(() => expect(cardActions(card)).toEqual(['Run again']))
+  },
+}
+
+export const IssueSessionRestarted = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'restarted', issue: 'MKT-84', computer: 'online' }) }),
+  name: 'Issue session ended by a runner restart',
+  play: async ({ canvasElement }) => {
+    const card = (await within(canvasElement).findByText(RESTARTED)).closest('.ses-card')
+    await waitFor(() => expect(cardActions(card)).toEqual(['Run again']))
+  },
+}
+
+export const SessionLostResumes = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
+  name: 'Session lost contact, then its computer comes back',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText('Lost contact with “Bàn làm việc”')
+    await waitFor(() => expect(endActions(canvasElement)).toEqual(['Run again']))
+    update(s => ({
+      agentSessions: s.agentSessions.map(x => x.id !== 'story-theme' ? x : {
+        ...x,
+        runs: x.runs.map((r, i) => i === x.runs.length - 1 ? { ...r, state: 'running', lostAt: undefined } : r),
+        activities: x.activities.filter(a => a.signal !== 'lost'),
+      }),
+    }))
+    await waitFor(() => expect(t.queryByText(/Lost contact/)).toBeNull())
+    await expect(endActions(canvasElement)).toEqual([])
+    await waitFor(() => expect(thread(canvasElement).querySelector('.ses-status')).not.toBeNull())
   },
 }
 
@@ -311,6 +422,10 @@ export const SessionInterrupted = {
   play: async ({ canvasElement }) => {
     const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
     await waitFor(() => expect(row).toHaveTextContent('Stopped before finishing'))
+    const t = within(thread(canvasElement))
+    await expect(t.getByText('Stopped before finishing.')).toBeVisible()
+    await expect(t.queryByText('You stopped this run.')).toBeNull()
+    await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
 }
 
@@ -324,10 +439,12 @@ export const IssueSessionInterrupted = {
 }
 
 export const IssueSessionLost = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'MKT-84', computer: 'offline' }) }),
   name: 'Issue session lost contact',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'lost contact')
+    await expect(computersLink(card)).toBeVisible()
+    await expect(cardActions(card)).toEqual([])
     await expect(within(card).queryByText(/stopped responding|stale/i)).toBeNull()
     await expect(within(card).getByText('Lost contact with “Bàn làm việc”')).toBeVisible()
   },
@@ -610,14 +727,17 @@ export const SessionHostedStartStopEarly = {
     held.start.resolve({ id: START.run, requestId: START.requestId, state: 'queued' })
     await waitFor(() => expect(held.stopped).toBe(START.run))
     held.stop.resolve({ id: START.run, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
     await expect(prompt.isConnected).toBe(true)
 
+    const note = within(thread(canvasElement)).getByText('You stopped this run.')
     update(s => filledRecord(s, 'stopped'))
     await waitFor(() => expect(getState().stoppedWork?.[START.id]).toBeUndefined())
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(prompt.isConnected).toBe(true)
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
+    await expect(note.isConnected).toBe(true)
+    await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
 }
 
@@ -677,8 +797,9 @@ export const SessionWaitingRemoved = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const callout = await waitingCallout(c, 'Waiting for another computer')
-    await userEvent.click(within(callout).getByRole('button', { name: 'Stop this run' }))
-    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.at(-1).state).not.toBe('queued'))
+    await expect(within(callout).queryByRole('button', { name: 'Stop this run' })).toBeNull()
+    await userEvent.click(within(callout).getByRole('button', { name: /^Open / }))
+    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
   },
 }
 

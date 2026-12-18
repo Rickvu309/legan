@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
 } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { hrefTo, navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
@@ -110,6 +110,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     if (saved) followUp(session.id, saved.text, { quote: saved.quote })
   }
   const discard = () => discardReply(session.id)
+  const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
+  const machineOf = useRunMachines()
+  const back = useComputerBack(last)
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
@@ -122,21 +125,27 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
-        const ended = activities.filter(a => ENDED.has(a.type))
+        const kind = run && (!live || run !== last) ? endKind(run) : null
+        const ending = run && seenLive.current.has(run.id)
+        const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation')
+        const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote)
         const running = run && live && run === last
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} />),
+          ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
+            onAgain={run === last && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
-        const ending = run && seenLive.current.has(run.id)
+        const again = i > 0 && run && !activities.some(a => a.type === 'prompt') && (run.claimedAt ?? run.startedAt)
         return (
           <div key={key ?? keyOf(run)} className="ses-seg">
+            {again && <p className="ses-rerun">Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}</p>}
             {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
-              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} after={after} />
+              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} after={after} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} ending={ending} arrived={!ending && !known.current.ended.has(run.id)}>
@@ -176,15 +185,62 @@ function Request({ text, via, icon, files }) {
 
 const stepOf = a => ({ id: a.id, title: a.action.label, detail: a.action.detail, status: a.action.state === 'failed' ? 'error' : 'done' })
 
-function Waiting({ waiting, stated, onStop }) {
-  const removed = waiting.cause === 'chosen_removed'
+function Waiting({ waiting, stated }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
-      {removed
-        ? <Button size="sm" onClick={onStop}>Stop this run</Button>
-        : <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open ' + COMPUTERS_LABEL}</Button>}
+      <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open ' + COMPUTERS_LABEL}</Button>
     </Callout>
+  )
+}
+
+const END_ACTION = { stopped: 'Continue', interrupted: 'Continue', failed: 'Try again', lost: 'Run again' }
+const endKind = run => run.state === 'stopped' ? (run.interrupted === true ? 'interrupted' : 'stopped') : run.state === 'failed' || run.state === 'lost' ? run.state : null
+const timeOf = at => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+
+function useRunMachines() {
+  const named = useStore(s => {
+    const list = computersOf(s).list
+    return JSON.stringify((s.agentRuns ?? []).map(r => [r.id, list.find(c => c.id === (r.machine ?? r.requestedMachine))?.name]).filter(([, name]) => name))
+  })
+  const names = useMemo(() => new Map(JSON.parse(named)), [named])
+  return run => names.get(run.id) ?? null
+}
+
+function useComputerBack(run) {
+  return useStore(s => {
+    if (run?.state !== 'lost') return false
+    const record = s.agentRuns?.find(r => r.id === run.id)
+    const id = record?.machine ?? record?.requestedMachine ?? run.requestedMachine
+    const list = computersOf(s).list
+    const own = id && list.find(c => c.id === id)
+    return own ? own.status === 'online' : list.some(c => c.status === 'online')
+  })
+}
+
+const againLabel = (kind, run, a) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
+
+function RunEnd({ kind, run, a, onAgain, refused, className = '' }) {
+  return (
+    <div className={'ses-end ' + className} data-end={kind}>
+      {kind === 'lost' ? (
+        <div className="ses-end-lost">
+          <p className="ses-end-title">{a?.title ?? STATE_LABEL.lost}{(a?.at ?? run.lostAt) && <time className="ses-end-time" dateTime={a?.at ?? run.lostAt}>{timeOf(a?.at ?? run.lostAt)}</time>}</p>
+          {a?.body && <p className="ses-note">{a.body}</p>}
+        </div>
+      ) : kind === 'failed' ? (
+        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, retry: undefined }} />
+      ) : (
+        <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped this run.'}</p>
+      )}
+      {(onAgain || kind === 'lost') && (
+        <div className="ses-end-actions">
+          {onAgain && <Button size="sm" onClick={onAgain}>{againLabel(kind, run, a)}</Button>}
+          {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</a>}
+        </div>
+      )}
+      {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
+    </div>
   )
 }
 
@@ -220,7 +276,7 @@ function useStatusExit(live) {
   return { box, status }
 }
 
-function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, fold = null, after = [] }) {
+function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, reply = null, fold = null, after = [] }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
@@ -243,7 +299,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
-      {live && waiting && <Waiting waiting={waiting} stated={stated} onStop={onStop} />}
+      {live && waiting && <Waiting waiting={waiting} stated={stated} />}
       {live && shown && (
         <div ref={exit.status} className="ses-status">
           <Shimmer still={!line.moving} detail={line.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line.text}</Shimmer>

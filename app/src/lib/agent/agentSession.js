@@ -116,7 +116,7 @@ function transition(session, run, state, event, now) {
   }
   if (state === 'stopped') {
     next = withRun(next, run.id, { state, endedAt: now })
-    return addActivity(next, { ...end, type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
+    return addActivity(next, { ...end, type: 'response', signal: 'stop', body: 'You stopped this run.' })
   }
   next = withRun(next, run.id, { state, endedAt: now, error: event.error, ...(event.reason && { reason: event.reason }) })
   return addActivity(next, { ...end, type: 'error', body: event.error, ...(event.reason && { reason: event.reason }) })

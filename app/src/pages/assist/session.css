@@ -33,6 +33,15 @@
 .ses-work:empty { display: none; }
 .ses-work > .exit-ghost { position: absolute; top: calc(100% + var(--space-2)); inset-inline-start: 0; }
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
+.ses-end { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.ses-end-lost { display: flex; flex-direction: column; gap: var(--space-0-5); }
+.ses-end-title { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--ink); }
+.ses-end-time { font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ses-end-actions { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-sm); }
+.ses-end-link { font-size: var(--text-sm); line-height: 20px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.ses-end-link:hover { color: var(--heading); }
+.ses-end-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
+.ses-rerun { font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 .ses-seg .as-shimmer.is-still.is-stopping { color: var(--muted); }
 .ses-status { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
