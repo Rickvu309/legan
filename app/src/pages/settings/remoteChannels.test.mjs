@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { ApiError } from '../../lib/remote/index.js'
-import { UNREACHABLE, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender } from './remoteChannels.js'
+import { UNREACHABLE, channelCards, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.js'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
 const state = {
@@ -96,4 +96,19 @@ test('the linked Telegram page states the same rule as the bot, in the same word
     assert.ok(TELEGRAM_RULE.toLowerCase().includes(words.toLowerCase()), `the page says "${words}"`)
   }
   assert.doesNotMatch(TELEGRAM_RULE, /\b(item|issue|thread|conversation)s?\b/i)
+})
+
+test('held mail says who, what and why in plain words, and only an unknown sender can be allowed', () => {
+  const rows = heldRows([
+    { id: 'h1', from: { address: 'pat@example.com', name: 'Pat Doe' }, subject: 'Quote', at: '2026-12-18T09:00:00.000Z', reason: 'unknown_sender' },
+    { id: 'h2', from: { address: 'billing@example.net', name: null }, subject: null, at: '2026-12-18T08:00:00.000Z', reason: 'dmarc' },
+    { id: 'h3', from: null, subject: 'Scan', at: '2026-12-18T07:00:00.000Z', reason: 'too_large' },
+    { id: 'h4', from: { address: 'odd@example.org', name: '' }, subject: '', at: '2026-12-18T06:00:00.000Z', reason: 'malformed' },
+  ])
+  assert.deepEqual(rows.map(r => r.subject), ['Quote', 'No subject', 'Scan', 'No subject'])
+  assert.deepEqual(rows.map(r => r.sender), ['Pat Doe', 'billing@example.net', 'Unknown sender', 'odd@example.org'])
+  assert.deepEqual(rows.map(r => r.canAllow), [true, false, false, false])
+  for (const row of rows) assert.doesNotMatch(row.reason, /_|dmarc/i)
+  assert.equal(rows[0].reason, 'Sender is not on your allowed list')
+  assert.equal(heldRows([{ id: 'h5', from: { address: 'a@b.co', name: null }, subject: 'x', at: 'now', reason: 'something_new' }])[0].reason, 'Not accepted')
 })
