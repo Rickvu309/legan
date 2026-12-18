@@ -76,7 +76,7 @@ export async function readLive(site) {
   const [stamp, health] = await Promise.all([ask(site, '/version.json'), ask(site, '/api/health')])
   return {
     site: stamp.status === 200 && typeof stamp.json?.commit === 'string'
-      ? { commit: stamp.json.commit, dirty: stamp.json.dirty === true }
+      ? { commit: stamp.json.commit, dirty: stamp.json.dirty === true, history: Array.isArray(stamp.json.history) ? stamp.json.history.map(entry => entry?.commit).filter(commit => typeof commit === 'string') : null }
       : { commit: null, problem: stamp.status ? `/version.json answered ${stamp.status}` : `the site did not answer (${stamp.failure})` },
     backend: health.status === 200 && health.json?.ok === true && typeof health.json.version === 'string'
       ? { commit: health.json.version }

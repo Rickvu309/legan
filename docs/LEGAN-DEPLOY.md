@@ -1,6 +1,6 @@
 # Deploying the Legan backend
 
-This runbook is the only source you need to set up, deploy, roll back, back up and restore the Legan backend. `node ci/ops.mjs status`, `deploy` and `restart` run the deploy steps of section 2; the manual steps stay below them as the fallback. Run every command from the repository root of a clean checkout of `rickvu309/legan` unless a step says otherwise. Never paste a secret value into a command line, a file, a PR or a chat. Commands below read secrets from your shell or from stdin.
+This runbook is the only source you need to set up, deploy, roll back, back up and restore the Legan backend. `node ci/ops.mjs status`, `deploy` and `restart` run the deploy steps of section 2, and `node ci/ops.mjs rollback` runs section 3; the manual steps stay below them as the fallback. Run every command from the repository root of a clean checkout of `rickvu309/legan` unless a step says otherwise. Never paste a secret value into a command line, a file, a PR or a chat. Commands below read secrets from your shell or from stdin.
 
 ## What runs where
 
@@ -146,11 +146,11 @@ node ci/ops.mjs deploy                 # put origin/main live
 node ci/ops.mjs deploy --commit <sha>  # put a green commit behind the tip live
 ```
 
-`status` needs no credential. It reads `/version.json` and `/api/health` from the site, and uses `git` and `gh`. It prints the commit the site and the backend each run, how many commits each is behind `origin/main`, which of `server/`, `runner/`, `site/` and `app/` those commits touch, any new migration in the backend's range, and the `ci` state of `origin/main`. Its `newest green` line names the newest commit on `main` whose `ci` run passed, how far it is behind the tip, which live parts it is ahead of, and the exact `git switch --detach <sha> && node ci/ops.mjs deploy --commit <sha>` line that deploys it. It exits 0 when nothing needs deploying and 1 when something does.
+`status` needs no credential for its basic view. It reads `/version.json` and `/api/health` from the site, and uses `git` and `gh`. It prints the commit the site and the backend each run, how many commits each is behind `origin/main`, which of `server/`, `runner/`, `site/` and `app/` those commits touch, any new migration in the backend's range, and the `ci` state of `origin/main`. Its `newest green` line names the newest commit on `main` whose `ci` run passed, how far it is behind the tip, which live parts it is ahead of, and the exact `git switch --detach <sha> && node ci/ops.mjs deploy --commit <sha>` line that deploys it. When a part serves a commit older than one it served before, it prints a `rolled back` line naming both, so nobody deploys over a rollback without noticing. For the site it reads that from the `history` in `/version.json`; for the backend from `railway deployment list` when `railway` is signed in, and otherwise it says the backend's state is unknown. It exits 0 when nothing needs deploying and 1 when something does.
 
 `deploy` works out what to deploy from the same answers. The site is deployed when the commits since its live one touch `site/`, `app/`, `runner/` or the address rules, when its version answer is missing, or when it was built from a checkout with uncommitted changes. The backend is deployed when they touch `server/`. When nothing needs deploying it says so and exits 0, so a second run right after a successful one does nothing. `--site` or `--backend` limits it to one part.
 
-With many PRs merging, the tip of `main` is often still in CI. `--commit <sha>` deploys an earlier commit instead: it must be on `origin/main`, its own `ci` run must be green, and the checkout must be clean and at that commit (`git switch --detach <sha>`). When the tip's `ci` is not green, the refusal names the newest green commit and that command. `--commit` never rolls a part back: a part already running a newer commit is skipped, and asking for it with `--site` or `--backend` is refused. An `ops rollback` command is planned but not built yet; until then follow section 3.
+With many PRs merging, the tip of `main` is often still in CI. `--commit <sha>` deploys an earlier commit instead: it must be on `origin/main`, its own `ci` run must be green, and the checkout must be clean and at that commit (`git switch --detach <sha>`). When the tip's `ci` is not green, the refusal names the newest green commit and that command. `--commit` never rolls a part back: a part already running a newer commit is skipped, and asking for it with `--site` or `--backend` is refused with the `node ci/ops.mjs rollback --to <sha> --<part>` line that does it (section 3). When a part was rolled back, `deploy` prints one `note` line saying it moves that part forward past the commit it was rolled back from.
 
 It refuses, and changes nothing, when:
 
@@ -239,7 +239,7 @@ A reload runs the app's normal `pagehide` handling, as a manual reload does. `re
 - every hashed file reachable from `/`, `/login`, the app shell and a missing page, following imports and stylesheet fonts;
 - the files that the live `/version.json` lists as first deployed less than 24 hours ago.
 
-It copies the ones this build lacks into `site/dist`, never overwriting a file or copying HTML. It then writes the full list with first-deployed times into the new `/version.json` and prints `Carried N files (… KB) from <commit>`. If legan.app cannot be read, it says so and the deploy goes on without them. An old page that asks the new version for its files then gets them with no 404 and no reload. The reverse, a new page whose file reaches a location still on the old version, cannot be fixed this way, because an old version never has newer files. `recover.js` covers that case.
+It copies the ones this build lacks into `site/dist`, never overwriting a file or copying HTML. It then writes the full list with first-deployed times into the new `/version.json`, adds the live commit to the front of its `history` list (section 3 reads it), and prints `Carried N files (… KB) from <commit>`. If legan.app cannot be read, it says so and the deploy goes on without them. An old page that asks the new version for its files then gets them with no 404 and no reload. The reverse, a new page whose file reaches a location still on the old version, cannot be fixed this way, because an old version never has newer files. `recover.js` covers that case.
 
 `npm --prefix site run check` proves this in Chromium. It hides the sign-in script for eight seconds and expects "Updating Legan…", then the sign-in form with no click, after 3 to 7 loads. It hides the script for good and expects eight loads, then the panel, then no more requests. It drops the connection and expects the "can’t be reached" panel with no reload. It makes an open page import a missing chunk and expects one reload. The build also fails when an app page loads its module script before `recover.js`.
 
@@ -265,16 +265,37 @@ It passes within five minutes, or the deploy failed. On a failure read `railway 
 
 ## 3. Roll back
 
-Migrations only go forward. A rollback runs older code against the newer schema, which is safe as long as the rule above (add, never rename or drop) held. If it did not, restore the database instead (section 4.4).
+```sh
+node ci/ops.mjs rollback --previous --dry-run                      # the plan and every refusal, changes nothing
+node ci/ops.mjs rollback --previous [--site] [--backend]           # each part back to the commit it served before
+node ci/ops.mjs rollback --to <sha> [--site] [--backend]           # both parts, or one, back to a commit on main
+node ci/ops.mjs rollback ... --backup-taken legan-<UTC time>.dump  # needed when the rollback crosses a migration
+```
 
-Fastest, within 72 hours of the deployment being replaced (Hobby keeps old images for 72 hours, Pro for 120, per https://docs.railway.com/pricing/plans):
+Run it from any checkout of `rickvu309/legan`, clean or not: it builds the old commit in a temporary worktree it makes and removes, also when a step fails.
+
+**Where "previous" comes from.** The site's `/version.json` carries a `history` list, newest first, of the commits that served before the live one (up to 20). `site/scripts/carry.mjs` writes it during every site deploy and rollback, from the live `/version.json`, so it lives on the site itself and anyone can read it. Releases deployed before this list existed have none, and `--previous` then refuses for the site and asks for `--to`. The backend's comes from `railway deployment list --json` for `api`: the commit of each deployment is the full commit in its metadata (`deploy` passes it as the deployment message). For each part, "previous" is the newest earlier commit that is an ancestor of the live one. When a part already serves a commit older than one it served before, it has been rolled back, and `--previous` does nothing for it, so a second run does nothing. To go further back, use `--to`.
+
+**Order.** The reverse of deploy's order. When the runner did not change between the two commits, the site goes first: the older app only calls endpoints the newer backend still has, while the older backend could lack an endpoint the newer app calls. When the runner changed, the backend goes first: it stops telling computers to move to the newer runner before the site stops serving that runner. Computers that already updated keep the newer runner until the next release.
+
+**The backend.** When Railway still keeps the image of a deployment that ran the target commit (`canRollback`, 72 hours on Hobby and 120 on Pro, per https://docs.railway.com/pricing/plans), it runs Railway's own rollback, `railway api 'mutation($id: String!) { deploymentRollback(id: $id) }' --var id=<id>`, which restores that deployment's image and variables. The deployment id comes from a `railway deployment list` that names the project, environment and service, and the command checks the deployment's project id before the mutation, because `railway api` takes no such flags. Otherwise it redeploys the old commit from the worktree as `deploy` does: `railway variable set LEGAN_VERSION=<sha> … --skip-deploys`, then `railway up server --path-as-root … --detach --message <sha>`. Either way it waits until `/api/health` answers the old commit.
+
+**The site.** In the worktree it runs `npm ci` for `app/` and `site/` and `npm --prefix site run build`, then the carry step from this checkout (so it runs even for a commit older than `carry.mjs`), then `npx --yes <the wrangler that commit pins> deploy`. The carry step copies the bad release's hashed files into the old build, so pages opened from the bad build keep their files and do not go blank. It waits until `/version.json` answers the old commit and the landing page loads, and, when the runner changed, until `/runner/manifest.json` answers the old commit's runner version.
+
+**Migrations.** Migrations only go forward, and a rollback leaves them applied. The old backend then runs on the newer schema. That is safe because of the add-only rule in section 2: `migrate()` skips applied migrations it does not know, and the code names its columns or reads extra ones it ignores. The command lists every migration added after the target and refuses when one of them drops or renames a table or column, or is marked with a `Destructive-migration:` line (the rule `ci/checks/destructive.mjs` enforces). It then says to restore the database from a backup instead (section 4.4). It prints a `note` for an added `NOT NULL` column with no default, because the old backend's inserts into that table fail. When a migration lies between the two commits it needs `--backup-taken <dump name>` from the last 24 hours, as `deploy` does.
+
+It also refuses a target that is not on `origin/main`, a target whose `ci` run is not green, a part that serves a commit older than the target (asked with `--site` or `--backend`; skipped otherwise), and missing `railway` or wrangler sign-in (exit 2). A part already at the target is skipped. It ends with the smoke check against the commit each part runs and prints a `live` line per part. When a step fails it stops, says which parts were rolled back and what each serves, removes the worktree, and exits 1; running the same command again finishes the rest.
+
+### By hand
+
+Fastest, within 72 hours of the deployment being replaced:
 
 ```sh
-railway deployment list --service api
+railway deployment list --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --json
 railway api 'mutation($id: String!) { deploymentRollback(id: $id) }' --var id=<deployment id of the last good row>
 ```
 
-The dashboard does the same: `api`, Deployments, the last good deployment, the menu, Rollback. A rollback brings back that deployment's image, settings and variables, so `/api/health` shows its commit again. Check with the smoke command from section 2, passing the old commit as `--version`.
+The dashboard does the same: `api`, Deployments, the last good deployment, the menu, Rollback. Check with the smoke command from section 2, passing the old commit as `--version`.
 
 Older than that, deploy the old commit again:
 
@@ -282,9 +303,11 @@ Older than that, deploy the old commit again:
 git switch --detach <good commit>
 SHA=$(git rev-parse HEAD)
 railway variable set "LEGAN_VERSION=$SHA" --service api --skip-deploys
-railway up server --path-as-root --service api --message "rollback to $SHA"
+railway up server --path-as-root --service api --message "$SHA"
 git switch main
 ```
+
+The site by hand: `git worktree add --detach /tmp/legan-good <good commit>`, then in it `npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy`, then `git worktree remove /tmp/legan-good`. A commit older than the `history` list loses that list; the next deploy starts it again.
 
 ## 4. Back up and restore
 
