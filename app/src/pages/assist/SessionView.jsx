@@ -233,7 +233,7 @@ function RunWork({ items = [], run = null, live = false, fresh = () => '', waiti
       {fold}
       {[
         ...parts.map(p => Array.isArray(p)
-          ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} className={fresh(p[0].id)} />
+          ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} flat={!live} className={fresh(p[0].id)} />
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}

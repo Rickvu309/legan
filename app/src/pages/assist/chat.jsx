@@ -6,7 +6,7 @@ import { answer } from './match.js'
 import { clock } from './runs.js'
 import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
-import { toolSummary } from './toolSummary.js'
+import { orderSteps, toolSummary } from './toolSummary.js'
 import { duration, stampOf, useMinute } from './time.js'
 import { Markdown } from './Markdown.jsx'
 import { QuotedText } from './QuotedText.jsx'
@@ -150,7 +150,8 @@ export function WorkedFor({ seconds, stopped, children, className = '', ending =
 
 const TOOLS_SHOWN = 50
 
-export function ToolsFold({ steps, className = '' }) {
+export function ToolsFold({ steps: given, flat = false, className = '' }) {
+  const steps = orderSteps(given)
   const { text, failed } = toolSummary(steps)
   const [all, setAll] = useState(false)
   const list = useRef(null)
@@ -160,18 +161,22 @@ export function ToolsFold({ steps, className = '' }) {
   }
   const shown = all ? steps : steps.slice(0, TOOLS_SHOWN)
   const rest = steps.length - shown.length
+  const listed = (
+    <ul ref={list} className={'as-tools scroll-fade ' + (flat ? className : '')} tabIndex={0} aria-label="Tool steps">
+      {shown.map((s, i) => (
+        <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')} title={[s.title, s.detail].filter(Boolean).join('  ')}>
+          <span className="as-tool-name">{s.title}</span>
+          {s.detail && <span className="as-tool-detail">{s.detail}</span>}
+          {s.status === 'error' && <span className="as-tool-state">Failed</span>}
+        </li>
+      ))}
+      {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest} more`}</Button></li>}
+    </ul>
+  )
+  if (flat) return listed
   return (
     <Fold className={'as-tools-fold ' + className} head={<span>{text}{failed && <span className="as-tools-failed">, {failed}</span>}</span>}>
-      <ul ref={list} className="as-tools scroll-fade" tabIndex={0} aria-label="Tool steps">
-        {shown.map((s, i) => (
-          <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')} title={[s.title, s.detail].filter(Boolean).join('  ')}>
-            <span className="as-tool-name">{s.title}</span>
-            {s.detail && <code className="as-tool-detail">{s.detail}</code>}
-            {s.status === 'error' && <span className="as-tool-state">Failed</span>}
-          </li>
-        ))}
-        {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest} more`}</Button></li>}
-      </ul>
+      {listed}
     </Fold>
   )
 }
@@ -394,7 +399,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
           <div key={m.id} className={'as-msg agent' + (m.live ? ' live' : '')}>
             {m.live && <Shimmer>{m.label}</Shimmer>}
             {(m.worked || m.elapsed) && m.steps?.length > 0 && (
-              <WorkedFor seconds={m.worked || m.elapsed} stopped={m.stopped}><ToolsFold steps={m.steps} /></WorkedFor>
+              <WorkedFor seconds={m.worked || m.elapsed} stopped={m.stopped}><ToolsFold steps={m.steps} flat /></WorkedFor>
             )}
             {!m.live && <div className="as-prose"><Markdown text={m.text} breaks /></div>}
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}

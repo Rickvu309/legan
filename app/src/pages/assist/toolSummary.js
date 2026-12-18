@@ -39,3 +39,5 @@ export function toolSummary(steps) {
     failed: failures ? `${failures} failed` : null,
   }
 }
+
+export const orderSteps = steps => [...steps.filter(s => s.status === 'error'), ...steps.filter(s => s.status !== 'error')]

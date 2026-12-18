@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { toolSummary } from './toolSummary.js'
+import { orderSteps, toolSummary } from './toolSummary.js'
 
 const line = steps => {
   const { text, failed } = toolSummary(steps)
@@ -30,4 +30,10 @@ test('steps with no known tool fall back to used tools', () => {
 
 test('counts every failed step', () => {
   assert.equal(line([step('Bash', 'error'), step('Bash', 'error')]), 'Ran 2 commands, 2 failed')
+})
+
+test('lists failed steps first and keeps the order within each group', () => {
+  const steps = [{ id: 'a' }, { id: 'b', status: 'error' }, { id: 'c' }, { id: 'd', status: 'error' }]
+  assert.deepEqual(orderSteps(steps).map(s => s.id), ['b', 'd', 'a', 'c'])
+  assert.deepEqual(orderSteps([{ id: 'a' }]).map(s => s.id), ['a'])
 })

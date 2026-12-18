@@ -106,13 +106,11 @@ export const WorkedForOpensTools = {
     await waitFor(() => expect(c.queryByRole('button', { name: /^Used \d+ tools?$/ })).toBeNull())
     await userEvent.click(worked)
     await expect(worked).toHaveAttribute('aria-expanded', 'true')
-    const tools = c.getAllByRole('button', { name: /^Used \d+ tools?$/ })[0]
-    await userEvent.click(tools)
-    await expect(tools).toHaveAttribute('aria-expanded', 'true')
-    const rows = within(tools.closest('.as-tools-fold').querySelector('.as-tools')).getAllByRole('listitem')
+    const fold = worked.closest('.as-worked')
+    const rows = within(fold).getAllByRole('list', { name: 'Tool steps' }).flatMap(list => within(list).getAllByRole('listitem'))
     await waitFor(() => expect(rows[0]).toBeVisible())
-    await expect(rows).toHaveLength(Number(tools.textContent.match(/\d+/)[0]))
-    await expect(canvasElement.querySelector('.as-ses-col .ses-response')).toBeVisible()
+    await expect(within(fold).queryByRole('button', { name: /^Used \d+ tools?$/ })).toBeNull()
+    await waitFor(() => expect(canvasElement.querySelector('.as-ses-col .ses-response')).toBeVisible())
   },
 }
 
