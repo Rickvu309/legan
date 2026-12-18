@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -99,5 +99,49 @@ export const ClearsDockedComposers = {
     await userEvent.click(c.getByRole('button', { name: 'Close the panel' }))
     await waitFor(() => expect(toastBox.getBoundingClientRect().bottom).toBeGreaterThan(page - 40))
     await expect(toastBox.getBoundingClientRect().bottom).toBeLessThanOrEqual(page)
+  },
+}
+
+const cards = () => [...document.getElementsByClassName('toast')].filter(card => !card.hasAttribute('data-leaving'))
+
+export const OneColumn = {
+  name: 'One column, newest of each kind',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'Toasts share one width in one column. A newer toast replaces older plain toasts of its tone, and any toast with the same replaceKey. A toast that offers an action, such as Undo, stays until it times out or is dismissed.' } } },
+  render: function Column() {
+    return (
+      <Stack align="center">
+        <Button onClick={() => toast('CL-18 declined')}>Decline</Button>
+        <Button onClick={() => toast('CL-17 accepted into Northwind Holdings compliance', { action: 'View' })}>Accept</Button>
+        <Button onClick={() => toast('Could not reach the server.', { tone: 'error' })}>Fail</Button>
+        <Button onClick={() => toast('MKT-94 created')}>Create</Button>
+      </Stack>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Decline' }))
+    await userEvent.click(c.getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(screen.queryByText('CL-18 declined')).toBeNull())
+    await expect(screen.getByText(/^CL-17 accepted/)).toBeInTheDocument()
+    await userEvent.click(c.getByRole('button', { name: 'Fail' }))
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    const [first, second] = cards().map(card => card.getBoundingClientRect())
+    await expect(Math.abs(first.width - second.width)).toBeLessThanOrEqual(0.5)
+    await expect(Math.abs(first.right - second.right)).toBeLessThanOrEqual(0.5)
+    await userEvent.click(c.getByRole('button', { name: 'Create' }))
+    await expect(await screen.findByText('MKT-94 created')).toBeInTheDocument()
+    await expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument()
+  },
+}
+
+export const OneColumnAtRest = {
+  name: 'One column, at rest',
+  parameters: { controls: { disable: true } },
+  render: function AtRest() {
+    useEffect(() => {
+      toast('CL-17 accepted into Northwind Holdings compliance', { action: 'View', duration: 600000 })
+      toast('Could not reach the server.', { tone: 'error', duration: 600000 })
+    }, [])
+    return <Text tone="muted">Two toasts of different kinds share one width.</Text>
   },
 }
