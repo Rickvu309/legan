@@ -11,7 +11,7 @@ import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/compute
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
-import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
+import { REPLY_REASON, discardReply, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
@@ -104,7 +104,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const fresh = key => known.current.activities.has(key) ? '' : 'arrived'
   const late = key => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run.id
-  const retry = () => retryReply(session.id)
+  const retry = () => {
+    if (retryReply(session.id)) return
+    const saved = unsentReply(session.id)
+    if (saved) followUp(session.id, saved.text, { quote: saved.quote })
+  }
+  const discard = () => discardReply(session.id)
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
@@ -127,7 +132,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const ending = run && seenLive.current.has(run.id)
         return (
           <div key={key ?? keyOf(run)} className="ses-seg">
-            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} />)}
+            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
@@ -248,14 +253,20 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
   )
 }
 
-function Activity({ a, answered = false, className = '', onRetry }) {
+function Activity({ a, answered = false, className = '', onRetry, onDiscard }) {
   switch (a.type) {
     case 'prompt': return (
       <div className={'ses-prompt ' + className}>
         <PromptBubble text={a.body} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
         {a.reply && (
           <div className="ses-prompt-note" aria-live="polite">
-            {a.reply === 'failed' && <><span>Not sent.</span><Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button></>}
+            {a.reply === 'failed' && (
+              <>
+                <span>{a.reason ? `Not sent. ${REPLY_REASON[a.reason]}` : 'Not sent.'}</span>
+                <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
+                <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
+              </>
+            )}
           </div>
         )}
       </div>
