@@ -350,6 +350,7 @@ export const DeckCompareWithCurrent = {
     await expect(document.querySelector('.ws-vh .dr-slide[data-removed]')).toHaveTextContent('Removed slide')
     await expect(parseFloat(getComputedStyle(document.querySelector('.ws-vh .dr-title')).fontSize)).toBeGreaterThanOrEqual(15)
     await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 2')
+    for (const part of document.querySelectorAll('.ws-vh-when > *')) await expect(part.getBoundingClientRect().height).toBeLessThanOrEqual(20)
   },
 }
 
