@@ -247,5 +247,9 @@ export const MarkdownWorstCase = {
     expect(md.textContent).toContain('notes')
     expect(getComputedStyle(md.querySelector('a')).textDecorationLine).toBe('underline')
     expect(md.scrollWidth).toBeLessThanOrEqual(md.clientWidth + 1)
+    const nested = md.querySelector('ul ul')
+    expect(getComputedStyle(nested).marginBottom).toBe('0px')
+    const status = [...md.querySelectorAll('th')].find(th => th.textContent === 'Status')
+    expect(status.getClientRects()[0].height).toBeLessThan(40)
   },
 }
