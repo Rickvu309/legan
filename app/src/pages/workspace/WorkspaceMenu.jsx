@@ -3,7 +3,7 @@ import { Input, Button, Icon, Menu, WorkspaceAvatar, openDialog, toast } from '.
 import { navigate } from '../../lib/router.js'
 import { available } from '../../lib/available.js'
 import { useNavigationLabel } from '../../lib/presentation.js'
-import { changeWorkspace, update, useStore } from '../../lib/store.js'
+import { changeWorkspace, getState, update, useStore } from '../../lib/store.js'
 import { MetaGap } from './common.jsx'
 import { WsDialog } from './kit/WsDialog.jsx'
 
@@ -62,7 +62,10 @@ function SwitchDialog({ close }) {
     </WsDialog>
   )
 }
-export const openSwitchWorkspace = () => openDialog(close => <SwitchDialog close={close} />)
+export const canSwitchWorkspace = s => s.workspaces.length > 1
+export function openSwitchWorkspace() {
+  if (canSwitchWorkspace(getState())) openDialog(close => <SwitchDialog close={close} />)
+}
 
 export function logOut() {
   update(s => ({ session: { ...s.session, signedIn: false } }))
@@ -81,7 +84,7 @@ function WorkspaceMenu({ popover }) {
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
     { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
     { separator: true },
-    {
+    ...(list.length > 1 ? [{
       id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,
       submenu: [
         ...list.map(w => ({
@@ -91,7 +94,7 @@ function WorkspaceMenu({ popover }) {
         { separator: true },
         { id: 'find', label: label('Find a workspace…'), onSelect: openSwitchWorkspace },
       ],
-    },
+    }] : []),
     { id: 'out', label: 'Log out', shortcut: '⌥ ⇧ Q', onSelect: logOut },
   ]
   return <Menu anchor={popover.anchor} onClose={popover.close} width="max-content" className="ws-menu" items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} />
