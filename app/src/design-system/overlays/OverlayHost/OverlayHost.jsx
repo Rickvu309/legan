@@ -2,6 +2,7 @@ import { Fragment, createContext, useContext, useLayoutEffect, useMemo, useRef, 
 import { createPortal } from 'react-dom'
 import { returnTarget } from '../layers.js'
 import { reduced } from '../modality.js'
+import { DURATION } from '../../foundations/motion.js'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { copyText } from '../../foundations/clipboard.js'
 import { Button } from '../../components/actions/Button/Button.jsx'
@@ -109,7 +110,7 @@ function Toast({ item, paused, remove }) {
   onRemove.current = remove
   useLayoutEffect(() => {
     if (leaving) {
-      const timer = setTimeout(() => onRemove.current(), reduced() ? 0 : 180)
+      const timer = setTimeout(() => onRemove.current(), reduced() ? 0 : DURATION.base)
       return () => clearTimeout(timer)
     }
     if (paused || !Number.isFinite(left.current)) return
