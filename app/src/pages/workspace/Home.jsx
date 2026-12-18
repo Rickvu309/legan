@@ -1,4 +1,4 @@
-import { ActionMenu, Avatar, Button, Textarea } from '../../design-system'
+import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { getState, update, useStore } from '../../lib/store.js'
@@ -6,6 +6,7 @@ import { available } from '../../lib/available.js'
 import { Health } from './common.jsx'
 import { HomePage } from './home/HomePage.jsx'
 import { HomeSection } from './home/Section.jsx'
+import { actions } from '../../shell/actions.js'
 import { canSwitchWorkspace, openSwitchWorkspace } from './WorkspaceMenu.jsx'
 import { whenSort, whenText } from '../../lib/when.js'
 
@@ -21,7 +22,13 @@ function ProjectUpdates() {
   }
   const feed = projects.filter(p => latest.has(p.id)).map(project => ({ project, post: latest.get(project.id) }))
     .sort((a, b) => whenSort(b.post.date) - whenSort(a.post.date)).slice(0, 5)
-  if (!feed.length) return null
+  if (!feed.length) return (
+    <HomeSection title="Project updates">
+      <EmptyState variant="inline" title="Updates posted on projects show here">
+        <Button kind="secondary" onClick={() => actions.newProject?.()}>New project<EmptyChord kind="" keys={['N', 'P']} /></Button>
+      </EmptyState>
+    </HomeSection>
+  )
   return (
     <HomeSection title="Project updates" actions={<Button kind="ghost" href={hrefTo('/projects')}>All projects</Button>}>
       <ul className="home-updates">
