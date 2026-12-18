@@ -328,6 +328,8 @@ export function useRemoteChannelCards() {
   return Object.keys(CHANNELS).map(kind => ({ kind, ...CHANNELS[kind], ...cards[kind] }))
 }
 
+export const FeedingChannels = ({ teamId, children }) => children(useFeedingChannels(teamId))
+
 export function useFeedingChannels(teamId) {
   const demo = available('localChannels')
   const current = useChannels({ off: demo })

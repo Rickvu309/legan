@@ -132,3 +132,8 @@ find menuitem Status
 see-no Prepared by
 see-no Review state
 press Escape
+press g
+press t
+url /triage
+see Requests sent by Email land here
+find button Email settings
