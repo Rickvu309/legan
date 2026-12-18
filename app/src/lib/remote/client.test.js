@@ -1297,3 +1297,31 @@ test('an older build with no ping listener drops ping events with no error and n
   assert.equal(stream.onmessage, undefined)
   client.stop()
 })
+
+test('the queue says it cannot reach the server only when a send gets no answer, never when the server answers 5xx', async () => {
+  const server = fakeServer()
+  let waits = 0
+  const { client, store } = open(server, undefined, { sleep: () => {
+    if (++waits === 3) server.calls.status = 200
+    return Promise.resolve()
+  } })
+  await client.start()
+  await settled(client)
+  const seen = []
+  client.onQueue(() => seen.push(client.unreachable))
+
+  server.calls.status = 503
+  store.update(s => ({ projects: [...s.projects, { id: 'p-5xx', name: 'During a restart' }] }))
+  await settled(client)
+  assert.equal(server.records.get('projects/p-5xx').data.name, 'During a restart')
+  assert.equal(seen.includes(true), false)
+  assert.equal(client.unreachable, false)
+
+  server.calls.failNext = 2
+  store.update(s => ({ projects: [...s.projects, { id: 'p-net', name: 'With no network' }] }))
+  await settled(client)
+  assert.equal(server.records.get('projects/p-net').data.name, 'With no network')
+  assert.ok(seen.includes(true), 'a send with no answer says so')
+  assert.equal(client.unreachable, false, 'and the next answer clears it')
+  client.stop()
+})

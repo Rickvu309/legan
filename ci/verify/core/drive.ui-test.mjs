@@ -81,7 +81,7 @@ body { margin: 0; font: 14px system-ui; background: white }
 main { padding: 24px }
 .pane { width: 160px; height: 80px; background: rgb(255, 0, 0); animation: pane-in 3s ease-out }
 @keyframes pane-in { from { opacity: 0 } }
-.spin { width: 20px; height: 20px; background: rgb(0, 0, 255); animation: spin 1s linear infinite }
+.spin { width: 20px; height: 20px; margin-top: 24px; background: rgb(0, 0, 255); animation: spin 1s linear infinite }
 @keyframes spin { to { transform: rotate(360deg) } }
 .calm { width: 160px; height: 80px; background: rgb(0, 255, 0) }
 #cards { min-height: 80px }
@@ -391,8 +391,7 @@ test('a film draws a persistent entrance already on the page fully, leaves loops
   assert.deepEqual(note.facts.labels, ['before', '0ms', 'after'])
   const red = note.cells.map(cell => pure(cell, 'ff0000ff'))
   const area = note.plan.cell.width * note.plan.cell.height
-  assert.ok(red[0] > area / 4, `the before frame draws the pane at full opacity: ${red[0]} of ${area} pixels pure red`)
-  assert.deepEqual(red, [red[0], red[0], red[0]], 'every frame draws the pane the same, fully')
+  assert.deepEqual(red, [160 * 80, 160 * 80, 160 * 80], `every frame, before included, draws all of the pane at full opacity and nothing over it: ${red.join(', ')} pure red pixels of ${area}`)
 
   const shot = decode(readFileSync(join(dir, '02-calm.png')))
   assert.ok(pure(shot.data.toString('hex'), '00ff00ff') > 100, 'after a film, reduced motion is back and its own entrance is finished, so a shot draws it fully')

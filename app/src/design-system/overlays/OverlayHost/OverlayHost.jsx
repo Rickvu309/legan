@@ -26,9 +26,14 @@ export const useOverlay = () => useContext(Ctx)
 const cleared = new Set()
 const clearToasts = () => {
   const root = document.documentElement.style
-  if (!cleared.size) return root.removeProperty('--toast-bottom')
-  const height = Math.max(...[...cleared].map(node => window.innerHeight - node.getBoundingClientRect().top))
-  root.setProperty('--toast-bottom', Math.max(0, Math.round(height)) + 'px')
+  if (!cleared.size) {
+    for (const name of ['--toast-bottom', '--toast-right', '--toast-room']) root.removeProperty(name)
+    return
+  }
+  const [tallest] = [...cleared].map(node => node.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+  root.setProperty('--toast-bottom', Math.max(0, Math.round(window.innerHeight - tallest.top)) + 'px')
+  root.setProperty('--toast-right', Math.max(0, Math.round(window.innerWidth - tallest.right)) + 'px')
+  root.setProperty('--toast-room', Math.round(tallest.width) + 'px')
 }
 
 export function useToastClearance(ref) {

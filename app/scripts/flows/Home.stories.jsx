@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
-import { getState } from '../../src/lib/store.js'
+import { getState, update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Home', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -259,5 +259,61 @@ export const Sections = {
     navigate('/team/mkt')
     await button(c, 'Team options')
     await expect(c.queryByRole('region', { name: 'Guides' })).toBeNull()
+  },
+}
+
+const report = (id, title, more) => ({ id, title, owner: null, pinned: false, body: [{ id: id + '-p', type: 'p', text: 'Findings from the thread' }],
+  issue: null, project: null, team: null, draft: false, createdBy: 'legan', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), updatedBy: 'legan', touched: Date.now(), ...more })
+
+export const RecentReports = {
+  ...page('/workspace', { fresh: true, setup: () => update(s => ({ documents: [
+    report('doc-run-a', 'Summary of the supplier calls'),
+    report('doc-run-b', 'Summary of the launch thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
+    report('doc-mine', 'My meeting notes', { owner: s.session.me, createdBy: s.session.me, updatedBy: s.session.me, visibility: 'Only you', draft: true }),
+    ...s.documents,
+  ] })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
+    for (const name of ['Summary of the supplier calls', 'Summary of the launch thread', 'My meeting notes']) {
+      await expect(recent.getByRole('link', { name: new RegExp(name) })).toBeVisible()
+    }
+    await expect(c.queryByText('Documents show here as people edit them')).toBeNull()
+    const row = recent.getByRole('link', { name: /Summary of the supplier calls/ }).closest('tr')
+    await expect(within(row).getAllByRole('cell').at(-1)).toHaveTextContent(/^Legan$/)
+    await expect(row.querySelector('td:last-child svg, td:last-child img')).not.toBeNull()
+  },
+}
+
+export const WorkspaceTabReports = {
+  ...page('/workspace?tab=documents', { fresh: true, setup: () => update(s => ({
+    settings: { ...s.settings, features: { ...s.settings.features, documents: { ...s.settings.features?.documents, access: 'Workspace' } } },
+    documents: [
+      report('doc-run-a', 'Summary of the supplier calls'),
+      report('doc-run-b', 'Summary of the launch thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
+      ...s.documents,
+    ],
+  })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = within(await c.findByRole('table', { name: 'Workspace documents' }))
+    const row = list.getByRole('link', { name: /Summary of the supplier calls/ }).closest('[role=row], tr')
+    await expect(row).toHaveTextContent(/Legan/)
+    await expect(row).not.toHaveTextContent(/No owner/)
+    await expect(row).toHaveTextContent(/just now/)
+    await expect(list.queryByRole('link', { name: /Summary of the launch thread/ })).toBeNull()
+  },
+}
+
+export const OwnReportsWithoutAccess = {
+  ...page('/documents?tab=mine', { fresh: true, setup: () => update(s => ({ documents: [report('doc-run-a', 'Summary of the supplier calls'), ...s.documents] })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(getState().settings.features?.documents?.access ?? 'Only me').toBe('Only me')
+    await expect(await c.findByRole('link', { name: /Summary of the supplier calls/ })).toBeVisible()
+    navigate('/workspace')
+    const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
+    const row = recent.getByRole('link', { name: /Summary of the supplier calls/ }).closest('tr')
+    await expect(within(row).getAllByRole('cell').at(-1)).toHaveTextContent(/^Legan$/)
   },
 }

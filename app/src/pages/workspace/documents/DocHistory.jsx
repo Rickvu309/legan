@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
+import { navigate, useRoute } from '../../../lib/router.js'
 import { patch, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
@@ -117,9 +118,9 @@ function useBody(doc, v, local) {
   return { status: 'ready', body: doc.revisions?.find(r => r.n === v.n)?.body ?? [] }
 }
 
-function HistoryDialog({ doc, onClose, children }) {
+function HistoryDialog({ doc, onClose, initialFocus, children }) {
   return (
-    <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title}
+    <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title} initialFocus={initialFocus}
       title={<span className="ws-vh-head">History for <Icon name="docRow" /><b>{doc.title}</b></span>}>
       {children}
     </Dialog>
@@ -133,14 +134,21 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const synced = useServerVersions(doc.id)
   const versions = useMemo(() => (local ? localVersions(doc.revisions) : synced.map(v => ({ ...v, author: authorOf(v, me) }))),
     [local, doc.revisions, synced, me])
-  const [selected, setSelected] = useState(null)
+  const route = useRoute()
+  const addressed = route.path === `/document/${doc.id}` && route.query.v === 'history'
+  const asked = addressed && /^\d+$/.test(route.query.n ?? '') ? Number(route.query.n) : null
+  const [picked, setPicked] = useState(null)
+  const selected = addressed ? asked : picked
+  const setSelected = n => (addressed ? navigate(`/document/${doc.id}?v=history&n=${n}`, { replace: true }) : setPicked(n))
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState(null)
   const [restoring, setRestoring] = useState(false)
   const pane = useRef(null)
+  const chosen = useRef(null)
   const saysId = useId()
   const current = newestApplied(versions)?.n
-  const rev = versions.find(v => v.n === selected) || versions[0]
+  const rev = versions.find(v => v.n === selected) || versions.find(v => v.n === current) || versions[0]
+  const gone = selected !== null && !!rev && rev.n !== selected
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
   const mine = useBody(doc, rev, local)
   const before = useBody(doc, prev, local)
@@ -194,9 +202,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const moveSelection = e => {
     if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
     e.preventDefault()
+    const list = e.currentTarget
     const i = versions.indexOf(rev) + (e.key === 'ArrowDown' ? 1 : -1)
     if (versions[i]) setSelected(versions[i].n)
-    requestAnimationFrame(() => e.currentTarget.querySelector('[aria-selected=true]')?.focus())
+    requestAnimationFrame(() => list.querySelector('[aria-selected=true]')?.focus())
   }
   const restoreButton = !readOnly && <>
     <i />
@@ -206,7 +215,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const says = !ready ? '' : mode === 'current' ? restoreSentence(rev.n, restoreEffect(now, mine.body)) : changedSentence(rev.n, prev?.n)
   const head = (
     <div className="ws-vh-top">
-      <p id={saysId} className="ws-vh-says" aria-live="polite">{says}</p>
+      <div className="ws-vh-says">
+        {gone && <p className="ws-vh-gone" role="status">There is no version {selected}. Showing the current one.</p>}
+        <p id={saysId} aria-live="polite">{says}</p>
+      </div>
       {twoWays
         ? <div className="ws-vh-compare">
             <span aria-hidden="true">Compare with</span>
@@ -224,13 +236,17 @@ export function DocHistory({ doc, readOnly, onClose }) {
           {day.revs.map(r => {
             const row = historyRow(r, { me, nameOf })
             const time = local ? r.time : timeText(Date.parse(r.at) || 0)
+            const day = local ? String(r.date ?? '').replace(/, \d{4}$/, '') : dayText(Date.parse(r.at) || 0)
             return (
               // oxlint-disable-next-line outtrue/no-rebuilt-primitives
               <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
-                className="ws-vh-rev" onClick={() => setSelected(r.n)}>
-                <span className="ws-vh-when"><b>{row.title}</b>{time && <span>{time}</span>}{r.n === current && <i>Current</i>}</span>
-                {row.who && <span className="ws-vh-who"><Avatar id={r.author} size={18} /><span>{row.who}</span></span>}
-                {row.note && <span className="ws-vh-note">{row.note}</span>}
+                ref={r.n === rev.n ? chosen : undefined} className="ws-vh-rev" onClick={() => setSelected(r.n)}>
+                <span className="ws-vh-when">
+                  <b>{row.title}</b><span className="sr-only">, {day} </span>{time && <span>{time}</span>}
+                  {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
+                </span>
+                {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}
+                {row.note && <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>}
               </button>
             )
           })}
@@ -239,7 +255,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
     </div>
   )
   return (
-    <HistoryDialog doc={doc} onClose={onClose}>
+    <HistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
         <HistoryView doc={doc} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
           head={head} bar={{ state, restore: restoreButton }} />

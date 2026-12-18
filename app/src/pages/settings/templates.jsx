@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, update, insert, remove, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
-import { navigate, hrefTo } from '../../lib/router.js'
+import { navigate, hrefTo, useRoute } from '../../lib/router.js'
 import { stamped, whenText } from '../../lib/when.js'
-import { Input, Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
+import { Input, Button, Icon, Avatar, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.jsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.jsx'
 
@@ -77,48 +77,52 @@ function TokenEditor({ initial, onChange, apiRef, label }) {
   )
 }
 
+const KINDS = [
+  { id: 'issue', label: 'Issue', menu: 'Issue template', icon: 'issue', empty: 'No issue templates yet', text: 'A template starts new issues with the same fields.' },
+  ...available('reviews') ? [{ id: 'draft', label: 'Draft', menu: 'Draft template', icon: 'file', empty: 'No draft templates yet', text: 'A template starts new drafts with the same text.' }] : [],
+  { id: 'document', label: 'Document', menu: 'Document template', icon: 'template', empty: 'No document templates yet', text: 'A template starts letters and memos in your house style.' },
+]
+export const templatesPath = kind => '/settings/templates' + (kind && kind !== 'issue' ? '?kind=' + kind : '')
+
 export function Templates() {
   const templates = useStore(s => s.templates)
+  const documentTemplates = useStore(s => s.documentTemplates)
   const teams = useStore(s => s.teams)
+  const asked = useRoute().query.kind
+  const [kind, setKind] = useState(() => KINDS.some(k => k.id === asked) ? asked : 'issue')
   const newMenu = usePopover()
   const teamName = id => teams.find(t => t.id === id)?.name ?? 'No team'
+  const current = KINDS.find(k => k.id === kind)
 
   const dup = t => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }); toast('Template duplicated') }
-  const del = t => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: available('reviews') ? 'Issues and drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
+  const del = t => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
   const menu = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => dup(t) },
     { separator: true },
     { id: 'del', label: 'Delete template', icon: 'trash', danger: true, onSelect: () => del(t) },
   ]
-  const groups = [...available('reviews') ? [['draft', 'Draft templates']] : [], ['issue', 'Issue templates']].map(([type, label]) => [label, type, templates.filter(t => t.type === type)])
+  const rows = kind === 'document' ? documentTemplates : templates.filter(t => t.type === kind)
 
   return (
     <Page title="Templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
       actions={<>
-        <Button ref={newMenu.ref} kind="primary" style={{ width: 115 }} onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
-        {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200} items={[
-          available('reviews') && { id: 'draft', label: 'Draft template', icon: 'file', onSelect: () => navigate('/settings/templates/new?type=draft') },
-          { id: 'issue', label: 'Issue template', icon: 'issue', onSelect: () => navigate('/settings/templates/new?type=issue') },
-          { id: 'document', label: 'Document template', icon: 'template', onSelect: () => navigate('/settings/templates/new?type=document') },
-        ].filter(Boolean)} />}
+        <Button ref={newMenu.ref} kind="primary" onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
+        {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200}
+          items={KINDS.map(k => ({ id: k.id, label: k.menu, icon: k.icon, onSelect: () => navigate('/settings/templates/new?type=' + k.id) }))} />}
       </>}>
-      {groups.every(([, , rows]) => !rows.length) ? available('reviews') ? (
-        <EmptyState title="No issue or draft templates yet" text="A template fills in a new issue or draft with the same title, fields and text, so repeat work starts from the same place.">
-          <Button kind="primary" onClick={() => navigate('/settings/templates/new?type=issue')}>New issue template</Button>
-          <Button onClick={() => navigate('/settings/templates/new?type=draft')}>New draft template</Button>
-        </EmptyState>
-      ) : (
-        <EmptyState title="No issue templates yet" text="A template fills in a new issue with the same title, fields and text, so repeat work starts from the same place.">
-          <Button kind="primary" onClick={() => navigate('/settings/templates/new?type=issue')}>New issue template</Button>
-        </EmptyState>
-      ) : <SettingsTable label="Templates" className="s-templates" rowActions={menu}
+      <div className="s-tools">
+        <SegmentedControl label="Template kind" options={KINDS.map(k => ({ id: k.id, label: k.label }))} value={kind} onChange={setKind} />
+      </div>
+      {!rows.length ? (
+        <EmptyState title={current.empty} text={current.text} />
+      ) : kind === 'document' ? <DocumentTemplateTable /> : <SettingsTable label={current.menu + 's'} className="s-templates" rowActions={menu}
         onRowClick={t => navigate('/settings/templates/' + t.id)}
-        groups={groups.map(([label, id, rows]) => ({ label, id, rows }))}
+        rows={rows}
         columns={[
           { key: 'name', label: 'Name', render: t => (
             <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
-              <Icon name={t.type === 'draft' ? 'file' : 'issue'} /><span>{t.name}</span>
+              <Icon name={current.icon} /><span>{t.name}</span>
             </a>
           ) },
           { key: 'team', label: 'Team', width: 120, render: t => teamName(t.team) },
@@ -127,10 +131,11 @@ export function Templates() {
           ) },
           { key: 'updated', label: 'Updated', width: 106, render: t => whenText(t.updated, { day: true }) },
         ]} />}
-      <DocumentTemplateTable />
     </Page>
   )
 }
+
+const CRUMBS = { to: '/settings/templates', label: 'Templates' }
 
 export function EditTemplate({ id, type }) {
   const documentTemplate = useStore(s => (id === 'new' ? type === 'document' : s.documentTemplates.some(t => t.id === id)))
@@ -152,10 +157,10 @@ function EditWorkTemplate({ id, type }) {
   const api = useRef(null)
   const fieldMenu = usePopover()
   const teamMenu = usePopover()
-  const back = () => navigate('/settings/templates')
+  const back = () => navigate(templatesPath(tType))
 
   if (!existing && !isNew) {
-    return <div style={{ height: '100%' }}><EmptyState title="Template not found" text="It may have been deleted."><Button kind="primary" onClick={back}>Back to templates</Button></EmptyState></div>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
   }
   const ownerId = existing?.owner ?? me().id
   const teamName = teams.find(t => t.id === team)?.name ?? 'Team'
@@ -170,7 +175,7 @@ function EditWorkTemplate({ id, type }) {
   const isDraft = tType === 'draft'
 
   return (
-    <Page title={isNew ? 'New template' : 'Edit template'}
+    <Page crumbs={CRUMBS} title={isNew ? 'New template' : 'Edit template'}
       sub={<>
         <button ref={teamMenu.ref} type="button" className="pick" onClick={teamMenu.toggle} aria-haspopup="menu" aria-label={'Change team: ' + teamName}>{teamName}</button>
         <MetaGap />{TYPE_LABEL[tType]}<MetaGap />{nameOf(ownerId)}

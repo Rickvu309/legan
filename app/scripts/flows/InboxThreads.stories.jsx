@@ -41,3 +41,16 @@ export const AnOpenedNoticeLeadsWithItsEvents = {
     for (const row of rows) await expect(within(row).queryAllByRole('link').length).toBeLessThanOrEqual(1)
   },
 }
+
+export const EarlierReadsAsSomethingToOpen = {
+  ...page('/inbox/n1', { setup: () => update(s => ({ inbox: [asked, ...s.inbox] })) }),
+  play: async ({ canvasElement }) => {
+    const latest = within(await within(canvasElement).findByRole('group', { name: 'Latest notification' }))
+    const earlier = latest.getByRole('button', { name: /earlier$/ })
+    await expect(earlier.querySelector('svg')).not.toBeNull()
+    const rest = getComputedStyle(earlier).backgroundColor
+    await userEvent.click(earlier)
+    await screen.findByRole('dialog', { name: 'Notifications for this issue' })
+    await waitFor(() => expect(getComputedStyle(earlier).backgroundColor).not.toBe(rest))
+  },
+}

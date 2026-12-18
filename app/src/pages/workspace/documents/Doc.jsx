@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActionMenu, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
+import { ActionMenu, Banner, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
 import { getRoute, navigate, onRoute } from '../../../lib/router.js'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -22,7 +22,10 @@ onDocumentSave(e => {
   if (e.newVersion) return
   const options = { tone: 'error', replaceKey: 'doc-save-' + e.id }
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
-  else if (e.status === 'conflict') toast(`Your edits to “${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history`) })
+  else if (e.status === 'conflict') {
+    update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version.n } }))
+    if (getRoute().path !== '/document/' + e.id) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
+  }
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
 })
 
@@ -97,6 +100,7 @@ export function DocPage({ params, query, documentId }) {
 
   const deck = isDeck(doc)
   const history = preferences?.history !== false && query.v === 'history' && doc
+  const kept = useStore(s => s.keptEdits?.[id])
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
   const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
   const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
@@ -185,11 +189,21 @@ export function DocPage({ params, query, documentId }) {
     label: initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft'),
   }
 
+  const forgetKept = () => update(s => ({ keptEdits: Object.fromEntries(Object.entries(s.keptEdits ?? {}).filter(([key]) => key !== id)) }))
+  const keptNote = kept && !deck && (
+    <div className="ws-kept">
+      <Banner tone="pending" actionLabel="Compare" dismissLabel="Dismiss note" onDismiss={forgetKept}
+        onAction={() => { forgetKept(); navigate(`/document/${id}?v=history&n=${kept}`) }}>
+        Your last edits weren’t applied because this document changed elsewhere. They’re kept as <b>version {kept}</b>.
+      </Banner>
+    </div>
+  )
+
   return (
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
       onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={navigate} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
-        <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{body}</Panel>
+        <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{keptNote}{body}</Panel>
       )}
     </DocumentSurface>
   )

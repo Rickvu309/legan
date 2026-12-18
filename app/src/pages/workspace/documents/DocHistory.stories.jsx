@@ -1,4 +1,5 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getRoute } from '../../../lib/router.js'
 import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 
@@ -45,6 +46,7 @@ const manyVersions = () => Array.from({ length: 40 }, (_, i) => {
 const dialog = () => screen.findByRole('dialog', { name: 'History for ' + TITLE })
 const title = row => row.querySelector('.ws-vh-when b').textContent
 const option = (d, n) => d.getAllByRole('option').find(row => title(row) === `Version ${n}`)
+const named = text => name => name.replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim() === text
 const cut = el => el.scrollWidth > el.clientWidth + 1
 
 export const OneVersion = {
@@ -81,7 +83,7 @@ export const NotApplied = {
   name: 'A version that was not applied',
   play: async () => {
     const d = within(await dialog())
-    await expect(option(d, 40)).toHaveAttribute('aria-selected', 'true')
+    await expect(option(d, 39)).toHaveAttribute('aria-selected', 'true')
     await expect(option(d, 40)).toHaveTextContent('Not applied, edited elsewhere')
     await expect(option(d, 38)).toHaveTextContent('Not applied, edited while Legan worked')
     await expect(option(d, 39)).toHaveTextContent('Current')
@@ -106,7 +108,7 @@ export const RestoredRow = {
 }
 
 const LEGAN_LINE = 'Legan added a summary of the January trial.'
-const TAB_LINE = 'A line typed in another tab.'
+const TAB_LINE = 'Delivery moves to the January 20 window.'
 
 function addCompare() {
   const me = getState().session.me
@@ -177,7 +179,7 @@ function addTwoWays() {
 }
 
 export const CompareTwoWays = {
-  ...page(`/document/${ID}?v=history`, { setup: addTwoWays }),
+  ...page(`/document/${ID}?v=history&n=4`, { setup: addTwoWays }),
   name: 'Compare with current or the version before',
   play: async () => {
     const d = within(await dialog())
@@ -198,12 +200,110 @@ export const CompareTwoWays = {
 }
 
 export const NotAppliedCompare = {
-  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  ...page(`/document/${ID}?v=history&n=40`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
   name: 'A not-applied version over the current one',
   play: async () => {
     const d = within(await dialog())
     await waitFor(() => expect(d.getByText('Restoring version 40 brings back 1 block and rewrites 1 block.')).toBeVisible())
     await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
     await expect(d.getByText('Compared with the current text')).toBeVisible()
+  },
+}
+
+export const VersionInAddress = {
+  ...page(`/document/${ID}?v=history&n=36`, { setup: () => addHistory(manyVersions()) }),
+  name: 'A version opened from its address',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(option(d, 36)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 35))
+    await waitFor(() => expect(getRoute().query).toEqual({ v: 'history', n: '35' }))
+    await expect(option(d, 35)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(getRoute().query.n).toBe('34'))
+    await expect(d.queryByRole('status')).toBeNull()
+  },
+}
+
+export const VersionGone = {
+  ...page(`/document/${ID}?v=history&n=99`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A link to a version that is gone',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('There is no version 99. Showing the current one.'))
+    await expect(option(d, 39)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 40))
+    await waitFor(() => expect(d.queryByText(/There is no version/)).toBeNull())
+  },
+}
+
+export const Keyboard = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'Keyboard and screen reader',
+  play: async () => {
+    const d = within(await dialog())
+    const current = d.getByRole('option', { name: named('Version 39, Jan 15 8:12 PM, Current, You, Restored version 36') })
+    await waitFor(() => expect(current).toHaveFocus())
+    await expect(current).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    const legan = d.getByRole('option', { name: named('Version 38, Jan 15 8:09 PM, Legan, Not applied, edited while Legan worked') })
+    await waitFor(() => expect(legan).toHaveFocus())
+    await expect(legan).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+    await waitFor(() => expect(d.getByRole('option', { name: named('Version 40, Jan 15 8:12 PM, You, Not applied, edited elsewhere') })).toHaveFocus())
+    await expect(d.getByRole('option', { name: named('Version 35, Jan 14 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
+  },
+}
+
+const OLD_TAB_LINE = 'Typed in a tab that was offline.'
+
+function addKept() {
+  addCompare()
+  update(s => ({
+    documents: s.documents.map(d => d.id !== ID ? d : {
+      ...d, revision: 4,
+      revisions: [{ n: 4, who: getState().session.me, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'conflict', applied: false, body: [...d.body, { id: 'c-4', type: 'p', text: OLD_TAB_LINE }] }, ...d.revisions],
+    }),
+    keptEdits: { [ID]: 4 },
+  }))
+}
+
+const keptNote = c => c.findByText(/Your last edits weren’t applied because this document changed elsewhere/)
+
+export const OldTabNote = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab edits kept, not applied',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const note = await keptNote(c)
+    await expect(note).toHaveTextContent('They’re kept as version 4.')
+    const left = el => Math.round(el.getBoundingClientRect().left)
+    const title = c.getByRole('textbox', { name: 'Title' })
+    await expect(Math.abs(left(canvasElement.querySelector('.ws-kept .banner-icon')) - left(title))).toBeLessThanOrEqual(1)
+    if (window.innerWidth >= 1440) await expect(canvasElement.querySelector('.ws-kept .banner-text').getBoundingClientRect().height).toBeLessThanOrEqual(18)
+    await expect(c.queryByText(OLD_TAB_LINE)).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Compare' }))
+    const d = within(await dialog())
+    await expect(option(d, 4)).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(d.getByText('Compared with the current text')).toBeVisible())
+    await waitFor(() => expect(d.getByText('Restoring version 4 brings back 1 block.')).toBeVisible())
+    await expect(document.querySelector('.ws-vh-b.is-added')).toHaveTextContent(OLD_TAB_LINE)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(c.queryByText(/changed elsewhere/)).toBeNull()
+  },
+}
+
+export const OldTabNoteDismissed = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab note, dismissed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await keptNote(c)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await expect(c.getByText(/changed elsewhere/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(c.queryByText(/changed elsewhere/)).toBeNull())
+    await expect(getState().keptEdits).toEqual({})
   },
 }

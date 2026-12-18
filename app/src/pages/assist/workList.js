@@ -23,7 +23,7 @@ function sessionItem(s, issues, agentRuns) {
   const status = waiting ? 'waiting' : live && state !== 'stopping' ? 'running' : MARK[state]
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status,
-    statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null,
+    statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,

@@ -194,7 +194,7 @@ export function pendingSession(id, { input, at, error, sent = false, stopping, s
   const request = input.requestId ? { requestId: input.requestId } : {}
   const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message }] : []
   const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
-  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'Stopped before finishing.' }] : []
+  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped this run.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error ? 'failed' : 'queued'
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
@@ -306,11 +306,16 @@ export function followUp(id, text, { documentId, quote = null } = {}) {
   return true
 }
 
+const refuse = (id, reason) => update(s => ({ refusedRuns: { ...s.refusedRuns, [id]: reason } }))
+
 export function runAgain(id) {
-  if (available('localRunner')) return begin(id)
+  const runs = hostedRuns()
+  if (!runs) return begin(id)
   if (getState().pendingWork?.[id]?.error) return retryStart(id)
   const run = latestRun(sessionById(getState(), id))
-  if (run && !isLive(run)) send(id, () => hostedRuns().rerun(run.id, { requestId: newRequestId() }))
+  if (!run || isLive(run)) return
+  refuse(id, null)
+  return send(id, () => runs.rerun(run.id, { requestId: newRequestId() }), error => { refuse(id, failure(error)); return false })
 }
 
 export const setSessionModel = (id, model) => change(id, s => ({ ...s, model }))
