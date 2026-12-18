@@ -10,7 +10,7 @@ import { PrefixInput } from '../components/forms/PrefixInput/PrefixInput.jsx'
 import { Text } from '../components/primitives/Text/Text.jsx'
 import { Inline, Stack, SPACING, spacingToken } from '../components/primitives/Stack/Stack.jsx'
 import { copyWithToast } from '../overlays/OverlayHost/OverlayHost.jsx'
-import { curves, durations, durationNames, useTokenValues } from './tokenValues.js'
+import { curves, durations, durationNames, milliseconds, useTokenValues } from './tokenValues.js'
 import './Specimens.css'
 
 export const COLORS = [
@@ -212,14 +212,15 @@ export function TypeScale() {
 }
 
 function Measurements({ rows, names, duration = false }) {
-  const values = useTokenValues(names)
-  const max = duration ? Math.max(...names.map(token => parseFloat(values[token]) || 0), 1) : null
+  const raw = useTokenValues(names)
+  const values = duration ? Object.fromEntries(Object.entries(raw).map(([token, value]) => [token, milliseconds(value) + 'ms'])) : raw
+  const max = duration ? Math.max(...names.map(token => milliseconds(raw[token])), 1) : null
   return (
     <div className="spec-list">
       {rows.map(([token, note, wide]) => (
         <CopySample className={wide ? 'spec-spacing spec-wide' : 'spec-spacing'} key={token} value={variable(token)}>
           <b>{token}</b>
-          <span className="spec-bar" style={{ width: duration ? (parseFloat(values[token]) || 0) / max * 100 + '%' : variable(token) }} />
+          <span className="spec-bar" style={{ width: duration ? milliseconds(raw[token]) / max * 100 + '%' : variable(token) }} />
           <code>{values[token]}</code>
           <small>{note}</small>
         </CopySample>

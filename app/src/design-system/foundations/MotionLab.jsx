@@ -11,7 +11,7 @@ import { Icon } from '../icons/Icon.jsx'
 import '../overlays/Dialog/Dialog.css'
 import '../overlays/Tooltip/Tooltip.css'
 import { useDelayedPending } from '../hooks/useDelayedPending.js'
-import { curves, durations, curveNames, durationNames, useTokenValues } from '../docs/tokenValues.js'
+import { curves, durations, curveNames, durationNames, milliseconds, useTokenValues } from '../docs/tokenValues.js'
 import './MotionLab.css'
 
 const scale = durations.filter(([token]) => token.startsWith('--duration-'))
@@ -94,7 +94,7 @@ export function DurationScale() {
       <div className="mlab-durations">
         {scale.map(([token, use]) => (
           <button key={token} className="mlab-duration" aria-pressed={!!run[token]} onClick={() => toggle(token)} data-on={run[token] || undefined}>
-            <span className="mlab-duration-name"><strong>{values[token]}</strong> {token.slice('--duration-'.length)}</span>
+            <span className="mlab-duration-name"><strong>{values[token] && milliseconds(values[token]) + 'ms'}</strong> {token.slice('--duration-'.length)}</span>
             <span className="mlab-bar"><span className="mlab-fill" style={{ transitionDuration: 'var(' + token + ')' }} /></span>
             <small>{use}</small>
           </button>

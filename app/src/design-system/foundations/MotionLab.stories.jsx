@@ -28,7 +28,19 @@ export const Curves = {
   },
 }
 
-export const Durations = { render: () => <DurationScale /> }
+export const Durations = {
+  render: () => <DurationScale />,
+  beforeEach: () => {
+    const root = document.documentElement.style
+    root.setProperty('--duration-fast', '.1s')
+    return () => root.removeProperty('--duration-fast')
+  },
+  play: async ({ canvasElement }) => {
+    const lab = within(canvasElement)
+    await expect(await lab.findByRole('button', { name: /^100ms fast/ })).toBeVisible()
+    await expect(lab.getByRole('button', { name: /^80ms instant/ })).toBeVisible()
+  },
+}
 
 export const Keyframes = {
   render: () => <KeyframeCards />,
