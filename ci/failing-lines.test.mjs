@@ -56,3 +56,15 @@ test('a long list of failures is cut to twelve lines', () => {
   assert.equal(found.lines.length, 12)
   assert.equal(found.lines.at(-1), '… 9 more lines')
 })
+
+test('a lane with two failing steps keeps the lines under each step', () => {
+  const log = ['fail  static     9.0s  npm run -s lint; npm run -s check:tokens', '  step lint (3.0s): npm run -s lint', '    Error: one', '  step check:tokens (1.0s): npm run -s check:tokens', '    Error: two', 'Skipped for this change: ui.'].join('\n')
+  assert.deepEqual(failingLines(log)[0].lines, ['Error: one', 'Error: two'])
+})
+
+test('a warning printed by a passing test is not a failing line', () => {
+  assert.deepEqual(read('windows-cycle'), [{
+    title: 'windows: node runner/install/check-windows.mjs',
+    lines: ['RangeError: Invalid array length'],
+  }])
+})
