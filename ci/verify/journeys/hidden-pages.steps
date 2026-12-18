@@ -1,9 +1,9 @@
 sign-in
 go /settings/billing
 shot billing
-url /issues
+url /workbench
 go /reviews
-url /issues
+url /workbench
 go /settings/workspace
 find link Members
 see-no Billing
@@ -11,7 +11,7 @@ see-no Audit log
 shot settings
 see-no Danger zone
 go /settings/workspace/delete
-url /issues
+url /workbench
 go /settings/import
 find button Choose file
 see-no Google Sheets
@@ -37,7 +37,7 @@ go /settings/notifications
 find switch Agent needs input
 see-no Digest
 go /settings/project-updates
-url /issues
+url /workbench
 go /settings/teams/ver
 find link ~Email intake
 see-no Private teams are hidden
