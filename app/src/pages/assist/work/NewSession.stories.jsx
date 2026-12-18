@@ -215,6 +215,102 @@ export const WorkHomeFollowUpWhileWorking = {
   },
 }
 
+const recordAnimate = () => {
+  const made = []
+  const animate = Element.prototype.animate
+  Element.prototype.animate = function (keyframes, timing) {
+    const animation = animate.call(this, keyframes, timing)
+    made.push({ el: this, keyframes, timing })
+    return animation
+  }
+  return { made, restore: () => { Element.prototype.animate = animate } }
+}
+
+const withReducedMotion = async run => {
+  const matchMedia = window.matchMedia
+  window.matchMedia = query => matchMedia.call(window, query.replace(/\(\s*prefers-reduced-motion:\s*reduce\s*\)/g, '(min-width: 0px)'))
+  try {
+    return await run()
+  } finally {
+    window.matchMedia = matchMedia
+  }
+}
+
+const cssAnimations = el => el.getAnimations().filter(a => a.animationName)
+const isTransform = frames => frames.some(frame => 'transform' in frame)
+
+const sendFromHome = async (canvasElement, prompt) => {
+  const c = await home(canvasElement)
+  await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+  const spy = recordAnimate()
+  try {
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), prompt + '{Enter}')
+    const reply = await c.findByRole('textbox', { name: 'Reply' })
+    const bubble = await c.findByText(prompt, { selector: '.ses-prompt .as-bubble' })
+    return { c, reply, bubble, made: spy.made.filter(m => m.el === bubble) }
+  } finally {
+    spy.restore()
+  }
+}
+
+const stopSession = async title => {
+  const { id } = getState().agentSessions.find(s => s.title === title)
+  stopWork(id)
+  await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)))).toBe(false))
+  return id
+}
+
+export const WorkHomeSend = {
+  ...page('/workbench'),
+  name: 'Work home, send',
+  play: async ({ canvasElement }) => {
+    const { c, reply, bubble, made } = await sendFromHome(canvasElement, 'Sort the launch checklist')
+    await expect(made).toHaveLength(1)
+    await expect(made[0].timing).toEqual({ duration: 250, easing: 'cubic-bezier(.165, .84, .44, 1)' })
+    await expect(isTransform(made[0].keyframes)).toBe(true)
+    await expect(made[0].keyframes.some(frame => 'opacity' in frame || 'scale' in frame)).toBe(false)
+    await expect(cssAnimations(bubble)).toEqual([])
+    await expect(cssAnimations(bubble.closest('.ses-prompt'))).toEqual([])
+    const title = canvasElement.querySelector('.as-sess-title')
+    await expect(getComputedStyle(title).animationName).toBe('fade')
+    await expect(getComputedStyle(canvasElement.querySelector('.as-sess-name')).animationName).toBe('none')
+    await expect(title.getAnimations({ subtree: true }).filter(a => isTransform(a.effect.getKeyframes()))).toEqual([])
+    await expect(getComputedStyle(reply.closest('.as-sess-col.foot')).animationName).toBe('fade')
+    const circle = canvasElement.querySelector('.as-circle')
+    await expect(circle.getAnimations()).toEqual([])
+    await expect(getComputedStyle(circle).animationName).toBe('none')
+    await expect(reply).toHaveFocus()
+    const id = await stopSession('Sort the launch checklist')
+    navigate('/workbench')
+    await home(canvasElement)
+    const spy = recordAnimate()
+    try {
+      navigate('/workbench/' + id)
+      const again = await c.findByText('Sort the launch checklist', { selector: '.ses-prompt .as-bubble' })
+      await expect(spy.made.filter(m => m.el === again)).toEqual([])
+      await expect(cssAnimations(again)).toEqual([])
+      await expect(getComputedStyle(canvasElement.querySelector('.as-sess-title')).animationName).toBe('none')
+      await expect(getComputedStyle(canvasElement.querySelector('.as-sess-col.foot')).animationName).toBe('none')
+    } finally {
+      spy.restore()
+    }
+  },
+}
+
+export const WorkHomeSendReducedMotion = {
+  ...page('/workbench'),
+  name: 'Work home, send with reduced motion',
+  play: async ({ canvasElement }) => withReducedMotion(async () => {
+    const { reply, made } = await sendFromHome(canvasElement, 'Check the launch dates')
+    await expect(made).toHaveLength(1)
+    await expect(made[0].keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
+    await expect(made[0].timing.duration).toBe(150)
+    await expect(getComputedStyle(canvasElement.querySelector('.as-sess-title')).animationName).toBe('fade')
+    await expect(reply).toHaveFocus()
+    await stopSession('Check the launch dates')
+  }),
+}
+
 const minutesAgo = minutes => new Date(Date.now() - minutes * 60000).toISOString()
 const runningSession = () => {
   const run = 'run-story-running'
@@ -249,6 +345,21 @@ export const WorkSessionFollowUpWhileRunning = {
     await expect(reply).toHaveValue('Use Appearance')
     await expect(reply).toBeEnabled()
     await waitFor(() => expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible())
+  },
+}
+
+export const WorkSessionOpenNoSend = {
+  ...page('/workbench', { setup: runningSession }),
+  name: 'Work session, opened with no recent send',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bubble = await c.findByText('Rename the theme section in settings.', { selector: '.ses-prompt .as-bubble' })
+    await expect(bubble.getAnimations()).toEqual([])
+    await expect(bubble.closest('.ses-prompt').getAnimations()).toEqual([])
+    await expect(getComputedStyle(canvasElement.querySelector('.as-sess-title')).animationName).toBe('none')
+    await expect(getComputedStyle(canvasElement.querySelector('.as-sess-name')).animationName).toBe('none')
+    await expect(getComputedStyle(canvasElement.querySelector('.as-sess-col.foot')).animationName).toBe('none')
+    await expect(c.getByRole('textbox', { name: 'Reply' })).not.toHaveFocus()
   },
 }
 
