@@ -285,20 +285,51 @@ async function typeReply(canvasElement) {
   return { c, box, bubble }
 }
 
+const bubbleSpot = prompt => {
+  const box = prompt.querySelector('.as-bubble').getBoundingClientRect()
+  const segment = prompt.closest('.ses-seg').getBoundingClientRect()
+  return { top: box.top - segment.top, right: box.right, width: box.width, height: box.height }
+}
+const sameSpot = async (a, b) => {
+  for (const side of ['top', 'right', 'width', 'height']) await expect(Math.abs(a[side] - b[side])).toBeLessThan(1)
+}
+
 export const SessionReplyNotSent = replyStory('Session reply not sent', async ({ canvasElement }) => {
   const { c, box, bubble } = await typeReply(canvasElement)
+  const segment = bubble.closest('.ses-seg')
+  await Promise.all(bubble.getAnimations({ subtree: true }).map(a => a.finished))
+  const sending = bubbleSpot(bubble)
   replies.settle.fail(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
-  await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent('Not sent'))
-  await expect(box).toHaveValue(REPLY)
-  await expect(getState().composerDrafts['session:brief']).toBe(REPLY)
-  await expect(c.getByRole('button', { name: 'Send' })).not.toHaveAttribute('aria-disabled')
-  await userEvent.click(within(bubble.closest('.ses-seg')).getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(within(bubble).getByText('Not sent.')).toBeVisible())
+  await expect(bubble.querySelector('.ses-prompt-alert')).toBeVisible()
+  await expect(within(segment).queryByRole('status')).toBeNull()
+  await expect(box).toHaveValue('')
+  await expect(getState().composerDrafts['session:brief'] ?? '').toBe('')
+  await sameSpot(bubbleSpot(bubble), sending)
+  const again = within(bubble).getByRole('button', { name: 'Try again' })
+  await expect(again.getBoundingClientRect().right).toBeCloseTo(bubbleSpot(bubble).right, 0)
+  await userEvent.click(again)
   await waitFor(() => expect(replies.calls).toHaveLength(2))
   await expect(replies.calls[1].requestId).toBe(replies.calls[0].requestId)
-  await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent('Sending…'))
-  replies.settle.fail(new Error('Legan can’t be reached.'))
-  await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent('Not sent'))
-  await expect(box).toHaveValue(REPLY)
+  await expect(replies.calls[1].text).toBe(REPLY)
+  await waitFor(() => expect(within(segment).getByRole('status')).toHaveTextContent('Sending…'))
+  await expect(within(bubble).queryByText('Not sent.')).toBeNull()
+  await expect(bubble.querySelector('.ses-prompt-alert')).toBeNull()
+  await sameSpot(bubbleSpot(bubble), sending)
+  const { requestId } = replies.calls[1]
+  replies.settle.ok({ run: { id: 'run-story-reply', requestId, state: 'queued' } })
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => x.id === 'brief' ? {
+      ...x,
+      runs: [...x.runs.map(r => ({ ...r, state: 'done' })), { id: 'run-story-reply', requestId, state: 'queued', startedAt: ago(0), agent: 'claude', model: 'sonnet' }],
+      activities: [...x.activities, { id: 'run-story-reply-ask', requestId, runId: 'run-story-reply', at: ago(0), type: 'prompt', body: REPLY }],
+    } : x),
+  }))
+  await waitFor(() => expect(within(segment).getByRole('status')).toHaveTextContent(/^Sent$/))
+  await expect(bubble.isConnected).toBe(true)
+  await sameSpot(bubbleSpot(bubble), sending)
+  await expect(box).toHaveValue('')
+  await expect(c.queryByText('Not sent.')).toBeNull()
 })
 
 const stillReply = (name, call) => ({
@@ -318,7 +349,13 @@ const stillReply = (name, call) => ({
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest('.ses-prompt')
-    await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent(name.includes('not sent') ? 'Not sent' : 'Sending…'))
+    if (name.includes('not sent')) {
+      await waitFor(() => expect(within(bubble).getByText('Not sent.')).toBeVisible())
+      await expect(within(bubble).getByRole('button', { name: 'Try again' })).toBeVisible()
+      await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
+      return
+    }
+    await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent('Sending…'))
     await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue(REPLY)
   },
 })
