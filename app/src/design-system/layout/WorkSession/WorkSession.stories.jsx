@@ -300,6 +300,9 @@ export const GroupsWithTheSameName = {
     await expect(hint).toBeVisible()
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
+  },
+}
+
 const FLIPS = [['idle', false], ['running', false], ['needs-review', false], ['failed', false], ['waiting', false], ['done', true], ['done', false]]
 
 function LeadSlot() {
