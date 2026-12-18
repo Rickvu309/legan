@@ -337,7 +337,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   const { ref: attach } = own
   const root = useCallback(node => attach(follow && node ? node.parentElement : null), [attach, follow])
   const now = useMinute()
-  const head = stamp || stampOf(messages.find(m => m.at)?.at, now)
+  const head = stamp || stampOf(messages.find(m => m.at)?.at, now) || messages.find(m => m.time)?.time
   return (
     <div ref={root} className="as-thread">
       {head && <div className="as-stamp">{head}</div>}
