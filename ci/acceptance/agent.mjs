@@ -63,6 +63,7 @@ function main(prompt) {
     }
     log({ ...facts, ranModel: realModel || model })
     const child = spawn(realClaude, capModel(args, realModel), { stdio: ['pipe', 'inherit', 'inherit'] })
+    child.stdin.on('error', () => {})
     child.stdin.end(prompt)
     for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal))
     child.on('close', code => {

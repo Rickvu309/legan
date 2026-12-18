@@ -14,7 +14,7 @@ function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'verify-real-agent-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const claude = join(dir, 'claude')
-  writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(dir, 'args'))}\necho '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'\n`)
+  writeFileSync(claude, `#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' "$@" > ${JSON.stringify(join(dir, 'args'))}\necho '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'\n`)
   chmodSync(claude, 0o755)
   return { dir, claude }
 }
