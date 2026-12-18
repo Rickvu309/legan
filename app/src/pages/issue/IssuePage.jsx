@@ -39,14 +39,18 @@ const FOLLOW = available('members')
 
 export function IssuePage({ params, actions: headerActions, as }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
-  if (!issue) {
-    return (
-      <Panel as={as}>
-        <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${params.id} was moved, deleted or never existed.`} />
-      </Panel>
-    )
-  }
+  if (!issue) return <IssueNotFound id={params.id} as={as} />
   return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} />
+}
+
+function IssueNotFound({ id, as }) {
+  return (
+    <Panel as={as}>
+      <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${id} was moved, deleted or never existed.`}>
+        <Button kind="primary" onClick={() => navigate('/search?q=' + encodeURIComponent(id))}>Search issues</Button>
+      </EmptyState>
+    </Panel>
+  )
 }
 
 function IssueView({ issue, headerActions, as }) {
