@@ -203,7 +203,7 @@ export const ExpandKeepsThread = {
     await waitFor(() => expect(mode()).toBe('expanded'))
     await waitFor(() => expect(c.getByRole('main', { hidden: true })).not.toBeVisible())
     await expect(c.queryByRole('separator')).toBeNull()
-    await expect(c.getByRole('textbox', { name: 'Reply', hidden: true })).toBeInTheDocument()
+    await expect(c.getByDisplayValue('Keep the tasting on Wednesday')).toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Collapse' }))
     await waitFor(() => expect(mode()).toBe('split'))
     await waitFor(() => expect(c.getByRole('main')).toBeVisible())
