@@ -706,6 +706,38 @@ const startWork = (s: Awaited<ReturnType<typeof setup>>, browser: TestSignIn, bo
 const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get(accountId, 'agentSessions', id))?.data ?? {}
 const liveDocuments = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId) => (await s.records.list(accountId, 'documents')).filter(r => !r.deleted).map(r => r.id).toSorted()
 
+test('a request in Work that names a template makes a templated document; none named, an unknown id or a broken template.json makes a plain one', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 't-1', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', summary: 'Privileged advice to a client.', guidelines: ['legal-citation'], fields: [{ id: 'to', label: 'To' }, { id: 'from', label: 'From' }, { id: 're', label: 'Subject' }] } },
+    { mutationId: 't-2', collection: 'documentTemplates', id: 'gone', op: 'put', data: { id: 'gone', name: 'Old memo' } },
+    { mutationId: 't-3', collection: 'documentTemplates', id: 'gone', op: 'delete' },
+  ])
+  const memo = '## I. Tóm tắt\n\nGia hạn trước 31/12.\n'
+
+  const named = await startWork(s, browser, { sessionId: 'ses-memo', title: 'Bản ghi nhớ', message: 'Viết Legal memo cho Công ty Bình Minh về gia hạn hợp đồng thuê' })
+  const spec = await runner.claim()
+  const head = spec.prompt.split('---')[0] ?? ''
+  assert.match(head, /Use one only when the person names it or plainly asks for that kind of document; never pick one by guess\./)
+  assert.match(head, /- "legal-memo": “Legal memo”, Privileged advice to a client\. Fields: "to" \(To\), "from" \(From\), "re" \(Subject\)\./)
+  assert.doesNotMatch(head, /Old memo/)
+  await runner.finish(spec, { 'report.md': memo, 'template.json': JSON.stringify({ template: 'legal-memo', fields: { to: '  Công ty Bình Minh ', re: 'Gia hạn', bogus: 'x', from: 5 }, guidelines: ['made-up'] }) })
+  const made = await s.doc(browser.accountId, `doc-${named.id}`)
+  assert.equal(made.data['template'], 'legal-memo')
+  assert.deepEqual(made.data['fields'], { to: 'Công ty Bình Minh', from: '', re: 'Gia hạn' })
+  assert.deepEqual(made.data['guidelines'], ['legal-citation'])
+
+  for (const [i, extra] of ([{}, { 'template.json': JSON.stringify({ template: 'gone', fields: { to: 'x' } }) }, { 'template.json': JSON.stringify({ template: 'nope' }) }, { 'template.json': '{ not json' }] as Record<string, string>[]).entries()) {
+    const plain = await startWork(s, browser, { sessionId: `ses-plain-${i}`, title: 'Báo cáo', message: 'Viết báo cáo thị trường' })
+    await runner.finish(await runner.claim(), { 'report.md': memo, ...extra })
+    const doc = await s.doc(browser.accountId, `doc-${plain.id}`)
+    assert.equal(doc.data['updatedBy'], 'legan', String(i))
+    assert.deepEqual([doc.data['template'], doc.data['fields'], doc.data['guidelines']], [undefined, undefined, undefined], String(i))
+  }
+})
+
 test('a request typed in Work with no work item turns report.md into a document linked to the conversation, and later requests there edit it as new versions', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

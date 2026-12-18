@@ -76,3 +76,42 @@ export async function exportTemplate(records: WorkspaceHandle, accountId: Accoun
   const fields = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v.slice(0, VALUE_CHARS)]] : [])))
   return { layout: str(template['layout']) || templateId, format: pageFormat(template['format']), fields, guidelines }
 }
+
+export const TEMPLATE_FILE = 'template.json'
+const TEMPLATE_FILE_BYTES = 64_000
+const LISTED_TEMPLATES = 20
+
+export async function templateChoices(records: WorkspaceHandle, accountId: AccountId): Promise<string | null> {
+  const templates = (await records.list(accountId, TEMPLATES_COLLECTION)).flatMap(r => {
+    const data = live(r)
+    const name = oneLine(str(data?.['name']), 200)
+    return data && name ? [{ id: r.id, name, summary: oneLine(str(data['summary']), 300), fields: fieldsOf(data) }] : []
+  }).slice(0, LISTED_TEMPLATES)
+  if (!templates.length) return null
+  return [
+    `This workspace has document templates. Use one only when the person names it or plainly asks for that kind of document; never pick one by guess. To use one, save report.md with the body only and also save ${TEMPLATE_FILE} in this folder as { "template": "<template id>", "fields": { "<field id>": "<value>" } }, with a value only for a field the request gives. Legan makes the document from that template and its fields and prints them above the body, so do not repeat them in report.md. Without ${TEMPLATE_FILE} the document is plain. The templates are:`,
+    ...templates.map(t => `- "${t.id}": ${quote(t.name)}${t.summary ? `, ${t.summary}` : ''}${t.fields.length ? ` Fields: ${t.fields.map(f => `"${f.id}" (${oneLine(f.label, 100)})`).join(', ')}.` : ''}`),
+  ].join('\n')
+}
+
+export type ChosenTemplate = { template: string; fields: Record<string, string>; guidelines: string[] }
+
+export async function chosenTemplate(records: WorkspaceHandle, accountId: AccountId, bytes: Uint8Array): Promise<ChosenTemplate | null> {
+  if (bytes.byteLength > TEMPLATE_FILE_BYTES) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    return null
+  }
+  const asked = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  const id = str(asked['template'])
+  const template = id ? live(await records.get(accountId, TEMPLATES_COLLECTION, id)) : null
+  if (!template) return null
+  const given = asked['fields'] && typeof asked['fields'] === 'object' ? (asked['fields'] as Record<string, unknown>) : {}
+  const fields = Object.fromEntries(fieldsOf(template).map(f => {
+    const value = given[f.id]
+    return [f.id, typeof value === 'string' ? value.trim().slice(0, VALUE_CHARS) : '']
+  }))
+  return { template: id, fields, guidelines: idsOf(template['guidelines']) }
+}

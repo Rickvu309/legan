@@ -7,7 +7,7 @@ import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
-import { templateFacts } from './templates.ts'
+import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, type ChosenTemplate } from './templates.ts'
 import { VERSIONS_COLLECTION, contentHash, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
@@ -22,6 +22,8 @@ export type AgentOutcome = { document: string | null; applied: boolean; results:
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
 
 export const FILE_FOR: Readonly<Record<DocumentKind, string>> = { document: 'report.md', deck: 'deck.json' }
+
+export const READ_BACK_FILES: readonly string[] = [FILE_FOR.document, FILE_FOR.deck, TEMPLATE_FILE]
 
 export const REFERENCE_LIMIT = 5
 const REFERENCE_FOLDER = 'reference'
@@ -342,10 +344,22 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   type Made = { key: string; slot: Slot; base: boolean }
 
+  const templateAsked = async (accountId: AccountId, run: RunView): Promise<ChosenTemplate | null> => {
+    const file = rootFile(run, TEMPLATE_FILE)
+    const opened = file ? await stored.open(accountId, file.fileId) : null
+    if (!opened) return null
+    if (opened.meta.size > LIMITS.markdownBytes) {
+      opened.stream.destroy()
+      return null
+    }
+    return chosenTemplate(records, accountId, new Uint8Array(await buffer(opened.stream)))
+  }
+
   const create = async (accountId: AccountId, run: RunView, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
     const file = kind ? rootFile(run, FILE_FOR[kind]) : null
     if (!kind || !file) return { outcome: 'ignored', why: 'no_file' }
     const read = await readResult(accountId, file.fileId, kind, null)
+    const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
@@ -365,7 +379,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
-          : { title, owner, pinned: false, ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
+          : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
         const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content })
@@ -451,7 +465,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
     const target = await targetOf(accountId, run)
     if (!target) return null
-    if (!target.doc) return { instructions: newResultRules(target.issue !== null) }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), await templateChoices(records, accountId)].filter(Boolean).join('\n') }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const text = 'slides' in doc.content ? deckToJson({ slides: doc.content.slides }) : await writeReport(doc.content.body)
