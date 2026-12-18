@@ -227,7 +227,7 @@ export const WorkNoCheckOnBrokenRuns = {
       await expect(within(row).queryByRole('button', { name: 'Mark as done' })).toBeNull()
       await userEvent.pointer({ keys: '[MouseRight]', target: link })
       const menu = await screen.findByRole('menu')
-      await expect(within(menu).getByRole('menuitem', { name: /Mark as done/ })).toBeVisible()
+      await waitFor(() => expect(within(menu).getByRole('menuitem', { name: /Mark as done/ })).toBeVisible())
       await userEvent.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     }
