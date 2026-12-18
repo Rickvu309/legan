@@ -1,0 +1,24 @@
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const folder = join(import.meta.dirname, 'ops')
+const io = { out: line => process.stdout.write(line + '\n'), err: line => process.stderr.write(line + '\n'), env: process.env, cwd: process.cwd() }
+const names = readdirSync(folder).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs')).map(name => name.slice(0, -4)).sort()
+const load = name => import(pathToFileURL(join(folder, name + '.mjs')))
+
+async function list(print) {
+  print('Usage: node ci/ops.mjs <command> [args]')
+  for (const name of names) print(`  ${name.padEnd(10)}  ${(await load(name)).summary}`)
+}
+
+const [command, ...argv] = process.argv.slice(2)
+if (!command || command === '--help' || command === '-h') {
+  await list(io.out)
+} else if (!names.includes(command)) {
+  io.err(`No command ${command}.`)
+  await list(io.err)
+  process.exitCode = 2
+} else {
+  process.exitCode = await (await load(command)).run(argv, io)
+}
