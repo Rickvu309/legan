@@ -66,7 +66,7 @@ export const AgentPanelHeaderKeepsItsControls = {
     await userEvent.type(box, 'How many cups did we sell?')
     await expectHeader(root)
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(within(root).getByText('How many cups did we sell?')).toBeInTheDocument())
+    await waitFor(() => expect(within(root.querySelector('.ap-body')).getByText('How many cups did we sell?')).toBeInTheDocument())
     expect(box).toHaveValue('')
     await expectHeader(root)
     await waitFor(() => expect(root.querySelector('.ap-head .ap-title').textContent).not.toBe('New chat'))
