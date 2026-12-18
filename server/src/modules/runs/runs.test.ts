@@ -304,6 +304,26 @@ test('a lease expires to lost, comes back on a report from the same lease, and a
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
 })
 
+test('a run its computer’s runner restarted under says which computer restarted, in Legan’s words, from an old runner’s sentence or a bare code', async () => {
+  const s = await setup()
+  const expected = '“Quan laptop” restarted while Legan was working, so this did not finish.'
+  for (const event of [
+    { seq: 1, type: 'failed', reason: 'runner_restarted', error: 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.' },
+    { seq: 1, type: 'failed', error: 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.' },
+    { seq: 1, type: 'failed', reason: 'runner_restarted', error: 'The computer restarted while Legan was working, so this did not finish.' },
+    { seq: 1, type: 'failed', reason: 'runner_restarted' },
+  ]) {
+    const { accountId, token, spec } = await claimedRun(s)
+    assert.equal((await s.report(token, spec.id, spec.leaseToken, [event])).status, 200)
+    const run = await s.runs.get(accountId, spec.id)
+    assert.deepEqual([run?.state, run?.error, run?.reason], ['failed', expected, 'runner_restarted'], JSON.stringify(event))
+    assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.at(-1)?.['error'], expected)
+  }
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'failed', reason: 'agent_crashed', error: 'Claude Code exited.' }])
+  assert.equal((await s.runs.get(accountId, spec.id))?.error, 'Claude Code exited.')
+})
+
 test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)

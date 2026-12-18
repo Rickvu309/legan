@@ -1,6 +1,6 @@
 {
   "name": "legan-runner",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "Runs Legan work with Claude Code or Codex on this computer, driven by the Legan backend.",
   "type": "module",

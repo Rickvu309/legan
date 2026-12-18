@@ -1,4 +1,4 @@
-const RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
+const RESTARTED = 'The computer restarted while Legan was working, so this did not finish.'
 
 const live = { leaseLost: 'lost', revoked: 'lost', restarted: 'settling' }
 const TABLE = {
