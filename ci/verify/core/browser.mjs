@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findChrome } from '../../../app/scripts/chrome.mjs'
+import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 export const SESSION_COOKIE = '__Host-legan_session'
@@ -77,6 +78,7 @@ const shortPath = url => {
 }
 
 export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}) {
+  await heavySlot('node ci/verify.mjs drive', { alongside: true })
   const chrome = startChrome({ width, height })
   const browserUrl = await chrome.endpoint
   const port = new URL(browserUrl).port

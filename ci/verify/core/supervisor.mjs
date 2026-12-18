@@ -5,10 +5,12 @@ import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { adoptSlot, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { agentCalls, agentCommand, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { startLegan } from './legan.mjs'
 import { assetsFrom } from './site.mjs'
-import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir } from './runs.mjs'
+import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
+import { proof } from './stack-control.mjs'
 import { prepareSource } from './source.mjs'
 
 const [run, optionsJson] = process.argv.slice(2)
@@ -112,9 +114,11 @@ async function main() {
     for (const child of runners) if (child.exitCode === null) child.kill('SIGKILL')
     for (const stop of stops.reverse()) await Promise.resolve().then(stop).catch(error => say(`stop failed: ${error.message}`))
     say('stopped')
+    if (signal === 'idle') rmSync(work, { recursive: true, force: true })
     process.exit(0)
   }
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => stopAll(signal))
+  adoptSlot()
 
   if (options.ref) {
     say(`unpacking ${options.ref.slice(0, 7)} into the scratch folder`)
@@ -192,6 +196,7 @@ async function main() {
     },
   }
   const control = createServer(async (req, res) => {
+    touch(run)
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const route = routes[`${req.method} ${new URL(req.url, 'http://x').pathname}`]
@@ -209,6 +214,11 @@ async function main() {
     agent: options.claude ? 'claude' : 'stand-in', evidence: evidenceDir(run), scratch: work,
   })
   say(`ready at ${site.origin}`)
+  stopWhenIdle(statePath(run), limit => {
+    say(`no command touched the run for ${limit}; stopping`)
+    proof(run, `- Stopped itself ${new Date().toISOString()} after ${limit} with no command touching it`)
+    stopAll('idle')
+  })
 }
 
 main().catch(error => {
