@@ -319,6 +319,10 @@ export async function audit(app, targets = [], options = {}) {
   const tokenize = require('postcss/lib/tokenize')
   const { inspectTokens } = await load(app, 'scripts/token-contract.mjs')
   const { localPath } = await load(app, 'scripts/atomic-design.mjs')
+  const motion = await load(app, 'scripts/motion-rules.mjs')
+  const easings = motion.readEasings(tokensCss)
+  const motionListed = new Set(motion.readTodo(app))
+  const motionShowcase = [join(dsDir, 'docs'), join(dsDir, 'foundations', 'MotionLab.css')]
 
   const files = resolveTargets(app, targets, !!options.changed)
   const allSrcFiles = walkFiles(srcDir).filter(f => /\.(css|jsx?|mdx)$/.test(f))
@@ -415,9 +419,25 @@ export async function audit(app, targets = [], options = {}) {
         add(file, lineAt(withoutUrls, m.index), 'error', 'ds/no-raw-hex-in-css', `Literal color ${m[0]} in CSS.`, 'Replace with a semantic color token from tokens.css (run legan-ds tokens).')
       }
 
-      for (const rule of cssRules(source)) {
+      const rules = cssRules(source)
+      const motionChecked = under(file, srcDir) && !motionShowcase.some(d => file === d || under(file, d))
+      const hoverable = new Set(rules.flatMap(r => splitTop(r.selector)).map(sel => /^(.*?):(?:hover|active)$/.exec(sel)?.[1]).filter(Boolean))
+      for (const rule of rules) {
         const inKeyframes = rule.at.some(a => a.startsWith('@keyframes'))
         const decls = declarationsWithLines(uncommented, rule)
+        if (motionChecked) {
+          const keyframes = rule.at.find(a => a.startsWith('@keyframes'))?.replace(/^@(?:-webkit-)?keyframes\s+/, '').trim()
+          const inReduce = rule.at.some(a => /prefers-reduced-motion\s*:\s*reduce/.test(a))
+          const hovered = splitTop(rule.selector).some(sel => hoverable.has(sel) || /:(?:hover|active)/.test(sel))
+          const shown = rule.selector.replace(/\s+/g, ' ')
+          for (const d of decls) {
+            for (const p of motion.declarationProblems({ prop: d.prop, value: d.value, body: rule.body, inKeyframes, inReduce, hovered, easings })) {
+              const subject = inKeyframes ? `@keyframes ${keyframes} { ${d.prop} }` : `${shown} { ${d.prop}: ${d.value} }`
+              if (motionListed.has(motion.todoKey({ rule: p.rule, file: relative(app, file).split(sep).join('/'), subject }))) continue
+              add(file, d.line, 'error', p.rule, `${inKeyframes ? `@keyframes ${keyframes}` : shown} ${p.message}`, 'Use the motion tokens: var(--duration-…), var(--speed-highlight-…) and var(--ease-…). docs/LEGAN-HARNESS-RULES.md names each rule.')
+            }
+          }
+        }
 
         if (!inKeyframes && /:hover|:active/.test(rule.selector)) {
           for (const d of decls) {
