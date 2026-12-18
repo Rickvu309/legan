@@ -4,7 +4,8 @@ import { navigate } from '../../lib/router.js'
 import { available } from '../../lib/available.js'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { changeWorkspace, update, useStore } from '../../lib/store.js'
-import { MetaGap, WsDialog } from './common.jsx'
+import { MetaGap } from './common.jsx'
+import { WsDialog } from './kit/WsDialog.jsx'
 
 export function switchWorkspace(targetId) {
   const target = changeWorkspace(targetId)

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Avatar, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
-import { Health, PROJECT_COLORS, PickMenu, usePick } from './common.jsx'
+import { Health, PROJECT_COLORS } from './common.jsx'
+import { PickMenu, usePick } from './kit/pick.jsx'
 import { Editor, newBlock } from './documents/Editor.jsx'
 
 export function Editable({ value, onChange, className, placeholder, multiline, label, required }) {

@@ -6,7 +6,10 @@ import { getState, insert, patch, uid, update, useStore } from '../../lib/store.
 import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { documentRole } from './documents/documentState.js'
-import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, dv, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, progressSeries, scopeSeries, slug, sortBy } from './common.jsx'
+import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, progressSeries, scopeSeries } from './common.jsx'
+import { dv } from './kit/dates.js'
+import { slug, sortBy } from './kit/lists.js'
+import { PickButton } from './kit/pick.jsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'
 
 
