@@ -32,6 +32,27 @@ export const FirstDocument = {
   },
 }
 
+export const EmptyHomeSections = {
+  ...page('/workspace', { fresh: true }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const name of ['Pinned documents', 'Recently updated', 'Project updates']) {
+      const section = await c.findByRole('region', { name })
+      await expect(section).toBeVisible()
+      await expect(within(section).getAllByRole('button').filter(b => b.getAttribute('aria-expanded') === null).length).toBeLessThanOrEqual(1)
+    }
+    await expect(c.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Open menu' })).toBeNull()
+    await expect(await button(c, 'Add to workspace home')).toBeVisible()
+    await expect(await button(c, /Agent/)).toBeVisible()
+    await click(button(c, 'Add to workspace home'))
+    await expect(screen.queryByRole('menuitem', { name: 'Show pinned documents' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await click(button(within(c.getByRole('region', { name: 'Project updates' })), /^New project/))
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible())
+  },
+}
+
 export const PrivateDraft = {
   ...page('/document/new'),
   play: async ({ canvasElement }) => {
