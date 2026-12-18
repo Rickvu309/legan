@@ -13,6 +13,7 @@ export const SYNCED = {
   documents: 'records',
   favorites: 'value',
   savedViews: 'records',
+  issuesList: 'value',
   inbox: 'records',
   inboxView: 'value',
   searchView: 'value',

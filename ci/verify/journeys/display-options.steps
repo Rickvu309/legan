@@ -46,3 +46,51 @@ see-no Pinned documents
 click button Add to workspace home
 find menuitem Show pinned documents
 shot home-restore
+go /team/ver/issues
+drawn
+click button Create new issue C
+fill textbox Issue title = Board layout check
+click button Create issue
+server issues has Board layout check
+find-no region Backlog
+click button Display options
+find button Owner
+find-no button Reviewer
+click radio Board
+press Escape
+find region Backlog
+server storeValues has "view":"board"
+reload
+drawn
+find region Backlog
+click button Display options
+find button Owner
+find-no button Reviewer
+shot issues-board of dialog Display options
+press Escape
+press Alt+v
+fill textbox Name = Board check view
+click button Save view
+server savedViews has Board check view
+see View saved
+click button Open
+url /view/
+drawn
+find region Backlog
+click button Display options
+click radio List
+press Escape
+find-no region Backlog
+see Unsaved changes
+shot view-edited
+reload
+drawn
+see Unsaved changes
+click button Save
+see-no Unsaved changes
+server savedViews has "view":"list"
+reload
+drawn
+find-no region Backlog
+see-no Unsaved changes
+shot view-saved-list

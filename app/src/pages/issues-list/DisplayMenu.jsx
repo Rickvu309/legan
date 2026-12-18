@@ -1,4 +1,5 @@
 import { Popover, DisplayPopover } from '../../design-system'
+import { available } from '../../lib/available.js'
 import { GROUPINGS, ORDERINGS, PROPS, COMPLETED_WINDOWS, completedWindow } from './model.js'
 
 const opts = list => list.map(o => ({ value: o.id, label: o.label }))
@@ -28,7 +29,7 @@ export function DisplayMenu({ anchor, onClose, prefs, set, defaults }) {
         ]}
         listOptions={board ? [] : [{ id: 'nested', label: 'Nested sub-issues', value: prefs.nested ?? 'matching', options: opts(NESTED) }]}
         onToggleOption={(id, v) => set({ [id]: v })}
-        properties={PROPS.map(p => ({ id: p.id, label: p.label, visible: !!prefs.props[p.id] }))}
+        properties={PROPS.filter(p => p.id !== 'reviewer' || available('reviews')).map(p => ({ id: p.id, label: p.label, visible: !!prefs.props[p.id] }))}
         onToggleProperty={(id, v) => set(cur => ({ props: { ...cur.props, [id]: v } }))}
         onReset={changed ? () => set({ ...defaults, view: prefs.view }) : undefined} />
     </Popover>
