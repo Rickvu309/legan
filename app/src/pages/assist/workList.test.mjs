@@ -183,18 +183,28 @@ test('same-name projects with no team and no dates still get labels of their own
     { id: 'p1', name: 'Due diligence', status: 'active', description: '', files: [] },
     { id: 'p2', name: 'due diligence ', status: 'active', description: '', files: [] },
   ]
-  assert.deepEqual(Object.fromEntries(projectHints(bare)), { p1: null, p2: '2', p3: '3' })
+  assert.deepEqual(Object.fromEntries(projectHints(bare)), { p3: null, p1: '2', p2: '3' })
   const clients = bare.map((p, i) => ({ ...p, client: ['Lotus Hotels', '', 'Lotus Hotels'][i] }))
-  assert.deepEqual(Object.fromEntries(projectHints(clients)), { p3: 'Lotus Hotels, 2', p1: null, p2: 'Lotus Hotels' })
+  assert.deepEqual(Object.fromEntries(projectHints(clients)), { p3: 'Lotus Hotels', p1: null, p2: 'Lotus Hotels, 2' })
 })
 
 test('same-name projects in one team with empty targets get labels of their own', () => {
   const teams = [{ id: 'mkt', key: 'MKT' }]
   const made = [{ id: 'b', name: 'Website', team: 'mkt', target: '' }, { id: 'a', name: 'Website', team: 'mkt', target: '' }]
-  assert.deepEqual(Object.fromEntries(projectHints(made, teams)), { b: '2', a: null })
+  assert.deepEqual(Object.fromEntries(projectHints(made, teams)), { b: null, a: '2' })
   const sessions = made.map(p => asking('s-' + p.id, { project: p.id }))
   const labels = workList({ projects: made, teams, sessions }).groups.map(g => projectLabel(g.name, g.hint))
   assert.deepEqual(labels.sort(), ['Website', 'Website, 2'])
+})
+
+test('twins are numbered in the order they were made, so a new twin never takes an older one\'s label', () => {
+  const zebra = [{ id: 'zebra', name: 'Zebra' }, { id: 'project-aaa', name: 'Zebra' }]
+  assert.deepEqual(Object.fromEntries(projectHints(zebra)), { zebra: null, 'project-aaa': '2' })
+  const three = [...zebra, { id: 'project-000', name: 'Zebra' }]
+  assert.deepEqual(Object.fromEntries(projectHints(three)), { zebra: null, 'project-aaa': '2', 'project-000': '3' })
+  const sessions = three.map(p => asking('s-' + p.id, { project: p.id }))
+  const groups = workList({ projects: three, sessions }).groups
+  assert.deepEqual(Object.fromEntries(groups.map(g => [g.id, g.hint])), { zebra: null, 'project-aaa': '2', 'project-000': '3' })
 })
 
 test('for any mix of same-name projects, every group in the list has its own label', () => {

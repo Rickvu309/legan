@@ -91,7 +91,7 @@ function tellApart(set, ways, parts) {
   if (set.length < 2) return
   const [way, ...rest] = ways
   if (!way) {
-    [...set].sort((a, b) => String(a.id).localeCompare(String(b.id))).forEach((p, i) => { if (i) parts.get(p).push(String(i + 1)) })
+    set.forEach((p, i) => { if (i) parts.get(p).push(String(i + 1)) })
     return
   }
   const bySame = new Map()
@@ -157,7 +157,7 @@ export function workList({
     if (!group) groups.push(group = { id: project.id, name: project.name, items: [] })
     group.items.push(item)
   }
-  const hints = projectHints(groups.map(g => projects.find(p => p.id === g.id)), teams)
+  const hints = projectHints(projects.filter(p => groups.some(g => g.id === p.id)), teams)
   for (const group of groups) group.hint = hints.get(group.id) ?? null
   return {
     groups,
