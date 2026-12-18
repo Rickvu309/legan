@@ -323,7 +323,7 @@ export const ItemsFromTheQuery = {
 const workspaceItems = onSelect => {
   const row = (id, label, icon, shortcut) => ({ id, label, icon, shortcut, onSelect: () => onSelect(id) })
   return [
-    row('settings', 'Workspace settings', 'settings', 'G S'),
+    row('settings', 'Workspace settings', 'gear', 'G S'),
     row('invite', 'Invite people to this workspace', 'members'),
     { separator: true },
     row('customize', 'Customize sidebar…', 'customize'),
