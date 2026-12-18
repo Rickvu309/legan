@@ -426,7 +426,7 @@ export function ProjectTable({ projects }) {
     { key: 'health', label: 'Health', width: 136, render: p => <HealthBadge health={healthId(p.health)} /> },
     { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
-    { key: 'status', label: 'Status', width: 133, render: p => <StatusCell p={p} /> },
+    { key: 'progress', label: 'Progress', width: 133, render: p => <StatusCell p={p} /> },
   ]
   const p = dateFor && projects.find(x => x.id === dateFor.id)
   return (
