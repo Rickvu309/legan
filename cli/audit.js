@@ -57,15 +57,6 @@ const MIDDLE_DOT = /\u00b7|&(?:middot|#0*183|#x0*b7);|\\(?:xB7|u(?:00B7|\{0*B7\}
 const MOTION_CAP = 350
 
 const PROP_TRAPS = {
-  Button: {
-    variant: { fix: 'Replace variant with kind ("primary", "secondary", "ghost" or "danger").' },
-  },
-  IconButton: {
-    variant: { fix: 'Replace variant with kind ("ghost" or "secondary").' },
-  },
-  Select: {
-    'aria-label': { fix: 'Replace aria-label with ariaLabel on Select.' },
-  },
   PrefixInput: {
     ariaLabel: { fix: 'Replace ariaLabel with aria-label on PrefixInput.' },
   },
