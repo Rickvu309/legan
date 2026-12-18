@@ -427,7 +427,8 @@ export const IssueOneFile = {
 const issueRecord = id => getState().issues.find(i => i.id === id)
 const withHaikuRun = () => update(s => ({ agentSessions: [{
   id: 'ses-haiku', issue: 'MKT-82', document: null, project: 'q1-launch', title: 'Review the launch FAQ', creator: s.session.me, createdAt: '2026-12-16T09:00:00.000Z',
-  agent: 'claude', sessionId: null, plan: null, activities: [], folder: 'MKT-82-haiku',
+  agent: 'claude', sessionId: null, plan: null, folder: 'MKT-82-haiku',
+  activities: [{ id: 'act-haiku', runId: 'run-haiku', at: '2026-12-16T09:04:00.000Z', type: 'response', body: 'The FAQ answers all twelve questions from the launch brief.' }],
   runs: [{ id: 'run-haiku', state: 'done', agent: 'claude', model: 'haiku', startedAt: '2026-12-16T09:00:05.000Z', endedAt: '2026-12-16T09:04:00.000Z' }],
 }, ...s.agentSessions] }))
 
