@@ -104,8 +104,7 @@ find button Ordering: Created
 shot work-display of dialog Display options
 press Escape
 go /workbench
-click button More destinations
-click menuitem ~Add computer
+click button Add computer
 find dialog Add computer
 connect-computer
 see Claude Code is ready
@@ -113,15 +112,15 @@ click button Done
 server computers has Verify computer
 go /workbench
 drawn
-click button More destinations
+click button ~Computer:
 find menuitem ~Add computer
 shot work-destinations
 press Escape
 click button ~Model:
-find menuitemradio Sonnet
+find menuitemradio Claude Sonnet
 find-no menuitemradio GPT-5 Codex
 shot work-models
-click menuitemradio Haiku
+click menuitemradio Claude Haiku
 server storeValues has "runWith"
 reload
 drawn

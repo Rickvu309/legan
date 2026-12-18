@@ -339,7 +339,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'connect-computer': {
         const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
         const code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
-        if (!code) throw new Error('no LEGAN_CODE in the open dialog; open More destinations, then Add computer')
+        if (!code) throw new Error('no LEGAN_CODE in the open dialog; open Add computer first')
         return ask('/runner', { code, name: step.name })
       }
       case 'stop-computer': return ask('/runner/stop', {})
