@@ -51,7 +51,7 @@ function Pins({ team, documents, me, create }) {
       anchor={edit.anchor} onClose={closeEdit} />}
   </>
   return (
-    <section className={'home-well' + (choosing ? ' empty' : '')} aria-labelledby={heading}>
+    <section className={'home-well' + (choosing ? ' home-well-empty' : '')} aria-labelledby={heading}>
       <div className="home-pins-head">
         <h2 id={heading}>Pinned documents</h2>
         {!choosing && <div className="home-pin-actions">{choose}</div>}
