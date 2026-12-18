@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError } from '../../lib/remote/index.js'
-import { UNREACHABLE, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender } from './remoteChannels.js'
+import { UNREACHABLE, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender } from './remoteChannels.js'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
 const state = {
@@ -72,4 +72,15 @@ test('a connected channel feeds the first open team, as the server files it, and
   assert.deepEqual(feedingKinds(state, teams, 'ops'), ['email'])
   assert.deepEqual(feedingKinds(linked, teams, 'mkt'), [])
   assert.deepEqual(feedingKinds({ email: { available: false }, telegram: { available: false } }, teams, 'ops'), [])
+})
+
+test('telegram setup steps read as done once the bot is connected, and step 1 opens BotFather', () => {
+  const fresh = telegramSteps(null)
+  assert.deepEqual(fresh.map(step => step.done), [false, false, false])
+  assert.equal(fresh[0].href, 'https://t.me/BotFather')
+  assert.equal(fresh[1].description, 'Paste the token here and press Connect.')
+  const connected = telegramSteps(bot)
+  assert.deepEqual(connected.map(step => step.done), [true, true, false])
+  assert.equal(connected[1].description, 'Connected as @an_legan_bot.')
+  assert.doesNotMatch(connected[1].description, /Paste/)
 })

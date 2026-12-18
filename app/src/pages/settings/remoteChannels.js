@@ -8,6 +8,14 @@ export const TELEGRAM_STEPS = [
   'Press Start in Telegram, which opens the link, then press Start in the chat. From then on, send work to your bot. Only you can use it.',
 ]
 
+export const BOTFATHER_URL = 'https://t.me/BotFather'
+
+export const telegramSteps = bot => [
+  { label: '1. Make a bot', description: TELEGRAM_STEPS[0], href: BOTFATHER_URL, done: Boolean(bot) },
+  { label: '2. Connect it', description: bot ? `Connected as @${bot.username}.` : TELEGRAM_STEPS[1], done: Boolean(bot) },
+  { label: '3. Start the chat', description: TELEGRAM_STEPS[2], done: Boolean(bot?.linked) },
+]
+
 export function failureOf(error) {
   if (!error) return null
   if (error.signedOut) return { kind: 'signed_out', message: '' }
