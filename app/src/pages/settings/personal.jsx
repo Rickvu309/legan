@@ -232,13 +232,15 @@ export function Workspace({ openDelete }) {
         </SettingsSection>
       )}
 
-      <SettingsSection size="sm" title="Member onboarding">
-        <SettingsCard>
-          <SettingsRow label="Welcome message" locked />
-          <SettingsRow label="Announcements" locked />
-          <SettingsRow label="Default home view" locked />
-        </SettingsCard>
-      </SettingsSection>
+      {available('billing') && (
+        <SettingsSection size="sm" title="Member onboarding">
+          <SettingsCard>
+            <SettingsRow label="Welcome message" locked />
+            <SettingsRow label="Announcements" locked />
+            <SettingsRow label="Default home view" locked />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       {available('localWorkspace') && (
         <SettingsSection size="sm" title="Danger zone">

@@ -24,9 +24,9 @@ const STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'Admin', label: 'Admins' },
   { value: 'Member', label: 'Members' },
-  { value: 'Guest', label: 'Guests' },
+  ...available('members') ? [{ value: 'Guest', label: 'Guests' }] : [],
   { value: 'Agent', label: 'Applications' },
-  { value: 'Pending', label: 'Pending invites' },
+  ...available('members') ? [{ value: 'Pending', label: 'Pending invites' }] : [],
 ]
 const teamCount = n => n ? `${n} ${n === 1 ? 'team' : 'teams'}` : ''
 
@@ -144,6 +144,7 @@ export function Members({ query = {} }) {
 
 function MemberRole({ person, editable, renderMenu }) {
   const pop = usePopover()
+  if (!available('members')) return person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="muted">{person.role}</span>
   return (
     <>
       <button type="button" ref={pop.ref} className="omem-role" aria-label={`${person.role}, change role for ${person.name}`}
@@ -261,7 +262,7 @@ export function Person({ params }) {
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', height: 20, marginBottom: 8 }}>Details</div>
           <div className="ofact"><span className="k">Role</span>
             <span>
-              <button ref={roleMenu.ref} disabled={me.role !== 'Admin'} onClick={roleMenu.toggle} style={{ fontWeight: 500, cursor: me.role === 'Admin' ? 'pointer' : 'default' }}>{p.role}</button>
+              {!available('members') ? p.role : <button ref={roleMenu.ref} disabled={me.role !== 'Admin'} onClick={roleMenu.toggle} style={{ fontWeight: 500, cursor: me.role === 'Admin' ? 'pointer' : 'default' }}>{p.role}</button>}
               {roleMenu.open && <Menu anchor={roleMenu.anchor} onClose={roleMenu.close} items={ROLES.map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => {
                 if (p.role === 'Admin' && people.filter(x => x.role === 'Admin').length === 1 && r !== 'Admin') { toast('Keep at least one admin'); return }
                 patch('people', p.id, { role: r }); toast(`${p.name} is now ${r === 'Admin' ? 'an' : 'a'} ${r.toLowerCase()}`)
