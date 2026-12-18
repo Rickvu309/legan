@@ -16,7 +16,7 @@ import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
-import { AGENTS } from '../../lib/agent/computer.js'
+import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
@@ -441,8 +441,6 @@ function withSessions(feed, sessions) {
   }), feed)
 }
 
-const shortModel = label => label.replace(/^Claude /, '')
-
 function BuildModel({ runTarget, agent, value, onPick }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
@@ -463,7 +461,7 @@ function BuildModel({ runTarget, agent, value, onPick }) {
     <>
       <Button ref={menu.ref} kind="ghost" size="sm" icon="sparkle" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
         aria-label={`Build model: ${name}`} onClick={menu.toggle}>
-        <span className="iss-model-name">{!ready ? name : offered ? shortModel(model.label) : AGENTS[agent].label}</span>
+        <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>
         <Icon name="chevronDown" className="iss-model-caret" />
       </Button>
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="start" width={240} label="Build model" items={items} />}
