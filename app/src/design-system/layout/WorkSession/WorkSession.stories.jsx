@@ -706,6 +706,12 @@ export const TitlesUseTheRow = {
       await expect(title.scrollWidth).toBeGreaterThan(title.clientWidth)
       const inner = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight)
       await expect(title.getBoundingClientRect().right).toBeGreaterThanOrEqual(inner - 1)
+      const rest = [title.getBoundingClientRect().width, title.scrollWidth]
+      title.closest('a, button').focus()
+      await expect(title.closest('.wsess-item').matches(':focus-within')).toBe(true)
+      await expect([title.getBoundingClientRect().width, title.scrollWidth]).toEqual(rest)
+      await expect(getComputedStyle(title).maskImage).toContain('23px')
+      title.closest('a, button').blur()
     }
     await expect(lineOf('idle').firstElementChild.firstElementChild).toHaveClass('wsess-item-kind')
     await expect(lineOf('run').firstElementChild.firstElementChild).not.toHaveClass('wsess-item-kind')

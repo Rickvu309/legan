@@ -13,7 +13,8 @@
 .wsess-item-sub { flex: 0 1 auto; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-normal); color: var(--caption); }
 .wsess-item-end { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); margin-left: auto; padding-left: var(--space-1); }
 .wsess-item-end:not(:has(.wsess-item-pin, .wsess-item-badge)) { position: absolute; top: 0; right: 0; height: 100%; padding-left: 0; }
-.wsess-item.has-action:is(:hover, :focus-within) .wsess-item-end { position: relative; height: auto; min-width: 19px; padding-left: var(--space-1); }
+.wsess-item.has-action:is(:hover, :focus-within) .wsess-item-title { animation: none; mask-image: linear-gradient(to left, transparent 0, transparent 23px, currentColor calc(23px + var(--space-4))); }
+@media (prefers-reduced-motion: reduce) { .wsess-item.has-action:is(:hover, :focus-within) .wsess-item-title { animation: none !important; } }
 .wsess-item-kind { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
 .wsess-item-kind .ico { max-width: 14px; max-height: 14px; }
 .wsess-item-badge, .wsess-item-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
