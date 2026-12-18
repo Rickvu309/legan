@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
@@ -55,11 +55,18 @@ const fail = (where, message) => failures.push(`${where}: ${message}`)
 
 const cdp = await launch()
 try {
-  for (const width of WIDTHS) await checkLanding(width)
-  await checkReducedMotion()
-  await checkSignIn()
-  await checkApi()
-  await checkDeploySkew()
+  const checks = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
+    ['reduced-motion', checkReducedMotion], ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew]]
+  for (const [name, check] of checks) {
+    const before = failures.length
+    try {
+      await check()
+    } catch (error) {
+      await cdp.screenshot(name)
+      throw error
+    }
+    if (failures.length > before) await cdp.screenshot(name)
+  }
 } finally {
   await cdp.close()
   server.close()
@@ -79,14 +86,24 @@ async function checkLanding(width) {
     await document.fonts.ready
     await new Promise(ok => setTimeout(ok, 400))
     let shift = 0
-    new PerformanceObserver(list => { for (const e of list.getEntries()) if (!e.hadRecentInput) shift += e.value })
-      .observe({ type: 'layout-shift', buffered: true })
+    const shifted = []
+    const box = r => r ? Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) : '?'
+    const describe = node => !node ? 'a removed node' : node.nodeType !== 1 ? '#text in ' + describe(node.parentElement)
+      : node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + (typeof node.className === 'string' && node.className.trim() ? '.' + node.className.trim().split(/\s+/).slice(0, 3).join('.') : '')
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries()) {
+        if (e.hadRecentInput) continue
+        shift += e.value
+        for (const source of e.sources || []) shifted.push(describe(source.node) + ' ' + box(source.previousRect) + ' -> ' + box(source.currentRect) + ' (' + e.value.toFixed(4) + ')')
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     const actions = [...document.querySelectorAll('a')].filter(a => /^(Get started|Log in)$/.test(a.textContent.trim()))
     return {
       scroll: document.documentElement.scrollWidth,
       view: document.documentElement.clientWidth,
       shift,
+      shifted: shifted.slice(0, 6),
       font: document.fonts.check('500 16px "Inter Variable"') && [...document.fonts].some(f => f.family === 'Inter Variable' && f.status === 'loaded'),
       bodyFont: getComputedStyle(document.body).fontFamily,
       primary: [...document.querySelectorAll('[data-primary]')].map(a => new URL(a.href).pathname),
@@ -95,7 +112,7 @@ async function checkLanding(width) {
     }
   })()`)
   if (result.scroll > result.view) fail(where, `scrolls horizontally (${result.scroll} > ${result.view})`)
-  if (result.shift > 0.001) fail(where, `layout shift ${result.shift.toFixed(4)} on load`)
+  if (result.shift > 0.001) fail(where, `layout shift ${result.shift.toFixed(4)} on load: ${result.shifted.join('; ') || 'no sources reported'}`)
   if (!result.font || !result.bodyFont.startsWith('"Inter Variable"')) fail(where, 'Inter Variable did not load')
   if (!result.primary.length || result.primary.some(p => p !== '/login')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
   for (const [label, path] of result.actions) if (path !== '/login') fail(where, `${label} leads to ${path}`)
@@ -702,6 +719,16 @@ async function launch() {
     },
     send,
     takeErrors: () => [...new Set(errors.splice(0))],
+    async screenshot(name) {
+      const dir = process.env.CI_ARTIFACTS_DIR
+      if (!dir) return
+      try {
+        const shot = send('Page.captureScreenshot', { format: 'png' })
+        const { data } = await Promise.race([shot, new Promise((ok, bad) => setTimeout(() => bad(new Error('timeout')), 5000))])
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, `site-${name}.png`), Buffer.from(data, 'base64'))
+      } catch {}
+    },
     async close() {
       try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
       ws.close()
