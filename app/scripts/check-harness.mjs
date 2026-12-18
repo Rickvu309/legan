@@ -377,7 +377,7 @@ const motionFindings = (() => {
     const bodies = new Map()
     for (const [name, entries] of [...defined].sort((a, b) => a[0].localeCompare(b[0]))) {
       for (const e of entries) {
-        if (!used.has(name) && !new RegExp(`['"\`][^'"\`\\n]*(?<![\\w-])${name.replace(/[-]/g, '\\-')}(?![\\w-])`).test(jsText)) add('css/no-unused-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is never played by a CSS animation or a JS animate; remove it`)
+        if (!used.has(name) && !new RegExp(`['"\`][^'"\`\\n]*(?<![\\w-])${name.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}(?![\\w-])`).test(jsText)) add('css/no-unused-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is never played by a CSS animation or a JS animate; remove it`)
         const key = e.parts.sort().join('')
         if (bodies.has(key) && bodies.get(key) !== name) add('css/no-duplicate-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is the same motion as @keyframes ${bodies.get(key)}; play that one`)
         else if (!bodies.has(key)) bodies.set(key, name)

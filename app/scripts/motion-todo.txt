@@ -227,4 +227,3 @@ js/motion-token-only | src/design-system/overlays/modality.js | export const EAS
 js/motion-token-only | src/pages/issue/FilePreview.jsx | const exitRef = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]]], 150)
 js/motion-token-only | src/pages/issues-list/Board.jsx | el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })
 js/motion-token-only | src/pages/issues-list/Board.jsx | el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })
-js/thread-scroll-owner | src/pages/assist/chat.jsx | useEffect(() => { if (follow) end.current?.scrollIntoView({ block: 'end' }) }, [follow, messages.length, stream?.text, stream?.label])
