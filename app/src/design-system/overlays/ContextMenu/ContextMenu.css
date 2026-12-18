@@ -1,2 +1,2 @@
 .ctxm { display: contents; }
-.popover.ctxm-menu { animation-duration: .12s; }
+.popover.ctxm-menu { animation-duration: var(--duration-base); }

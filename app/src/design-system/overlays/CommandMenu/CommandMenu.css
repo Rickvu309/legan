@@ -1,5 +1,5 @@
 .cmdm-scrim { position: fixed; inset: 0; z-index: var(--z-popover); background: transparent; display: flex; align-items: flex-start; justify-content: center; padding: 0 var(--space-4); }
-.cmdm { position: relative; margin-top: 13vh; width: 720px; max-width: 100%; max-height: min(450px, 74dvh); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-command); overflow: hidden; animation: zoom .18s var(--ease-out); }
+.cmdm { position: relative; margin-top: 13vh; width: 720px; max-width: 100%; max-height: min(450px, 74dvh); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-command); overflow: hidden; animation: zoom var(--duration-medium) var(--ease-expo-out); }
 .cmdm-inline { margin-top: 0; box-shadow: var(--shadow-menu); animation: none; }
 .cmdm-scrim[data-instant] .cmdm { animation: none; }
 

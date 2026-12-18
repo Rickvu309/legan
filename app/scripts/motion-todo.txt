@@ -37,10 +37,6 @@ css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s, box-shadow .12s, transform .16s var(--ease-out)
-css/highlight-in-zero | src/design-system/overlays/SelectionBar/SelectionBar.css | :hover without var(--speed-highlight-in)
-css/highlight-in-zero | src/design-system/overlays/SelectionBar/SelectionBar.css | :hover without var(--speed-highlight-in)
-css/highlight-in-zero | src/design-system/overlays/SelectionBar/SelectionBar.css | transition: background .12s, color .12s
-css/highlight-in-zero | src/design-system/overlays/SelectionBar/SelectionBar.css | transition: background .12s, color .12s
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
@@ -79,15 +75,11 @@ css/motion-explicit-easing | src/design-system/layout/DataTable/DataTable.css | 
 css/motion-explicit-easing | src/design-system/layout/DiffView/DiffView.css | transition: background .12s
 css/motion-explicit-easing | src/design-system/layout/PropertyList/PropertyList.css | transition: background .12s ease
 css/motion-explicit-easing | src/design-system/layout/PropertyList/PropertyList.css | transition: opacity .12s ease
-css/motion-explicit-easing | src/design-system/layout/Sidebar/Sidebar.css | transition: color .12s ease, transform .22s var(--ease-out)
-css/motion-explicit-easing | src/design-system/layout/Sidebar/Sidebar.css | transition: opacity .25s
 css/motion-explicit-easing | src/design-system/layout/Timeline/Timeline.css | transition: background .12s
 css/motion-explicit-easing | src/design-system/layout/Timeline/Timeline.css | transition: opacity .12s
 css/motion-explicit-easing | src/design-system/overlays/DatePicker/DatePicker.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s, box-shadow .12s, transform .16s var(--ease-out)
-css/motion-explicit-easing | src/design-system/overlays/SelectionBar/SelectionBar.css | transition: background .12s, color .12s
-css/motion-explicit-easing | src/design-system/overlays/SelectionBar/SelectionBar.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
@@ -128,30 +120,12 @@ css/motion-token-only | src/design-system/layout/DocumentCard/DocumentCard.css |
 css/motion-token-only | src/design-system/layout/List/List.css | transition: transform .22s var(--ease-out)
 css/motion-token-only | src/design-system/layout/PropertyList/PropertyList.css | transition: background .12s ease
 css/motion-token-only | src/design-system/layout/PropertyList/PropertyList.css | transition: opacity .12s ease
-css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | animation: fade .2s ease
-css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | animation: peek .24s var(--ease-drawer)
-css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | transition-delay: .1s
-css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | transition-delay: .1s
-css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | transition: color .12s ease, transform .22s var(--ease-out)
-css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | transition: opacity .25s
 css/motion-token-only | src/design-system/layout/Timeline/Timeline.css | transition: background .12s
 css/motion-token-only | src/design-system/layout/Timeline/Timeline.css | transition: opacity .12s
 css/motion-token-only | src/design-system/layout/Timeline/Timeline.css | transition: transform .16s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/CommandMenu/CommandMenu.css | animation: zoom .18s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/ContextMenu/ContextMenu.css | animation-duration: .12s
 css/motion-token-only | src/design-system/overlays/DatePicker/DatePicker.css | transition: background .12s, color .12s
-css/motion-token-only | src/design-system/overlays/Dialog/Dialog.css | animation: fade .2s ease
-css/motion-token-only | src/design-system/overlays/Dialog/Dialog.css | animation: zoom .2s var(--ease-out)
 css/motion-token-only | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s
 css/motion-token-only | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s, box-shadow .12s, transform .16s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/OverlayHost/OverlayHost.css | transition-duration: .18s
-css/motion-token-only | src/design-system/overlays/Popover/Popover.css | animation: pop .16s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/SelectionBar/SelectionBar.css | animation: rise .2s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/SelectionBar/SelectionBar.css | animation: selbar-rise .2s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/SelectionBar/SelectionBar.css | transition: background .12s, color .12s
-css/motion-token-only | src/design-system/overlays/SelectionBar/SelectionBar.css | transition: background .12s, color .12s
-css/motion-token-only | src/design-system/overlays/ShortcutSheet/ShortcutSheet.css | animation: shsheet-in .2s var(--ease-out)
-css/motion-token-only | src/design-system/overlays/Tooltip/Tooltip.css | animation: tip .125s var(--ease-out)
 css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear
 css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite
 css/motion-token-only | src/pages/issue/issue.css | animation: fade .15s ease
@@ -184,8 +158,6 @@ css/shimmer-owner | src/pages/assist/assist.css | background-clip: text with an 
 css/shimmer-owner | src/pages/assist/session.css | background-clip: text with an animation
 js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.jsx | useFlip(duration: 200)
 js/motion-token-only | src/design-system/layout/Sidebar/Sidebar.jsx | useExit(160)
-js/motion-token-only | src/design-system/overlays/Dialog/Dialog.jsx | useExit(150)
-js/motion-token-only | src/design-system/overlays/Popover/Popover.jsx | useExit(120)
 js/motion-token-only | src/pages/issue/FilePreview.jsx | useExit(150)
 js/motion-token-only | src/pages/issues-list/Board.jsx | .animate(duration: 260)
 js/motion-token-only | src/pages/issues-list/Board.jsx | cubic-bezier(.77, 0, .175, 1)
