@@ -248,3 +248,66 @@ export const AgentPanelDraftOptions = {
     await waitFor(() => expect(root.querySelector('.ap-head .ap-title')).toHaveTextContent('Kiosk numbers'))
   },
 }
+
+const openWith = (path, chat) => () => {
+  update({ agentPanel: { key: 'panel-story-' + path, path, ...chat } })
+  return path
+}
+
+async function expectSuggestions(labels) {
+  const root = await panel()
+  const group = await within(root).findByRole('group', { name: 'Suggestions' })
+  const buttons = within(group).getAllByRole('button')
+  expect(buttons.map(b => b.textContent)).toEqual(labels)
+  return { root, buttons }
+}
+
+export const AgentPanelIssueSuggestions = {
+  ...page(PATH),
+  name: 'Agent panel suggestions fill the box and do not send',
+  play: async () => {
+    await openPanel()
+    const { root, buttons } = await expectSuggestions(['Summarize this issue', 'Draft a plan as a document', 'What’s missing to start?'])
+    const runs = getState().runs.length
+    await userEvent.click(buttons[0])
+    const box = within(root).getByRole('textbox')
+    await waitFor(() => expect(box).toHaveValue('Summarize this issue in a few lines.'))
+    await waitFor(() => expect(document.activeElement).toBe(box))
+    expect(box.selectionStart).toBe(box.value.length)
+    expect(getState().runs.length).toBe(runs)
+    expect(within(root).getByRole('group', { name: 'Suggestions' })).toBeInTheDocument()
+    await userEvent.click(within(root).getByRole('button', { name: 'What’s missing to start?' }))
+    await waitFor(() => expect(box).toHaveValue('What is missing before work on this issue can start?'))
+    expect(getState().runs.length).toBe(runs)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull())
+  },
+}
+
+export const AgentPanelIssueSuggestionsDark = { ...AgentPanelIssueSuggestions, name: 'Agent panel suggestions, dark', globals: { theme: 'dark' }, play: async () => { await openPanel() } }
+
+export const AgentPanelDocumentSuggestions = {
+  ...page('/document/brand-voice', { setup: openWith('/document/brand-voice', { document: 'brand-voice', sources: ['brand-voice'], team: 'mkt' }) }),
+  name: 'Agent panel suggestions on a document',
+  play: async () => {
+    await expectSuggestions(['Make it shorter', 'Check it for mistakes', 'Add a summary at the top'])
+  },
+}
+
+export const AgentPanelProjectSuggestions = {
+  ...page('/project/q1-launch', { setup: openWith('/project/q1-launch', { project: 'q1-launch', team: 'mkt' }) }),
+  name: 'Agent panel suggestions on a project',
+  play: async () => {
+    await expectSuggestions(['Where does this project stand?', 'Draft an update to post', 'List the open risks'])
+  },
+}
+
+export const AgentPanelTeamNoSuggestions = {
+  ...page('/team/mkt', { setup: openWith('/team/mkt', { team: 'mkt' }) }),
+  name: 'Agent panel has no suggestions where nothing is on screen',
+  play: async () => {
+    const root = await panel()
+    await expectHeader(root)
+    expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+  },
+}

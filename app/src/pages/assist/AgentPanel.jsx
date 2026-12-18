@@ -16,6 +16,7 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
+import { panelWork, suggestionsFor } from './panelContext.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -242,11 +243,21 @@ function PanelBody({ st }) {
       return
     }
     if (!canStartWork()) return
-    const id = startWork({ prompt: withQuote(asked, q), project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))], files: (context.files ?? []).filter(f => f?.fileId) })
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), issue: context.issue ?? null, project: context.project ?? null, document: st.document ?? null, sources, files: context.files }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
     setSessionId(id)
+  }
+  const suggestions = suggestionsFor({ issue: context.issue, document: st.document, project: context.project })
+  const suggest = prompt => {
+    setText(prompt)
+    requestAnimationFrame(() => {
+      const field = input.current
+      if (!field) return
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(prompt.length, prompt.length)
+    })
   }
   const send = () => {
     const q = text.trim()
@@ -273,6 +284,13 @@ function PanelBody({ st }) {
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
       <div className="ap-body">
+        {!started && suggestions.length > 0 && (
+          <div className="ap-start" role="group" aria-label="Suggestions">
+            {suggestions.map(s => (
+              <Button key={s.label} kind="ghost" icon={s.icon} className="ap-suggestion" onClick={() => suggest(s.prompt)}>{s.label}</Button>
+            ))}
+          </div>
+        )}
         {session && (
           <div className="ap-session">
             <SessionActivities session={session} />
