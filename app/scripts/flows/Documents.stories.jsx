@@ -199,7 +199,9 @@ export const NoPinsNoCard = {
       expect(found).not.toBeNull()
       return found
     })
-    await expect(rowTop() - before).toBeLessThanOrEqual(strip.getBoundingClientRect().height + 24)
+    const box = getComputedStyle(strip)
+    const footprint = strip.getBoundingClientRect().height + parseFloat(box.marginTop) + parseFloat(box.marginBottom)
+    await expect(rowTop() - before).toBeLessThanOrEqual(footprint + 1)
     await expect(within(first).getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
     await userEvent.click(within(first).getByRole('button', { name: 'Unpin' }))
     await waitFor(() => expect(canvasElement.querySelector('.ws-dgrid')).toBeNull())
