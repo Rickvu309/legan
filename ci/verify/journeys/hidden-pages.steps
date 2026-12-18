@@ -27,7 +27,7 @@ go /settings/import/map
 find button Choose file
 see-no Map columns
 go /settings/workspace
-click button Help and changelog
+click button Help
 find menuitem Docs
 see-no Contact us
 press Escape
