@@ -1,4 +1,4 @@
-import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
+import { STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 import { waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 
@@ -20,8 +20,10 @@ function sessionItem(s, issues, agentRuns) {
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
   const state = sessionState(s)
+  const status = waiting ? 'waiting' : live && state !== 'stopping' ? 'running' : MARK[state]
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live && state !== 'stopping' ? 'running' : MARK[state],
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status,
+    statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null,
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,

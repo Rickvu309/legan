@@ -16,6 +16,7 @@ export default {
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
+    statusLabel: { control: 'text', description: 'The word for the state in the row’s accessible name, from the app’s state labels. Without it the row names its mark: Working, Needs input, Lost contact and so on.' },
     done: { control: 'boolean', description: 'The person marked it done. With no state mark or unread dot, the lead slot shows a faint check, so a done child kept under an open parent reads as done.' },
     status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'lost', 'done', 'stopped', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows a turning arc; stopping holds it still; waiting, queued until a computer can take it, a hollow muted ring; needs-review a filled yellow dot; lost, the computer dropped out, a yellow alert; failed a red dot. Done and stopped show the kind icon.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
@@ -587,7 +588,7 @@ export const MarksDifferAtAGlance = {
       <WorkSessionItem title="Tighten the Q1 launch brief" subtitle="Keep Jan 15, or move to Jan 19?" status="needs-review" />
       <WorkSessionItem title="Invoice reminders" subtitle="Waiting for a computer" status="waiting" />
       <WorkSessionItem title="Renewal notice" subtitle="The computer dropped out" status="lost" icon="server" />
-      <WorkSessionItem title="Vendor list cleanup" subtitle="Stopped before the end" status="stopped" icon="server" />
+      <WorkSessionItem title="Vendor list cleanup" subtitle="Stopped before the end" status="stopped" statusLabel="Stopped before finishing" icon="server" />
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -616,6 +617,7 @@ export const MarksDifferAtAGlance = {
     await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
     await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
     await expect(markOf(/^Vendor list cleanup/)).toHaveClass('wsess-item-kind')
+    await expect(c.getByRole('button', { name: /^Vendor list cleanup/ })).toHaveAccessibleName(/, Stopped before finishing$/)
   },
 }
 

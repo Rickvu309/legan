@@ -314,8 +314,19 @@ test('work started with a quoted part is named by the message, not the quote hea
   assert.deepEqual([...chats.loose, ...Object.values(chats.groups ?? {}).flat()].map(i => i.subtitle).filter(Boolean), ['Make this shorter'])
 })
 
-test('a run that lost its computer gets its own mark, and one interrupted without Stop takes the stopped mark', () => {
-  assert.equal(MARK.lost, 'lost')
-  assert.equal(MARK.interrupted, 'stopped')
+test('a run that lost its computer gets its own mark, and one interrupted without Stop takes the stopped mark, each named by its state label', () => {
+  const run = (id, fields, activities) => ({ ...base(id), runs: [{ id: id + '-r', state: 'done', startedAt: NOW, agent: 'claude', ...fields }], activities })
+  const said = { id: 'x', runId: 'x-r', at: NOW, type: 'response', body: 'Part of it.', signal: 'stop' }
+  const sessions = [
+    run('lost', { state: 'lost' }, []),
+    run('cut', { interrupted: true }, [{ ...said, runId: 'cut-r' }]),
+    run('halted', {}, [{ ...said, runId: 'halted-r' }]),
+    asking('ask'),
+  ]
+  const rows = Object.fromEntries(workList({ sessions }).loose.map(i => [i.id, [i.status, i.statusLabel, i.subtitle]]))
+  assert.deepEqual(rows.lost, ['lost', 'Lost contact', 'Lost contact'])
+  assert.deepEqual(rows.cut.slice(0, 2), ['stopped', 'Stopped before finishing'])
+  assert.deepEqual(rows.halted.slice(0, 2), ['stopped', 'Stopped'])
+  assert.deepEqual(rows.ask.slice(0, 2), ['needs-review', 'Needs input'])
   assert.equal(MARK.stale, 'idle')
 })

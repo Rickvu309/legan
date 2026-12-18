@@ -58,11 +58,11 @@ function Guides({ depth, guides = [], last, branch }) {
 }
 
 export function WorkSessionItem({
-  title, subtitle, status = 'idle', unread = false, done = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
+  title, subtitle, status = 'idle', statusLabel, unread = false, done = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
   active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
-  const said = [SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
+  const said = [statusLabel || SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
   const [firstStatus] = useState(status)
   const statusMoved = useRef(false)
   if (status !== firstStatus) statusMoved.current = true
