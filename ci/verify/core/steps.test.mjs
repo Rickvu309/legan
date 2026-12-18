@@ -12,7 +12,7 @@ const EXAMPLES = {
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
   'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],
   'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
-  'upload <file>[, <file>]': ['upload a.csv, b.csv', { verb: 'upload', files: ['a.csv', 'b.csv'] }],
+  'upload <file>[, <file>] [to <label>]': ['upload a.csv, b.csv to Attach files to the description', { verb: 'upload', files: ['a.csv', 'b.csv'], label: 'Attach files to the description' }],
   'find <role> <name>': ['find dialog Add computer', { verb: 'find', role: 'dialog', name: 'Add computer' }],
   'see <text>': ['see Wrote report.md', { verb: 'see', text: 'Wrote report.md' }],
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
@@ -45,6 +45,7 @@ test('the forms the feature files used before the move still parse', () => {
     assert.equal(parseStep(said).said, said)
   }
   assert.deepEqual(parseStep('see no Billing'), { verb: 'see-no', text: 'Billing', said: 'see no Billing' })
+  assert.deepEqual(parseStep('upload sales-q1.csv'), { verb: 'upload', files: ['sales-q1.csv'], label: null, said: 'upload sales-q1.csv' })
   assert.deepEqual(parseStep('server computers has no Verify computer').absent, true)
   assert.deepEqual(parseStep('value textbox Title != '), { verb: 'value', role: 'textbox', name: 'Title', absent: true, text: '', said: 'value textbox Title !=' })
 })

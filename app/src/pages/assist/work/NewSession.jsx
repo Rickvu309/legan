@@ -7,7 +7,8 @@ import { newRun, patchRun } from '../runs.js'
 import { MODELS } from '../data.js'
 import { agentIssue, canAssign } from '../access.js'
 import { useSources } from '../Sources.jsx'
-import { WorkFiles, useWorkFiles } from '../workFiles.jsx'
+import { WorkFiles } from '../workFiles.jsx'
+import { useUploads } from '../../../lib/uploads/uploads.js'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { IssueField } from './IssueField.jsx'
@@ -61,7 +62,7 @@ export function NewSession({ issue: linked = null }) {
   const remote = !available('localRunner')
   const found = issueId && workspace.issues.find(i => i.id === issueId)
   const issue = found && agentIssue(workspace, found) ? found : null
-  const uploads = useWorkFiles()
+  const uploads = useUploads()
   const { tools, selected } = useSources(sources, setSources, { onFiles: remote ? uploads.add : undefined })
   const models = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
@@ -106,7 +107,7 @@ export function NewSession({ issue: linked = null }) {
     if (remote) {
       if (uploads.uploading) return toast('Wait for the files to finish uploading.', { tone: 'error' })
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.refs })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.ready.map(f => ({ fileId: f.fileId })) })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       setText('')
