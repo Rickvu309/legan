@@ -15,7 +15,7 @@ function DeleteTemplate({ trigger, delay, fails, onConfirm, ...args }) {
       onConfirm: async () => {
         onConfirm()
         if (delay) await wait(delay)
-        if (fails) throw new Error('The template is still in use by 3 drafts.')
+        if (fails) throw new Error('3 drafts still use this template. Move them to another template, then delete it.')
       },
     })
     setResult(confirmed ? 'Confirmed' : 'Kept')
@@ -136,7 +136,10 @@ export const Failed = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Delete template' }))
     const dialog = within(await screen.findByRole('alertdialog'))
     await userEvent.click(dialog.getByRole('button', { name: 'Delete template' }))
-    await expect(await dialog.findByRole('alert')).toHaveTextContent('still in use')
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Move them to another template')
+    const again = dialog.getByRole('button', { name: 'Delete template' })
+    await expect(again).not.toHaveAttribute('aria-busy')
+    await expect(again).toBeEnabled()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Delete template' })).toHaveFocus())
   },
 }

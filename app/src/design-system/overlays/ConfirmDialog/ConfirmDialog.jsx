@@ -5,7 +5,7 @@ import { Dialog } from '../Dialog/Dialog.jsx'
 import { openDialog } from '../OverlayHost/OverlayHost.jsx'
 import './ConfirmDialog.css'
 
-const FALLBACK_ERROR = 'That did not work. Try again.'
+const FALLBACK_ERROR = 'That did not work. Check your connection, then try again.'
 const SELF_ACTIVATING = 'button, a[href], textarea, select, [contenteditable=true]'
 
 export function ConfirmDialog({
@@ -71,7 +71,7 @@ export function ConfirmDialog({
       initialFocus={danger ? cancelRef : confirmRef} onKeyDown={keydown}
       footer={<>
         <Button ref={cancelRef} kind="ghost" disabled={pending} onClick={dismiss}>{cancel}</Button>
-        <Button ref={confirmRef} kind={danger ? 'danger' : 'primary'} loading={showPending} disabled={pending}
+        <Button ref={confirmRef} kind={danger ? 'danger' : 'primary'} loading={pending && showPending} disabled={pending}
           aria-busy={pending || undefined} onClick={run}>{confirm}</Button>
       </>}>
       {(content != null || error) && (
