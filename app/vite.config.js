@@ -27,7 +27,10 @@ const product = {
   define: { 'import.meta.env.VITE_LEGAN_REMOTE': JSON.stringify('1') },
   build: {
     outDir: 'dist/product', assetsDir: '',
-    rollupOptions: { input: { index: fileURLToPath(new URL('index.html', import.meta.url)), login: fileURLToPath(new URL('login.html', import.meta.url)) } },
+    rolldownOptions: {
+      input: { index: fileURLToPath(new URL('index.html', import.meta.url)), login: fileURLToPath(new URL('login.html', import.meta.url)) },
+      output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] } },
+    },
     assetsInlineLimit: 0, chunkSizeWarningLimit: 100000, sourcemap: false },
   server,
 }

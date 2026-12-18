@@ -61,7 +61,7 @@ const { output } = await build({
   build: {
     outDir: dist,
     emptyOutDir: false,
-    rollupOptions: {
+    rolldownOptions: {
       input: join(src, 'landing.js'),
       output: { entryFileNames: 'landing.[hash].js', chunkFileNames: '[name].[hash].js' },
     },

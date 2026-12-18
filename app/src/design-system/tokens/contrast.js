@@ -16,6 +16,8 @@ export const textSurfaces = {
   '--warning-text': ['--warning-tint', '--panel'],
 }
 
+const longHex = value => /^#[0-9a-f]{3}$/i.test(value) ? '#' + [...value.slice(1)].map(digit => digit + digit).join('') : value
+
 function luminance(hex) {
   const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
     const c = parseInt(byte, 16) / 255
@@ -25,6 +27,8 @@ function luminance(hex) {
 }
 
 export function contrastRatio(foreground, background) {
+  foreground = longHex(foreground)
+  background = longHex(background)
   if (!isHexColor(foreground) || !isHexColor(background)) return null
   const a = luminance(foreground)
   const b = luminance(background)
@@ -32,6 +36,7 @@ export function contrastRatio(foreground, background) {
 }
 
 export function colorForeground(background) {
+  background = longHex(background)
   if (!isHexColor(background)) return undefined
   const light = luminance(background) + 0.05
   return light / 0.05 > 1.05 / light ? 'var(--on-bright)' : 'var(--on-fill)'
