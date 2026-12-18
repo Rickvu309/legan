@@ -279,5 +279,27 @@ export const RecentReports = {
       await expect(recent.getByRole('link', { name: new RegExp(name) })).toBeVisible()
     }
     await expect(c.queryByText('Documents show here as people edit them')).toBeNull()
+    const row = recent.getByRole('link', { name: /Summary of the supplier calls/ }).closest('tr')
+    await expect(within(row).getAllByRole('cell').at(-1)).toHaveTextContent(/^Legan$/)
+    await expect(row.querySelector('td:last-child svg, td:last-child img')).not.toBeNull()
+  },
+}
+
+export const WorkspaceTabReports = {
+  ...page('/workspace?tab=documents', { fresh: true, setup: () => update(s => ({
+    settings: { ...s.settings, features: { ...s.settings.features, documents: { ...s.settings.features?.documents, access: 'Workspace' } } },
+    documents: [
+      report('doc-run-a', 'Summary of the supplier calls'),
+      report('doc-run-b', 'Summary of the launch thread', { project: s.projects[0]?.id ?? null, team: s.teams[0]?.id ?? null }),
+      ...s.documents,
+    ],
+  })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = within(await c.findByRole('table', { name: 'Workspace documents' }))
+    const row = list.getByRole('link', { name: /Summary of the supplier calls/ }).closest('[role=row], tr')
+    await expect(row).toHaveTextContent(/Legan/)
+    await expect(row).not.toHaveTextContent(/No owner/)
+    await expect(list.queryByRole('link', { name: /Summary of the launch thread/ })).toBeNull()
   },
 }
