@@ -26,10 +26,11 @@ test('only uploaded files travel with the work', () => {
 
 test('the item on screen picks at most three suggestions, and none elsewhere', () => {
   assert.equal(contextKind({ issue: 'ACC-10', document: 'doc-1' }), 'document')
-  for (const context of [{ issue: 'ACC-10' }, { document: 'doc-1' }, { project: 'q1' }]) {
+  for (const context of [{ issue: 'ACC-10' }, { document: 'doc-1' }, { document: 'd', documentKind: 'deck' }, { document: 'd', documentKind: 'template' }, { project: 'q1' }]) {
     const list = suggestionsFor(context)
     assert.ok(list.length > 0 && list.length <= 3)
     for (const s of list) assert.ok(s.label.length <= 32 && /[.?]$/.test(s.prompt))
   }
   assert.deepEqual(suggestionsFor({}), [])
+  assert.notDeepEqual(suggestionsFor({ document: 'd', documentKind: 'deck' }), suggestionsFor({ document: 'd' }))
 })

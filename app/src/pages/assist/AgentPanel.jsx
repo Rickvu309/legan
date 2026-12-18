@@ -126,6 +126,7 @@ function useDrawerPosition() {
 
 function PanelBody({ st }) {
   const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null
+  const onScreen = useStore(s => st.document && s.documents.find(d => d.id === st.document)) || null
   const runs = useStore(s => s.runs)
   const chatId = useRef(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
@@ -249,7 +250,7 @@ function PanelBody({ st }) {
     if (asked) setQuote(null)
     setSessionId(id)
   }
-  const suggestions = suggestionsFor({ issue: context.issue, document: st.document, project: context.project })
+  const suggestions = suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : 'document', project: context.project })
   const suggest = prompt => {
     setText(prompt)
     requestAnimationFrame(() => {
