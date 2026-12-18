@@ -1,5 +1,4 @@
 css/enter-needs-exit | src/design-system/overlays/CommandMenu/CommandMenu.css | .cmdm { animation }
-css/enter-needs-exit | src/design-system/overlays/HoverCard/HoverCard.css | .hcard { animation }
 css/enter-needs-exit | src/design-system/overlays/SelectionBar/SelectionBar.css | .selbar { animation }
 css/entrance-on-arrival | src/pages/assist/assist.css | animation: enter var(--duration-slow) var(--ease-quart-out)
 css/entrance-on-arrival | src/pages/assist/session.css | animation: enter var(--duration-slow) var(--ease-quart-out)
