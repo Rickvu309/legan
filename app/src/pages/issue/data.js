@@ -12,6 +12,7 @@ export const data = state => ({
       : a),
   },
   issueDrafts: {},
+  composerDrafts: {},
   issueFiles: {
     'Q1 launch brief': {
       name: 'Q1 launch brief.pdf',
@@ -27,5 +28,5 @@ export const data = state => ({
 })
 
 export function fresh() {
-  return { issueFiles: {}, issueDrafts: {} }
+  return { issueFiles: {}, issueDrafts: {}, composerDrafts: {} }
 }

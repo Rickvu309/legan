@@ -30,7 +30,7 @@ import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
+import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions, as }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
@@ -435,7 +435,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`comment:${id}`)
   const [attach, setAttach] = useState([])
   const fileRef = useRef(null)
 
@@ -600,7 +600,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
       ].filter(Boolean)} />}
     </span>
   )
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`reply:${c.id}`)
   const [attach, setAttach] = useState([])
   const fileRef = useRef(null)
   const send = body => {
