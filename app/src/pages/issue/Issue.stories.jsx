@@ -434,13 +434,18 @@ const withUnsent = (fields = {}) => () => {
   }] } }))
   return path
 }
+const withOnlyUnsent = () => {
+  const path = withUnsent()()
+  update(s => ({ activity: { ...s.activity, [ID]: s.activity[ID].filter(a => a.id === 'act-' + MAIL || a.id === LATE) } }))
+  return path
+}
 const lateRecord = () => getState().activity[ID].find(a => a.id === LATE)
 const lateComment = async () => (await screen.findByText(LATE_TEXT)).closest('article')
 const showLate = async () => (await lateComment()).scrollIntoView({ block: 'center' })
 const lastAsk = () => getState().agentSessions.find(x => x.id === SESSION)?.activities.filter(a => a.type === 'prompt').at(-1)
 
 export const UnsentChannelMessage = {
-  ...page('/issue', { setup: withUnsent() }),
+  ...page('/issue', { setup: withOnlyUnsent }),
   name: 'A channel message not sent to Legan yet',
   play: async () => {
     const comment = within(await lateComment())
@@ -451,7 +456,7 @@ export const UnsentChannelMessage = {
     await showLate()
   },
 }
-export const UnsentChannelMessageDark = { ...page('/issue', { setup: withUnsent() }), name: 'A channel message not sent to Legan yet, dark', globals: { theme: 'dark' }, play: () => showLate() }
+export const UnsentChannelMessageDark = { ...page('/issue', { setup: withOnlyUnsent }), name: 'A channel message not sent to Legan yet, dark', globals: { theme: 'dark' }, play: () => showLate() }
 
 export const UnsentChannelMessageSending = {
   ...page('/issue', { setup: withUnsent() }),
