@@ -21,7 +21,7 @@ import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, t
 
 export function ProjectPage({ params, query }) {
   const p = useProjects().find(x => x.id === params.id)
-  if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button></EmptyState></Panel>
+  if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
   const tab = query.tab === 'issues' ? 'issues' : ['activity', 'updates'].includes(query.tab) ? 'activity' : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <ProjectBody key={p.id} p={p} tab={tab} compose={compose} />

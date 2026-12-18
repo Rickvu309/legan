@@ -19,6 +19,7 @@ export const Documents = { ...page('/documents'), name: 'Recent' }
 export const MyDocuments = { ...page('/documents?tab=mine'), name: 'My documents' }
 export const SharedWithMe = { ...page('/documents?tab=shared'), name: 'Shared with me' }
 export const Library = page('/library')
+export const EmptyDocuments = { ...page('/documents', { fresh: true }), name: 'Empty documents' }
 export const DocumentDetail = { ...page('/document/q1-brief'), name: 'Document detail' }
 export const DocumentShare = {
   ...page('/document/q1-brief'), name: 'Document share',

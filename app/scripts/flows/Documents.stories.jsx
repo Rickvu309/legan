@@ -161,3 +161,18 @@ export const PinnedCardsMatchHome = {
     await expect(documentsShape).toEqual(shape(home))
   },
 }
+
+export const EmptyStatesHoldOneLine = {
+  ...page('/documents', { fresh: true }),
+  play: async ({ canvasElement }) => {
+    const check = async route => {
+      navigate(route)
+      await waitFor(() => expect(canvasElement.querySelector('.empty, .empty-inline')).not.toBeNull())
+      for (const empty of canvasElement.querySelectorAll('.empty, .empty-inline')) {
+        await expect(empty.querySelectorAll('.btn, button').length, route).toBeLessThanOrEqual(1)
+        for (const line of empty.querySelectorAll('.empty-text, .empty-caption')) await expect(line.textContent.length, route + ': ' + line.textContent).toBeLessThan(60)
+      }
+    }
+    for (const route of ['/documents', '/documents?tab=mine', '/documents?tab=shared', '/workspace', '/workspace?tab=documents']) await check(route)
+  },
+}

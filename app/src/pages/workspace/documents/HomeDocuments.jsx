@@ -15,9 +15,8 @@ const created = createdOn
 export function NoDocuments({ team, create }) {
   return (
     <EmptyState illustration="documents" variant="feature" title="No documents yet"
-      text={team ? `Notes, guides and briefs shared with ${team.name} appear here.` : 'Notes, guides and policies for everyone in the workspace appear here.'}>
-      <Button kind="primary" onClick={create}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
-    </EmptyState>
+      text={team ? `Notes and guides shared with ${team.name}` : 'Notes, guides and policies for the whole workspace'}
+      action={<Button kind="primary" onClick={create}>Create document<EmptyChord keys={['N', 'D']} /></Button>} />
   )
 }
 
