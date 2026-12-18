@@ -170,7 +170,7 @@ export function retryStart(id, message) {
 }
 
 export function pendingSession(id, { input, at, error }) {
-  const asked = input.message ? [{ id: id + '-ask', at, type: 'prompt', body: input.message }] : []
+  const asked = input.message ? [{ id: id + '-ask', runId: id + '-start', at, type: 'prompt', body: input.message }] : []
   const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
