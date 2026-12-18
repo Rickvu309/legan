@@ -1,0 +1,22 @@
+import { expect, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../src/lib/store.js'
+import { isUnread } from '../../src/lib/agent/agentSession.js'
+import { page } from '../../src/pages/StoryPage.jsx'
+
+export default { title: 'Checks/Inbox', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
+
+const notice = {
+  id: 'n-brief', issue: 'MKT-1', session: 'brief', who: 'legan', kind: 'agent', line: 'Legan asked a question', time: 'now', read: false, archived: false, snoozed: null,
+  body: { time: '9:02 AM', text: 'Keep the send on Jan 15, or move it to Jan 19 with the webinar?', actions: ['issue'], reply: 'Reply to Legan…' },
+}
+const brief = () => getState().agentSessions.find(s => s.id === 'brief')
+
+export const OpeningAnIssueNoticeMarksItsSessionSeen = {
+  ...page('/inbox/n-brief', { setup: () => update(s => ({ inbox: [notice, ...s.inbox] })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = within(await c.findByRole('listbox', { name: 'Notifications' }))
+    await waitFor(() => expect(list.getByRole('option', { name: /Legan asked a question/ })).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(isUnread(brief())).toBe(false))
+  },
+}
