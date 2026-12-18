@@ -459,6 +459,7 @@ export const UnsentChannelMessageSending = {
     await userEvent.click(comment.getByRole('button', { name: 'Send to Legan' }))
     await waitFor(() => expect(lateRecord().unsent).toBeNull())
     expect(lastAsk()?.body).toContain(LATE_TEXT)
+    expect(lastAsk()?.files).toEqual([LATE_FILE.name])
     expect(screen.queryByText('Not sent to Legan yet')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send to Legan' })).toBeNull()
   },

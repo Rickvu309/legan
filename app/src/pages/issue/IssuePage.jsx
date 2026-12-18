@@ -451,7 +451,8 @@ function sendToLegan(issueId, c) {
   const session = sessionOfIssue(getState(), issueId)
   if (session && isLive(latestRun(session))) return toast('Legan is still working. Send this when it finishes, or stop it.')
   if (!canStartWork()) return
-  const files = (c.attach || []).filter(f => f?.fileId).map(f => ({ fileId: f.fileId }))
+  const attach = (c.attach || []).filter(f => f?.fileId)
+  const files = available('localRunner') ? attach.map(f => f.name) : attach.map(f => ({ fileId: f.fileId }))
   if (!startWork({ issue: issueId, prompt: c.text, files, sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
   saveFeed(issueId, f => f.map(a => a.id === c.id ? { ...a, unsent: null } : a))
 }
