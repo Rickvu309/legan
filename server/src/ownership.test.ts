@@ -36,14 +36,14 @@ test('a module that queries another module table fails', () => {
 test('a foreign key into another module table fails', () => {
   assert.deepEqual(tableProblems([alpha([], ['create table alpha_links (note text references beta_notes (id));']), beta]).toSorted(), [
     'mods/alpha creates table alpha_links but its pack.yml does not list it under owns_tables',
-    'mods/alpha/migrations/002.sql:1 names beta_notes, which is not a table of mods/alpha; a migration touches only its own module\'s tables',
+    "mods/alpha/migrations/002.sql:1 names beta_notes, a table of mods/beta; call mods/beta's public functions instead",
   ])
 })
 
 test('a migration that alters or indexes another module table fails', () => {
   assert.deepEqual(tableProblems([alpha([], ['alter table beta_notes add column x text;\ncreate index alpha_on_beta on beta_notes (x);']), beta]), [
-    'mods/alpha/migrations/002.sql:1 names beta_notes, which is not a table of mods/alpha; a migration touches only its own module\'s tables',
-    'mods/alpha/migrations/002.sql:2 names beta_notes, which is not a table of mods/alpha; a migration touches only its own module\'s tables',
+    "mods/alpha/migrations/002.sql:1 names beta_notes, a table of mods/beta; call mods/beta's public functions instead",
+    "mods/alpha/migrations/002.sql:2 names beta_notes, a table of mods/beta; call mods/beta's public functions instead",
   ])
 })
 
@@ -67,8 +67,62 @@ test('a module that names an unlisted table carrying another module prefix fails
   ])
 })
 
-test('SQL comments and string values do not count as table names', () => {
-  assert.deepEqual(tableProblems([alpha([], ["-- from beta_notes\ninsert into alpha_items (id) values ('from beta_notes');"]), beta]), [])
+test('SQL comments do not count as table names, but a table named inside an EXECUTE string does', () => {
+  assert.deepEqual(tableProblems([alpha([], ['-- from beta_notes\n/* join beta_notes */\nselect 1;']), beta]), [])
+  assert.deepEqual(tableProblems([alpha([], ["do $$ begin execute 'delete from beta_notes'; end $$;"]), beta]), [
+    "mods/alpha/migrations/002.sql:1 names beta_notes, a table of mods/beta; call mods/beta's public functions instead",
+  ])
+})
+
+const OWN_FORMS: Record<string, string> = {
+  'for update': 'select * from alpha_items for update;',
+  'for no key update': 'select * from alpha_items for no key update;',
+  'for share': 'select * from alpha_items for share;',
+  'for key share': 'select * from alpha_items for key share;',
+  'for update of a nowait': 'select * from alpha_items a for update of a nowait;',
+  'for update skip locked': 'select * from alpha_items for update skip locked;',
+  'lock table': 'lock table alpha_items in share row exclusive mode;',
+  'lock': 'lock alpha_items;',
+  'on conflict do nothing': 'insert into alpha_items (id) values (1) on conflict do nothing;',
+  'on conflict do update': 'insert into alpha_items (id) values (1) on conflict (id) do update set id = excluded.id where alpha_items.id < excluded.id;',
+  'on conflict on constraint': 'insert into alpha_items (id) values (1) on conflict on constraint alpha_items_pkey do update set id = 1;',
+  'merge': 'merge into alpha_items t using (select 1 as id) s on t.id = s.id when matched then update set id = 1 when not matched then insert (id) values (s.id) when matched then delete;',
+  'data-modifying with': 'with moved as (delete from alpha_items returning *) insert into alpha_items select * from moved;',
+  'update from': 'update alpha_items set id = 1 from (select 1) x;',
+  'delete using': 'delete from alpha_items using (select 1) x;',
+  'on update cascade': 'alter table alpha_items add constraint alpha_items_self foreign key (id) references alpha_items (id) on update cascade on delete restrict;',
+  'trigger before update of': 'create trigger alpha_touch before insert or update of id on alpha_items for each row execute function alpha_touched();',
+  'grant update': 'grant select, update on alpha_items to public;',
+  'select into a variable': 'do $$ declare k text; begin select id into k from alpha_items; perform 1 from alpha_items for update; end $$;',
+  'loop over rows for update': 'do $$ declare r record; begin for r in select * from alpha_items for update loop update alpha_items set id = r.id; end loop; end $$;',
+  'from a set-returning function': 'insert into alpha_items select x::text from generate_series(1, 3) x;',
+  'extract from': 'select extract(epoch from now());',
+  'schema-qualified': 'select * from public.alpha_items;',
+}
+
+const FOREIGN_FORMS: Record<string, string> = {
+  'join': 'select * from alpha_items a join beta_notes b on true;',
+  'for update of': 'select * from alpha_items a, beta_notes b for update of b;',
+  'lock table': 'lock table beta_notes;',
+  'lock': 'lock beta_notes;',
+  'insert on conflict': 'insert into beta_notes (id) values (1) on conflict do nothing;',
+  'merge into': 'merge into beta_notes t using alpha_items s on t.id = s.id when matched then do nothing;',
+  'merge using': 'merge into alpha_items t using beta_notes s on t.id = s.id when matched then do nothing;',
+  'delete using': 'delete from alpha_items using beta_notes b where b.id = alpha_items.id;',
+  'update from': 'update alpha_items set id = 1 from beta_notes;',
+  'schema-qualified': 'select * from public.beta_notes;',
+  'quoted': 'select * from "beta_notes";',
+  'trigger on': 'create trigger alpha_watch after update on beta_notes for each row execute function alpha_touched();',
+  'PL/pgSQL row lock': 'do $$ begin perform 1 from beta_notes for update; end $$;',
+  'unlisted table after using': 'delete from alpha_items using beta_secret s;',
+}
+
+test('every Postgres locking and upsert form on its own tables passes', () => {
+  for (const [form, sql] of Object.entries(OWN_FORMS)) assert.deepEqual(tableProblems([alpha([], [sql]), beta]), [], form)
+})
+
+test('every Postgres locking and upsert form on another module table fails', () => {
+  for (const [form, sql] of Object.entries(FOREIGN_FORMS)) assert.equal(tableProblems([alpha([], [sql]), beta]).length, 1, form)
 })
 
 test('row locks and upserts in SQL and PL/pgSQL do not count as table names', () => {
