@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
+import { ActionMenu, DURATION, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -81,12 +81,40 @@ function showChat(chat) {
 
 export const closeAgentPanel = () => update({ agentPanel: null })
 
+let keyedAt = -Infinity
+if (typeof window !== 'undefined') window.addEventListener('keydown', () => { keyedAt = performance.now() }, true)
+const fromKeyboard = () => performance.now() - keyedAt < 120
+
+function triggerCorner() {
+  const box = agentTrigger()?.getBoundingClientRect()
+  return box ? `${Math.round(box.right)}px ${Math.round(box.bottom)}px` : undefined
+}
+
 export function AgentPanel({ path }) {
   const st = useStore(s => s.agentPanel)
+  const [shown, setShown] = useState(st)
+  const [motion, setMotion] = useState({ instant: false, origin: undefined })
+  if (st && st !== shown) {
+    if (!shown) setMotion({ instant: fromKeyboard(), origin: triggerCorner() })
+    setShown(st)
+  }
+  const leaving = !st && !!shown
+  if (leaving && !motion.closing) setMotion(m => ({ ...m, closing: true, instant: fromKeyboard() }))
+  if (!leaving && motion.closing) setMotion(m => ({ ...m, closing: false }))
   useEffect(() => {
     if (st && st.path !== path) closeAgentPanel()
   }, [st, path])
-  return st?.path === path ? <PanelBody key={st.key} st={st} /> : null
+  useEffect(() => {
+    if (!leaving) return undefined
+    const timer = setTimeout(() => setShown(null), motion.instant || reduced() ? 0 : DURATION.base)
+    return () => clearTimeout(timer)
+  }, [leaving, motion.instant])
+  if (shown?.path !== path) return null
+  return (
+    <div className="ap-motion" data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
+      <PanelBody key={shown.key} st={shown} />
+    </div>
+  )
 }
 
 const NO_COMPUTER = {}
