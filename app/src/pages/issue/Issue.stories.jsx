@@ -21,6 +21,8 @@ const toastCard = text => text.closest('.toast')
 
 import { fileNote } from '../../lib/files/files.js'
 
+import { fileNote, fileSubtitle } from '../../lib/files/files.js'
+
 export default {
   title: 'Pages/Issue',
   id: 'pages',
@@ -378,7 +380,7 @@ const ISSUE_FILES = [
   { fileId: 'file_story_long', name: 'Q1 launch budget with every line item for Northwind and the webinar, final version.xlsx', size: 40960, text: 'ok', lineCount: 120, truncated: false },
 ]
 const withIssueFiles = files => () => update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, files } : i) }))
-const fileRow = name => screen.findByRole('button', { name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',') })
+const fileRow = name => screen.findByRole('button', { name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( |$)') })
 
 export const IssueFiles = {
   ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }),
@@ -422,6 +424,7 @@ export const IssueOneFile = {
   name: 'One unreadable file on a work item',
   play: async () => {
     const row = await fileRow('broken.docx')
-    expect(row.getAttribute('aria-label')).toContain(fileNote(ISSUE_FILES[1]).text)
+    expect(row.hasAttribute('aria-label')).toBe(false)
+    expect(row.textContent).toBe(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
   },
 }
