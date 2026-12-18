@@ -65,7 +65,7 @@ Each finding prints as `file:line  severity  rule-id  message`. A summary of cou
 
 ```
 src/design-system/layout/Sidebar/Sidebar.css:15  error    css/no-raw-hover-color  .side-section:active { background: rgba(0, 0, 0, .06) } uses a raw color …
-check-harness: failed (18 rules, 2 error(s), 0 warning(s))
+check-harness: failed (20 rules, 2 error(s), 0 warning(s))
 ```
 
 **Severity.** An `error` fails the run. A `warning` prints but fails only under `--strict`. Two findings are warnings by default: a story file without a `Playground`, and `stories/accessible-queries`. Use `--strict` to keep the warning count at zero.
@@ -180,9 +180,11 @@ import './components/forms/Input/Input.css'   // CSS-only part
 
 A story named `Empty` (`export const Empty = { args: { data: [] } }`) is the empty state of a part, not an old part name, so the rule allows it.
 
+**Where the craft rules look.** `css/no-raw-hover-color`, `css/no-bare-focus-outline`, `css/motion-duration-cap` and `icons/valid-icon-references` check the design system and also every file in `src/pages/` and `src/shell/`. A page cannot get around a design-system rule by restyling a part in its own CSS. `routing/no-raw-hash-links` checks `src/pages/` and `src/shell/`.
+
 #### `css/no-raw-hover-color` (error)
 
-**Why:** hover and press colors come from tokens. Then a hover always reads darker than the surface under it, on any surface. The rule checks color properties (`background`, `color`, `border-*`, `outline`, `box-shadow`, `fill`, `stroke`) in `src/design-system/**/*.css` rules whose selector has `:hover` or `:active`.
+**Why:** hover and press colors come from tokens. Then a hover always reads darker than the surface under it, on any surface. The rule checks color properties (`background`, `color`, `border-*`, `outline`, `box-shadow`, `fill`, `stroke`) in rules whose selector has `:hover` or `:active`.
 
 **Allowed:** `var(--hover-row)`, `var(--hover-control)`, `var(--hover-raised)`, `var(--press)`, any other token, `color-mix(in srgb, var(--surface), var(--ink) 7%)` for an opaque control on a tinted row, and `color: var(--on-accent)` on primary buttons.
 
@@ -211,7 +213,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 
 #### `css/motion-duration-cap` (error)
 
-**Why:** Linear motion is snappy. Interactive motion stays under 320ms (`--duration-drawer` is the ceiling), and the hard cap is **350ms**. The rule reads `transition`, `transition-duration`, `animation` and `animation-duration` in `src/design-system/**/*.css`. It resolves `var(--duration-*)` from `tokens.css` and checks each comma-separated item. In a shorthand, the first time value is the duration and the second is the delay.
+**Why:** Linear motion is snappy. Interactive motion stays under 320ms (`--duration-drawer` is the ceiling), and the hard cap is **350ms**. The rule reads `transition`, `transition-duration`, `animation` and `animation-duration` in design-system, page and shell CSS. It resolves `var(--duration-*)` from `tokens.css` and checks each comma-separated item. In a shorthand, the first time value is the duration and the second is the delay.
 
 **Exempt:** `infinite` ambient loops (skeleton pulse, spinner, running ring), `@keyframes` bodies, and the showcase surfaces `docs/` and `foundations/MotionLab.css`, which animate slowly on purpose so the curve can be seen.
 
@@ -252,7 +254,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 
 #### `icons/valid-icon-references` (error)
 
-**Why:** an icon name nothing defines renders an empty box. Design system parts must use only shared icons. The rule collects names from `icons/icons.js` and from any `registerIcons` call in the design system. It then checks every static reference in design system code: `<Icon name="x" />`, `icon="x"`, and `icon: 'x'` or `fieldIcon: 'x'` in data tables and story args. Dynamic names such as `name={s.icon}` are covered through their data tables. In pages, `check:ui` missing-icon covers them at runtime.
+**Why:** an icon name nothing defines renders an empty box. Design system parts must use only shared icons. The rule collects names from `icons/icons.js` and from any `registerIcons` call in the design system. It then checks every static reference in design system code: `<Icon name="x" />`, `icon="x"`, and `icon: 'x'` or `fieldIcon: 'x'` in data tables and story args. Code in `src/pages/` and `src/shell/` is checked the same way, and may also use any name a page registers with `registerIcons` (`sOverview`, `ilBoardCaret`). Dynamic names such as `name={s.icon}` are covered through their data tables, and `check:ui` missing-icon catches the rest at runtime.
 
 ```jsx
 // Bad: page-only icon used inside a shared part
@@ -260,6 +262,23 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 // Good
 <Icon name="caretDown" />
 ```
+
+#### `routing/no-raw-hash-links` (error)
+
+**Why:** the app runs on `#/…` URLs locally and in Storybook, and on `/<workspace>/…` paths in the product. A link built by hand as `'#/' + …` works in one and breaks in the other. The rule flags an `href` in `src/pages/` or `src/shell/` whose value starts with `#/`, as a string or as the first string in an expression.
+
+```jsx
+// Bad
+<a href={'#/issue/' + issue.id}>{issue.id}</a>
+<Button href="#/inbox">Inbox</Button>
+// Good: design-system parts resolve to through DesignSystemProvider's routeHref
+<Button to="/inbox">Inbox</Button>
+<IssueRow id={issue.id} title={issue.title} to={'/issue/' + issue.id} />
+// Good: a plain link goes through the router
+<a href={hrefTo('/issue/' + issue.id)}>{issue.id}</a>
+```
+
+`Button`, `Row`, `IssueRow`, `DocumentCard`, `SettingsRow` and `ResourceLink` take `to`. `href` still wins when both are set.
 
 #### `stories/csf3-structure` (error, warning for a missing Playground)
 
@@ -399,9 +418,9 @@ const EXCEPTIONS = [
 
 ## Pre-deploy checklist for https://design.legan.app
 
-Storybook is the deliverable. Deployment is manual from `main`, with no CI and no pull requests (see [AGENTS.md](../AGENTS.md)). Run each step from `app/` in this order, and stop at the first failure.
+Storybook is the deliverable. Every change reaches `main` through a pull request, and the `ci` check runs the harness lanes before it merges. Deployment stays manual, from a clean checkout of a green `main` (see [AGENTS.md](../AGENTS.md)). Before you open the pull request, run `node ci/run.mjs changed` from the repository root, the same lanes CI runs for your diff. Before you deploy, run each step below from `app/` in this order, and stop at the first failure.
 
-1. **Sync.** `git pull --ff-only origin main`, then check that `git status` shows only the changes you mean to ship.
+1. **Sync.** `git pull --ff-only origin main`, then check that `git status` is clean and the `ci` check on the head commit passed.
 2. **Static harness.** Run the contract tests and source checks.
    ```
    npm run test:contracts
@@ -409,7 +428,7 @@ Storybook is the deliverable. Deployment is manual from `main`, with no CI and n
    npm run check:icons
    node scripts/check-harness.mjs --strict
    ```
-   Every command must exit 0. If `--strict` fails on warnings you did not add, at least `node scripts/check-harness.mjs` must exit 0. List the remaining warnings in the commit message.
+   Every command must exit 0, including `--strict`.
 3. **Runtime harness.**
    ```
    npm run check:ui
@@ -422,8 +441,7 @@ Storybook is the deliverable. Deployment is manual from `main`, with no CI and n
 4. **Look at it.** Run `npm run storybook`. Open Introduction, a changed part's Playground, and the Pages story for every screen you touched. Check the exact state the user will see (hover, open menu, selected row, empty state) against `ref/png/<code>.png` at 1440×900.
 5. **Brand pass.** Check for the Legan logo only, "Work" (never "Workbench") in visible copy, and Legan Green as the only accent, with no indigo anywhere.
 6. **Exceptions.** In `check-harness.mjs` and `check-ui.mjs`, no exception is expired or near expiry without a plan, and each one has a reason and an approver.
-7. **Commit and push.** Commit to `main` with a message that says what changed and how it was checked, then run `git push origin main`.
-8. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `design.legan.app`).
-9. **Verify live.** Open https://design.legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
+7. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `design.legan.app`).
+8. **Verify live.** Open https://design.legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
 
 The demo app (`npm run demo`) and the offline HTML exports stay local and are never deployed.

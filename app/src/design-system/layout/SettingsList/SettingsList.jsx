@@ -1,3 +1,4 @@
+import { useDesignSystem } from '../../provider/DesignSystemProvider.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import './SettingsList.css'
 
@@ -44,8 +45,10 @@ export function SettingsCard({ children, flush = false, className = '', ...props
 
 export function SettingsRow({
   label, description, control, children, icon, locked, disabled = false, danger = false, compact = false,
-  htmlFor, href, onClick, className = '', ...props
+  htmlFor, href: hrefProp, to, onClick, className = '', ...props
 }) {
+  const { routeHref } = useDesignSystem()
+  const href = hrefProp ?? (to != null ? routeHref(to) : undefined)
   const off = disabled || !!locked
   const Tag = href ? 'a' : onClick ? 'button' : 'div'
   const Label = htmlFor && Tag === 'div' ? 'label' : 'span'

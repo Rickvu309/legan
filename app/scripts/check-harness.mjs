@@ -27,6 +27,10 @@ const stories = dsFiles.filter(f => f.endsWith('.stories.jsx'))
 const pagesDir = join(SRC, 'pages')
 const pageCode = all.filter(f => under(f, pagesDir) && /\.jsx?$/.test(f))
 const appChromeCode = all.filter(f => (under(f, join(SRC, 'shell')) || under(f, join(SRC, 'styleguide'))) && /\.jsx?$/.test(f))
+const shellDir = join(SRC, 'shell')
+const productFiles = all.filter(f => under(f, pagesDir) || under(f, shellDir))
+const productCss = productFiles.filter(f => f.endsWith('.css'))
+const productCode = productFiles.filter(f => /\.jsx?$/.test(f))
 
 function stripJsComments(src) {
   let out = '', i = 0, quote = null
@@ -241,7 +245,7 @@ rule('ds/glossary-names', 'error', 'GLOSSARY.md fixes the names: Tooltip not Tip
 const RAW_COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i
 const COLOR_PROPS = /^(?:background(?:-color)?|color|border(?:-[a-z]+)?-color|border(?:-(?:top|right|bottom|left))?|outline(?:-color)?|box-shadow|fill|stroke)$/
 rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens (--hover-row, --hover-control, --hover-raised, --press) so they read darker than any surface; an opaque control on a tinted row uses color-mix with a surface token.', report => {
-  for (const f of dsCss) for (const r of cssRules(read(f))) {
+  for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     if (!/:hover|:active/.test(r.selector) || r.at.some(a => a.startsWith('@keyframes'))) continue
     for (const d of declarations(r.body)) {
       if (!COLOR_PROPS.test(d.prop)) continue
@@ -253,7 +257,7 @@ rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens
 })
 
 rule('css/no-bare-focus-outline', 'error', 'The focus ring shows only after keyboard navigation ([data-focus=key]); a :focus outline flashes on every click.', report => {
-  for (const f of dsCss) for (const r of cssRules(read(f))) {
+  for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     for (const sel of splitTop(r.selector)) {
       if (!/:focus(?![-\w])/.test(sel) || sel.includes('[data-focus=key]')) continue
       const outline = declarations(r.body).find(d => /^outline(?:-style|-width|-color)?$/.test(d.prop) && !/^(?:none|0|0px)(?:\s*!important)?$/.test(d.value))
@@ -267,7 +271,7 @@ const ms = t => { t = t.trim(); const v = t.match(/^var\((--[\w-]+)\)$/); if (v)
 const MOTION_CAP = 350
 const MOTION_SHOWCASE = [join(DS, 'docs'), join(DS, 'foundations', 'MotionLab.css')]
 rule('css/motion-duration-cap', 'error', `Interactive motion stays snappy: no transition or one-shot animation longer than ${MOTION_CAP}ms. Ambient loops (infinite) are exempt.`, report => {
-  for (const f of dsCss.filter(f => !MOTION_SHOWCASE.some(s => f === s || under(f, s)))) for (const r of cssRules(read(f))) {
+  for (const f of [...dsCss, ...productCss].filter(f => !MOTION_SHOWCASE.some(s => f === s || under(f, s)))) for (const r of cssRules(read(f))) {
     if (r.at.some(a => a.startsWith('@keyframes'))) continue
     for (const d of declarations(r.body)) {
       let durations = []
@@ -308,18 +312,33 @@ rule('css/no-global-class-collision', 'error', 'Shared classes (.btn, .side, .ro
   }
 })
 
-rule('icons/valid-icon-references', 'error', 'An icon name nothing defines renders an empty box. Design-system parts use only the shared icons in icons.js.', report => {
+rule('icons/valid-icon-references', 'error', 'An icon name nothing defines renders an empty box. Design-system parts use only the shared icons in icons.js; pages and shell may also use the icons they register.', report => {
   const iconsText = read(join(DS, 'icons', 'icons.js'))
-  const defined = new Set([...iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)].map(m => m[1]))
-  for (const f of dsCode) for (const m of read(f).matchAll(/registerIcons\(\s*\{([\s\S]*?)\}\s*\)/g)) for (const k of m[1].matchAll(/["']?([A-Za-z_]\w*)["']?\s*:\s*['"`]<svg/g)) defined.add(k[1])
-  for (const f of dsCode) {
+  const shared = new Set([...iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)].map(m => m[1]))
+  const registered = files => {
+    const names = new Set(shared)
+    for (const f of files) for (const m of read(f).matchAll(/registerIcons\(\s*\{([\s\S]*?)\}\s*\)/g)) for (const k of m[1].matchAll(/["']?([A-Za-z_]\w*)["']?\s*:\s*['"`]<svg/g)) names.add(k[1])
+    return names
+  }
+  const dsDefined = registered(dsCode)
+  const productDefined = registered(all.filter(f => !under(f, DS) && /\.jsx?$/.test(f)))
+  for (const f of [...dsCode, ...productCode]) {
+    const defined = under(f, DS) ? dsDefined : productDefined
     const code = stripJsComments(read(f))
     const refs = [
       ...[...code.matchAll(/<Icon\b[^>]*?\bname=(?:"([^"]+)"|'([^']+)'|\{\s*['"]([^'"]+)['"]\s*\})/g)].map(m => ({ name: m[1] || m[2] || m[3], index: m.index })),
       ...[...code.matchAll(/\bicon=(?:"([^"]+)"|'([^']+)'|\{\s*['"]([^'"]+)['"]\s*\})/g)].map(m => ({ name: m[1] || m[2] || m[3], index: m.index })),
       ...[...code.matchAll(/\b(?:icon|fieldIcon)\s*:\s*['"]([A-Za-z_]\w*)['"]/g)].map(m => ({ name: m[1], index: m.index })),
     ]
-    for (const r of refs) if (!defined.has(r.name)) report(f, lineAt(code, r.index), `icon "${r.name}" is not in src/design-system/icons/icons.js`)
+    for (const r of refs) if (!defined.has(r.name)) report(f, lineAt(code, r.index), `icon "${r.name}" is not in src/design-system/icons/icons.js${under(f, DS) ? '' : ' or registered with registerIcons'}`)
+  }
+})
+
+rule('routing/no-raw-hash-links', 'error', "Links go through the router so they read #/… locally and /<workspace>/… in the product. Pass to=\"/issue/MKT-1\" to a design-system part, or href={hrefTo('/issue/MKT-1')} on a plain <a>.", report => {
+  const HASH_HREF = /\bhref=(?:(["'])#\/[^"']*\1|\{[^{}]*?(["'`])#\/)/g
+  for (const f of productCode) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(HASH_HREF)) report(f, lineAt(code, m.index), `hash link built by hand; pass to="/…" to a design-system part or use href={hrefTo('/…')}`)
   }
 })
 

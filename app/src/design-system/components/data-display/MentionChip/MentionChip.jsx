@@ -4,7 +4,8 @@ import './MentionChip.css'
 
 const KIND_ICONS = { issue: 'issue', project: 'project', document: 'docRow' }
 
-export function MentionChip({ kind = 'person', label, id, avatarId, onClick, className = '', ...props }) {
+export function MentionChip({ kind: kindProp = 'person', variant, label, id, avatarId, onClick, className = '', ...props }) {
+  const kind = variant ?? kindProp
   const person = usePerson(kind === 'person' ? avatarId : undefined)
   const name = label ?? (kind === 'person' ? person?.name : undefined) ?? id
   const Tag = onClick ? 'button' : 'span'

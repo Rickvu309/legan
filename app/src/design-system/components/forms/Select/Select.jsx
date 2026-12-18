@@ -5,8 +5,9 @@ import './Select.css'
 
 export function Select({
   value, onChange, options = [], placeholder = 'Select…', size = 'md', variant = 'secondary',
-  search = false, searchPlaceholder, disabled = false, width, align = 'start', ariaLabel, className = '', ...props
+  search = false, searchPlaceholder, disabled = false, width, align = 'start', ariaLabel: ariaLabelProp, 'aria-label': ariaLabelAttr, className = '', ...props
 }) {
+  const ariaLabel = ariaLabelProp ?? ariaLabelAttr
   const p = usePopover()
   const choices = options.map(o => typeof o === 'string' ? { value: o, label: o } : o)
   const current = choices.find(o => o.value === value)

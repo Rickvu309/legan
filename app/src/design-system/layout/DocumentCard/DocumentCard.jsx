@@ -1,7 +1,10 @@
+import { useDesignSystem } from '../../provider/DesignSystemProvider.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import './DocumentCard.css'
 
-export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, preview, href, onClick, selected, className = '', ...rest }) {
+export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, preview, href: hrefProp, to, onClick, selected, className = '', ...rest }) {
+  const { routeHref } = useDesignSystem()
+  const href = hrefProp ?? (to != null ? routeHref(to) : undefined)
   const Tag = href ? 'a' : onClick ? 'button' : 'div'
   const b = typeof badge === 'string' ? { label: badge } : badge
   const cls = ['doccard', (href || onClick) && 'is-link', selected && 'is-selected', className].filter(Boolean).join(' ')
