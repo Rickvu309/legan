@@ -88,8 +88,9 @@ function Split({
     if (!shown && !mainHidden) moves.push(main.current.animate([{ opacity: 0 }, { opacity: 1 }], span))
     for (const [el, width] of held) {
       if (!pane.contains(el)) continue
-      const keep = { flex: 'none', marginLeft: 'auto', width: width - Math.max(0, from.width - to.width) + 'px' }
-      moves.push(el.animate([keep, keep], { duration: DURATION.medium }))
+      const keep = width - Math.max(0, from.width - to.width) + 'px'
+      const hold = { minWidth: keep, maxWidth: keep, marginLeft: 'auto' }
+      moves.push(el.animate([hold, hold], { duration: DURATION.medium }))
       if (shift < 0) moves.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.fast, delay: DURATION.medium, easing: EASE.out }))
     }
     let live = true

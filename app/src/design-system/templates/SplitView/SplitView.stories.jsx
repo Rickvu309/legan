@@ -64,7 +64,27 @@ function Document({ narrow, expanded, onExpand, onClose }) {
   )
 }
 
-function SplitDemo({ turns = TURNS, expanded: start = false, ...args }) {
+function ScrollingDocument({ expanded, onExpand }) {
+  return (
+    <Panel as="aside" aria-label="Document" title="Spring menu plan"
+      actions={<Button variant="ghost" size="sm" onClick={onExpand}>{expanded ? 'Collapse' : 'Expand'}</Button>}>
+      <div style={{ display: 'flex', flexDirection: 'column', height: 360 }}>
+        <div data-split-hold style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div role="region" aria-label="Plan" tabIndex={0} style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '24px 28px' }}>
+            {[...SECTIONS, ...SECTIONS].map(([heading, body], i) => (
+              <section key={i} style={{ marginTop: 20 }}>
+                <Text as="h2" variant="section" tone="heading">{heading}</Text>
+                <Text as="p" variant="reading">{body}</Text>
+              </section>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
+function SplitDemo({ turns = TURNS, expanded: start = false, document: Pane = Document, ...args }) {
   const [expanded, setExpanded] = useState(start)
   const [open, setOpen] = useState(true)
   useEffect(() => { setExpanded(start) }, [start])
@@ -72,7 +92,7 @@ function SplitDemo({ turns = TURNS, expanded: start = false, ...args }) {
   return (
     <SplitView {...args} expanded={expanded}
       pane={open && (({ narrow }) => (
-        <Document narrow={narrow} expanded={expanded} onExpand={() => setExpanded(!expanded)} onClose={() => setOpen(false)} />
+        <Pane narrow={narrow} expanded={expanded} onExpand={() => setExpanded(!expanded)} onClose={() => setOpen(false)} />
       ))}>
       <Thread turns={turns} />
     </SplitView>
@@ -272,6 +292,26 @@ export const ExpandReplaysWhenSeeked = {
     } finally {
       for (const move of moves) move.cancel()
     }
+  },
+}
+
+export const ExpandKeepsPaneScroll = {
+  name: 'Expand keeps where the held content is scrolled',
+  args: { id: 'story-scroll' },
+  render: args => <SplitDemo key={args.id} {...args} document={ScrollingDocument} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await arrived(canvasElement)
+    const plan = c.getByRole('region', { name: 'Plan' })
+    plan.scrollTop = 200
+    await waitFor(() => expect(plan.scrollTop).toBe(200))
+    const height = plan.getBoundingClientRect().height
+    await userEvent.click(c.getByRole('button', { name: 'Expand' }))
+    await expect(root(canvasElement).dataset.moving).toBe('true')
+    near(plan.getBoundingClientRect().height, height)
+    await expect(plan.scrollTop).toBe(200)
+    await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
+    await expect(plan.scrollTop).toBeGreaterThan(0)
   },
 }
 
