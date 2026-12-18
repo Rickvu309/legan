@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, Skeleton, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system'
+import { available } from '../../lib/available.js'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { STATUS_TYPES, TYPES, ageText, highlightParts, searchAll } from './match.js'
@@ -154,7 +155,7 @@ export function Search({ query }) {
           </div>
         )}
         {!q && !rows.length && (
-          <EmptyState illustration="search" variant="compact" title="Search" text="Find issues, projects, initiatives, documents, and reviews" />
+          <EmptyState illustration="search" variant="compact" title="Search" text={available('reviews') ? 'Find issues, projects, initiatives, documents, and reviews' : 'Find issues, projects, initiatives, and documents'} />
         )}
         {missed && (
           <EmptyState variant="inline" title={type === 'all' ? `No results for “${q}”` : `No ${TYPES.find(t => t.id === type).noun} match “${q}”`}
