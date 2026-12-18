@@ -89,6 +89,7 @@ export const SearchFindsTextInsideDocuments = {
   play: async ({ canvasElement }) => {
     const row = await waitFor(() => { const found = hitRow(canvasElement, 'Client onboarding checklist'); expect(found).toBeTruthy(); return found })
     await expect(row.querySelector('.as-s-match').textContent).toMatch(/Billing contact/i)
+    await expect(row.querySelector('.as-s-ctx')).toBeNull()
     await expect([...row.querySelectorAll('.as-s-match mark')].map(m => m.textContent.toLowerCase())).toEqual(['billing', 'contact'])
   },
 }

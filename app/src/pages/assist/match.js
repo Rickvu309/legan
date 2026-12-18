@@ -170,7 +170,7 @@ export function searchAll(state, q, { type = 'all', done = true, filters = [], o
     const title = norm(e.title + ' ' + (e.code || ''))
     const named = norm(e.hay.filter(Boolean).join(' '))
     const match = toks.every(t => named.includes(t)) ? undefined : matchedLine(e.lines, toks)
-    hits.push({ ...e, match, score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
+    hits.push({ ...e, match, ...(match && e.excerpt && { context: undefined }), score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }
   if (order === 'updated') return hits.sort(later('updated'))
   if (order === 'created') return hits.sort(later('created'))
