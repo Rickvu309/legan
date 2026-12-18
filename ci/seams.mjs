@@ -10,6 +10,7 @@ const YAML = requireApp('yaml')
 export const REACHES = {
   site: ['app', 'runner', 'server'],
   ci: ['app', 'runner', 'site'],
+  '.agents': ['ci'],
 }
 const SOURCE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/
 const COPIED = ['cli/templates/']
