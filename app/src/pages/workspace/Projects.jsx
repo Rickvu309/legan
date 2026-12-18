@@ -11,6 +11,7 @@ import { dv } from './kit/dates.js'
 import { slug, sortBy } from './kit/lists.js'
 import { PickButton } from './kit/pick.jsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'
+import { stamped } from '../../lib/when.js'
 
 
 function NewProject({ close, teamId, initiative }) {
@@ -42,7 +43,7 @@ function NewProject({ close, teamId, initiative }) {
     insert('projects', {
       id, name: f.name.trim(), team: f.team, health: 'On track', priority: f.priority, lead: f.lead, start: f.start, target: f.target, issues: 0, progress: 0, status: f.status, initiative: f.initiative,
       summary: f.summary.trim(), description: f.description.trim(), members, labels: f.labels, color: f.color, resources: f.resources, milestones, counts: { done: 0, active: 0, todo: 0 },
-      activity: [{ id: uid('act'), who: me, text: `${people.find(p => p.id === me)?.first} created the project`, time: 'Today' }],
+      activity: [{ id: uid('act'), who: me, text: `${people.find(p => p.id === me)?.first} created the project`, time: stamped('Today') }],
     })
     if (f.initiative) patch('initiatives', f.initiative, current => ({ projects: [...(current.projects || []), id] }))
     close()

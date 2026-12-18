@@ -1,0 +1,22 @@
+sign-in
+go /projects
+drawn
+click button New project
+fill textbox Project name = Dated project
+click button Create project
+server projects has Dated project
+url /project/
+drawn
+click button Write first project update
+click textbox Update line
+type Posted with a real time
+click button Post update
+see Posted with a real time
+reload
+drawn
+see Posted with a real time
+server updates has "date":"20
+server updates has no "time":"
+server projects has "time":"20
+see Today,
+shot update-posted

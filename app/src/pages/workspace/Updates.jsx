@@ -5,13 +5,15 @@ import { actions } from '../../shell/actions.js'
 import { getRoute, hrefTo, navigate } from '../../lib/router.js'
 import { patch, uid, update, useStore } from '../../lib/store.js'
 import { HEALTH, Health, pctOf } from './common.jsx'
-import { TODAY_SHORT, dv, nowTime } from './kit/dates.js'
+import { TODAY_SHORT, nowTime } from './kit/dates.js'
 import { PickButton } from './kit/pick.jsx'
+import { stamped, whenSort, whenText } from '../../lib/when.js'
+import { available } from '../../lib/available.js'
 
 export function addActivity(coll, id, text, who) {
   update(s => {
     const me = who || s.session.me
-    return { [coll]: s[coll].map(x => (x.id === id ? { ...x, activity: [{ id: uid('act'), who: me, text, time: 'Today, ' + nowTime() }, ...(x.activity || [])] } : x)) }
+    return { [coll]: s[coll].map(x => (x.id === id ? { ...x, activity: [{ id: uid('act'), who: me, text, time: stamped('Today, ' + nowTime()) }, ...(x.activity || [])] } : x)) }
   })
 }
 
@@ -126,11 +128,12 @@ function HealthPill({ value, onChange }) {
 }
 
 function Posted({ u, people }) {
+  const time = useTime()
   const who = people.find(p => p.id === u.who)
   return (
     <article className="ws-upd">
       <header>
-        <Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span className="wx-when">{u.time ? `${u.date}, ${u.time}` : u.date}</span>
+        <Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span className="wx-when">{u.time ? `${u.date}, ${u.time}` : time(whenText(u.date))}</span>
         <span className="wx-hl"><Health value={u.health} gap={8} /></span>
       </header>
       {u.style === 'bullets'
@@ -146,7 +149,7 @@ function Comment({ c, people }) {
   const time = useTime()
   return (
     <article className="ws-upd wx-comment">
-      <header><Avatar person={who} id={c.who} size={20} /><b>{who?.name}</b><span className="wx-when">{time(c.time)}</span></header>
+      <header><Avatar person={who} id={c.who} size={20} /><b>{who?.name}</b><span className="wx-when">{time(whenText(c.time))}</span></header>
       <div className="ws-upd-plain">{c.text.split('\n').map((l, i) => <p key={i}>{l}</p>)}</div>
     </article>
   )
@@ -159,19 +162,12 @@ function Event({ a, people }) {
   return (
     <div className="ws-event">
       <Avatar person={who} id={a.who} size={16} />
-      <span>{name ? <><b>{name}</b>{a.text.slice(name.length)}</> : a.text}<span className="wx-when">{time(a.time)}</span></span>
+      <span>{name ? <><b>{name}</b>{a.text.slice(name.length)}</> : a.text}<span className="wx-when">{time(whenText(a.time))}</span></span>
     </div>
   )
 }
 
-const MINUTES = t => {
-  const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(t || '')
-  return m ? (+m[1] % 12) * 60 + +m[2] + (m[3].toUpperCase() === 'PM' ? 720 : 0) : 0
-}
-const when = (date, time) => {
-  const today = /^Today/.test(date || '')
-  return dv(today ? TODAY_SHORT : date) * 1440 + MINUTES(time || date)
-}
+const when = (date, time) => whenSort(String(date ?? '').startsWith('Today') ? date.replace(/^Today/, TODAY_SHORT) : time ? `${date}, ${time}` : date)
 
 export function UpdatesTab({ kind, target, record, compose }) {
   const updates = useStore(s => s.updates)
@@ -197,7 +193,7 @@ export function UpdatesTab({ kind, target, record, compose }) {
   const post = () => {
     const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
-    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, date: TODAY_SHORT, time: nowTime(), health: u.health, style: 'bullets', lines, summary: lines[0], links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
+    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped() }), health: u.health, style: 'bullets', lines, summary: lines[0], links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
     patch(coll, target, { health: u.health })
     addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
     discard()
@@ -206,7 +202,7 @@ export function UpdatesTab({ kind, target, record, compose }) {
   const send = () => {
     const text = comment.trim()
     if (!text) return
-    patch(coll, target, cur => ({ comments: [{ id: uid('c'), who: me, text, time: 'Today, ' + nowTime() }, ...(cur.comments || [])] }))
+    patch(coll, target, cur => ({ comments: [{ id: uid('c'), who: me, text, time: stamped('Today, ' + nowTime()) }, ...(cur.comments || [])] }))
     setComment('')
   }
   const writeWithLegan = () => actions.askLegan?.(`Draft a ${kind} update for ${record.name}`, { type: kind, id: target })
@@ -233,7 +229,7 @@ export function UpdatesTab({ kind, target, record, compose }) {
         ) : (
           <>
             <BulletEditor key={u.lines[0].id} lines={u.lines} autoFocus={!!compose || !!draft} placeholder={`Write ${kind === 'project' ? 'a project' : 'an initiative'} update…`} onChange={lines => setU({ ...u, lines })} />
-            {pct != null && <div className="ws-since"><span>Progress since {prev?.date || record.start || 'the start'}</span><b>{prev?.pct ?? 0}% → {pct}%</b></div>}
+            {pct != null && <div className="ws-since"><span>Progress since {whenText(prev?.date, { day: true }) || record.start || 'the start'}</span><b>{prev?.pct ?? 0}% → {pct}%</b></div>}
             {u.links.length > 0 && <div className="ws-upd-chips">{u.links.map(l => <LinkChip key={l.type + l.id} link={l} onRemove={() => setU({ ...u, links: u.links.filter(x => x !== l) })} />)}</div>}
           </>
         )}
