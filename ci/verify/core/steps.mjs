@@ -32,7 +32,7 @@ export const GRAMMAR = [
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
   ['server [new] <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
-  ['wait run settled', 'wait until a run made or changed since the drive began, or since the last wait run settled, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
+  ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],

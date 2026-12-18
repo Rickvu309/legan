@@ -197,6 +197,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
   }
   const changed = (seen, row) => seen.get(`${row.collection}/${row.id}`) !== row.rev
+  const runStates = new Map()
+  const runMoved = row => changed(runsSeen, row) && runStates.get(row.id) !== row.data?.state
   const signIn = async email => {
     const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
     await page.clearSession(site)
@@ -303,11 +305,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         await waitFor(async () => {
           answer = await snapshot()
           if (!Array.isArray(answer)) return false
-          run = answer.filter(r => r.collection === 'agentRuns' && changed(runsSeen, r)).sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? ''))).at(-1) ?? null
+          run = answer.filter(r => r.collection === 'agentRuns' && runMoved(r)).sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? ''))).at(-1) ?? null
           if (!run && Date.now() > end) throw new Error(`no new run was started ${since}; ${answer.filter(r => r.collection === 'agentRuns').length} older runs left alone`)
           return SETTLED_RUN.includes(run?.data?.state)
         }, `run ${run?.id ?? '(none yet)'} to settle (last state ${run?.data?.state ?? 'none'})`, Math.max(timeout, 300_000))
         runsSeen = revs(answer)
+        for (const row of answer) if (row.collection === 'agentRuns') runStates.set(row.id, row.data?.state)
         if (step.state && run.data.state !== step.state) throw new Error(`run ${run.id} settled ${run.data.state}, not ${step.state}${run.data.error ? `: ${String(run.data.error).slice(0, 200)}` : ''}`)
         return { state: run.data.state, run: run.id, picked: `run ${run.id} ${run.data.state}` }
       }
