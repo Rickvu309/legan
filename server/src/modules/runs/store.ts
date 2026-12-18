@@ -7,6 +7,7 @@ import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { foldRun, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
+import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import type { Wake } from './wake.ts'
 
@@ -33,6 +34,7 @@ export type RunView = {
   queuedReason: string | null
   queuedCause: QueuedCause | null
   stopRequested: boolean
+  interrupted: boolean
   lostWhile: 'running' | 'stopping' | null
   agentSessionId: string | null
   question: string | null
@@ -202,6 +204,7 @@ function view(row: RunRow): RunView {
     queuedReason: row.state === 'queued' ? row.queued_reason : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
+    interrupted: row.state === 'stopped' && row.stop_requested_at === null,
     lostWhile: row.state === 'lost' ? row.lost_while : null,
     agentSessionId: row.agent_session_id,
     question: row.question,
@@ -235,6 +238,7 @@ function recordData(row: RunRow): Record<string, unknown> {
     queuedReason: v.queuedReason,
     queuedCause: v.queuedCause,
     stopRequested: v.stopRequested,
+    interrupted: v.interrupted,
     lostWhile: v.lostWhile,
     agentSessionId: v.agentSessionId,
     question: v.question,
@@ -252,7 +256,7 @@ function recordData(row: RunRow): Record<string, unknown> {
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -271,6 +275,7 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.reason && { reason: v.reason }),
     ...(v.costUsd !== null && { costUsd: v.costUsd }),
     ...(v.durationMs !== null && { durationMs: v.durationMs }),
+    ...(v.interrupted && { interrupted: true as const }),
   }
 }
 
@@ -462,13 +467,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function notice(tx: Tx, row: RunRow, key: string) {
-    const outcome = RUN_NOTICE[row.state]
+    const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
     const at = row.ended_at ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
+    const computer = row.state === 'lost' ? await computerName(row) : null
+    const detail = row.state === 'failed' ? shortReason(row.error) : null
     await records.notify(row.account_id, ORIGIN, {
       mutationId: `runs:${row.id}:${key}`,
       id: row.session_id,
-      notice: { outcome, session: row.session_id, issue: row.issue_id, run: row.id, at: at.toISOString() },
+      notice: { outcome, session: row.session_id, issue: row.issue_id, run: row.id, at: at.toISOString(), computer, detail },
     }, { tx })
   }
 

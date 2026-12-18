@@ -680,7 +680,7 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
   if (!spec) throw new Error('nothing claimed')
   await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Năm nào?' }])
   const asked = await s.record(accountId, 'inbox', 'ses-inbox')
-  assert.deepEqual(asked, { issue: 'MKT-1', session: 'ses-inbox', run: run.id, who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', at: asked?.['at'], read: false, archived: false, snoozed: null })
+  assert.deepEqual(asked, { issue: 'MKT-1', session: 'ses-inbox', run: run.id, who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', detail: null, at: asked?.['at'], read: false, archived: false, snoozed: null })
   assert.match(String(asked?.['at']), /^\d{4}-\d\d-\d\dT/)
 
   const [read] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-read', collection: 'inbox', id: 'ses-inbox', op: 'patch', data: { read: true, snoozed: 'Tomorrow' } }])
@@ -733,7 +733,7 @@ test('the Inbox row of a conversation says only what the server has confirmed: w
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   assert.equal((await s.runs.get(accountId, again.id))?.state, 'lost')
-  assert.deepEqual(await line(), ['lost', 'Legan lost contact with the computer', false])
+  assert.deepEqual(await line(), ['lost', 'Legan lost contact with “Quan laptop”', false])
   const lostAt = (await s.runs.get(accountId, again.id))?.lostAt
   assert.equal((await s.record(accountId, 'inbox', 'ses-truth'))?.['at'], lostAt)
 
@@ -813,6 +813,76 @@ test('a lost run ends its history with one lost-contact block at the time contac
   assert.equal((back.find(a => a['type'] === 'action')?.['action'] as { state: string } | undefined)?.state, 'active')
   await s.report(token, run.id, spec.leaseToken, [{ seq: 5, type: 'done', text: 'Xong.' }])
   assert.deepEqual((await activities()).at(-1)?.['type'], 'response')
+})
+
+test('a conversation whose first outcome is lost contact gets one unread Inbox row that names the computer and opens the thread', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId, 'Bàn làm việc')
+  const run = await s.start(accountId, { sessionId: 'ses-lost-first', issueId: 'MKT-7' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  assert.equal(await s.record(accountId, 'inbox', 'ses-lost-first'), null)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  const lostAt = (await s.runs.get(accountId, run.id))?.lostAt
+  assert.deepEqual(await s.record(accountId, 'inbox', 'ses-lost-first'), {
+    issue: 'MKT-7', session: 'ses-lost-first', run: run.id, who: 'legan', kind: 'agent', outcome: 'lost',
+    line: 'Legan lost contact with “Bàn làm việc”', detail: null, at: lostAt, read: false, archived: false, snoozed: null,
+  })
+  assert.equal((await inboxChanges(s, accountId)).length, 1)
+
+  assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'still here' }])).status, 200)
+  const back = await s.record(accountId, 'inbox', 'ses-lost-first')
+  assert.deepEqual([back?.['outcome'], back?.['line'], back?.['read']], ['working', 'Legan is working on this', true])
+})
+
+test('a run that ends stopped when the person did not ask gets an unread Inbox row, and a stop the person asked for still gets none', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-unasked' })
+  const asked = await s.start(accountId, { sessionId: 'ses-asked' })
+  const specs = await s.claim(token)
+  const spec = specs.find(r => r.id === run.id)
+  const askedSpec = specs.find(r => r.id === asked.id)
+  if (!spec || !askedSpec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'stopped' }])
+  const row = await s.record(accountId, 'inbox', 'ses-unasked')
+  assert.deepEqual([row?.['run'], row?.['outcome'], row?.['line'], row?.['read']], [run.id, 'interrupted', 'Legan stopped before finishing', false])
+  const sessionRun = async (sessionId: string, id: string) =>
+    ((await s.record(accountId, 'agentSessions', sessionId))?.['runs'] as Array<Record<string, unknown>> | undefined)?.find(r => r['id'] === id)
+  assert.equal((await sessionRun('ses-unasked', run.id))?.['interrupted'], true)
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['interrupted'], true)
+  assert.equal((await s.runs.get(accountId, run.id))?.interrupted, true)
+
+  await s.runs.stop(accountId, asked.id)
+  await s.report(token, asked.id, askedSpec.leaseToken, [{ seq: 1, type: 'stopped' }])
+  assert.equal((await s.runs.get(accountId, asked.id))?.state, 'stopped')
+  assert.equal(await s.record(accountId, 'inbox', 'ses-asked'), null)
+  assert.equal('interrupted' in ((await sessionRun('ses-asked', asked.id)) ?? {}), false)
+  assert.equal((await s.record(accountId, 'agentRuns', asked.id))?.['interrupted'], false)
+})
+
+test('a failed run’s Inbox row carries one clean line of why: no stack trace, no folder of the person’s computer, no secret', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-why' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const error = [
+    'Could not open /home/someone/work/legan/ses-why/inputs/hợp đồng.docx with key sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 because the agent quit unexpectedly while it was still reading the second half of the contract and the tables in it',
+    '    at readFile (/usr/lib/node_modules/claude/cli.js:12:3)',
+  ].join('\n')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'failed', error }])
+  const row = await s.record(accountId, 'inbox', 'ses-why')
+  const detail = String(row?.['detail'])
+  assert.equal(row?.['line'], 'Legan couldn’t finish')
+  assert.match(detail, /^Could not open hợp đồng\.docx with key \[hidden\] because the agent quit/)
+  assert.ok(detail.length <= 140, detail)
+  assert.match(detail, /\S…$/)
+  for (const leak of ['/home', 'someone', 'sk-ant', '\n', ' at readFile', 'cli.js']) assert.ok(!detail.includes(leak), leak)
 })
 
 test('a stopped run writes no Inbox row, and a switch turned off in Settings › Notifications means no row for that kind', async () => {
