@@ -105,8 +105,9 @@ kbd { font-family: inherit; }
 .as-suggest { height: 30px; padding: 0 10px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-control); font-size: 13px; font-weight: 450; color: var(--body); transition: background var(--duration-base), transform .16s var(--ease-out); }
 .as-suggest:hover { background: var(--hover-raised); color: var(--heading); }
 .as-suggest:active { transform: scale(.97); }
-.as-reply { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 20px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow var(--duration-base); }
-.as-reply:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
+.as-reply { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 20px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow var(--duration-base) var(--ease-out); }
+.as-reply:focus-within { box-shadow: inset 0 0 0 1px var(--field), var(--shadow-menu); }
+[data-input=key] .as-reply { transition-duration: 0s; }
 .as-reply textarea { display: block; width: calc(100% + 12px); max-height: min(240px, 40vh); min-height: 28px; margin: 0 -6px; padding: 2px 12px; resize: none; overflow-y: auto; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
 .as-reply textarea::placeholder { color: var(--caption); }
 .as-reply textarea:focus-visible { outline: none; }
