@@ -163,9 +163,9 @@ function FilePreview({ projectId, fileId, close }) {
           </span>
           <Toggle checked={!!f.usedByLegan} label="Used by Legan" onChange={on => setUsedByLegan(projectId, [f.id], on)} />
         </label>
-        <div className="ws-file-h">Text Legan reads</div>
+        <div className="ws-file-h" id={`ws-file-text-${f.id}`}>Text Legan reads</div>
         {lines.length
-          ? <div className="ws-file-text" tabIndex={0} aria-label="Extracted text">{lines.slice(0, 200).map((l, i) => <p key={i}>{l}</p>)}</div>
+          ? <div className="ws-file-text" tabIndex={0} role="region" aria-labelledby={`ws-file-text-${f.id}`}>{lines.slice(0, 200).map((l, i) => <p key={i}>{l}</p>)}</div>
           : <div className="ws-file-none">{note}</div>}
       </div>
       <div className="ws-dfoot">
