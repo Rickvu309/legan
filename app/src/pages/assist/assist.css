@@ -58,7 +58,7 @@ kbd { font-family: inherit; }
 .in-events { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); margin: 0; padding: 0; list-style: none; }
 .in-latest { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin-inline-end: var(--space-2); font-size: var(--text-sm); line-height: 16px; color: var(--heading); }
 .in-latest > .avatar, .in-latest > .btn { flex: none; }
-.in-latest-text { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: var(--space-1-5); overflow: hidden; white-space: nowrap; }
+.in-latest-text { flex: 0 1 auto; min-width: 0; max-width: 44ch; display: flex; align-items: baseline; gap: var(--space-1-5); overflow: hidden; white-space: nowrap; }
 .in-events { min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); margin: 0; padding: var(--space-1-5) var(--space-2); list-style: none; }
 .in-event { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-md); font-size: var(--text-sm); line-height: 16px; color: var(--heading); }
 .in-event .avatar { flex: none; }
