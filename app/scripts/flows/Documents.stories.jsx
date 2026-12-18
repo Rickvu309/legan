@@ -140,12 +140,12 @@ export const PinnedCardsMatchHome = {
     const cards = async () => within(await c.findByRole('group', { name: 'Pinned documents' })).getAllByRole('link')
     const onDocuments = await cards()
     await expect(onDocuments.length).toBeGreaterThan(0)
-    const card = onDocuments.find(link => link.textContent.startsWith('Q1 launch brief'))
+    const card = onDocuments.find(link => link.textContent.includes('Q1 launch brief'))
     const documentsShape = shape(card)
     await expect(documentsShape.height).toBeLessThanOrEqual(160)
     navigate('/workspace')
     await c.findByRole('button', { name: 'Edit pins' })
-    const home = (await cards()).find(link => link.textContent.startsWith('Q1 launch brief'))
+    const home = (await cards()).find(link => link.textContent.includes('Q1 launch brief'))
     await expect(documentsShape).toEqual(shape(home))
   },
 }
