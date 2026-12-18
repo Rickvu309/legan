@@ -13,6 +13,7 @@ import { holdEdits } from './openEdits.js'
 import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
+import { KeptNote } from './KeptNote.jsx'
 import { DeckBody, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
@@ -517,6 +518,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
           <>
             <div className={'ws-doc' + (review.active ? ' ws-reviewing' : '')}>
               <div className="ws-doc-col" ref={reviewCol}>
+                <KeptNote doc={doc} onCompare={openHistory} className="in-col" />
                 <span className="ws-doc-icon" aria-hidden="true"><Icon name="deck" size={24} /></span>
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
@@ -540,6 +542,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         <>
           <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} head={
             <div className="dk-head">
+              <KeptNote doc={doc} onCompare={openHistory} className="in-head" />
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
               <DeckChips doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} />
