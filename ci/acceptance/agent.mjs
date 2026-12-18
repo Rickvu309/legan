@@ -9,6 +9,12 @@ const slowMs = Number(process.env.ACCEPTANCE_SLOW_MS || 8000)
 const args = process.argv.slice(2)
 const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : null
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null
+const realModel = process.env.ACCEPTANCE_REAL_MODEL || ''
+const capModel = (argv, cap) => {
+  if (!cap) return argv
+  const at = argv.indexOf('--model')
+  return at === -1 ? [...argv, '--model', cap] : argv.map((arg, i) => (i === at + 1 ? cap : arg))
+}
 
 if (args.includes('--version')) {
   if (realClaude) {
@@ -39,7 +45,7 @@ function log(entry) {
 }
 
 function main(prompt) {
-  const marker = /\[stand-in:([a-z-]+)\]/.exec(prompt)?.[1] ?? ((prompt.trim() && process.env.ACCEPTANCE_STAND_IN) || null)
+  const marker = /\[stand-in:([a-z-]+)\]/.exec(prompt)?.[1] ?? (resume && markerOfFolder()) ?? ((prompt.trim() && process.env.ACCEPTANCE_STAND_IN) || null)
   const facts = {
     marker,
     real: !marker,
@@ -55,8 +61,8 @@ function main(prompt) {
       out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'No real agent in stand-in mode.' })
       return
     }
-    log(facts)
-    const child = spawn(realClaude, args, { stdio: ['pipe', 'inherit', 'inherit'] })
+    log({ ...facts, ranModel: realModel || model })
+    const child = spawn(realClaude, capModel(args, realModel), { stdio: ['pipe', 'inherit', 'inherit'] })
     child.stdin.end(prompt)
     for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal))
     child.on('close', code => {
@@ -80,6 +86,11 @@ const write = (id, path, content) => {
   out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: join(process.cwd(), path), content } }] } })
   writeFileSync(path, content)
   out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id }] } })
+}
+
+function markerOfFolder() {
+  if (!calls || !existsSync(calls)) return null
+  return readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).find(c => c.cwd === process.cwd() && c.marker)?.marker ?? null
 }
 
 function seenBefore(marker) {
@@ -116,7 +127,7 @@ function standIn(marker, prompt) {
     say('Reading report.md.')
     setTimeout(() => {
       const before = existsSync('report.md') ? readFileSync('report.md', 'utf8') : ''
-      write('e1', 'report.md', `${before.trimEnd()}\n\n## Added by the stand-in agent\n\nThis paragraph was written while the person was editing.\n`)
+      write('e1', 'report.md', `${before.trimEnd()}\n\n## Next steps\n\nThis paragraph was written while the person was editing.\n`)
       finish('Added a section to report.md.')
     }, Number(process.env.ACCEPTANCE_EDIT_MS || 5000))
     return
@@ -128,7 +139,7 @@ function standIn(marker, prompt) {
     return
   }
   if (marker === 'deck') {
-    write('d1', 'deck.json', JSON.stringify({ slides: [{ layout: 'title', title: 'Stand-in deck', body: 'Made by the stand-in agent' }, { layout: 'action', title: 'One point', body: 'A second slide' }] }, null, 2))
+    write('d1', 'deck.json', JSON.stringify({ slides: [{ layout: 'title', title: 'Q1 in numbers', body: 'Made by the stand-in agent' }, { layout: 'action', title: 'One point', body: 'A second slide' }] }, null, 2))
     finish('Wrote deck.json.')
     return
   }

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
+import { runnerBack, runnerLose, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
 const PLACE = `function () {
@@ -32,7 +33,7 @@ const shiftedClock = ms => `(() => {
 })()`
 
 export const APP_READY = '!!document.querySelector("#root .rail-ws")'
-export const SETTLED_RUN = ['done', 'failed', 'stopped', 'waiting_input']
+export const SETTLED_RUN = ['done', 'failed', 'stopped', 'lost', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
 const BROWSER_TODAY = "(d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'))(new Date())"
 
@@ -49,13 +50,14 @@ export function agentCallsSince(scratch, since) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, note = () => {}, timeout = 8000 }) {
+export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000 }) {
   const began = new Date().toISOString()
   let baseline = null
   let runsSeen = null
   let shotCount = 0
   let marks = []
   let downloadDir = null
+  let liveRunner = null
   const slug = () => {
     if (!account.slug) throw new Error('no workspace yet: start with sign-in, or pass --slug')
     return account.slug
@@ -302,8 +304,9 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
           run = answer.filter(r => r.collection === 'agentRuns' && changed(runsSeen, r)).sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? ''))).at(-1) ?? null
           if (!run && Date.now() > end) throw new Error(`no new run was started ${since}; ${answer.filter(r => r.collection === 'agentRuns').length} older runs left alone`)
           return SETTLED_RUN.includes(run?.data?.state)
-        }, `run ${run?.id ?? '(none yet)'} to settle (last state ${run?.data?.state ?? 'none'})`, Math.max(timeout, 120_000))
+        }, `run ${run?.id ?? '(none yet)'} to settle (last state ${run?.data?.state ?? 'none'})`, Math.max(timeout, 300_000))
         runsSeen = revs(answer)
+        if (step.state && run.data.state !== step.state) throw new Error(`run ${run.id} settled ${run.data.state}, not ${step.state}${run.data.error ? `: ${String(run.data.error).slice(0, 200)}` : ''}`)
         return { state: run.data.state, run: run.id, picked: `run ${run.id} ${run.data.state}` }
       }
       case 'drawn': {
@@ -340,9 +343,23 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
         const code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
         if (!code) throw new Error('no LEGAN_CODE in the open dialog; open Add computer first')
-        return ask('/runner', { code, name: step.name })
+        if (!live) return ask('/runner', { code, name: step.name })
+        if (liveRunner) await runnerLose(liveRunner.id)
+        const up = await runnerUp({ target: { site, token: account.session, run: null, live: true }, code, computerName: step.name, standIn: agent === 'real' ? 'real' : null, alongside: true, cookieFile })
+        liveRunner = up
+        note(`connect-computer paired throwaway runner ${up.id} as ${up.name}${up.model ? `, real Claude Code capped at --model ${up.model}` : ', stand-in agent'}; remove it with node ci/verify.mjs runner down ${up.id} --cookie-file <path>`)
+        return { runner: up.id, picked: `throwaway runner ${up.id}, agents: ${up.agents.join(', ') || 'none'}` }
       }
-      case 'stop-computer': return ask('/runner/stop', {})
+      case 'stop-computer': {
+        if (!live) return ask('/runner/stop', {})
+        if (!liveRunner) throw new Error('no computer connected in this drive; run connect-computer first')
+        return runnerLose(liveRunner.id)
+      }
+      case 'start-computer': {
+        if (!live) return ask('/runner/start', {})
+        if (!liveRunner) throw new Error('no computer connected in this drive; run connect-computer first')
+        return runnerBack(liveRunner.id)
+      }
       case 'agent-started': {
         if (live) throw new Error(`agent-started reads the local stand-in's log, which a live drive cannot see; on legan.app check the run record instead: server new agentRuns has "requestedModel":"${step.model}"`)
         let calls = []
@@ -373,6 +390,22 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         if (!account.email) throw new Error('sign in first; the task email comes from the signed-in address')
         const answer = await ask('/email', { from: account.email, subject: step.subject, text: step.text })
         return { status: answer.status, result: answer.body?.status ?? null }
+      }
+      case 'email-reply': {
+        if (!account.email) throw new Error('sign in first; the reply comes from the signed-in address')
+        const answer = await ask('/email/reply', { from: account.email, text: step.text })
+        return { status: answer.status, result: answer.body?.status ?? null, picked: `replied to "${answer.subject}"` }
+      }
+      case 'mail-sent': {
+        if (!account.email) throw new Error('sign in first; mail-sent reads mail to the signed-in address')
+        let hit = null
+        await waitFor(async () => (hit = (await ask('/mail')).filter(m => JSON.stringify(m.to ?? '').includes(account.email)).find(m => `${m.subject} ${(m.files ?? []).join(' ')}`.includes(step.words))), `a mail to the signed-in address holding "${step.words}"`, Math.max(timeout, 30_000))
+        return { picked: `"${hit.subject}"${hit.files?.length ? ` with ${hit.files.join(', ')}` : ''}` }
+      }
+      case 'telegram-sent': {
+        let hit = null
+        await waitFor(async () => (hit = (await ask('/telegram')).sent.find(m => m.text.includes(step.words))), `a bot message holding "${step.words}"`, Math.max(timeout, 30_000))
+        return { picked: `${hit.method} ${hit.text.slice(0, 60)}` }
       }
       case 'note': note(step.line); return
       case 'clock': {

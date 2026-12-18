@@ -4,21 +4,24 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { writeProof } from './core/evidence.mjs'
 import { compareSides, compareText, driveSteps, liveTarget, localTarget, newDriveDir } from './core/drive.mjs'
-import { head, repo } from './core/runs.mjs'
+import { head, readState, repo } from './core/runs.mjs'
 import { resolveRef } from './core/source.mjs'
 import { proof, stackDown, stackUp } from './core/stack-control.mjs'
-import { parseSteps, readSteps, stepHelp, stepsFile } from './core/steps.mjs'
+import { forAgent, parseSteps, readSteps, stepHelp, stepsFile } from './core/steps.mjs'
 
 export const summary = 'drive the real screens with short steps found by role and name, alone or on the base and this change side by side'
 
 export const USAGE = `Usage:
-  node ci/verify.mjs drive <run> [--fresh] [--steps <file|journey>] [--timeout <ms>] [--json] <step>...
+  node ci/verify.mjs drive <run> [--fresh] [--steps <file|journey>] [--agent real|stand-in] [--timeout <ms>] [--json] <step>...
   node ci/verify.mjs drive <run> --base [<ref>] [--base-run <run>] [--steps <file|journey>] <step>...
-  node ci/verify.mjs drive --site <origin> --cookie-file <path> --slug <slug> <step>...   (lead only)
+  node ci/verify.mjs drive --site <origin> --cookie-file <path> --slug <slug> [--agent real|stand-in] <step>...   (lead only)
 
 Each drive adds a numbered evidence folder to the run's folder: proof.md, meta.json, report.json, network.jsonl,
 steps.json, the pictures and their .aria.txt snapshots (ci/verify/EVIDENCE.md). Downloads stay in the run's scratch. A drive starts signed in as the run's saved account; --fresh starts signed out. --steps reads one step per
 line from a file, or from ci/verify/journeys/<journey>.steps. --timeout sets how long each wait looks (8000 ms).
+A {stand-in:<marker>} in a step becomes the [stand-in:<marker>] tag for the stand-in agent, and nothing for a real
+one, so one journey drives both. A step that starts with {real} or {stand-in} runs only with that agent. The agent is real
+on a stack started with --claude, or with --agent real.
 
 --base runs the same steps on a stack built from <ref> (origin/main when no ref follows) and on <run>, both signed out,
 and writes the base side into before/ beside them, with compare.json. A step that fails on the base and passes on
@@ -26,14 +29,23 @@ this change is the proof of a fix. --base-run reuses a stack you started with st
 one and stops it afterwards. Exit 0 when every step passed on <run>, 1 when one failed, 2 for a setup problem.
 
 On a deployed site (lead only) the cookie comes from the file and is never printed or saved. sign-in,
-connect-computer, stop-computer, email, telegram, telegram-start and {bot-token} need the local stand-ins.
+email, email-reply, telegram, telegram-start and {bot-token} need the local stand-ins. connect-computer pairs a throwaway runner
+there (real Claude Code with --agent real), which node ci/verify.mjs runner down <id> --cookie-file <path> removes.
 
 ${stepHelp()}`
 
 const OPTIONS = {
-  fresh: { type: 'boolean' }, steps: { type: 'string' }, timeout: { type: 'string' }, json: { type: 'boolean' },
+  fresh: { type: 'boolean' }, agent: { type: 'string' }, steps: { type: 'string' }, timeout: { type: 'string' }, json: { type: 'boolean' },
   base: { type: 'string' }, 'base-run': { type: 'string' },
   site: { type: 'string' }, 'cookie-file': { type: 'string' }, slug: { type: 'string' }, help: { type: 'boolean' },
+}
+
+function agentOf(run) {
+  try {
+    return readState(run).agent === 'claude' ? 'real' : 'stand-in'
+  } catch {
+    return 'stand-in'
+  }
 }
 
 const isCommit = ref => spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: repo, stdio: 'ignore' }).status === 0
@@ -71,16 +83,18 @@ export async function run(argv, io) {
   const timeout = Number(values.timeout ?? 8000)
   const comparing = values.base !== undefined || values['base-run'] !== undefined
   if (comparing && values.site) return setup(io, '--base drives two local stacks; it does not run against a deployed site')
+  if (values.agent !== undefined && !['real', 'stand-in'].includes(values.agent)) return setup(io, '--agent is real or stand-in')
+  const agent = values.agent ?? (runId ? agentOf(runId) : 'stand-in')
   let steps
   try {
-    steps = parseSteps([...(values.steps ? readSteps(stepsFile(values.steps)) : []), ...positionals])
+    steps = parseSteps(forAgent([...(values.steps ? readSteps(stepsFile(values.steps)) : []), ...positionals], agent === 'real'))
   } catch (error) {
     return setup(io, error.message)
   }
   const say = line => !values.json && io.out(line)
   try {
     if (!comparing) {
-      const target = values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug }) : localTarget(runId, { fresh: values.fresh })
+      const target = { ...(values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug }) : localTarget(runId, { fresh: values.fresh })), agent }
       const dir = newDriveDir(target.root)
       const { passed, results } = await driveSteps(target, steps, { dir, timeout, say })
       if (!target.live) proof(runId, `- ${dir.split('/').at(-1)}: ${passed ? 'passed' : 'failed'} (${tally(results)}/${steps.length} steps), ${dir}`)
