@@ -42,7 +42,7 @@ test('upload a DOCX, download the same bytes, and read its text', async () => {
   assert.equal(res.status, 201)
   const ref = (await res.json()) as { id: string; name: string; kind: string; size: number; text: { status: string; lineCount: number } }
   assert.equal(ref.name, NAME)
-  assert.deepEqual([ref.kind, ref.size, ref.text.status, ref.text.lineCount], ['docx', bytes.length, 'ok', 8])
+  assert.deepEqual([ref.kind, ref.size, ref.text.status, ref.text.lineCount], ['docx', bytes.length, 'ok', 6])
 
   const download = await app.request(`/api/files/${ref.id}`, { headers })
   assert.equal(download.status, 200)

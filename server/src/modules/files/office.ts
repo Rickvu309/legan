@@ -80,9 +80,15 @@ function attr(attrs: string, name: string): string | undefined {
 function paragraphs(xml: string, ns: 'w' | 'a'): string[] {
   const out: string[] = []
   const stack: string[] = []
+  const rows: string[][] = []
   let inText = false
   const p = `${ns}:p`
   const t = `${ns}:t`
+  const emit = (line: string) => {
+    const cells = rows.at(-1)
+    if (cells?.length) cells[cells.length - 1] = [cells.at(-1), line.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ')
+    else out.push(line)
+  }
   for (const token of tokens(xml)) {
     if ('text' in token) {
       if (inText && stack.length) stack[stack.length - 1] += token.text
@@ -91,7 +97,12 @@ function paragraphs(xml: string, ns: 'w' | 'a'): string[] {
     if (token.tag === p) {
       if (token.selfClose) continue
       if (!token.close) stack.push('')
-      else if (stack.length) out.push(stack.pop() ?? '')
+      else if (stack.length) emit(stack.pop() ?? '')
+    } else if (token.tag === `${ns}:tr` && !token.selfClose) {
+      if (!token.close) rows.push([])
+      else if (rows.length) emit((rows.pop() ?? []).join('\t'))
+    } else if (token.tag === `${ns}:tc` && !token.close && rows.length) {
+      rows.at(-1)?.push('')
     } else if (token.tag === t) {
       inText = !token.close && !token.selfClose
     } else if (stack.length && !token.close && (token.tag === `${ns}:tab` || token.tag === 'w:tab')) {
