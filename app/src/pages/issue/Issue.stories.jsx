@@ -120,7 +120,7 @@ export const IssueFromChannels = {
     expect(within(created).getByText('Ana Ruiz')).toBeInTheDocument()
     expect(within(created).getByText('launch-notes.pdf')).toBeInTheDocument()
 
-    const docLink = within(await screen.findByRole('region', { name: 'Document' })).getByRole('button', { name: new RegExp(TITLE) })
+    const docLink = (await screen.findAllByRole('button', { name: new RegExp('^' + TITLE) })).find(button => button.closest('li.ses-card'))
     const card = docLink.closest('li.ses-card')
     expect(within(card).getByText(/The brief is ready/)).toBeInTheDocument()
     expect(within(card).getByText(/Added a/)).toBeInTheDocument()
