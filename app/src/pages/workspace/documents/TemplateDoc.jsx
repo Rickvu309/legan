@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import { Button, Icon, Input, Popover, Textarea, openDialog, toast, usePopover } from '../../../design-system'
+import { available } from '../../../lib/available.js'
+import { api, flushDocument, remote } from '../../../lib/remote/index.js'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { suggestionsFor } from './deckModel.js'
 import { missingFields } from './documentBlocks.js'
+import { documentContent } from './documentPages.js'
 import { askLeganOnDocument, templateOf } from './documentWork.js'
+import { fileTitle, saveFile } from './saveFile.js'
 
 export function TemplateFields({ doc, template, readOnly, flagged }) {
   const set = (id, value) => patch('documents', doc.id, { fields: { ...doc.fields, [id]: value } })
@@ -27,16 +31,6 @@ export function TemplateFields({ doc, template, readOnly, flagged }) {
       })}
     </section>
   )
-}
-
-export function templatedContent(doc, state = getState()) {
-  const blocks = (doc.body || []).map(b => {
-    if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, state.issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
-    if (b.type === 'doc') return { ...b, type: 'p', text: state.documents.find(d => d.id === b.ref)?.title || '' }
-    if (b.type === 'check') return { ...b, type: 'li', text: (b.done ? '☑ ' : '☐ ') + b.text }
-    return b
-  })
-  return { title: doc.title, fields: doc.fields || {}, guidelines: doc.guidelines || [], blocks }
 }
 
 function MissingDialog({ missing, close, onFill, onExport }) {
@@ -61,9 +55,13 @@ export async function exportTemplated(docId, { onFill, force = false } = {}) {
   const missing = missingFields(doc, template)
   const run = async () => {
     try {
-      await (await import('./templateWord.js')).downloadDocx(templatedContent(getState().documents.find(d => d.id === docId)), template)
-    } catch {
-      toast('Could not download this document. Try again.', { tone: 'error' })
+      if (available('localDocuments')) return await (await import('./documentWord.js')).saveWord(documentContent(getState().documents.find(d => d.id === docId), getState()))
+      await flushDocument(docId)
+      await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
+      const file = await api().documents.export(docId)
+      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === docId)?.title) + '.docx')
+    } catch (error) {
+      toast(error?.network ? error.message : 'Could not download this document. Try again.', { tone: 'error' })
     }
   }
   if (missing.length && !force) {
