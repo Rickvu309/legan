@@ -330,3 +330,9 @@ test('a run that lost its computer gets its own mark, and one interrupted withou
   assert.deepEqual(rows.ask.slice(0, 2), ['needs-review', 'Needs input'])
   assert.equal(MARK.stale, 'idle')
 })
+
+test('a session row carries its session state, so the sidebar can tell a failed run from a finished one', () => {
+  const failed = applyEvent(running('f'), 'f-r', { type: 'failed', error: 'No.' }, NOW)
+  const rows = Object.fromEntries(workList({ sessions: [failed, finished('d'), asking('a')] }).loose.map(i => [i.id, i.state]))
+  assert.deepEqual(rows, { f: 'error', d: 'complete', a: 'awaitingInput' })
+})

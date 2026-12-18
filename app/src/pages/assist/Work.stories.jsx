@@ -201,6 +201,42 @@ export const WorkDoneChildStaysUnderParent = {
   },
 }
 
+const endedAs = (id, title, change) => s => {
+  const email = s.agentSessions.find(x => x.id === 'email')
+  const run = { ...email.runs.at(-1), id: id + '-r' }
+  const ask = { id: id + '-ask', runId: run.id, at: run.startedAt, type: 'prompt', body: title }
+  return { ...email, id, title, parent: null, project: null, doneAt: null, pinned: false, ...change(run, ask) }
+}
+const BROKEN = [
+  ['ended-failed', 'Rebuild the settings page', (run, ask) => ({ runs: [run], activities: [ask, { id: 'f-end', runId: run.id, at: run.endedAt, type: 'error', body: 'The settings page could not be built.' }] })],
+  ['ended-lost', 'Sort the vendor invoices', (run, ask) => ({ runs: [{ ...run, state: 'lost' }], activities: [ask] })],
+  ['ended-cut', 'Check the renewal dates', (run, ask) => ({ runs: [{ ...run, interrupted: true }], activities: [ask, { id: 'c-end', runId: run.id, at: run.endedAt, type: 'response', body: 'Part of it.', signal: 'stop' }] })],
+]
+
+export const WorkNoCheckOnBrokenRuns = {
+  ...page('/workbench/ended-failed', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
+  name: 'Work, a failed, lost or interrupted row shows no check; Mark as done stays in its menu',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    for (const [id, title] of BROKEN) {
+      navigate('/workbench/' + id)
+      const link = await nav.findByRole('link', { name: new RegExp('^' + title) })
+      await waitFor(() => expect(link).toHaveAttribute('aria-current', 'page'))
+      const row = link.closest('.wsess-item')
+      await userEvent.hover(row)
+      await expect(within(row).queryByRole('button', { name: 'Mark as done' })).toBeNull()
+      await userEvent.pointer({ keys: '[MouseRight]', target: link })
+      const menu = await screen.findByRole('menu')
+      await expect(within(menu).getByRole('menuitem', { name: /Mark as done/ })).toBeVisible()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+    const fine = (await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).closest('.wsess-item')
+    await userEvent.hover(fine)
+    await expect(within(fine).getByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+  },
+}
+
 export const WorkRunningFoldCount = {
   ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
   name: 'Work, the Running fold says how many chats are running',
