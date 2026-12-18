@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const TODO_FILE = 'scripts/motion-todo.txt'
@@ -130,4 +130,16 @@ export function settleTodo(findings, todo) {
   }
   const stale = [...left].flatMap(([line, n]) => Array(n).fill(line))
   return { fresh, stale }
+}
+
+export function pruneTodo(app, stale) {
+  const drop = new Map()
+  for (const line of stale) drop.set(line, (drop.get(line) ?? 0) + 1)
+  const kept = readTodo(app).filter(line => {
+    if (!drop.get(line)) return true
+    drop.set(line, drop.get(line) - 1)
+    return false
+  })
+  writeFileSync(join(app, TODO_FILE), kept.sort().map(line => `${line}\n`).join(''))
+  return kept.length
 }
