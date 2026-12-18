@@ -82,10 +82,12 @@ export function Triage({ params }) {
     if (here && next !== wanted) pick(next)
   }, [ids])
   const arrived = useRef(false)
+  const detailPane = useRef(null)
   useEffect(() => {
     if (arrived.current || !here || !ids.length) return
     arrived.current = true
-    if (!route.query.issue) pick(ids[0])
+    const side = detailPane.current && getComputedStyle(detailPane.current).display !== 'none'
+    if (!route.query.issue && side) pick(ids[0])
   }, [here, ids])
   useEffect(() => {
     if ([...sel].some(id => !ids.includes(id))) setSel(new Set([...sel].filter(id => ids.includes(id))))
@@ -211,7 +213,7 @@ export function Triage({ params }) {
           ))}
         </div>
       </div>
-      <div className="tri-detail">{detail}</div>
+      <div ref={detailPane} className="tri-detail">{detail}</div>
       <SelectionBar count={sel.size} onClear={() => setSel(new Set())} actions={[
         { id: 'accept', label: 'Accept', icon: 'check', shortcut: '1', onClick: () => accept() },
         { id: 'decline', label: 'Decline', icon: 'close', shortcut: '2', onClick: () => decline() },
