@@ -1,0 +1,130 @@
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { newRun, patchRun } from './runs.js'
+import { page, pageParameters } from '../StoryPage.jsx'
+
+export default {
+  title: 'Pages/Work thread',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const PARAGRAPH = 'The launch email waits on the pricing page copy and the legal review of the new terms. Both are due this week, and nothing else blocks it.'
+const answerText = lines => Array.from({ length: lines }, () => PARAGRAPH).join('\n\n')
+
+let chatId = null
+function longChat() {
+  chatId = newRun({ prompt: 'Which issues are blocking the Q1 launch email?' })
+  const messages = []
+  for (let i = 1; i <= 10; i++) {
+    messages.push({ id: `story-u${i}`, role: 'user', text: `Question ${i}: what changed on the launch email since yesterday?`, time: '9:12 AM' })
+    messages.push({ id: `story-a${i}`, role: 'agent', text: answerText(3) })
+  }
+  patchRun(chatId, { messages })
+  return '/workbench/' + chatId
+}
+
+const arrive = (text = PARAGRAPH) => patchRun(chatId, r => ({ messages: [...r.messages, { id: 'story-live-' + r.messages.length, role: 'agent', text }] }))
+
+const wait = ms => new Promise(done => setTimeout(done, ms))
+const frames = n => new Promise(done => { const step = k => (k ? requestAnimationFrame(() => step(k - 1)) : done()); step(n) })
+const gapOf = el => el.scrollHeight - el.scrollTop - el.clientHeight
+
+async function scroller(canvasElement) {
+  let el = null
+  await waitFor(() => {
+    el = canvasElement.ownerDocument.querySelector('.as-sess-scroll')
+    expect(el?.querySelectorAll('.as-msg').length).toBeGreaterThan(10)
+  })
+  await frames(2)
+  return el
+}
+
+const scrollUp = (el, by) => {
+  el.scrollTop = Math.max(0, el.scrollTop - by)
+  el.dispatchEvent(new WheelEvent('wheel', { deltaY: -by, bubbles: true }))
+}
+
+export const SmallScrollUpHolds = {
+  ...page('/workbench', { setup: longChat }),
+  name: 'Thread: a small scroll up is not pulled back',
+  play: async ({ canvasElement }) => {
+    const el = await scroller(canvasElement)
+    await waitFor(() => expect(gapOf(el)).toBeLessThanOrEqual(1))
+    scrollUp(el, 20)
+    await frames(2)
+    const held = el.scrollTop
+    arrive()
+    await wait(250)
+    arrive(answerText(2))
+    await wait(250)
+    expect(Math.abs(el.scrollTop - held)).toBeLessThanOrEqual(1)
+    const pill = canvasElement.ownerDocument.querySelector('.as-latest')
+    await waitFor(() => expect(pill).toHaveAttribute('data-show'))
+    expect(within(pill).getByRole('button')).toHaveTextContent('New reply')
+  },
+}
+
+export const LatestFollowsArrivals = {
+  ...page('/workbench', { setup: longChat }),
+  name: 'Thread: Latest follows to the end while blocks arrive',
+  play: async ({ canvasElement }) => {
+    const el = await scroller(canvasElement)
+    scrollUp(el, el.scrollTop)
+    await frames(2)
+    const pill = canvasElement.ownerDocument.querySelector('.as-latest')
+    await waitFor(() => expect(pill).toHaveAttribute('data-show'))
+    await userEvent.click(within(pill).getByRole('button'))
+    for (let i = 0; i < 6; i++) {
+      arrive(answerText(1 + (i % 3)))
+      await wait(60)
+    }
+    await waitFor(() => expect(gapOf(el)).toBeLessThanOrEqual(1), { timeout: 2000 })
+    await waitFor(() => expect(pill).not.toHaveAttribute('data-show'))
+  },
+}
+
+export const SendAnchorsPrompt = {
+  ...page('/workbench', { setup: longChat }),
+  name: 'Thread: a new prompt sits at the top after a send',
+  play: async ({ canvasElement }) => {
+    const el = await scroller(canvasElement)
+    scrollUp(el, el.scrollTop)
+    await frames(2)
+    const field = within(canvasElement.ownerDocument.body).getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(field, 'And the legal review?')
+    await userEvent.keyboard('{Enter}')
+    await frames(2)
+    const prompts = el.querySelectorAll('.as-msg.user')
+    const prompt = prompts[prompts.length - 1]
+    expect(prompt).toHaveTextContent('And the legal review?')
+    const anchoredAt = el.scrollTop
+    await Promise.all(prompt.getAnimations({ subtree: true }).map(a => a.finished))
+    expect(el.scrollTop).toBe(anchoredAt)
+    const offset = prompt.getBoundingClientRect().top - el.getBoundingClientRect().top
+    expect(Math.abs(offset - 12)).toBeLessThanOrEqual(2)
+    await userEvent.click(within(canvasElement.ownerDocument.body).getByRole('button', { name: 'Stop responding' }))
+    arrive(answerText(60))
+    await frames(3)
+    const blocks = el.querySelectorAll('.as-msg.agent')
+    const block = blocks[blocks.length - 1]
+    expect(block).toHaveTextContent(PARAGRAPH)
+    expect(block.getBoundingClientRect().top - el.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
+    await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.as-latest')).toHaveAttribute('data-show'))
+  },
+}
+
+export const LatestKeepsFocus = {
+  ...page('/workbench', { setup: longChat }),
+  name: 'Thread: Latest from the keyboard moves focus to the reply',
+  play: async ({ canvasElement }) => {
+    const el = await scroller(canvasElement)
+    scrollUp(el, el.scrollTop)
+    const pill = canvasElement.ownerDocument.querySelector('.as-latest')
+    await waitFor(() => expect(pill).toHaveAttribute('data-show'))
+    within(pill).getByRole('button').focus()
+    await userEvent.keyboard('{Enter}')
+    const field = within(canvasElement.ownerDocument.body).getByRole('textbox', { name: 'Reply' })
+    await waitFor(() => expect(field).toHaveFocus())
+    await waitFor(() => expect(gapOf(el)).toBeLessThanOrEqual(1), { timeout: 1000 })
+  },
+}
