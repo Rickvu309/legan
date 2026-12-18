@@ -15,6 +15,8 @@ const NO_SERVER = {
   localRunner: [],
   localFiles: [],
   localChannels: [],
+  reminders: [],
+  presence: [],
   localWorkspace: ['/settings/workspace/delete'],
 }
 

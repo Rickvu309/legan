@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, PrefixInput, openDialog, toast } from '../../design-system'
 import { Page, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
+import { stamped, whenText } from '../../lib/when.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -37,7 +38,7 @@ function LabelDialog({ close, label }) {
       if (labels.some(l => l.id === id)) id = uid('label')
       insert('labels', { id, name: nm, color, group: group || undefined })
       const order = Math.max(0, ...Object.values(meta).map(m => m.order || 0)) + 1
-      update(s => ({ labelMeta: { ...s.labelMeta, [id]: { description: desc.trim(), issues: 0, seedCount: 0, applied: 'Never', created: 'Jan 15', order } } }))
+      update(s => ({ labelMeta: { ...s.labelMeta, [id]: { description: desc.trim(), issues: 0, seedCount: 0, applied: 'Never', created: stamped('Jan 15'), order } } }))
       toast(`${nm} created`)
     }
     close()
@@ -132,7 +133,7 @@ export function Labels() {
     { key: 'description', label: 'Description', width: 400, render: l => <span className="s-cell-desc">{meta[l.id]?.description}</span> },
     { key: 'issues', label: 'Issues', width: 100, render: l => usageOf(l, meta, issues) },
     { key: 'applied', label: 'Last applied', width: 130, render: l => meta[l.id]?.applied ?? 'Never' },
-    { key: 'created', label: 'Created', render: l => meta[l.id]?.created ?? 'Jan 15' },
+    { key: 'created', label: 'Created', render: l => whenText(meta[l.id]?.created ?? 'Jan 15', { day: true }) },
   ]
   const ungrouped = sorted.filter(l => !l.group || !groups.some(g => g.id === l.group))
 

@@ -3,6 +3,7 @@ import { navigate } from '../../lib/router.js'
 import { getState, patch, update } from '../../lib/store.js'
 import { pageLink } from '../../lib/pageLink.js'
 import { availableTeam } from '../../lib/teamState.js'
+import { available } from '../../lib/available.js'
 import { addActivity } from './Updates.jsx'
 import { ALT, PRIORITY_LABEL, projectStatusItems } from './common.jsx'
 
@@ -116,7 +117,7 @@ export function projectRowMenu(p, ctx, { onDate, onDelete }) {
     { separator: true },
     { id: 'fav', label: p.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: () => toggleFavorite(p) },
     { id: 'sub', label: p.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: () => toggleSubscribed(p) },
-    { id: 'remind', label: 'Remind me', icon: 'wsAlarm', shortcut: '⇧ H', submenu: remindItems(p), submenuWidth: 184 },
+    ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'wsAlarm', shortcut: '⇧ H', submenu: remindItems(p), submenuWidth: 184 }] : []),
     { separator: true },
     { id: 'del', label: 'Delete', icon: 'trash', onSelect: onDelete },
   ]
@@ -128,7 +129,7 @@ export function projectMoreMenu(p, { onDelete, onActivity }) {
     { separator: true },
     { id: 'fav', label: p.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: () => toggleFavorite(p) },
     { id: 'sub', label: p.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: () => toggleSubscribed(p) },
-    { id: 'remind', label: 'Remind me', icon: 'wsAlarm', shortcut: '⇧ H', submenu: remindItems(p), submenuWidth: 184 },
+    ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'wsAlarm', shortcut: '⇧ H', submenu: remindItems(p), submenuWidth: 184 }] : []),
     { separator: true },
     { id: 'schedule', label: 'Change update schedule…', icon: 'clock', onSelect: () => navigate('/settings/project-updates') },
     { id: 'activity', label: 'Show updates and activity', icon: 'insights', onSelect: onActivity },
