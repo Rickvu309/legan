@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useArgs } from 'storybook/preview-api'
 import { expect, waitFor, fn, screen, userEvent, within } from 'storybook/test'
 import { FilterBar } from './FilterBar.jsx'
@@ -82,5 +83,35 @@ export const Interactive = {
     await expect(args.onClear).toHaveBeenCalled()
     await waitFor(() => expect(c.queryAllByRole('group')).toHaveLength(0))
     await expect(c.getByRole('button', { name: 'Filter' })).toBeInTheDocument()
+  },
+}
+
+function TextFilterInForm({ onSubmit, onKey }) {
+  const [filters, setFilters] = useState([{ id: 'title', field: 'Title', fieldIcon: 'search', operator: 'contains', value: '', editable: true }])
+  return (
+    <div onKeyDown={e => onKey(e.key)}>
+      <form aria-label="Saved view" onSubmit={e => { e.preventDefault(); onSubmit() }}>
+        <FilterBar filters={filters} availableFilters={AVAILABLE}
+          onEdit={(id, value) => setFilters(filters.map(f => f.id === id ? { ...f, value } : f))}
+          onRemove={id => setFilters(filters.filter(f => f.id !== id))} onClear={() => setFilters([])} />
+        <button type="submit">Save view</button>
+      </form>
+    </div>
+  )
+}
+
+export const EnterCommitsTextFilter = {
+  args: { onSubmit: fn(), onKey: fn() },
+  render: args => <TextFilterInForm onSubmit={args.onSubmit} onKey={args.onKey} />,
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const text = c.getByRole('textbox', { name: 'Title contains' })
+    await userEvent.click(text)
+    await userEvent.type(text, 'launch{Enter}')
+    await expect(args.onSubmit).not.toHaveBeenCalled()
+    await expect(args.onKey).not.toHaveBeenCalledWith('Enter')
+    await expect(text).not.toHaveFocus()
+    await expect(c.getByRole('group', { name: 'Title filter' })).toBeInTheDocument()
+    await expect(text).toHaveValue('launch')
   },
 }
