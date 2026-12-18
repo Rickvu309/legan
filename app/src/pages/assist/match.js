@@ -2,7 +2,7 @@ import { canAssign, agentIssue, agentDocument } from './access.js'
 import { projectsWithProgress } from '../workspace/projectProgress.js'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 import { statusLabel } from '../../design-system'
-import { hiddenPath } from '../../lib/available.js'
+import { available, hiddenPath } from '../../lib/available.js'
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
@@ -37,12 +37,17 @@ const PROJECT_TYPE = { backlog: 'backlog', planned: 'unstarted', active: 'starte
 const reviewType = status => (status === 'canceled' || status === 'discarded' ? 'canceled' : REVIEW_DONE.includes(status) ? 'completed' : 'started')
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const NOW = Date.UTC(2027, 0, 15, 9)
-export function minutesSince(day) {
+const DEMO_NOW = Date.UTC(2027, 0, 15, 9)
+const ISO = /^\d{4}-\d{2}-\d{2}T/
+export function minutesSince(day, stamp, now = Date.now()) {
+  if (!available('demoCalendar')) {
+    const at = typeof stamp === 'number' ? stamp : ISO.test(stamp ?? '') ? Date.parse(stamp) : ISO.test(day ?? '') ? Date.parse(day) : 0
+    return at ? Math.max(0, Math.round((now - at) / 60000)) : null
+  }
   const m = /^([A-Z][a-z]{2}) (\d{1,2})$/.exec(String(day ?? ''))
   const month = m ? MONTHS.indexOf(m[1]) : -1
   if (month < 0) return null
-  return Math.max(0, Math.round((NOW - Date.UTC(month ? 2026 : 2027, month, +m[2])) / 60000))
+  return Math.max(0, Math.round((DEMO_NOW - Date.UTC(month ? 2026 : 2027, month, +m[2])) / 60000))
 }
 
 export function ageText(min) {
@@ -85,7 +90,7 @@ function entries(state) {
     const team = documentTeam(d, state.projects)
     out.push({
       type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: project?.name,
-      lead: d.owner, creator: d.owner, updated: minutesSince(d.updated), created: null,
+      lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
       hay: [d.title, teamName(state, team), project?.name],
     })
   }
