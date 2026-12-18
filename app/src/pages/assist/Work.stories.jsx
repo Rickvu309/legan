@@ -18,7 +18,7 @@ export const WorkSession = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Session details' }))
-    const pane = within(await c.findByRole('complementary', { name: 'Document pane' }))
+    const pane = within(await c.findByRole('complementary', { name: 'Session details' }))
     await userEvent.click(pane.getByRole('tab', { name: 'Details' }))
     const details = within(pane.getByRole('tabpanel'))
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 15000 })

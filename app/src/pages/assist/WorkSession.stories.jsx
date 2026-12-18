@@ -224,7 +224,8 @@ export const SessionPaneDetailsOnly = {
   name: 'Session pane with no document',
   beforeEach: forgetSplit,
   play: async () => {
-    const p = within(await pane())
+    const p = within(await screen.findByRole('complementary', { name: 'Session details' }))
+    await waitFor(() => expect(screen.getByRole('separator', { name: 'Resize session details' })).toBeVisible())
     await expect(p.getAllByRole('tab')).toHaveLength(1)
     await expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(p.getByText('Claude Code')).toBeVisible())
