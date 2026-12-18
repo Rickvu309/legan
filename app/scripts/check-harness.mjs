@@ -327,20 +327,20 @@ const motionFindings = (() => {
         const inReduce = r.at.some(a => /prefers-reduced-motion\s*:\s*reduce/.test(a))
         for (const d of declarations(r.body)) {
           for (const p of declarationProblems({ prop: d.prop, value: d.value, body: r.body, inKeyframes, inReduce, hovered, easings, keyframeProps })) {
-            const subject = inKeyframes ? `@keyframes ${keyframesName(r)} { ${d.prop} }` : `${shown(r.selector)} { ${d.prop}: ${d.value} }`
+            const subject = inKeyframes ? `@keyframes ${keyframesName(r)} { ${d.prop} }` : `${d.prop}: ${d.value}`
             add(p.rule, f, r.line, subject, inKeyframes ? `@keyframes ${keyframesName(r)} ${p.message}` : `${shown(r.selector)} ${p.message}`)
           }
           if (!inKeyframes && /^transition$/.test(d.prop) && splitTop(d.value).some(item => /^(?:background|background-color|color)\b/.test(item))) for (const s of splitTop(r.selector)) lit.set(s, r)
           if (!inKeyframes && d.prop === 'animation' && under(f, pagesDir)) {
             for (const item of splitTop(d.value)) {
               const name = splitTop(item, ' ').find(t => ENTRANCES.has(t))
-              if (name && !/\.(?:arrived|[\w-]+-new)(?![\w-])/.test(r.selector) && !OVERLAYS.some(o => new RegExp(`\\.${o}(?![\\w-])`).test(r.selector))) add('css/entrance-on-arrival', f, r.line, `${shown(r.selector)} { animation: ${item} }`, `${shown(r.selector)} plays the entrance ${name} on every mount; put it under .arrived so only what arrives after mount enters`)
+              if (name && !/\.(?:arrived|[\w-]+-new)(?![\w-])/.test(r.selector) && !OVERLAYS.some(o => new RegExp(`\\.${o}(?![\\w-])`).test(r.selector))) add('css/entrance-on-arrival', f, r.line, `animation: ${item}`, `${shown(r.selector)} plays the entrance ${name} on every mount; put it under .arrived so only what arrives after mount enters`)
             }
           }
         }
         const body = declarations(r.body)
         if (!under(f, join(DS, 'foundations')) && body.some(d => /^(?:-webkit-)?background-clip$/.test(d.prop) && /\btext\b/.test(d.value)) && body.some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value))) {
-          add('css/shimmer-owner', f, r.line, `${shown(r.selector)} { background-clip: text; animation }`, `${shown(r.selector)} draws its own text shimmer; use the shimmer class from design-system/foundations`)
+          add('css/shimmer-owner', f, r.line, 'background-clip: text with an animation', `${shown(r.selector)} draws its own text shimmer; use the shimmer class from design-system/foundations`)
         }
       }
       for (const r of rules) {
@@ -349,7 +349,7 @@ const motionFindings = (() => {
           const hover = /^(.*?):hover$/.exec(s)
           if (!hover || !lit.has(hover[1])) continue
           if (/--speed-highlight-in/.test(r.body)) continue
-          add('css/highlight-in-zero', f, r.line, `${s} { no var(--speed-highlight-in) }`, `${s} lights up over the base transition; add transition-duration: var(--speed-highlight-in), or use the .hl utility`)
+          add('css/highlight-in-zero', f, r.line, ':hover without var(--speed-highlight-in)', `${s} lights up over the base transition; add transition-duration: var(--speed-highlight-in), or use the .hl utility`)
         }
         const animated = declarations(r.body).some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value) && !/\binfinite\b/.test(d.value))
         if (!animated) continue
@@ -403,7 +403,7 @@ const motionFindings = (() => {
         const ownEnd = own < 0 ? -1 : code.indexOf(ownBody, own) + ownBody.length
         for (const m of code.matchAll(/\bscrollIntoView\(|\bscrollTop\s*=(?!=)/g)) {
           if (own >= 0 && m.index > own && m.index < ownEnd) continue
-          add('js/thread-scroll-owner', f, lineAt(code, m.index), lineText(code, m.index), `${m[0].replace(/\s*=$/, ' =')} scrolls the thread outside useFollow; let useFollow own the thread's scroll`)
+          add('js/thread-scroll-owner', f, lineAt(code, m.index), m[0].replace(/\s+/g, ' '), `${m[0].replace(/\s*=$/, ' =')} scrolls the thread outside useFollow; let useFollow own the thread's scroll`)
         }
       }
       for (const m of code.matchAll(/\bkeys=(?:\{\s*\[?\s*)?(['"`])Ctrl[ +][^'"`\n]*\1/g)) add('js/keys-use-mod', f, lineAt(code, m.index), m[0], 'keys spells Ctrl, which is wrong on a Mac; write Mod and let Kbd show ⌘ or Ctrl')
@@ -412,7 +412,7 @@ const motionFindings = (() => {
           let depth = 0, j = m.index + 1
           for (; j < code.length; j++) { const c = code[j]; if (c === '{') depth++; else if (c === '}') depth--; else if (c === '>' && !depth) break }
           const tag = code.slice(m.index, j + 1)
-          if (/\brole=(["'])status\1|\brole=\{\s*['"]status['"]\s*\}/.test(tag) && /\bkey=/.test(tag)) add('js/status-stable-key', f, lineAt(code, m.index), tag.replace(/\s+/g, ' ').slice(0, 160), `a role="status" element has a key, so each change mounts a new live region that screen readers may not announce; keep one region and change its text`)
+          if (/\brole=(["'])status\1|\brole=\{\s*['"]status['"]\s*\}/.test(tag) && /\bkey=/.test(tag)) add('js/status-stable-key', f, lineAt(code, m.index), `role="status" ${/\bkey=(?:\{[^}]*\}|(["'])[^"']*\1)/.exec(tag)[0]}`, `a role="status" element has a key, so each change mounts a new live region that screen readers may not announce; keep one region and change its text`)
         }
       }
     }
