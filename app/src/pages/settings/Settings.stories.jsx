@@ -250,7 +250,7 @@ export const SettingsPageFrame = {
       ['/settings/teams', 'Teams', 'Filter by name…'],
       ['/settings/labels', 'Issue labels', 'Filter by name…'],
       ['/settings/templates', 'Templates'],
-      ['/settings/connections', 'All integrations'],
+      ['/settings/connections', 'Integrations'],
     ]) {
       navigate(path)
       await expect(await titleLeft(name)).toBe(column)
