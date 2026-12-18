@@ -99,6 +99,7 @@ export function Documents({ query, path }) {
   const [selected, setSelected] = useState(() => new Set())
   const [rowMenu, setRowMenu] = useState(null)
   const hoverRef = useRef(null)
+  const lastPinned = useRef([])
   const pointer = useRef(null)
   const anchorRef = useRef(null)
   const listRef = useRef(null)
@@ -298,8 +299,11 @@ export function Documents({ query, path }) {
   }
 
   const pinnable = ['recent', 'mine'].includes(tab)
-  const pins = pinnable && pinned.length > 0 && (
-    <DocumentCardGrid className="ws-dgrid">{pinned.map(d => <PinnedCard key={d.id} doc={d} me={me} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
+  if (pinned.length) lastPinned.current = pinned
+  const pins = pinnable && (
+    <Collapse open={pinned.length > 0}>
+      <DocumentCardGrid className="ws-dgrid">{lastPinned.current.map(d => <PinnedCard key={d.id} doc={d} me={me} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
+    </Collapse>
   )
   const span = columns.length + 2
   const cell = {
@@ -362,7 +366,7 @@ export function Documents({ query, path }) {
                         if (e.metaKey || e.ctrlKey || e.shiftKey) select(e, d.id)
                         else open(d)
                       }}>{d.title}</a>
-                      {pinnable && <IconButton className="wx-pin" size="sm" icon="pin" label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
+                      {pinnable && <IconButton className={'wx-pin' + (d.pinned ? ' is-pinned' : '')} size="sm" icon="pin" label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
                         onClick={e => { e.stopPropagation(); toggleDocumentPin(d.id) }} />}
                     </span>
                     {columns.map(c => cell[c](d))}

@@ -63,19 +63,6 @@
   .ws-docs :is(.wx-w, .wx-cr, .wx-h-where, .wx-h-created) { display: none; }
 }
 .ws-libnote { display: flex; align-items: center; gap: 13px; margin: 30px 0 0 15px; font-size: 13px; font-weight: 400; color: var(--muted); }
-.ws-pin-well {
-  position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  min-height: 284px; padding: var(--space-6) var(--space-10); text-align: center;
-}
-.ws-pin-well::before { content: ''; position: absolute; inset: var(--space-1); z-index: -1; border-radius: var(--space-4); background: linear-gradient(color-mix(in srgb, var(--shell) 40%, transparent), transparent); }
-.ws-pin-edge { position: absolute; inset: .5px; width: calc(100% - 1px); height: calc(100% - 1px); overflow: visible; pointer-events: none; fill: none; stroke: var(--rule); stroke-dasharray: 6 6; }
-.ws-pin-dismiss { position: absolute; top: var(--space-3); right: var(--space-3); color: var(--muted); }
-.ws-pin-well > .ico { color: var(--muted); margin-bottom: var(--space-4); }
-.ws-pin-well h2 { font-size: var(--text-sm); line-height: var(--space-4); font-weight: var(--weight-medium); color: var(--body); }
-.ws-pin-well p { margin-top: var(--space-1); font-size: var(--text-xs); line-height: 15px; font-weight: var(--weight-normal); color: var(--muted); }
-.ws-pin-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-4); }
-.ws-pin-actions .btn[aria-expanded=true] { background: var(--hover-raised); box-shadow: inset 0 0 0 .5px var(--key-edge), var(--shadow-control); }
-.ws-docs-pins { margin: var(--space-1) var(--space-4) var(--space-3); }
 .popover.menu-popup.ws-pin-picker { padding-bottom: var(--space-1-5); box-shadow: 0 0 0 .5px var(--rule), var(--shadow-control), var(--shadow-float); }
 .ws-pin-picker .menu-search { height: 37px; }
 .ws-pin-picker .menu-search input { font-weight: var(--weight-regular); }

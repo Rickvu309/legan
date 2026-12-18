@@ -29,7 +29,7 @@ export const PinFromSearch = {
     c.getAllByRole('link', { name: /Client kickoff notes/ })[0].focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
-    await waitFor(() => expect(canvasElement.querySelector('.ws-dgrid')).toBeNull())
+    await waitFor(() => expect(canvasElement.querySelector('.ws-docs .collapse')).not.toHaveAttribute('data-open'))
   },
 }
 
@@ -193,21 +193,27 @@ export const NoPinsNoCard = {
     await userEvent.hover(first)
     const pin = within(first).getByRole('button', { name: 'Pin' })
     await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('1'))
+    const title = first.querySelector('.wx-n a').getBoundingClientRect()
+    await expect(pin.getBoundingClientRect().left - title.right).toBeLessThanOrEqual(9)
     const before = rowTop()
     await userEvent.click(pin)
-    const strip = await waitFor(() => {
-      const found = canvasElement.querySelector('.ws-dgrid')
-      expect(found).not.toBeNull()
-      return found
-    })
-    const box = getComputedStyle(strip)
-    const footprint = strip.getBoundingClientRect().height + parseFloat(box.marginTop) + parseFloat(box.marginBottom)
-    await expect(rowTop() - before).toBeLessThanOrEqual(footprint + 1)
-    await expect(within(first).getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
-    await userEvent.click(within(first).getByRole('button', { name: 'Unpin' }))
-    await waitFor(() => expect(canvasElement.querySelector('.ws-dgrid')).toBeNull())
+    const strip = canvasElement.querySelector('.ws-docs .collapse')
+    await waitFor(() => expect(strip).toHaveAttribute('data-open'))
+    await expect(strip.querySelector('.ws-dgrid')).not.toBeNull()
+    await waitFor(() => expect(Math.abs(strip.getBoundingClientRect().height - strip.firstElementChild.scrollHeight)).toBeLessThanOrEqual(1))
+    await expect(rowTop() - before).toBeLessThanOrEqual(strip.getBoundingClientRect().height + 1)
+    await userEvent.unhover(first)
+    const unpin = within(first).getByRole('button', { name: 'Unpin' })
+    await expect(unpin).toHaveClass('is-pinned')
+    await waitFor(() => expect(getComputedStyle(unpin).opacity).toBe('1'))
+    await userEvent.click(unpin)
+    await waitFor(() => expect(strip).not.toHaveAttribute('data-open'))
     await waitFor(() => expect(Math.abs(rowTop() - before)).toBeLessThanOrEqual(1))
     await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit pins' })).toBeVisible())
   },
+}
+
+export const OnePinnedRow = {
+  ...page('/documents', { setup: () => update(s => ({ documents: s.documents.map((d, i) => ({ ...d, pinned: i === 0 })) })) }),
 }
