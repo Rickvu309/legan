@@ -230,6 +230,25 @@ export const WorkHomeComputers = {
   },
 }
 
+const CLAUDE_ONLY = { ...STUDIO, id: 'mach_claude', name: 'Claude Mac', agents: [{ ...ready[0], model: null }] }
+
+export const WorkHomeOneAgent = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [CLAUDE_ONLY], computer: { ...s.computer, agent: 'codex' } })) }),
+  name: 'Work home, a computer with only Claude Code',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    const picker = c.getByRole('button', { name: /^Model: Claude/ })
+    await userEvent.click(picker)
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await expect(menu.getByText('Claude Code')).toBeVisible()
+    await expect(menu.queryByText('Codex')).toBeNull()
+    await expect(menu.queryByRole('menuitemradio', { name: /GPT/ })).toBeNull()
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Sonnet' }))
+    await expect(c.getByRole('button', { name: 'Model: Claude Sonnet' })).toBeVisible()
+  },
+}
+
 export const WorkHomeNoComputer = {
   ...page('/workbench', { setup: () => demoState('not_connected') }),
   name: 'Work home, no computer',

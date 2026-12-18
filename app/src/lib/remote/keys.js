@@ -19,6 +19,8 @@ export const SYNCED = {
   searchView: 'value',
   recents: 'value',
   homeDocumentViews: 'map',
+  workView: 'value',
+  agentModel: 'value',
   runs: 'records',
   agentSessions: 'records',
   agentStarred: 'value',

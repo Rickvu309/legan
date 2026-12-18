@@ -23,7 +23,6 @@
 .as-model-caret { margin-left: -1px; }
 .as-model:hover .as-model-name, .as-model[aria-expanded=true] .as-model-name { color: var(--heading); }
 .as-model[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
-.as-model-head { display: flex; justify-content: space-between; gap: var(--space-2); }
 
 .as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .as-hero-composer .composer-send:disabled { opacity: 1; color: var(--body); }

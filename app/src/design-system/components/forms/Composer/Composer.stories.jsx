@@ -52,7 +52,7 @@ function Destination({ code, onCode }) {
       {more.open && <Menu anchor={more.anchor} onClose={more.close} width={null} items={[
         { header: 'Computers' },
         ...COMPUTERS.map(c => ({
-          id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen, trail: c.offline ? 'Offline' : undefined,
+          id: c.id, label: c.name, icon: 'server', radio: true, checked: c.id === chosen, trail: c.offline ? 'Offline' : undefined,
           onSelect: () => { setChosen(c.id); onCode() },
         })),
         { id: 'add', label: 'Add computer…', icon: 'computerAdd' },

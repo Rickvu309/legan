@@ -94,3 +94,48 @@ drawn
 find-no region Backlog
 see-no Unsaved changes
 shot view-saved-list
+go /workbench
+drawn
+click button Display options
+click button Ordering: Activity
+click menuitemradio Created
+press Escape
+server storeValues has "ordering":"created"
+reload
+drawn
+click button Display options
+find button Ordering: Created
+shot work-display of dialog Display options
+press Escape
+go /workbench
+click button More destinations
+click menuitem ~Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+server computers has Verify computer
+go /workbench
+drawn
+click button More destinations
+find menuitem ~Add computer
+shot work-destinations
+press Escape
+click button ~Model:
+find menuitemradio Sonnet
+find-no menuitemradio GPT-5 Codex
+shot work-models
+click menuitemradio Haiku
+server storeValues has "runWith"
+reload
+drawn
+find button Model: Claude Haiku
+click textbox Ask Legan…
+type [stand-in:report] Sum up this week's stock counts
+press Enter
+url /workbench/
+wait run settled
+agent-started with model haiku
+server new agentRuns has "requestedModel":"haiku"
+find button Model: Haiku
+shot session-model
