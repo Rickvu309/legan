@@ -45,7 +45,7 @@ export const DocumentHistory = {
     const d = within(await screen.findByRole('dialog', { name: 'History for Q1 launch brief' }))
     await expect(d.getByRole('option', { name: /Current/ })).toHaveAttribute('aria-selected', 'true')
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()
-    await userEvent.click(d.getByRole('option', { name: /Jan 11/ }))
+    await userEvent.click(d.getByRole('option', { name: /^Version 2\b/ }))
     await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 3')
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
     await userEvent.keyboard('{Escape}')
