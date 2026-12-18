@@ -84,7 +84,7 @@ export function Templates() {
   const teamName = id => teams.find(t => t.id === id)?.name ?? 'No team'
 
   const dup = t => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }); toast('Template duplicated') }
-  const del = t => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: 'Issues and drafts already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
+  const del = t => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: available('reviews') ? 'Issues and drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
   const menu = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => dup(t) },
@@ -189,12 +189,12 @@ function EditWorkTemplate({ id, type }) {
         <div>
           <div className="s-fl" style={{ minHeight: 24, marginBottom: 5, marginTop: -4 }}>
             <span>{isDraft ? 'Message' : 'Description'}</span>
-            <button ref={fieldMenu.ref} type="button" className="s-fieldbtn" onMouseDown={e => e.preventDefault()} onClick={fieldMenu.toggle} aria-haspopup="menu" aria-expanded={fieldMenu.open}>Insert field</button>
-            {fieldMenu.open && <Menu anchor={fieldMenu.anchor} onClose={fieldMenu.close} align="end" width={180} items={FIELDS.map(f => ({ id: f, label: f, onSelect: () => api.current?.insert(f) }))} />}
+            {isDraft && <button ref={fieldMenu.ref} type="button" className="s-fieldbtn" onMouseDown={e => e.preventDefault()} onClick={fieldMenu.toggle} aria-haspopup="menu" aria-expanded={fieldMenu.open}>Insert field</button>}
+            {isDraft && fieldMenu.open && <Menu anchor={fieldMenu.anchor} onClose={fieldMenu.close} align="end" width={180} items={FIELDS.map(f => ({ id: f, label: f, onSelect: () => api.current?.insert(f) }))} />}
           </div>
           <TokenEditor initial={body} onChange={setBody} apiRef={api} label={isDraft ? 'Message' : 'Description'} />
         </div>
-        <div className="s-hint">{isDraft ? 'Legan asks about missing details before preparing a private draft.' : 'Fields are filled in when someone starts an issue from this template.'}</div>
+        {isDraft && <div className="s-hint">Legan asks about missing details before preparing a private draft.</div>}
       </div>
       <div className="s-actions" style={{ marginTop: 25 }}>
         <Button onClick={back}>Cancel</Button>

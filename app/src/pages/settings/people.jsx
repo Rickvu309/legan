@@ -337,7 +337,7 @@ export function TeamSettings({ id }) {
   const setVis = v => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
   return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : 'Accessible to all workspace members'}>
+      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : available('members') ? 'Accessible to all workspace members' : undefined}>
       <SettingsSection className="s-section">
         <SettingsCard flush>
           <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>

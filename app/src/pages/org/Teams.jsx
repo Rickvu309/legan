@@ -11,7 +11,7 @@ const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, 
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
 
 export function setMembership(team, me, join) {
-  if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`); return }
+  if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`, { tone: 'error' }); return }
   update(s => ({
     teams: s.teams.map(t => t.id === team.id ? { ...t, joined: join, members: join ? [...new Set([...t.members, me.id])] : t.members.filter(m => m !== me.id) } : t),
     people: s.people.map(p => p.id === me.id ? { ...p, teams: join ? [...new Set([...p.teams, team.id])] : p.teams.filter(x => x !== team.id) } : p),
@@ -25,7 +25,9 @@ function MembershipPill({ team, me }) {
   const p = usePopover()
   return (
     <span onClick={e => e.stopPropagation()}>
-      {team.joined ? (
+      {team.joined && !team.members.some(m => m !== me?.id) ? (
+        <span className="ojoined" style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
+      ) : team.joined ? (
         <>
           <button ref={p.ref} className="ojoined" aria-haspopup="menu" aria-expanded={p.open} aria-label={`Joined, membership in ${team.name}`} onClick={p.toggle}><Icon name="orgJoined" size={10} />Joined</button>
           {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[{ id: 'leave', label: 'Leave team', icon: 'arrowLeft', danger: true, onSelect: () => setMembership(team, me, false) }]} />}
