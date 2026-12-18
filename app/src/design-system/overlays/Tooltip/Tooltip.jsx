@@ -24,7 +24,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     const instant = keyboard || Date.now() - tipClosedAt < 400
     timer.current = setTimeout(() => {
       if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
-        setTip({ rect: target.getBoundingClientRect(), instant })
+        setTip({ target, rect: target.getBoundingClientRect(), instant })
       }
     }, instant ? 0 : 500)
   }
@@ -45,12 +45,13 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     const key = e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide() }
     }
+    const scroll = e => { if (e.target.contains?.(tip.target)) hide() }
     window.addEventListener('keydown', key, true)
-    window.addEventListener('scroll', hide, true)
+    window.addEventListener('scroll', scroll, true)
     window.addEventListener('resize', hide)
     return () => {
       window.removeEventListener('keydown', key, true)
-      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('scroll', scroll, true)
       window.removeEventListener('resize', hide)
     }
   }, [tip, side, align])

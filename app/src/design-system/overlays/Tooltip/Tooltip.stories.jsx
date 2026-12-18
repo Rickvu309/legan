@@ -51,3 +51,38 @@ export const Keyboard = {
     await expect(within(canvasElement).getByText('Review pricing')).toBeVisible()
   },
 }
+
+const LINES = Array.from({ length: 40 }, (_, i) => 'Streamed line ' + (i + 1))
+
+export const ScrollElsewhere = {
+  name: 'Scroll elsewhere keeps it open',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <Stack gap={3} style={{ maxWidth: 320 }}>
+      <div role="log" aria-label="Answer" tabIndex={0} style={{ height: 120, overflow: 'auto' }}>
+        {LINES.map(line => <p key={line}>{line}</p>)}
+      </div>
+      <div role="region" aria-label="Controls" style={{ height: 60, overflow: 'auto' }}>
+        <div style={{ height: 120 }}>
+          <Tooltip label="Stop responding"><Button icon="close">Stop</Button></Tooltip>
+        </div>
+      </div>
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const log = c.getByRole('log', { name: 'Answer' })
+    await userEvent.tab()
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: 'Stop' })).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Stop responding')
+    log.scrollTop += 10
+    log.dispatchEvent(new Event('scroll'))
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding')
+    const controls = c.getByRole('region', { name: 'Controls' })
+    controls.scrollTop += 10
+    controls.dispatchEvent(new Event('scroll'))
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+  },
+}
