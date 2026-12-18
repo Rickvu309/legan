@@ -1,13 +1,9 @@
-import { toast } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
-import { getState, insert, patch, uid, update } from '../../../lib/store.js'
-import { actions } from '../../../shell/actions.js'
-import { stamp, dueFields, nextIssueId } from '../../issue/lib.js'
+import { getState, insert, uid, update } from '../../../lib/store.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { firstRevision, timeNow, todayShort } from './documentDates.js'
 import { createDeck } from './deckModel.js'
-import { titleFromPrompt } from './documentBlocks.js'
-import { documentScope, documentTeam } from './documentState.js'
+import { documentScope } from './documentState.js'
 
 const touch = () => ({ updated: todayShort(), group: 'week', touched: Date.now(), saved: timeNow() })
 const fresh = blocks => blocks.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
@@ -66,37 +62,3 @@ export function createDeckDocument({ template, ...where }) {
 }
 
 export const openNew = id => id && navigate('/document/' + id)
-
-function issueFor(doc, prompt) {
-  const s = getState()
-  const linked = doc.issue && s.issues.find(i => i.id === doc.issue && !['done', 'canceled'].includes(i.status))
-  if (linked) return linked.id
-  const team = documentTeam(doc, s.projects) || s.teams.find(t => availableTeam(t) && t.joined)?.id
-  if (!team) return null
-  const me = s.session.me
-  const id = nextIssueId(team)
-  const noun = doc.kind === 'deck' ? 'deck' : 'document'
-  insert('issues', {
-    id, team, title: titleFromPrompt(prompt) || `Work on ${doc.title}`, description: `${prompt}\n\nThe ${noun}: ${doc.title}`,
-    status: 'todo', priority: 'none', assignee: me, creator: me, labels: [], project: doc.project ?? null, ...dueFields(null),
-    parent: null, subscribed: true, document: doc.id,
-  }, true)
-  update(st => ({ activity: { ...st.activity, [id]: [{ id: uid('act'), kind: 'event', who: me, text: `created the issue from the ${noun} ${doc.title}`, ...stamp() }] } }))
-  patch('documents', doc.id, { issue: id })
-  return id
-}
-
-export function askLeganOnDocument(docId, prompt) {
-  const doc = getState().documents.find(d => d.id === docId)
-  const text = prompt.trim()
-  if (!doc || !text) return null
-  const issue = issueFor(doc, text)
-  if (!issue) {
-    toast('Join a team before asking Legan')
-    return null
-  }
-  const session = actions.startWork?.({ issue, prompt: text, project: doc.project ?? undefined, document: doc.id }) || null
-  toast(session ? `Legan is working on ${issue}` : `Linked ${issue}. Legan can’t start on it here.`,
-    { action: 'Open issue', onAction: () => navigate('/issue/' + issue) })
-  return { issue, session }
-}
