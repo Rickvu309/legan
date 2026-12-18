@@ -32,7 +32,7 @@ const whereOf = (d, projects, teams) => projectOrTeam(d, projects, teams) || (d.
 const locationOf = (d, projects) => documentTeam(d, projects) || (d.visibility === 'Workspace' && !d.draft ? 'workspace' : 'private')
 
 const COLUMNS = {
-  where: { label: 'Visibility', track: 'minmax(0, clamp(140px, min(calc((100% - 84px) * .328), calc((100% - 364px) * .657), calc(100% - 504px)), 400px))' },
+  where: { label: 'Location', track: 'minmax(0, clamp(140px, min(calc((100% - 84px) * .328), calc((100% - 364px) * .657), calc(100% - 504px)), 400px))' },
   activity: { label: 'Last activity', track: 'minmax(0, clamp(140px, min(calc((100% - 84px) * .171), calc((100% - 364px) * .342), calc(100% - 504px)), 208px))' },
   updated: { label: 'Last edited', track: '120px' },
   created: { label: 'Created', track: '120px' },
@@ -252,7 +252,7 @@ export function Documents({ query, path }) {
         <DisplayPopover inline={false} view={null}
           {...(list.display ? {
             grouping: group, onGroupingChange: id => set({ group: id, closed: [] }),
-            groupingOptions: [{ id: 'location', label: 'Visibility' }, { id: 'none', label: 'No grouping' }],
+            groupingOptions: [{ id: 'location', label: 'Location' }, { id: 'none', label: 'No grouping' }],
             ordering: sort.key, onOrderingChange: key => set({ sort: { key, dir: key === 'name' ? 'asc' : 'desc' } }),
             orderingOptions: [{ id: 'updated', label: 'Last edited' }, { id: 'created', label: 'Created' }, { id: 'name', label: 'Name' }],
             properties: list.columns.map(c => ({ id: c, label: COLUMNS[c].label, visible: !hidden.includes(c) })),
@@ -366,7 +366,7 @@ export function Documents({ query, path }) {
           <div className="ws-thead" role="row">
             <span role="columnheader" className="wx-c"><span className="sr-only">Select</span></span>
             <ColumnHeader as="div" columnKey="name" sort={sort} onSort={s => set({ sort: s })}>Name</ColumnHeader>
-            {columns.map(c => <ColumnHeader key={c} as="div" columnKey={c} sort={sort} onSort={s => set({ sort: s })} className={'wx-h-' + c}>{COLUMNS[c].label}</ColumnHeader>)}
+            {columns.map(c => <ColumnHeader key={c} as="div" columnKey={c} sort={sort} onSort={s => set({ sort: s })} className={'wx-h-' + c}>{lib && c === 'where' ? 'Visibility' : COLUMNS[c].label}</ColumnHeader>)}
           </div>
           {sections.map((s, sectionIndex) => (
             <section role="rowgroup" key={s.id || 'all'} aria-label={s.id ? headFor(s.id).label : undefined}>

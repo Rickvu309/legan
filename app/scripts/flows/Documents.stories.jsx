@@ -119,3 +119,18 @@ export const ListKeyboardAndFilters = {
     await expect(docs.queryByRole('link', { name: 'Brand voice guide' })).toBeNull()
   },
 }
+
+export const ColumnsNameTheirCells = {
+  ...page('/documents'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = within(await c.findByRole('table', { name: 'Documents' }))
+    await expect(list.getByRole('columnheader', { name: /^Location/ })).toBeVisible()
+    await expect(list.queryByRole('columnheader', { name: /^Visibility/ })).toBeNull()
+    await expect(list.getAllByRole('cell').some(cell => cell.textContent.includes('Q1 launch'))).toBe(true)
+    navigate('/library')
+    const library = within(await c.findByRole('table', { name: 'Library' }))
+    await waitFor(() => expect(library.getByRole('columnheader', { name: /^Visibility/ })).toBeVisible())
+    await expect(library.queryByRole('columnheader', { name: /^Location/ })).toBeNull()
+  },
+}
