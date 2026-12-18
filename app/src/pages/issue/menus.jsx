@@ -5,7 +5,7 @@ import { useStore, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { agentIssue } from '../assist/access.js'
 import { canStartWork, undelegate } from '../assist/sessions.js'
-import { TODAY } from '../../data/seed.js'
+import { todayISO } from '../../lib/issueFields.js'
 import './icons.js'
 import './issue.css'
 import {
@@ -127,7 +127,7 @@ export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {
     if (onPick) onPick(day)
     else setDue(ids, day)
   }
-  return <DatePopover weekStart={weekStart} anchor={anchor} onClose={onClose} label="Due date" value={selected} today={TODAY} onChange={apply} />
+  return <DatePopover weekStart={weekStart} anchor={anchor} onClose={onClose} label="Due date" value={selected} today={todayISO()} onChange={apply} />
 }
 
 const WEEKDAY_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
@@ -135,7 +135,7 @@ const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export function useDueMenu({ ids = [], onCustom }) {
   const weekStart = useStore(s => s.settings.preferences.weekStart)
   const start = Math.max(0, WEEKDAY_NAMES.indexOf(String(weekStart).toLowerCase()))
-  const today = toDate(TODAY)
+  const today = toDate(todayISO())
   const when = d => `${DAY[d.getDay()]}, ${formatDate(d, today)}`
   const pick = d => ({ icon: 'calendar', trail: when(d), onSelect: () => setDue(ids, dayKey(d)) })
   const quick = [['tomorrow', 'Tomorrow'], ['friday', 'End of this week'], ['in 1 week', 'In one week']]
