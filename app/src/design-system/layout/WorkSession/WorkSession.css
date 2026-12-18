@@ -53,7 +53,8 @@
 .wsess-caret-btn { position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--wsess-faint); border-radius: var(--r-sm); }
 .wsess-caret-btn::before { content: ""; position: absolute; inset: -4px; }
 .wsess-caret-btn:hover { color: var(--muted); }
-.wsess-caret { transition: transform var(--duration-base) var(--ease-out); }
+.wsess-caret { transition: transform var(--duration-shift) var(--ease-out); }
+[data-input=key] .wsess-caret { transition: none; }
 .wsess-caret.open { transform: rotate(90deg); }
 .wsess-dot { width: 8px; height: 8px; border-radius: 50%; }
 .wsess-dot.is-input { background: var(--pending); }
