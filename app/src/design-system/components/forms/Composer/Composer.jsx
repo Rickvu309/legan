@@ -7,7 +7,7 @@ import './Composer.css'
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
   modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send',
-  disabled = false, submitting = false, rows, className = '',
+  disabled = false, submitting = false, allowEmpty = false, rows, className = '',
 }) {
   const controlled = value !== undefined
   const [own, setOwn] = useState(defaultValue)
@@ -19,7 +19,7 @@ export function Composer({
   const minRows = rows ?? (inline ? 1 : 2)
 
   const set = v => { if (!controlled) setOwn(v); onChange?.(v) }
-  const canSend = !disabled && !submitting && text.trim().length > 0
+  const canSend = !disabled && !submitting && (allowEmpty || text.trim().length > 0)
   const submit = () => {
     if (!canSend) return
     onSubmit?.(text, { mode: currentMode })
