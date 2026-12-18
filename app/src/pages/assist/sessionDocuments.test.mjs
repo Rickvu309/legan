@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { runDocuments, sessionDocuments } from './sessionDocuments.js'
+import { runDocuments, sessionDocuments, unversionedDocuments } from './sessionDocuments.js'
 
 const report = { id: 'doc-a', title: 'Q1 review', kind: 'document' }
 const deck = { id: 'deck-b', title: 'Q1 deck', kind: 'deck' }
@@ -39,4 +39,36 @@ test('places each document in the run that made or changed it', () => {
 test('says when Legan kept its result as a separate version', () => {
   const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-3', applied: false }, { document: 'doc-a', n: 2, run: null }])
   assert.deepEqual(byRun.get('run-3'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 4, created: false, applied: false }])
+})
+
+const runs = [
+  { id: 'run-1', startedAt: '2026-12-16T09:00:00.000Z', endedAt: '2026-12-16T09:10:00.000Z' },
+  { id: 'run-2', startedAt: '2026-12-16T10:00:00.000Z', endedAt: '2026-12-16T10:10:00.000Z' },
+]
+const act = (runId, tool, label, state = 'done') => ({ type: 'action', runId, action: { tool, label, state } })
+const did = (docs, session) => {
+  const { byRun, loose } = unversionedDocuments(docs, session)
+  return { byRun: Object.fromEntries([...byRun].map(([run, items]) => [run, items.map(x => `${x.id} ${x.did}`)])), loose: loose.map(x => x.id) }
+}
+
+test('a document with no version goes to the run whose steps name it, with what that step did', () => {
+  const session = { runs, activities: [act('run-1', 'Read', 'Read Q1 review'), act('run-2', 'Edit', 'Edit q1 review'), act('run-2', 'Read', 'Read Q1 deck')] }
+  assert.deepEqual(did([report, deck], session), { byRun: { 'run-2': ['doc-a Updated', 'deck-b Read'] }, loose: [] })
+})
+
+test('a failed step or a step of another session does not place a document', () => {
+  const session = { runs, activities: [act('run-2', 'Write', 'Write Q1 review', 'error'), act('run-9', 'Write', 'Write Q1 review'), act('run-1', 'Write', 'Write Q1 review')] }
+  assert.deepEqual(did([report], session).byRun, { 'run-1': ['doc-a Created'] })
+})
+
+test('a document the agent saved during a run goes to that run', () => {
+  const saved = { ...report, createdBy: 'legan', updatedBy: 'legan', updatedAt: '2026-12-16T10:05:00.000Z' }
+  assert.deepEqual(did([saved], { runs, activities: [] }).byRun, { 'run-2': ['doc-a Updated'] })
+  assert.deepEqual(did([{ ...saved, updatedAt: '2026-12-16T09:05:00.000Z' }], { runs, activities: [] }).byRun, { 'run-1': ['doc-a Created'] })
+})
+
+test('a document nothing in the session touched is linked to the first run, and stays loose with no run', () => {
+  const edited = { ...report, updatedBy: 'mv', updatedAt: '2026-12-16T10:05:00.000Z' }
+  assert.deepEqual(did([edited], { runs, activities: [] }), { byRun: { 'run-1': ['doc-a Linked'] }, loose: [] })
+  assert.deepEqual(did([edited], { runs: [], activities: [] }), { byRun: {}, loose: ['doc-a'] })
 })
