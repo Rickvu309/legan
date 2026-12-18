@@ -27,11 +27,11 @@ export function Composer({
     onSubmit?.(text, background ? { mode: currentMode, background } : { mode: currentMode })
     if (!controlled) setOwn('')
   }
-  const sendKeys = enterSends ? '↵' : '⌘ ↵'
+  const sendKeys = enterSends ? '↵' : 'Mod ↵'
   const sendTip = backgroundLabel && (
     <span className="composer-send-tip">
       <span>{submitLabel}</span><Keys keys={sendKeys} />
-      <span>{backgroundLabel}</span><Keys keys="⌘ ⇧ ↵" />
+      <span>{backgroundLabel}</span><Keys keys="Mod ⇧ ↵" />
     </span>
   )
   const pickMode = id => { if (mode === undefined) setOwnMode(id); onModeChange?.(id) }

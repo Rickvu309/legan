@@ -3,3 +3,4 @@
 .kbd.plain { box-shadow: none; background: var(--hover-row); }
 .keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
 .keys-then { font: var(--weight-normal) var(--text-xs)/1.1 var(--font-sans); color: var(--muted); padding: 0 1px; }
+.keys:has(> .kbd.on-accent) > .keys-then { color: inherit; }
