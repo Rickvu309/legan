@@ -3,8 +3,14 @@ import { fresh, seed } from '../data/seed.js'
 import { remoteMode } from './mode.js'
 
 let areas = []
+let seeded = null
 
 function initial() {
+  if (remoteMode()) return (seeded ??= build())
+  return build()
+}
+
+function build() {
   const state = seed()
   for (const mod of areas) {
     if (!mod.data) continue
@@ -18,6 +24,7 @@ const listeners = new Set()
 
 export function startStore(areaModules) {
   areas = areaModules
+  seeded = null
   state = initial()
   if (remoteMode()) return
   const qs = new URLSearchParams(location.search)

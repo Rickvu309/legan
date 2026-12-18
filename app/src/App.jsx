@@ -1,6 +1,6 @@
 import { homePath } from './shell/sidebarItems.js'
 import { hiddenPath } from './lib/available.js'
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react'
 import { useRoute, match, navigate, hrefTo } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
@@ -8,7 +8,8 @@ import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.jsx'
 import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
-import { Styleguide } from './styleguide/Styleguide.jsx'
+
+const Styleguide = lazy(() => import('./styleguide/Styleguide.jsx').then(m => ({ default: m.Styleguide })))
 
 const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
 const hosts = Object.values(modules).map(m => m.Host).filter(Boolean)
@@ -67,7 +68,7 @@ export function App() {
     </DesignSystemProvider>
   )
 
-  if (isSystem) return wrap(<Styleguide />)
+  if (isSystem) return wrap(<Suspense fallback={null}><Styleguide /></Suspense>)
   if (!signedIn) return wrap(<Auth />)
   if (isAuth || path === '/' || hiddenPath(path)) return wrap(null)
 

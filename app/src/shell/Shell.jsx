@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Collapse, Sidebar, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system'
 import { hrefTo, navigate, useRoute } from '../lib/router.js'
 import { useNavigationLabel } from '../lib/presentation.js'
@@ -86,7 +86,20 @@ export function favoriteEntries({ favorites, issues, teams, documents, projects,
 
 function Favorites() {
   const label = useNavigationLabel()
-  const entries = favoriteEntries(useStore())
+  const favorites = useStore(s => s.favorites)
+  const issues = useStore(s => s.issues)
+  const teams = useStore(s => s.teams)
+  const documents = useStore(s => s.documents)
+  const projects = useStore(s => s.projects)
+  const initiatives = useStore(s => s.initiatives)
+  const orgViews = useStore(s => s.orgViews)
+  const savedViews = useStore(s => s.savedViews)
+  const automations = useStore(s => s.automations)
+  const agentStarred = useStore(s => s.agentStarred)
+  const entries = useMemo(
+    () => favoriteEntries({ favorites, issues, teams, documents, projects, initiatives, orgViews, savedViews, automations, agentStarred }),
+    [favorites, issues, teams, documents, projects, initiatives, orgViews, savedViews, automations, agentStarred],
+  )
   const [open, setOpen] = useState(true)
   if (!entries.length) return null
   return <>

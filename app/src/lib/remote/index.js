@@ -3,6 +3,7 @@ import { LOGIN, loginAddress, workspaceAddress } from '../address.js'
 import { createClient } from './client.js'
 import { createApi } from './api.js'
 import { createSaver } from './documents.js'
+import { clearSnapshots, lastSeq, snapshotCache } from './cache.js'
 
 export { remoteMode } from '../mode.js'
 export { ApiError, createApi, newRequestId } from './api.js'
@@ -34,14 +35,22 @@ export async function startRemote({
   here = () => location,
   replaceAddress = path => history.replaceState(history.state, '', path),
   onSignOutFailed = () => {},
+  indexedDB = globalThis.indexedDB,
 } = {}) {
+  const forget = () => clearSnapshots(indexedDB).catch(() => {})
+  const asked = fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
+  const askSnapshot = seq => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
+  const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
+  const snapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
+  snapshot.catch(() => {})
   let res
   try {
-    res = await fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
+    res = await asked
   } catch {
     return { state: 'unavailable', status: 0 }
   }
   if (res.status === 401) {
+    void forget()
     leave(loginAddress(here()))
     return { state: 'signed-out' }
   }
@@ -100,6 +109,8 @@ export async function startRemote({
     EventSource,
     base,
     defaults: () => freshState(info),
+    snapshot,
+    cache: snapshotCache(account.id, indexedDB),
     log: (event, fields) => console.warn(event, fields),
   })
   let leaving = false
@@ -124,6 +135,8 @@ export async function startRemote({
     }).catch(() => null)
     signingOut = false
     if (out && (out.ok || out.status === 401)) {
+      started.stop()
+      await forget()
       goToLogin()
       return true
     }

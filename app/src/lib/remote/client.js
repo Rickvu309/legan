@@ -3,10 +3,14 @@ import { assemble, changes, keyOf, project, rk, same } from './records.js'
 
 const BATCH = 100
 const MAX_BACKOFF = 30_000
+const OWN_LIMIT = 2000
+const CACHE_DELAY = 1500
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {} }) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null }) {
   const server = new Map()
   const pending = []
+  const pendingByRk = new Map()
+  const pendingIds = new Set()
   const own = new Set()
   const byKey = new Map()
   const shadow = {}
@@ -26,6 +30,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let unsubscribe = null
   let dirty = new Set()
   let rebuildQueued = false
+  let prefetched = snapshot
+  let cacheTimer = null
 
   const wait = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const backoff = attempt => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
@@ -53,6 +59,46 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return true
   }
 
+  function addPending(entry) {
+    pending.push(entry)
+    pendingIds.add(entry.m.mutationId)
+    const list = pendingByRk.get(entry.rk)
+    if (list) list.push(entry)
+    else pendingByRk.set(entry.rk, [entry])
+  }
+
+  function dropPending(entry) {
+    const at = pending.indexOf(entry)
+    if (at < 0) return
+    pending.splice(at, 1)
+    pendingIds.delete(entry.m.mutationId)
+    const list = pendingByRk.get(entry.rk)
+    if (!list) return
+    const i = list.indexOf(entry)
+    if (i >= 0) list.splice(i, 1)
+    if (!list.length) pendingByRk.delete(entry.rk)
+  }
+
+  function remember(id) {
+    own.add(id)
+    if (own.size <= OWN_LIMIT) return
+    for (const old of own) {
+      if (own.size <= OWN_LIMIT) break
+      if (pendingIds.has(old)) continue
+      own.delete(old)
+    }
+  }
+
+  function saveCache() {
+    if (!cache || stopped) return
+    if (cacheTimer) clearTimeout(cacheTimer)
+    cacheTimer = setTimeout(() => {
+      cacheTimer = null
+      if (stopped) return
+      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()] })).catch(() => {})
+    }, CACHE_DELAY)
+  }
+
   function view(k) {
     const data = pendingView(k)
     const mine = held.get(k)
@@ -62,8 +108,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function pendingView(k) {
     const current = server.get(k)
     let data = current && !current.deleted ? current.data : null
-    for (const e of pending) {
-      if (e.rk !== k) continue
+    for (const e of pendingByRk.get(k) ?? []) {
       if (e.m.op === 'put') data = e.m.data
       else if (e.m.op === 'patch') data = data ? { ...data, ...e.m.data } : data
       else data = null
@@ -92,8 +137,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const unchanged = SYNCED[key] === 'records'
         ? Array.isArray(current) && current.length === value.length && current.every((x, i) => x === value[i])
         : SYNCED[key] === 'map'
-          ? current && typeof current === 'object' && Object.keys(current).length === Object.keys(value).length && Object.entries(value).every(([k, v]) => current[k] === v || JSON.stringify(current[k]) === JSON.stringify(v))
-          : current === value || JSON.stringify(current) === JSON.stringify(value)
+          ? current && typeof current === 'object' && Object.keys(current).length === Object.keys(value).length && Object.entries(value).every(([k, v]) => current[k] === v || same(current[k], v))
+          : same(current, value)
       if (unchanged) {
         shadow[key] = current
         continue
@@ -131,7 +176,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function expectedRev(k) {
-    return (server.get(k)?.rev ?? 0) + pending.filter(e => e.rk === k).length
+    return (server.get(k)?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
   }
 
   function enqueue(key, change, { quiet = false, baseRev } = {}) {
@@ -141,8 +186,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (baseRev !== undefined) m.baseRev = baseRev
     else if (change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
     else if (strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))) m.baseRev = expectedRev(k)
-    own.add(m.mutationId)
-    pending.push({ m, rk: k, key, quiet, sent: false })
+    remember(m.mutationId)
+    addPending({ m, rk: k, key, quiet, sent: false })
     index(key, k)
   }
 
@@ -212,11 +257,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function settle(entry, result) {
-    const at = pending.indexOf(entry)
-    if (at >= 0) pending.splice(at, 1)
+    dropPending(entry)
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'applied') {
       setServer(outcome.record)
+      saveCache()
       wake()
       return
     }
@@ -266,8 +311,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) {
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
-        const at = pending.indexOf(e)
-        if (at >= 0) pending.splice(at, 1)
+        dropPending(e)
         markDirty(e.key)
       }
     } else {
@@ -282,12 +326,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cursor = Math.max(cursor, change.seq)
     const record = { collection: change.collection, id: change.id, data: change.data, rev: change.rev, deleted: change.deleted }
     if (own.has(change.mutationId)) {
-      if (!pending.some(e => e.m.mutationId === change.mutationId)) setServer(record)
+      if (!pendingIds.has(change.mutationId) && setServer(record)) saveCache()
       return
     }
     const k = rk(change.collection, change.id)
     const before = server.get(k)
     if (!setServer(record)) return
+    saveCache()
     const mine = held.get(k)
     if (mine && record.deleted) held.delete(k)
     else if (mine && STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) mine.baseRev += record.rev - (before?.rev ?? 0)
@@ -295,17 +340,38 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (key) markDirty(key)
   }
 
-  async function loadSnapshot() {
-    const res = await fetch(`${base}/sync/snapshot`, { credentials: 'same-origin' })
-    if (res.status === 401) return false
-    if (!res.ok) throw new Error(`snapshot answered ${res.status}`)
-    const snap = await res.json()
+  function fill(records, seq) {
     server.clear()
     byKey.clear()
     for (const e of pending) index(e.key, e.rk)
-    for (const record of snap.records) setServer(record)
-    cursor = snap.seq
+    for (const record of records) setServer(record)
+    cursor = seq
+  }
+
+  async function loadSnapshot({ known = 0 } = {}) {
+    const early = prefetched
+    prefetched = null
+    const answer = early && (await early.catch(() => null))
+    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known))
+    const headers = known > 0 ? { 'if-none-match': `W/"${known}"` } : undefined
+    const res = usable ? answer.res : await fetch(`${base}/sync/snapshot`, headers ? { credentials: 'same-origin', headers } : { credentials: 'same-origin' })
+    if (res.status === 401) return false
+    if (res.status === 304 && known > 0) return true
+    if (!res.ok) throw new Error(`snapshot answered ${res.status}`)
+    const snap = await res.json()
+    fill(snap.records, snap.seq)
+    saveCache()
     return true
+  }
+
+  async function readCache() {
+    if (!cache) return null
+    try {
+      const snap = await cache.read()
+      return snap && Array.isArray(snap.records) && Number.isSafeInteger(snap.seq) ? snap : null
+    } catch {
+      return null
+    }
   }
 
   function seedDefaults() {
@@ -314,7 +380,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!(key in fresh)) continue
       const kept = MIRRORS[key] && byKey.has(key) ? valueOf(key) : undefined
       for (const [k, entry] of project(key, kept ?? fresh[key])) {
-        if (server.has(k) || pending.some(e => e.rk === k)) continue
+        if (server.has(k) || pendingByRk.has(k)) continue
         enqueue(key, { op: 'put', collection: entry.collection, id: entry.id, data: JSON.parse(JSON.stringify(entry.data)) }, { quiet: true, baseRev: 0 })
       }
     }
@@ -368,16 +434,41 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
   }
 
-  async function start() {
-    if (!(await loadSnapshot())) {
-      setStatus('signed-out')
-      return false
-    }
+  function begin() {
     seedDefaults()
     const state = store.getState()
     for (const key of Object.keys(SYNCED)) if (key in state) shadow[key] = state[key]
     rebuild(Object.keys(SYNCED).filter(key => key in state || byKey.has(key)))
     unsubscribe = store.subscribe(onStoreChange)
+  }
+
+  async function revalidate(known) {
+    try {
+      if (!(await loadSnapshot({ known }))) return setStatus('signed-out')
+      if (stopped) return
+      seedDefaults()
+      rebuild(Object.keys(SYNCED).filter(key => key in store.getState() || byKey.has(key)))
+      connect()
+      void flush()
+    } catch (error) {
+      log('remote.revalidate_failed', { error: String(error) })
+      void reconnect()
+    }
+  }
+
+  async function start() {
+    const cached = await readCache()
+    if (cached) {
+      fill(cached.records, cached.seq)
+      begin()
+      void revalidate(cached.seq)
+      return true
+    }
+    if (!(await loadSnapshot())) {
+      setStatus('signed-out')
+      return false
+    }
+    begin()
     connect()
     void flush()
     return true
@@ -387,6 +478,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     start,
     stop() {
       stopped = true
+      if (cacheTimer) clearTimeout(cacheTimer)
+      cacheTimer = null
       source?.close()
       source = null
       unsubscribe?.()
