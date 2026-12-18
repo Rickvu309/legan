@@ -44,6 +44,13 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     fs.writeFileSync('draft.md', '# Draft\\n')
     init(); say('I drafted draft.md.'); result('I drafted draft.md.\\nLEGAN_QUESTION: Which year should the summary cover?'); return
   }
+  if (prompt.includes('[burst]')) {
+    init(); for (let i = 0; i < 60; i++) say('line ' + i); result('Said 60 lines.'); return
+  }
+  if (prompt.includes('[many]')) {
+    for (let i = 1; i <= 8; i++) fs.writeFileSync('out-' + i + '.md', '# ' + i + '\\n')
+    init(); say('Wrote eight files.'); result('Wrote eight files.'); return
+  }
   if (prompt.includes('[fail]')) { init(); console.error('boom: the agent fell over'); process.exit(1) }
   if (prompt.includes('[summarize]')) {
     const brief = fs.readFileSync('inputs/brief.md', 'utf8')
