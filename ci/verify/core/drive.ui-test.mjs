@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { decode } from '../../proof/png.mjs'
+import { layout, STRIP } from './strip.mjs'
 
 const out = mkdtempSync(join(tmpdir(), 'verify-drive-ui-'))
 process.env.LEGAN_VERIFY_OUT = out
@@ -47,6 +49,33 @@ document.getElementById('open').addEventListener('click', () => {
 })
 </script></body></html>`
 
+const MOTION = `<!doctype html><html><head><title>Fake Legan</title><style>
+:root { --test-duration: 200ms; --test-ease: ease-out }
+body { margin: 0; font: 14px system-ui }
+main { padding: 24px }
+#pop { width: 120px; height: 48px; background: #335; color: white; opacity: 0; transform: translateY(6px); transition: opacity 200ms ease-out, transform 200ms ease-out }
+#pop.open { opacity: 1; transform: none }
+#panel { height: 20px; overflow: hidden; background: #ddd; transition: height 200ms linear }
+#panel.open { height: 120px }
+#bar { height: 8px; width: 4px; background: #c33 }
+@media (prefers-reduced-motion: reduce) { #pop { transition: none } }
+</style></head><body>
+<main aria-label="Motion"><button id="open">Open</button><button id="grow">Grow</button><button id="slide">Slide</button>
+<div id="pop" style="margin-top: 60px" role="dialog" aria-label="Pop">Pop</div>
+<section id="panel" aria-label="Panel">Panel</section>
+<h2>Below</h2>
+<div id="bar" role="progressbar" aria-label="Bar"></div></main>
+<script>
+document.getElementById('open').addEventListener('click', () => document.getElementById('pop').classList.add('open'))
+document.getElementById('grow').addEventListener('click', () => document.getElementById('panel').classList.add('open'))
+document.getElementById('slide').addEventListener('click', () => {
+  const bar = document.getElementById('bar')
+  let width = 4
+  const tick = () => { width += 20; bar.style.width = width + 'px'; if (width < 200) requestAnimationFrame(tick) }
+  tick()
+})
+</script></body></html>`
+
 const MISSING = `<!doctype html><html><head><title>Fake Legan</title></head><body><main><h2>Page not found</h2><p>This settings page was moved or never existed.</p></main></body></html>`
 
 async function fakeSite({ old = [] } = {}) {
@@ -61,6 +90,7 @@ async function fakeSite({ old = [] } = {}) {
     seen.push({ path: req.url, signed })
     if (req.url === '/s/notes') return res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE)
     if (req.url === '/s/teams') return res.writeHead(200, { 'content-type': 'text/html' }).end(TEAMS)
+    if (req.url === '/s/motion') return res.writeHead(200, { 'content-type': 'text/html' }).end(MOTION)
     if (req.url === '/s/settings/nowhere') return res.writeHead(200, { 'content-type': 'text/html' }).end(MISSING)
     if (!signed) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"code":"unauthenticated"}}')
     if (req.url === '/api/notes') {
@@ -203,4 +233,113 @@ test('server new and wait run settled look only at what this drive made, and a l
   assert.match(started.text, /FAIL wait run settled\n\s+no new run was started since the last wait run settled/)
   const agent = await run('agent-started with model sonnet')
   assert.match(agent.text, /FAIL agent-started with model sonnet\n\s+agent-started reads the local stand-in's log, which a live drive cannot see; on legan.app check the run record instead: server new agentRuns has "requestedModel":"sonnet"/)
+})
+
+const cellOf = (strip, plan, index) => {
+  const column = index % plan.columns
+  const row = Math.floor(index / plan.columns)
+  const left = STRIP.gap + column * (plan.pitch + STRIP.gap) + Math.floor((plan.pitch - plan.cell.width) / 2)
+  const top = STRIP.gap + row * (plan.cell.height + 7 * STRIP.scale + 12 + STRIP.gap)
+  const rows = []
+  for (let y = 0; y < plan.cell.height; y++) rows.push(strip.data.subarray(((top + y) * strip.width + left) * 4, ((top + y) * strip.width + left + plan.cell.width) * 4).toString('hex'))
+  return rows.join('')
+}
+
+test('film holds a click-started transition, samples it into a labelled strip and a text twin, and the checks pass on what moved', async t => {
+  const site = await fakeSite()
+  const cookieFile = join(out, 'cookie-film')
+  writeFileSync(cookieFile, SECRET, { mode: 0o600 })
+  t.after(() => site.close())
+  const steps = [
+    'go /motion',
+    'film pop of dialog Pop: click button Open',
+    'moved dialog Pop = opacity 200ms ease-out',
+    'moved dialog Pop = transform --test-duration --test-ease',
+    'still region Panel',
+    'steady button Open',
+    'go /motion',
+    'film grow: click button Grow',
+    'moved region Panel = height 200ms linear',
+    'go /motion',
+    'film slide: click button Slide',
+    'still button Open',
+    'go /motion',
+    'film calm reduced: click button Open',
+    'still dialog Pop',
+  ]
+  const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '2000', ...steps])
+  assert.equal(done.code, 0, done.text)
+  assert.match(done.text, /ok {3}film pop of dialog Pop: click button Open -> \S+01-pop\.png \| 2 animations held at 0 and sampled at 0, 29, 57, 86, 114, 143, 171, 200ms; opacity 200ms ease-out on div#pop\.open; transform 200ms ease-out on div#pop\.open/)
+  assert.match(done.text, /ok {3}moved dialog Pop = transform --test-duration --test-ease \| transform 200ms ease-out on div#pop\.open/)
+  assert.match(done.text, /ok {3}film slide: click button Slide -> \S+ \| 0 animations held at 0 and sampled at 0ms; div#bar: style set to \d+ values by script; driven by JavaScript, so not held and not drawn as timed/)
+  assert.match(done.text, /ok {3}film calm reduced: click button Open -> \S+ \| 0 animations held at 0 and sampled at 0ms with reduced motion; nothing/)
+  const dir = done.text.match(/passed: (\S+)\/steps\.json/)[1]
+
+  const pop = JSON.parse(readFileSync(join(dir, '01-pop.json'), 'utf8'))
+  assert.equal(pop.format, 'legan-film/1')
+  assert.equal(pop.reduced, false)
+  assert.deepEqual(pop.labels, ['before', '0ms', '29ms', '57ms', '86ms', '114ms', '143ms', '171ms', '200ms', 'after'])
+  const [element] = pop.elements
+  assert.equal(pop.elements.length, 1)
+  assert.deepEqual([element.target, element.role, element.label], ['div#pop.open', 'dialog', 'Pop'])
+  assert.equal(Math.round(element.start.y - element.end.y), 6)
+  assert.deepEqual(element.layoutMoved, [])
+  assert.deepEqual(element.animations.map(a => [a.kind, a.properties.join(), a.duration, a.delay, a.easing]), [['transition', 'opacity', 200, 0, 'ease-out'], ['transition', 'transform', 200, 0, 'ease-out']])
+  assert.equal(element.animations[0].final.opacity, '1')
+  assert.deepEqual(pop.notSeekable, [])
+  assert.deepEqual(pop.layoutProperties, [])
+
+  const strip = decode(readFileSync(join(dir, '01-pop.png')))
+  const plan = layout({ count: 10, width: pop.clip.width, height: pop.clip.height })
+  assert.deepEqual([strip.width, strip.height], [plan.width, plan.height])
+  const cells = pop.labels.map((_, i) => cellOf(strip, plan, i))
+  assert.equal(cells[0], cells[1], 'the frame at 0ms is the frame before the click: the transition was held')
+  assert.notEqual(cells[1], cells[4], 'the frame at 86ms differs from 0ms: the seek reached the screen')
+  assert.notEqual(cells[4], cells[8])
+  assert.equal(cells[8], cells[9], 'the frame at 200ms is the end state')
+
+  const grow = JSON.parse(readFileSync(join(dir, '02-grow.json'), 'utf8'))
+  assert.deepEqual(grow.layoutProperties, ['height'])
+  assert.equal(grow.elements[0].ownLayoutMoved, true)
+  assert.ok(grow.elements[0].layoutMoved.includes('sibling h2'), grow.elements[0].layoutMoved.join())
+  assert.ok(grow.elements[0].layoutMoved.some(line => line.startsWith('ancestor main')), grow.elements[0].layoutMoved.join())
+  assert.match(grow.summary.join('\n'), /section#panel\.open moved the layout of .*sibling h2/)
+
+  const slide = JSON.parse(readFileSync(join(dir, '03-slide.json'), 'utf8'))
+  assert.deepEqual(slide.notSeekable.map(s => s.target), ['div#bar'])
+  assert.deepEqual(slide.elements, [])
+
+  const calm = JSON.parse(readFileSync(join(dir, '04-calm.json'), 'utf8'))
+  assert.equal(calm.reduced, true)
+  assert.deepEqual(calm.summary, ['nothing animated'])
+
+  const proof = readFileSync(join(dir, 'proof.md'), 'utf8')
+  assert.match(proof, /!\[pop\]\(01-pop\.png\)\n\nFilm of `click button Open`, frames at before, 0ms, 29ms, .*, 200ms, after:\n\n- opacity 200ms ease-out on div#pop\.open/)
+  assert.match(proof, /Film of `click button Open` with reduced motion/)
+  const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
+  assert.deepEqual(report.results.tests.find(test => test.name.startsWith('film pop')).attachments.map(a => a.name), ['01-pop.png'])
+  const lines = []
+  const checked = await main(['evidence', dir, '--check'], { out: l => lines.push(l), err: l => lines.push(l), env: process.env, cwd: process.cwd() })
+  assert.equal(checked, 0, lines.join('\n'))
+})
+
+test('each film check fails on the wrong fixture with the element, the property, and what was expected against what was found', async t => {
+  const site = await fakeSite()
+  const cookieFile = join(out, 'cookie-film-red')
+  writeFileSync(cookieFile, SECRET, { mode: 0o600 })
+  t.after(() => site.close())
+  const cases = [
+    [['film pop of dialog Pop: click button Open', 'moved dialog Pop = opacity 150ms ease-out'], /FAIL moved dialog Pop = opacity 150ms ease-out\n\s+dialog "Pop" animated opacity in film "pop", but not as expected: expected 150ms cubic-bezier\(0,0,0\.58,1\), found opacity 200ms ease-out on div#pop\.open/],
+    [['film pop: click button Open', 'moved dialog Pop = height'], /FAIL moved dialog Pop = height\n\s+dialog "Pop" did not animate height in film "pop"; what animated there: opacity 200ms ease-out on div#pop\.open; transform 200ms ease-out on div#pop\.open/],
+    [['film pop: click button Open', 'still dialog Pop'], /FAIL still dialog Pop\n\s+dialog "Pop" should stay still in film "pop", but opacity 200ms ease-out on div#pop\.open; transform 200ms ease-out on div#pop\.open/],
+    [['film grow: click button Grow', 'steady heading Below'], /FAIL steady heading Below\n\s+heading "Below" moved 100px in film "grow" \(y [\d.]+ to [\d.]+ at 200ms\); expected at most 1px/],
+    [['film slide: click button Slide', 'moved progressbar Bar = width'], /FAIL moved progressbar Bar = width\n\s+progressbar "Bar" was not seekable in film "slide": div#bar style set to \d+ values by script\. Motion driven by JavaScript is not held, so moved cannot check width/],
+    [['film calm reduced: click button Open', 'moved dialog Pop = opacity'], /FAIL moved dialog Pop = opacity\n\s+nothing on or inside dialog "Pop" animated in film "calm" with reduced motion; expected opacity/],
+    [['steady button Open'], /FAIL steady button Open\n\s+no film yet; run a film step before moved, still or steady/],
+  ]
+  for (const [steps, failure] of cases) {
+    const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1500', 'go /motion', ...steps])
+    assert.equal(done.code, 1, done.text)
+    assert.match(done.text, failure)
+  }
 })

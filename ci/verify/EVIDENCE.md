@@ -39,9 +39,12 @@ const { verdict } = await evidence.finish(results, { planned, network, runner })
 | `compare.json` | Written by `drive --base`: the verdict, the steps the change fixed or broke, and one row per step on each side |
 | `network.jsonl` | One API call per line: method, path with ids masked, status, and time when known. No body, header, cookie or query string |
 | `NN-name.png` and `NN-name.aria.txt` | A picture and the ARIA snapshot taken with it |
+| `NN-name.png` and `NN-name.json` from a `film` step | The strip: frames left to right (a grid of four columns when the crop is wider than 300px, at most 2400px wide), each labelled under it with its time: `before`, then 8 sampled times from `0ms` to the end of the longest motion, then `after`. The JSON twin (`format: legan-film/1`) holds the step, `reduced`, the frame `labels` and `times`, `cut` when motion ran past 1000ms, the `clip`, and per animated element its `target`, ARIA `role` and `label` when it has them, `start` and `end` boxes, `layoutMoved` (each ancestor or sibling whose layout box changed during the motion) and `ownLayoutMoved`, and per animation its `kind`, `properties`, `duration`, `delay`, `easing`, `iterations`, `fill`, `from`, `to` and `final` values. `layoutProperties` lists animated layout properties such as `height`, `notSeekable` names motion driven by JavaScript that the film could not hold, `summary` is one line per animation, and `limits` says what a film cannot see |
 | `before/` | The same layout for the run on the base commit |
 
 The run folder above it keeps the stack's own `proof.md` log. Drive folders written before this format hold only `steps.json`. `evidence <dir>` still shows them, and `--check` refuses them because nothing says where they ran.
+
+`proof.md` shows each strip with the step it filmed and its summary lines under it. The `moved`, `still` and `steady` steps read the latest film and write no file.
 
 ## What `--check` refuses
 

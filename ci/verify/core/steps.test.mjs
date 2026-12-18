@@ -27,6 +27,10 @@ const EXAMPLES = {
   drawn: ['drawn', { verb: 'drawn' }],
   'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
   'shot <name> [of <role> <name> [and <role> <name>]]': ['shot both of heading Computers and button Add computer', { verb: 'shot', name: 'both', targets: [{ role: 'heading', name: 'Computers' }, { role: 'button', name: 'Add computer' }] }],
+  'film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>': ['film menu of dialog Display options reduced: click button Display options', { verb: 'film', name: 'menu', targets: [{ role: 'dialog', name: 'Display options' }], reduced: true, inner: { verb: 'click', role: 'button', name: 'Display options', said: 'click button Display options' } }],
+  'moved <role> <name> = <property> [<duration> [<easing>]]': ['moved dialog Display options = opacity 160ms cubic-bezier(.23, 1, .32, 1)', { verb: 'moved', role: 'dialog', name: 'Display options', property: 'opacity', duration: '160ms', easing: 'cubic-bezier(.23, 1, .32, 1)' }],
+  'still <role> <name>': ['still menu Actions', { verb: 'still', role: 'menu', name: 'Actions' }],
+  'steady <role> <name>': ['steady button Open', { verb: 'steady', role: 'button', name: 'Open' }],
   downloads: ['downloads', { verb: 'downloads' }],
   'see-download <ext>': ['see-download .docx', { verb: 'see-download', ext: 'docx' }],
   'connect-computer [name]': ['connect-computer', { verb: 'connect-computer', name: 'Verify computer' }],
@@ -107,4 +111,19 @@ test('server reads new before the collection, and agent-started needs a model', 
   assert.deepEqual(parseStep('server issues has Stock note'), { verb: 'server', collection: 'issues', fresh: false, absent: false, words: 'Stock note', said: 'server issues has Stock note' })
   assert.deepEqual(parseStep('agent-started with model opus'), { verb: 'agent-started', model: 'opus', file: null, said: 'agent-started with model opus' })
   assert.throws(() => parseStep('agent-started opus'), /reads as agent-started with model <model>/)
+})
+
+test('film takes a name, an optional crop and reduced, then one step a person does; moved takes a property and optional timing', () => {
+  assert.deepEqual(parseStep('film open: in dialog Team: click button Save'), { verb: 'film', name: 'open', targets: [], reduced: false, inner: { verb: 'click', role: 'button', name: 'Save', scope: { role: 'dialog', name: 'Team' }, said: 'in dialog Team: click button Save' }, said: 'film open: in dialog Team: click button Save' })
+  assert.equal(parseStep('film calm reduced: press Escape').reduced, true)
+  assert.deepEqual(parseStep('film both of menu A and button B: go /inbox').targets, [{ role: 'menu', name: 'A' }, { role: 'button', name: 'B' }])
+  assert.throws(() => parseStep('film open click button Save'), /reads as film <name> \[of <role> <name>\] \[reduced\]: <step>/)
+  assert.throws(() => parseStep('film reduced: click button Save'), /needs a name before the colon/)
+  assert.throws(() => parseStep('film open: see Saved'), /films a click, press, fill, type, go, open, reload step or an in … : step, not see/)
+  assert.throws(() => parseStep('film open: film again: click button Save'), /not film/)
+  assert.deepEqual(parseStep('moved menu Actions = transform --duration-base --ease-out'), { verb: 'moved', role: 'menu', name: 'Actions', property: 'transform', duration: '--duration-base', easing: '--ease-out', said: 'moved menu Actions = transform --duration-base --ease-out' })
+  assert.deepEqual(parseStep('moved menu Actions = Opacity'), { verb: 'moved', role: 'menu', name: 'Actions', property: 'opacity', duration: null, easing: null, said: 'moved menu Actions = Opacity' })
+  assert.throws(() => parseStep('moved menu Actions = opacity fast'), /fast is not a duration; write it as 150ms, 0.15s or a token/)
+  assert.throws(() => parseStep('moved menu Actions'), /separate it with " = "/)
+  assert.throws(() => parseStep('still Actions'), /names no ARIA role/)
 })

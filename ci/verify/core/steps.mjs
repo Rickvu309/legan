@@ -36,6 +36,10 @@ export const GRAMMAR = [
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
+  ['film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>', 'hold every animation the step starts at time 0, sample it at 8 points to its end, and write NN-name.png (a strip of labelled frames) and NN-name.json (what animated, its timing and geometry, and what moved around it); reduced motion is off for the film, or on with reduced; the step is a click, press, fill, type, go, open or reload, or an in … : step'],
+  ['moved <role> <name> = <property> [<duration> [<easing>]]', 'in the last film, an animation on or inside that control changed the property, with that duration and easing; --tokens resolve from the page, such as moved dialog Display options = opacity 160ms --ease-out'],
+  ['still <role> <name>', 'in the last film, nothing on or inside that control animated or moved from script'],
+  ['steady <role> <name>', "in the last film, that control's box moved at most 1px in every frame"],
   ['downloads', 'save downloads from now on into the drive folder'],
   ['see-download <ext>', 'wait until a downloaded file with that extension is in the drive folder'],
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it'],
@@ -48,13 +52,15 @@ export const GRAMMAR = [
 
 export const LOCAL_ONLY = ['sign-in', 'connect-computer', 'stop-computer', 'telegram-start', 'telegram', 'email']
 
-export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nWhile a modal dialog is open, a control step looks in the topmost one first, and outside it only at controls nothing covers. A step that matches more than one control says how many and which it took.\nThere are no time waits. Wait for what a person would see.`
+export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nWhile a modal dialog is open, a control step looks in the topmost one first, and outside it only at controls nothing covers. A step that matches more than one control says how many and which it took.\nThere are no time waits. Wait for what a person would see.\nA film holds only CSS transitions, CSS animations and Web Animations. Motion driven by JavaScript runs in real time during the step; the film names it as not held, and moved fails on it rather than guess. Frames are sampled states: they prove values and geometry, not how motion feels.`
 
 const NO_WAIT = 'there are no time waits; wait for what you expect instead: see <text>, find <role> <name>, url <text>, server [new] <collection> has <words>, or wait run settled'
 
 export class StepError extends Error {}
 
 const SCOPED = ['click', 'find', 'find-no', 'fill', 'value', 'mark']
+const FILMABLE = ['click', 'press', 'fill', 'type', 'go', 'open', 'reload']
+const TIME = /^(\d*\.?\d+(ms|s)|--[\w-]+)$/
 
 const refuse = message => {
   throw new StepError(message)
@@ -151,6 +157,27 @@ const PARSERS = {
     return { ...control('mark', target), note }
   },
   shot: rest => shotOf(rest),
+  film: rest => {
+    const colon = rest.indexOf(': ')
+    if (colon < 0) refuse(`"film ${rest}" reads as film <name> [of <role> <name>] [reduced]: <step>, such as film menu of menu Display options: click button Display options`)
+    const head = rest.slice(0, colon).trim()
+    const reduced = /(^| )reduced$/.test(head)
+    const named = reduced ? head.replace(/(^| )reduced$/, '').trim() : head
+    if (!named || named.startsWith('of ')) refuse(`"film ${rest}" needs a name before the colon, such as film menu: click button Display options`)
+    const { name, targets } = shotOf(named)
+    const { said, ...inner } = parseStep(rest.slice(colon + 2))
+    if (!FILMABLE.includes(inner.verb)) refuse(`"film ${rest}" films a ${FILMABLE.join(', ')} step or an in … : step, not ${inner.verb}`)
+    return { name, targets, reduced, inner: { ...inner, said } }
+  },
+  moved: rest => {
+    const [target, motion] = valued('moved', rest, 'dialog Display options = opacity 160ms --ease-out')
+    const found = /^(\S+)(?: (\S+))?(?: (.+))?$/.exec(motion.trim())
+    if (!found) refuse(`"moved ${rest}" names no property after =, such as moved dialog Display options = opacity 160ms --ease-out`)
+    if (found[2] && !TIME.test(found[2])) refuse(`"moved ${rest}": ${found[2]} is not a duration; write it as 150ms, 0.15s or a token such as --duration-base`)
+    return { ...control('moved', target), property: found[1].toLowerCase(), duration: found[2] ?? null, easing: found[3]?.trim() ?? null }
+  },
+  still: rest => control('still', rest),
+  steady: rest => control('steady', rest),
   downloads: () => ({}),
   'see-download': rest => ({ ext: needs('see-download', rest, 'see-download <ext>').replace(/^\./, '') }),
   'connect-computer': rest => ({ name: rest || 'Verify computer' }),

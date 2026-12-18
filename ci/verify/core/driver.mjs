@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { createFilm } from './film.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
 const PLACE = `function () {
@@ -157,8 +158,10 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       Object.assign(badge.style, { position: 'fixed', left: (b.x + b.width - 8) + 'px', top: (b.y - 16) + 'px', width: '22px', height: '22px', borderRadius: '11px', background: '#e5484d', color: '#fff', font: '600 12px/22px system-ui', textAlign: 'center', zIndex: 2147483647, pointerEvents: 'none' });
       document.body.append(ring, badge) }) })()`)
   }
+  const nextBase = name => `${String(++shotCount).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
+  const film = createFilm({ page, dir })
   const shot = async (name, targets = []) => {
-    const base = `${String(++shotCount).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
+    const base = nextBase(name)
     let clip
     if (targets.length) {
       const boxes = []
@@ -322,6 +325,10 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name, timeout, step.scope), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
+      case 'film': return film.record({ step, base: nextBase(step.name), act, locate: (role, name) => onScreen(role, name) })
+      case 'moved': return film.moved(step, await onScreen(step.role, step.name, timeout, step.scope))
+      case 'still': return film.still(step, await onScreen(step.role, step.name, timeout, step.scope))
+      case 'steady': return film.steady(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'downloads': downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex')); await page.allowDownloads(downloadDir); return { into: downloadDir }
       case 'see-download': {
         if (!downloadDir) throw new Error('run the downloads step first')
