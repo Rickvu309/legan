@@ -219,3 +219,4 @@ a.as-perm:hover { background: var(--hover-raised); }
   .as-shimmer { animation: as-reveal 300ms linear; color: var(--caption); background: none; }
   .as-caret { animation: none; }
 }
+.in-rows { display: flex; flex-direction: column; gap: 4px; }

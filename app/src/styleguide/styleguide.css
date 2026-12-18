@@ -33,3 +33,4 @@
 .sg-list .selbar { margin: var(--space-2); }
 .sg .btn[aria-pressed=true] { background: var(--pressed); }
 @media (prefers-reduced-motion: reduce) { .sg-body { scroll-behavior: auto; } }
+.sg-vlist { height: 264px; overflow: auto; }

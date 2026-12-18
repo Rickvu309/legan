@@ -4,7 +4,7 @@ import {
   GroupHead, HealthBadge, Icon, IconButton, Inline, Input, IssueRow, Kbd, LeganLogo, MentionChip,
   PrefixInput, PriorityIcon, ProgressRing, PropertyRow, RelationChip, ResourceLink, Row,
   SegmentedControl, Select, SelectionBar, SettingsRow, Skeleton, Sparkline, Spinner, SplitButton,
-  Stack, StatusIcon, Tabs, Text, Toggle, WorkSessionItem, LABEL_COLORS,
+  Stack, StatusIcon, Tabs, Text, Toggle, VirtualList, WorkSessionItem, LABEL_COLORS,
 } from '../index.js'
 
 const states = ['backlog', 'todo', 'in-progress', 'in-review', 'done']
@@ -110,6 +110,7 @@ const samples = {
   DocumentCard: <DocumentCard title="Brief" subtitle="Today" className="sample-doc" />,
   GroupHead: <GroupHead label="Todo" count={4} glyph={<StatusIcon status="todo" />} />,
   Row: <Row title="Inbox" leading={<Icon name="railInbox" />} />,
+  VirtualList: <Sheet gap={1}><VirtualList items={['Brief', 'Budget', 'Survey']} itemKey={title => title} renderItem={title => <Inline key={title}><Icon name="file" size={12} /><Text size="xs">{title}</Text></Inline>} /></Sheet>,
   HoverCard: <Sheet><Inline><Avatar id="ln" size={24} />Lan Nguyen</Inline></Sheet>,
   ActionMenu: <Sheet><Inline justify="end"><Icon name="more" /></Inline><Inline><Icon name="edit" />Edit</Inline><Inline><Icon name="trash" />Delete</Inline></Sheet>,
   Menu: <Sheet><Inline><StatusIcon status="todo" />Todo</Inline><Inline><StatusIcon status="in-progress" />In progress</Inline></Sheet>,

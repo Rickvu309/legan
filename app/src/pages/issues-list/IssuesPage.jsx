@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { availableTeam } from '../../lib/teamState.js'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate, STATUSES, PRIORITIES } from '../../design-system'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, VirtualList, toDate, STATUSES, PRIORITIES } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, getState } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
@@ -24,6 +24,7 @@ import { Board } from './Board.jsx'
 import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.jsx'
 
 const EMPTY = []
+const rowKey = row => row.faded ? row.issue.id + ':context' : row.issue.id
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
@@ -142,6 +143,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, listed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
+  const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
 
   useEffect(() => {
@@ -231,7 +233,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     const names = f.values.map(v => valueLabel(f.field, v, ctx))
     return { id: f.field, field: def?.label ?? f.field, fieldIcon: def?.icon, operator: f.not ? 'is not' : 'is', value: names.length > 2 ? `${names.length} ${PLURAL[f.field] || 'values'}` : names.join(', ') }
   }), [filters, ctx])
+  const filtersShown = pop === 'filter' || filters.length > 0
   const availableFilters = useMemo(() => {
+    if (!filtersShown) return EMPTY
     const person = (id, name) => ({ value: id, label: name, iconNode: <Avatar id={id} size={16} /> })
     const people = ctx.people.map(p => person(p.id, p.name))
     const dot = color => <span className="il-fdot" style={{ background: color }} />
@@ -262,7 +266,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
         options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value), trail: counted(field.id, option.value) })),
       }
     })
-  }, [ctx, filters, base, index])
+  }, [filtersShown, ctx, filters, base, index])
 
   const overTools = button => {
     const tools = button?.closest('.collection-tools')
@@ -293,7 +297,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
     const next = flatIds[Math.min(flatIds.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : flatIds.length - 1) : at + dir))]
     setFocusId(next)
-    rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
+    if (board) rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
   const extend = dir => {
@@ -316,7 +320,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return next
     })
     setFocusId(flatIds[to])
-    rowEls.current[flatIds[to]]?.scrollIntoView({ block: 'nearest' })
+    if (board) rowEls.current[flatIds[to]]?.scrollIntoView({ block: 'nearest' })
   }
   const keyMenu = kind => () => {
     const ids = selIds.length ? selIds : targetId() ? [targetId()] : []
@@ -368,7 +372,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return kids ? kids.filter(i => i.status === 'done').length + '/' + kids.length : ''
   }
   const rowHandlers = useRef(null)
-  rowHandlers.current = { onRowClick, select, openProp, onContext }
+  useLayoutEffect(() => { rowHandlers.current = { onRowClick, select, openProp, onContext } })
   const rowEvents = useMemo(() => ({
     click: (e, issue) => rowHandlers.current.onRowClick(e, issue),
     check: (e, issue) => rowHandlers.current.select(e, issue),
@@ -383,10 +387,14 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return fn
   }
 
+  const windowed = flat.length > VirtualList.threshold
+  const menuRow = menu && menu.kind !== 'row' ? menu.issueId ?? menu.ids[0] : null
+  const keepRows = useMemo(() => menuRow ? [menuRow] : EMPTY, [menuRow])
   const renderList = ({ rows, g }) => rows.length > 0 && (
-    <div role="list" aria-label={g.label || 'Issues'}>
-      {rows.map(({ issue, depth, last, faded, parentTitle }) => (
+    <VirtualList role="list" aria-label={g.label || 'Issues'} items={rows} itemKey={rowKey} windowed={windowed} activeKey={focusId} keep={keepRows}
+      renderItem={({ issue, depth, last, faded, parentTitle }, index, position) => (
         <IssueListRow key={faded ? issue.id + ':context' : issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
+          setSize={position['aria-setsize']} posInSet={position['aria-posinset']}
           note={notes?.get(issue.id)?.note}
           menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
@@ -394,8 +402,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
           onClick={rowEvents.click} onCheck={rowEvents.check} onProp={rowEvents.prop} onContext={rowEvents.context}
           onHover={rowEvents.hover}
           rowRef={faded ? undefined : rowRefFor(issue.id)} />
-      ))}
-    </div>
+      )} />
   )
   const renderSection = section => {
     const { g, key, closed, subgroups } = section
@@ -430,7 +437,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       )
     }
     return (
-      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={IssueRow.keyColumn(flat.map(i => i.id))}>
+      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={keyColumn}>
         {model.sections.map(renderSection)}
         <HiddenByDisplay count={hiddenCount} onShow={showOptions} />
       </div>

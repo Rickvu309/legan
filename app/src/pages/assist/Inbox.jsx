@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar } from '../../design-system'
+import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar, VirtualList } from '../../design-system'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { navigate } from '../../lib/router.js'
@@ -76,6 +76,8 @@ export function Inbox({ params }) {
     return list.length ? [{ id: 'all', label: null, items: list }] : []
   }, [kept, issueById, projectById, view, filters, params.id, t])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
+  const windowed = visible.length > VirtualList.threshold
+  const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id].filter(Boolean), [visible, ctx])
 
   const selected = visible.find(n => n.id === params.id) || null
   const index = selected ? visible.indexOf(selected) : -1
@@ -228,12 +230,13 @@ export function Inbox({ params }) {
           {groups.map(g => (
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
-              {g.items.map(n => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} n={n} issue={issueOf(n)} session={sessionOf(n)} selected={n === selected} onClick={() => go(n)}
-                onContext={e => {
-                  e.preventDefault()
-                  const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
-                  setCtx({ n, anchor })
-                }} />)}
+              <VirtualList className="in-rows" items={g.items} itemKey={noteKey} windowed={windowed} activeKey={selected?.id} keep={keepRows}
+                renderItem={(n, i, position) => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} position={position} n={n} issue={issueOf(n)} session={sessionOf(n)} selected={n === selected} onClick={() => go(n)}
+                  onContext={e => {
+                    e.preventDefault()
+                    const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
+                    setCtx({ n, anchor })
+                  }} />} />
             </div>
           ))}
           {!visible.length && (
@@ -281,10 +284,12 @@ function ToggleRow({ label, checked, onChange }) {
 
 const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
 
-function Row({ n, issue, session, selected, onClick, onContext, tabbable }) {
+const noteKey = n => n.id
+
+function Row({ n, issue, session, selected, onClick, onContext, tabbable, position }) {
   const badge = BADGES[n.kind]
   return (
-    <div className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
+    <div {...position} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
       onKeyDown={e => {
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onContext(e)
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() }
