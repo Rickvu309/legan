@@ -35,16 +35,27 @@ const short = (text: string, max: number) => (text.length > max ? text.slice(0, 
 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
-function compose(run: RunView, item: string, busy: boolean, result: { files: ReplyFile[]; note: string } | null): Outgoing {
+type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]> }
+
+const replaced = (results: AgentOutcome['results'], working: RunView['files']): string[] => {
+  const named = results.flatMap(r => (r.file ? [r.file] : []))
+  return named.length ? named : working.length === 1 && working[0] ? [working[0].path] : []
+}
+
+const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((out, [from, to]) => out.split(from).join(to), text)
+
+function compose(run: RunView, item: string, busy: boolean, result: Result | null, open: string): Outgoing {
   const later = busy ? '\n\nA message you sent before this was done is saved on the work item. Reply again if you want Legan to act on it.' : ''
   if (run.state === 'done') {
     const files = result?.files ?? run.files.map(fileOf)
-    return { text: (run.text?.trim() || `Done: ${item}.`) + (result?.note ?? '') + later, files }
+    const said = renamedIn(run.text?.trim() || `Done: ${item}.`, result?.renamed ?? [])
+    const attached = files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : ''
+    return { text: said + (result?.note ?? '') + later + attached + open, files }
   }
-  if (run.state === 'waiting_input') return { text: `Legan has a question about ${item}:\n\n${run.question?.trim() || 'It needs more detail from you to continue.'}\n\nReply to this message with your answer.${later}`, files: [] }
-  if (run.state === 'stopped') return { text: `The work on ${item} was stopped. Reply to this message to start it again.${later}`, files: [] }
+  if (run.state === 'waiting_input') return { text: `Legan has a question about ${item}:\n\n${run.question?.trim() || 'It needs more detail from you to continue.'}\n\nReply to this message with your answer.${later}${open}`, files: [] }
+  if (run.state === 'stopped') return { text: `The work on ${item} was stopped. Reply to this message to start it again.${later}${open}`, files: [] }
   const why = run.error?.trim() ? `: ${short(run.error.trim(), 300)}` : '.'
-  return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}`, files: [] }
+  return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}${open}`, files: [] }
 }
 
 export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; channels: Channels; docs: DocumentsHandle; stored: FilesHandle; links: Links }
@@ -67,8 +78,9 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     return rowCount === 1
   }
 
-  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results']): Promise<{ files: ReplyFile[]; note: string }> {
+  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results']): Promise<Result> {
     const files = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
+    const renamed: Result['renamed'] = []
     let note = ''
     for (const [i, result] of results.entries()) {
       const working = run.files.filter(f => f.path === result.file).map(fileOf)
@@ -88,15 +100,16 @@ export function createReplies({ platform, records, work, sender, channels, docs,
       }
       const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', idempotencyKey: i === 0 ? `channels:export:${run.id}` : `channels:export:${run.id}:${i + 1}` })
       files.push({ fileId: file.id, name: exported.fileName })
+      if (result.file) renamed.push([result.file, exported.fileName])
     }
-    return { files, note }
+    return { files, note, renamed }
   }
 
-  async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<{ files: ReplyFile[]; note: string } | null> {
+  async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<Result | null> {
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
     if (!working.length || !run.issueId) return null
     const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
-    const raw = { files: run.files.map(fileOf), note: '' }
+    const raw: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     const taken = await docs.agentOutcome(accountId, run.id)
     if (!taken) {
       if (attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(`documents has not taken run ${run.id} yet`)
@@ -112,7 +125,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const exported = await docs.exportFor(accountId, documentId)
     if (!exported) return raw
     const file = await stored.put(accountId, { name: exported.fileName, body: exported.bytes, source: 'export', idempotencyKey: `channels:export:${run.id}` })
-    return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '' }
+    return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '', renamed: replaced(taken.results, working).map(from => [from, exported.fileName]) }
   }
 
   async function thread(accountId: AccountId, workItemId: string): Promise<(Thread<unknown> & { busy: string[]; confirmsEveryMessage: boolean }) | null> {
@@ -127,6 +140,11 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     return title ? `${workItemId} (${short(title, 60)})` : workItemId
   }
 
+  async function opener(accountId: AccountId, workItemId: string): Promise<string> {
+    const url = await links.page(accountId, `/issue/${workItemId}`)
+    return url ? `\n\nOpen ${workItemId} in Legan: ${url}` : ''
+  }
+
   async function settled(accountId: AccountId, runId: string, attempt: number): Promise<void> {
     const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const workItemId = rows[0]?.work_item_id
@@ -136,7 +154,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const t = await thread(accountId, workItemId)
     if (!t) return
     const files = run.state === 'done' ? await resultFiles(accountId, run, attempt) : null
-    const result = await sender.send(`channels:reply:${runId}`, t, compose(run, await label(accountId, workItemId), t.busy.length > 0, files))
+    const result = await sender.send(`channels:reply:${runId}`, t, compose(run, await label(accountId, workItemId), t.busy.length > 0, files, await opener(accountId, workItemId)))
     if (t.busy.length) await db.query('update channels_threads set busy_inbound = busy_inbound - $3::text[] where account_id = $1 and work_item_id = $2', [accountId, workItemId, t.busy])
     log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
   }
@@ -165,7 +183,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
-    const result = await sender.send(key, t, { text, files: [] })
+    const result = await sender.send(key, t, { text: text + (await opener(n.accountId, n.workItemId)), files: [] })
     log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 
@@ -180,7 +198,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     if (!t) return
     const key = `channels:waiting:${w.runId}`
     if (!(await tellWaitingOnce(w.accountId, w.runId, key))) return
-    const result = await sender.send(key, t, { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}`, files: [] })
+    const result = await sender.send(key, t, { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}${await opener(w.accountId, workItemId)}`, files: [] })
     log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
   }
 

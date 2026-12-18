@@ -225,7 +225,7 @@ test('Telegram: a message makes an item with an acknowledgement, the result come
   await settleAgain(s, accountId, spec.id)
   const after = s.telegramCalls.slice(1)
   assert.deepEqual(after.map(c => c.method), ['sendMessage', 'sendDocument'])
-  assert.equal(after[0]?.body['text'], 'Báo cáo xong.')
+  assert.equal(after[0]?.body['text'], 'Báo cáo xong.\n\nAttached: bao-cao.docx.')
   assert.match(after[1]?.raw.toString('latin1') ?? '', /filename="bao-cao\.docx"[\s\S]*docx bytes/)
   assert.ok(s.telegramCalls.every(c => c.token === BOT_TOKEN), 'every reply goes through the account’s own bot')
 
@@ -452,7 +452,7 @@ test('Telegram: a run that edits the report and makes a deck sends the text, the
   await settleAgain(s, accountId, second.id)
 
   assert.deepEqual(s.telegramCalls.map(c => c.method), ['sendMessage', 'sendDocument', 'sendDocument'])
-  assert.equal(s.telegramCalls[0]?.body['text'], 'Đã thêm và làm slide.')
+  assert.equal(s.telegramCalls[0]?.body['text'], 'Đã thêm và làm slide.\n\nAttached: Báo cáo tháng 12.docx, Tháng 12.pptx.')
   assert.match(s.telegramCalls[1]?.raw.toString('utf8') ?? '', /filename="[^"]*\.docx"/)
   assert.match(s.telegramCalls[2]?.raw.toString('utf8') ?? '', /filename="[^"]*\.pptx"/)
 })
