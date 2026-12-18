@@ -60,6 +60,7 @@ The static lane runs the ci and skill tests (`ci/tests.mjs`) only when a changed
 
 - A change to a file some test reaches runs those tests.
 - A change under `ci/` that no ci test reaches runs every ci test, and one under `.agents/` that no skill test reaches runs every skill test. The preflight prints which file did it.
+- A file added or deleted outside `ci/` and `.agents/` (a rename counts as both) runs every test whose code names a folder holding it, such as `ci/stories.test.mjs`, which walks `app/src`. An edit keeps the file set, so it does not. The preflight prints the file.
 - A change anywhere else that no test reaches runs none of them.
 - `node ci/run.mjs changed`, locally and in the CI `changes` job on a pull request, picks the tests. The CI `static` job reads the pick from `LEGAN_CI_TESTS`. `node ci/run.mjs all`, every push to `main`, and `node ci/run.mjs static` run them all.
 
