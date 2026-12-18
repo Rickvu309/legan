@@ -70,3 +70,17 @@ export const ProjectFiles = {
     await c.findByRole('button', { name: /^Budget 2027\.xlsx, 1\.3 MB, used by Legan/ })
   },
 }
+export const DeleteProjectUndo = {
+  ...page('/projects', { setup: () => addProjectFiles() }), name: 'Delete project, Undo',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Q1 launch') })
+    const menu = within(await screen.findByRole('menu'))
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /^Delete/ })).toBeVisible())
+    await userEvent.click(menu.getByRole('menuitem', { name: /^Delete/ }))
+    await waitFor(() => expect(c.queryByText('Q1 launch')).toBeNull())
+    await waitFor(() => expect(screen.getByText('Q1 launch deleted with 2 files')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await c.findByText('Q1 launch')
+  },
+}
