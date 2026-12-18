@@ -52,11 +52,11 @@ function Guides({ depth, guides = [], last, branch }) {
 }
 
 export function WorkSessionItem({
-  title, subtitle, status = 'idle', unread = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false,
+  title, subtitle, status = 'idle', unread = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
   active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
-  const said = [SESSION_LABEL[status], unread && 'Unread', badgeLabel, iconLabel].filter(Boolean).join(', ')
+  const said = [SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
   const [firstLine] = useState(subtitle)
   const single = faded || !(subtitle || time)
   const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${single ? ' single' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
@@ -75,8 +75,9 @@ export function WorkSessionItem({
               <Icon name="caretRight" className={'wsess-caret' + (expanded ? ' open' : '')} />
             </button>
           )}
-          {!faded && (badge || icon || action) && (
+          {!faded && (pinned || badge || icon || action) && (
             <span className="wsess-item-end">
+              {pinned && <span className="wsess-item-icon wsess-item-pin"><Icon name="pin" size={12} /></span>}
               {badge && <span className="wsess-item-badge" aria-hidden="true">{badge}</span>}
               {icon && <span className="wsess-item-icon"><Icon name={icon} /></span>}
               {action && <span className="wsess-item-action"><IconButton size="sm" icon={action.icon} label={action.label} onClick={action.onClick} /></span>}
