@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { chromeStopper } from './chrome.mjs'
 
 export function serve(file) {
   const body = readFileSync(file)
@@ -24,6 +25,7 @@ export async function launch(chromePath, { cores = '0-3' } = {}) {
     '--window-size=1440,900', '--user-data-dir=' + profile, 'about:blank']
   const pinned = cores && pinnable()
   const chrome = pinned ? spawn('taskset', ['-c', cores, chromePath, ...args], { stdio: ['ignore', 'ignore', 'pipe'] }) : spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  const stop = chromeStopper(chrome, profile)
   const wsUrl = await new Promise((ok, no) => {
     let log = ''
     chrome.stderr.on('data', d => {
@@ -70,9 +72,7 @@ export async function launch(chromePath, { cores = '0-3' } = {}) {
   const close = async () => {
     await Promise.race([send('Browser.close').catch(() => {}), new Promise(r => setTimeout(r, 2000))])
     ws.close()
-    kill()
-    await new Promise(r => setTimeout(r, 300))
-    rmSync(profile, { recursive: true, force: true })
+    await stop()
   }
   return { send, on, evaluate, close, pinned: Boolean(pinned) }
 }

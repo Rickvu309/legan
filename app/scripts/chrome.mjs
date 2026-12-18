@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { availableParallelism, homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { heavySlot } from './heavy-slot.mjs'
@@ -15,6 +15,18 @@ export function findChrome() {
   const pinned = join(homedir(), '.cache/ms-playwright', `chromium_headless_shell-${REVISION}`, 'chrome-headless-shell-linux64/chrome-headless-shell')
   if (existsSync(pinned)) return pinned
   throw new Error(`Missing ${pinned}\nInstall it with: npx --yes playwright@${PLAYWRIGHT} install --only-shell chromium\nor set CHROME=/path/to/chrome-headless-shell`)
+}
+
+export function chromeStopper(child, profile) {
+  const closed = new Promise(resolve => child.once('close', resolve))
+  return async function stop({ wait = 5000 } = {}) {
+    child.kill('SIGKILL')
+    await new Promise(resolve => {
+      setTimeout(resolve, wait).unref()
+      closed.then(resolve)
+    })
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
 }
 
 export async function chromeForCheck() {

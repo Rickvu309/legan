@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { chromeForCheck, defaultTabs } from './chrome.mjs'
+import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 
 const { values: { concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { concurrency: { type: 'string', default: defaultTabs } },
@@ -42,6 +42,7 @@ async function launchChrome() {
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
     '--window-size=1440,900', '--user-data-dir=' + userDir, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const stop = chromeStopper(chrome, userDir)
   const wsUrl = await new Promise((ok, no) => {
     let buf = ''
     chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
@@ -169,13 +170,7 @@ async function launchChrome() {
     async close() {
       try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 2000))]) } catch {}
       try { ws.close() } catch {}
-      if (chrome.exitCode == null && chrome.signalCode == null) {
-        chrome.kill('SIGTERM')
-        const timer = setTimeout(() => chrome.kill('SIGKILL'), 1500)
-        await new Promise(ok => chrome.once('exit', ok))
-        clearTimeout(timer)
-      }
-      rmSync(userDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      await stop()
     },
   }
 }

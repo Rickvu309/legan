@@ -1,11 +1,11 @@
 import { createServer } from 'node:http'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
-import { chromeForCheck, defaultTabs } from './chrome.mjs'
+import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 
@@ -336,6 +336,7 @@ async function launchCdp() {
     ] : []),
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const stop = chromeStopper(proc, userDataDir)
   const wsUrl = await new Promise((ok, bad) => {
     let buf = ''
     const onD = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) }
@@ -397,12 +398,7 @@ async function launchCdp() {
   const close = async () => {
     try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
     try { ws.close() } catch {}
-    if (proc.exitCode == null && proc.signalCode == null) {
-      const timer = setTimeout(() => proc.kill('SIGKILL'), 1500)
-      await new Promise(ok => proc.once('exit', ok))
-      clearTimeout(timer)
-    }
-    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 })
+    await stop()
   }
   return { openTab, close }
 }

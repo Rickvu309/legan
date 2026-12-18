@@ -1,9 +1,9 @@
 import { createServer } from 'node:http'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { chromeForCheck, defaultTabs } from './chrome.mjs'
+import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { resolveRoles, readTable } from './linear-roles.mjs'
@@ -38,6 +38,7 @@ const chrome = spawn(await chromeForCheck(), [
   '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
+const stopChrome = chromeStopper(chrome, profile)
 const wsUrl = await new Promise((ok, no) => {
   let buf = ''
   chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
@@ -59,10 +60,9 @@ async function shutdown() {
   if (closed) return
   closed = true
   try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 3000))]) } catch {}
-  await new Promise(ok => { if (chrome.exitCode !== null) return ok(); chrome.once('exit', ok); setTimeout(() => { chrome.kill('SIGKILL'); ok() }, 3000) })
   try { ws.close() } catch {}
   server.close()
-  await rm(profile, { recursive: true, force: true })
+  await stopChrome()
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { await shutdown(); process.exit(130) })
 
