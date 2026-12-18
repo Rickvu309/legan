@@ -19,7 +19,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   const prop = kind => e => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
   const myLabels = props.labels ? (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean) : []
   const chips = [
-    props.priority && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
+    props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
     project && <Chip key="pr" as="button" onClick={prop('project')}><Icon name="project" className="il-bproj" /><span>{project.name}</span></Chip>,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
     ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}><span>{l.name}</span></Chip>),
@@ -40,7 +40,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
           : null}
         title={issue.title}
         chips={chips.length ? chips : null}
-        footer={issue.created ? 'Created ' + issue.created : null}
+        footer={props.created && issue.created ? 'Created ' + issue.created : null}
         selected={selected}
         dragging={dragging}
         className={focused ? 'il-focused' : ''}
