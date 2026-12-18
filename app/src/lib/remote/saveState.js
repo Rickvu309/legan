@@ -20,7 +20,7 @@ export function createSaveState({ client, saver, browser = globalThis }) {
 
   const connected = () => browser?.navigator?.onLine !== false
   const readApp = () => ({
-    online: connected() && client.status !== 'offline' && !saver.unreachable(),
+    online: connected() && !client.unreachable && !saver.unreachable(),
     waiting: client.pendingCount() + saver.unsaved(),
   })
 
@@ -34,7 +34,7 @@ export function createSaveState({ client, saver, browser = globalThis }) {
     for (const fn of [...listeners]) fn()
   }
 
-  const offs = [client.onStatus(refresh), client.onPending(refresh), saver.onChange(refresh)]
+  const offs = [client.onStatus(refresh), client.onQueue(refresh), saver.onChange(refresh)]
   browser?.addEventListener?.('online', refresh)
   browser?.addEventListener?.('offline', refresh)
   app = Object.freeze(readApp())

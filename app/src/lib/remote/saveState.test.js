@@ -8,18 +8,23 @@ function fakeClient() {
   const held = new Map()
   const heldFns = new Set()
   const statusFns = new Set()
-  const pendingFns = new Set()
+  const queueFns = new Set()
   const data = { d: { id: 'd', title: 'Doc', body: ['b1'] } }
   return {
     status: 'live',
     pending: 0,
+    unreachable: false,
     setStatus(next) {
       this.status = next
       for (const fn of statusFns) fn(next)
     },
     setPending(n) {
       this.pending = n
-      for (const fn of pendingFns) fn()
+      for (const fn of queueFns) fn()
+    },
+    setUnreachable(value) {
+      this.unreachable = value
+      for (const fn of queueFns) fn()
     },
     edit(id, fields) {
       held.set(id, { fields, baseRev: 7 })
@@ -29,7 +34,7 @@ function fakeClient() {
       return this.pending
     },
     onStatus: fn => (statusFns.add(fn), () => statusFns.delete(fn)),
-    onPending: fn => (pendingFns.add(fn), () => pendingFns.delete(fn)),
+    onQueue: fn => (queueFns.add(fn), () => queueFns.delete(fn)),
     onHeld: fn => (heldFns.add(fn), () => heldFns.delete(fn)),
     idle: async () => {},
     parked: () => ({}),
@@ -84,14 +89,21 @@ test('the app is online with nothing waiting until the browser loses its connect
   assert.equal(heard, 2)
 })
 
-test('the sync queue going offline, and its changes still waiting, are read from the queue itself', () => {
+test('the sync queue failing to reach the server, and its changes still waiting, are read from the queue itself', () => {
   const { source, client } = setup(async () => ({ status: 'saved', rev: 8 }))
   client.setPending(2)
-  client.setStatus('offline')
+  client.setUnreachable(true)
   assert.deepEqual(source.app(), { online: false, waiting: 2 })
   client.setPending(0)
-  client.setStatus('live')
+  client.setUnreachable(false)
   assert.deepEqual(source.app(), { online: true, waiting: 0 })
+})
+
+test('a sync queue retrying a server 5xx is not offline', () => {
+  const { source, client } = setup(async () => ({ status: 'saved', rev: 8 }))
+  client.setPending(1)
+  client.setStatus('offline')
+  assert.deepEqual(source.app(), { online: true, waiting: 1 })
 })
 
 test('a document reads saving while its edit waits to be sent, waiting while the server refuses for now, and saved once it lands', async () => {

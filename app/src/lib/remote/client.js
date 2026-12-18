@@ -39,7 +39,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const held = new Map()
   const pins = new Map()
   const heldListeners = new Set()
-  const pendingListeners = new Set()
+  const queueListeners = new Set()
   let cursor = 0
   let status = 'starting'
   let stopped = false
@@ -49,6 +49,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let heardAt = 0
   let unwatch = null
   let streamFailures = 0
+  let unreachable = false
   let unsubscribe = null
   let dirty = new Set()
   let rebuildQueued = false
@@ -60,6 +61,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const wait = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const backoff = attempt => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
   const mutationId = () => `m-${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('')}`
+
+  function reached(answered) {
+    if (unreachable === !answered) return
+    unreachable = !answered
+    for (const fn of queueListeners) fn()
+  }
 
   function setStatus(next) {
     if (status === next) return
@@ -90,7 +97,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const list = pendingByRk.get(entry.rk)
     if (list) list.push(entry)
     else pendingByRk.set(entry.rk, [entry])
-    for (const fn of pendingListeners) fn()
+    for (const fn of queueListeners) fn()
   }
 
   function dropPending(entry) {
@@ -104,7 +111,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (i >= 0) list.splice(i, 1)
       if (!list.length) pendingByRk.delete(entry.rk)
     }
-    for (const fn of pendingListeners) fn()
+    for (const fn of queueListeners) fn()
   }
 
   function remember(id) {
@@ -379,9 +386,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (let attempt = 0; !stopped; attempt++) {
       try {
         res = await fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body })
+        reached(true)
         if (res.status < 500 && res.status !== 408 && res.status !== 429) break
       } catch {
         res = null
+        reached(false)
       }
       setStatus('offline')
       await wait(backoff(attempt))
@@ -617,9 +626,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
-    onPending(fn) {
-      pendingListeners.add(fn)
-      return () => pendingListeners.delete(fn)
+    get unreachable() {
+      return unreachable
+    },
+    onQueue(fn) {
+      queueListeners.add(fn)
+      return () => queueListeners.delete(fn)
     },
     onStatus(fn) {
       statusListeners.add(fn)
