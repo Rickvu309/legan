@@ -16,9 +16,13 @@ const APP_READY = `!!document.querySelector('#root .rail-ws') && !location.hash`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
 
+let missing = () => false
+const served = []
 const ASSETS = {
   async fetch(input) {
     const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+    served.push(path)
+    if (missing(path)) return new Response(readFileSync(join(dist, '404.html')), { status: 404, headers: { 'content-type': types['.html'] } })
     const candidates = path.endsWith('/') ? [path + 'index.html'] : [path, path + '.html']
     for (const candidate of candidates) {
       const file = join(dist, normalize(candidate))
@@ -55,6 +59,7 @@ try {
   await checkReducedMotion()
   await checkSignIn()
   await checkApi()
+  await checkDeploySkew()
 } finally {
   await cdp.close()
   server.close()
@@ -564,6 +569,49 @@ async function checkTheme() {
   await cdp.open(origin + '/login', { width: 390, height: 900 }, [{ name: 'prefers-color-scheme', value: 'light' }])
 }
 
+async function checkDeploySkew() {
+  const signIn = `!!document.getElementById('email') && performance.getEntriesByType('navigation')[0].type`
+  const stuck = `document.querySelector('#root .empty-title')?.textContent === 'Legan didn’t finish loading' && document.activeElement?.textContent === 'Reload'`
+  const pages = () => served.filter(path => path === '/assets/app/login').length
+  const fresh = async () => {
+    missing = () => false
+    await cdp.open(origin + '/login', { width: 1440, height: 900 })
+    await cdp.evaluate('sessionStorage.clear(), true')
+    cdp.takeErrors()
+    return pages()
+  }
+  await cdp.send('Network.enable')
+  await cdp.send('Network.clearBrowserCookies')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await cdp.open(origin + '/login', { width: 1440, height: 900 })
+  const entry = await cdp.evaluate(`document.querySelector('script[type=module]').getAttribute('src')`)
+  try {
+    let where = 'a deploy whose new script is missing for one second'
+    let before = await fresh()
+    const until1s = Date.now() + 1000
+    missing = path => path === entry && Date.now() < until1s
+    await cdp.open(origin + '/login', { width: 1440, height: 900 })
+    if (await until(where, `${signIn} === 'reload'`, 8000) && pages() - before !== 2) fail(where, `loaded the page ${pages() - before} times instead of twice`)
+
+    where = 'a deploy whose new script stays missing'
+    before = await fresh()
+    missing = path => path === entry
+    await cdp.open(origin + '/login', { width: 1440, height: 900 })
+    await until(where, stuck, 8000)
+    await new Promise(ok => setTimeout(ok, 2500))
+    if (pages() - before !== 2) fail(where, `loaded the page ${pages() - before} times instead of once and one reload`)
+
+    where = 'an open page whose lazy chunk is gone after a deploy'
+    before = await fresh()
+    await cdp.evaluate(`(import('/assets/app/gone-12345678.js'), true)`)
+    if (await until(where, `${signIn} === 'reload'`, 8000) && pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of one reload`)
+  } finally {
+    missing = () => false
+    cdp.takeErrors()
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+}
+
 async function checkApi() {
   const res = await fetch(origin + '/api/health')
   const body = await res.json().catch(() => null)
@@ -652,6 +700,7 @@ async function launch() {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
       return r.result?.value
     },
+    send,
     takeErrors: () => [...new Set(errors.splice(0))],
     async close() {
       try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}

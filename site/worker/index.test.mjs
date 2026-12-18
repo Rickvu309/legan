@@ -356,6 +356,9 @@ test('app files under /assets/app/ are cached for a year when hashed, an hour ot
     const icon = await worker.fetch(new Request('https://legan.app/assets/app/favicon.svg'), env(''))
     assert.equal(icon.headers.get('cache-control'), 'public, max-age=3600')
 
+    const recover = await worker.fetch(new Request('https://legan.app/assets/app/recover.js'), env(''))
+    assert.equal(recover.headers.get('cache-control'), 'public, max-age=3600')
+
     for (const path of ['/assets/app/gone-12345678.js', '/assets/app/', '/assets/app/index.html', '/assets/app/sub/x.js', '/assets/app/noext']) {
       const gone = await worker.fetch(new Request('https://legan.app' + path), env(''))
       assert.equal(gone.status, 404, path)
