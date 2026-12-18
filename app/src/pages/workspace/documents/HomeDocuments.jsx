@@ -1,13 +1,14 @@
 import { useRef } from 'react'
-import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
+import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { update, useStore } from '../../../lib/store.js'
 import { sortBy } from '../kit/lists.js'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
-import { documentTeam } from './documentState.js'
+import { documentRole, documentTeam } from './documentState.js'
 import { useDocumentActions } from './DocumentActions.jsx'
+import './HomeDocuments.css'
 
 const created = createdOn
 
@@ -17,6 +18,17 @@ export function NoDocuments({ team, create }) {
       text={team ? `Notes, guides and briefs shared with ${team.name} appear here.` : 'Notes, guides and policies for everyone in the workspace appear here.'}>
       <Button kind="primary" onClick={create}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
     </EmptyState>
+  )
+}
+
+export function PinnedCard({ doc, me, ...rest }) {
+  const readable = documentRole(doc, me)
+  const preview = readable && doc.body?.find(block => block.type === 'p' && block.text)?.text
+  return (
+    <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon="docRow"
+      subtitle={readable ? 'Updated ' + updatedDay(doc) : undefined}
+      badge={readable ? null : { icon: 'shield', label: 'Restricted' }}
+      preview={preview || undefined} />
   )
 }
 

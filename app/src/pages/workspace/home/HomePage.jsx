@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Button, Collection, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
+import { ActionMenu, Button, Collection, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { pageLink } from '../../../lib/pageLink.js'
-import { DocumentPinPicker, canEditDocument, documentRole, documentsForTab, canLinkFromHome, recentlyEdited, updatedDay, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
+import { DocumentPinPicker, PinnedCard, canEditDocument, documentsForTab, canLinkFromHome, recentlyEdited, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
 import { homeResources } from './Resources.jsx'
 import { HomeSection } from './Section.jsx'
 import './HomePage.css'
@@ -13,17 +13,6 @@ import './HomePage.css'
 registerIcons({
   homeHide: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 3.1A5.6 5.6 0 0 1 7 3c2.9 0 4.8 2.5 5.4 3.6a.8.8 0 0 1 0 .8 8.4 8.4 0 0 1-1.3 1.7M3.8 4.2A8.2 8.2 0 0 0 1.6 6.6a.8.8 0 0 0 0 .8C2.2 8.5 4.1 11 7 11c1.1 0 2.1-.3 2.9-.9"/><path d="M5.8 5.9a1.7 1.7 0 0 0 2.4 2.4M2 2l10 10"/></g></svg>',
 })
-
-function Pin({ doc, me }) {
-  const readable = documentRole(doc, me)
-  const preview = readable && doc.body?.find(block => block.type === 'p' && block.text)?.text
-  return (
-    <DocumentCard href={hrefTo('/document/' + doc.id)} title={doc.title} icon="docRow"
-      subtitle={readable ? 'Updated ' + updatedDay(doc) : undefined}
-      badge={readable ? null : { icon: 'shield', label: 'Restricted' }}
-      preview={preview || undefined} />
-  )
-}
 
 function Pins({ team, documents, me, create }) {
   const pins = useStore(s => s.pins)
@@ -65,7 +54,7 @@ function Pins({ team, documents, me, create }) {
         </EmptyState>
       ) : (
         <DocumentCardGrid plain label="Pinned documents" className="home-pins">
-          {pinned.map(doc => <Pin key={doc.id} doc={doc} me={me} />)}
+          {pinned.map(doc => <PinnedCard key={doc.id} doc={doc} me={me} />)}
         </DocumentCardGrid>
       )}
     </section>
