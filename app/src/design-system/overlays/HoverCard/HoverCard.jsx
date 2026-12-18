@@ -4,11 +4,22 @@ import { useAnchorPosition } from '../Popover/Popover.jsx'
 import { isViaKey, useInstant } from '../modality.js'
 import './HoverCard.css'
 
+const WARM = 300
+let lastKey = null
+let closedAt = -Infinity
+let current = null
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', e => { lastKey = e.key }, true)
+  document.addEventListener('pointerdown', () => { lastKey = null }, true)
+}
+const warm = () => current !== null || performance.now() - closedAt < WARM
+
 export function HoverCard({
   children, content, side = 'bottom', align = 'start', gap = 6, width = 280,
   openDelay = 300, closeDelay = 120, disabled = false, className = '',
 }) {
   const [anchor, setAnchor] = useState(null)
+  const [quick, setQuick] = useState(false)
   const id = useId()
   const card = useRef(null)
   const timer = useRef(null)
@@ -19,7 +30,9 @@ export function HoverCard({
   function show(target, delay) {
     clear()
     if (disabled || !target) return
-    if (!delay) setAnchor(target)
+    const now = !delay || warm()
+    setQuick(now && !!delay)
+    if (now) setAnchor(target)
     else timer.current = setTimeout(() => setAnchor(target), delay)
   }
   function hide() {
@@ -31,6 +44,16 @@ export function HoverCard({
     if (disabled) setAnchor(null)
     return () => clearTimeout(timer.current)
   }, [disabled])
+  useEffect(() => {
+    if (!open) return
+    const close = () => { clear(); setAnchor(null) }
+    if (current) current()
+    current = close
+    return () => {
+      if (current === close) current = null
+      closedAt = performance.now()
+    }
+  }, [open])
   useEffect(() => {
     if (!open) return
     const dismiss = event => {
@@ -49,12 +72,12 @@ export function HoverCard({
     <>
       <span style={{ display: 'contents' }}
         onPointerEnter={event => show(event.currentTarget.firstElementChild, openDelay)}
-        onFocus={event => isViaKey() && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={hide} onBlur={hide}>
+        onFocus={event => isViaKey() && lastKey === 'Tab' && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={hide} onBlur={hide}>
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>
       {open && createPortal(
         <div id={id} role="tooltip" ref={card} className={'hcard ' + className} style={{ ...pos, width }}
-          data-instant={instant || undefined} onPointerEnter={clear} onPointerLeave={hide}>
+          data-instant={instant || quick || undefined} onPointerEnter={clear} onPointerLeave={hide}>
           {content}
         </div>, document.body,
       )}

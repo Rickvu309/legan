@@ -60,3 +60,72 @@ export const Dismiss = {
     await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
   },
 }
+
+const ROWS = [
+  { id: 'MKT-1', title: 'Draft the Q1 launch email' },
+  { id: 'MKT-82', title: 'Review the launch FAQ' },
+  { id: 'FIN-32', title: 'Follow up on invoice 1042' },
+]
+const frame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+
+function List() {
+  return (
+    <Stack gap={1} style={{ width: 240 }}>
+      {ROWS.map(r => (
+        <HoverCard key={r.id} side="right" openDelay={600} content={<Text size="sm" tone="heading">{r.title}</Text>}>
+          <Button kind="ghost" href={'#' + r.id}>{r.id}</Button>
+        </HoverCard>
+      ))}
+    </Stack>
+  )
+}
+
+export const MovingAlongAList = {
+  name: 'Moving along a list',
+  parameters: { controls: { disable: true } },
+  render: () => <List />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const body = within(document.body)
+    const [first, second, third] = ROWS.map(r => c.getByRole('link', { name: r.id }))
+    await userEvent.hover(first)
+    await expect(await body.findByRole('tooltip', {}, { timeout: 1500 })).toHaveTextContent('Draft the Q1 launch email')
+    await userEvent.unhover(first)
+    await userEvent.hover(second)
+    await frame()
+    await expect(body.getAllByRole('tooltip')).toHaveLength(1)
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
+    await expect(body.getByRole('tooltip')).toHaveAttribute('data-instant')
+    await userEvent.unhover(second)
+    await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
+    await new Promise(ok => setTimeout(ok, 400))
+    await userEvent.hover(third)
+    await new Promise(ok => setTimeout(ok, 300))
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await userEvent.unhover(third)
+  },
+}
+
+export const KeysMoveWithoutCards = {
+  name: 'j and k move without cards',
+  parameters: { controls: { disable: true } },
+  render: () => <List />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const body = within(document.body)
+    const [first, second] = ROWS.map(r => c.getByRole('link', { name: r.id }))
+    first.focus()
+    await userEvent.keyboard('j')
+    second.focus()
+    await new Promise(ok => setTimeout(ok, 700))
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await userEvent.keyboard('{ArrowUp}')
+    first.focus()
+    await new Promise(ok => setTimeout(ok, 700))
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await userEvent.tab()
+    await expect(second).toHaveFocus()
+    await frame()
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
+  },
+}
