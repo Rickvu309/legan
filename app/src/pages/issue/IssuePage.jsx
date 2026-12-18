@@ -327,7 +327,7 @@ function IssueView({ issue, headerActions, as }) {
           {((issue.links || []).length > 0 || (issue.files || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
               {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
-              {(issue.files || []).map(f => <FileRow key={f.fileId} file={f} onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} />)}
+              {(issue.files || []).map(f => <FileRow key={f.fileId} file={f} onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" />)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
