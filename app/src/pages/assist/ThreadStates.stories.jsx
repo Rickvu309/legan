@@ -82,7 +82,7 @@ export const DemoSendSettled = {
 const WORST = [
   '## Bản tóm tắt cho đợt ra mắt quý 1',
   '',
-  'Steps, with **bold**, a [link](https://example.com/launch) and a relative [notes](notes/theme.md).',
+  'Steps, with **bold**, `inline code` and a relative [notes](notes/theme.md).',
   '',
   '- [x] Draft the email',
   '- [ ] Legal review',
@@ -106,6 +106,6 @@ const WORST = [
 
 export const MarkdownStates = {
   name: 'State: Markdown worst case',
-  render: () => <div className="as-prose" style={{ width: 560, padding: 24 }}><Markdown text={WORST} breaks /></div>,
+  render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 560, padding: 24, boxSizing: 'border-box' }}><Markdown text={WORST} breaks /></div>,
   parameters: { layout: 'padded' },
 }
