@@ -11,7 +11,11 @@
 .wsess-item-title, .wsess-item-sub { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wsess-item-title { font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-medium); color: var(--muted); }
 .wsess-item-sub { flex: 0 1 auto; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-normal); color: var(--caption); }
-.wsess-item-end { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); min-width: 14px; margin-left: auto; padding-left: var(--space-1); }
+.wsess-item-end { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); margin-left: auto; padding-left: var(--space-1); }
+.wsess-item-end:not(:has(.wsess-item-pin, .wsess-item-badge)) { padding-left: 0; }
+.wsess-item.has-action:is(:hover, :focus-within) .wsess-item-end { min-width: 19px; padding-left: var(--space-1); }
+.wsess-item-kind { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
+.wsess-item-kind .ico { max-width: 14px; max-height: 14px; }
 .wsess-item-badge, .wsess-item-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .wsess-item-icon { color: var(--wsess-faint); transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-item-icon .ico { max-width: 14px; max-height: 14px; }
@@ -32,7 +36,7 @@
 [data-focus=key] .wsess-item:focus-within .wsess-item-box { background: var(--hover-row); }
 .wsess-item:is(.unread, .active) .wsess-item-title, .wsess-item-box:hover .wsess-item-title { color: var(--body); }
 .wsess-item:is(.unread, .active) .wsess-item-sub, .wsess-item-box:hover .wsess-item-sub { color: var(--muted); }
-.wsess-item:is(.unread, .active) .wsess-item-icon { color: var(--muted); }
+.wsess-item:is(.unread, .active) :is(.wsess-item-icon, .wsess-item-kind) { color: var(--muted); }
 @supports (animation-timeline: scroll()) {
   .wsess-item-sub.fresh { animation: fade var(--duration-base) var(--ease-out), text-fade linear infinite both; animation-timeline: auto, scroll(self inline); }
 }

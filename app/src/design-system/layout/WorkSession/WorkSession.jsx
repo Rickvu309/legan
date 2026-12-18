@@ -25,7 +25,7 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
 
 const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
 
-function LeadMark({ status, unread, faded }) {
+function LeadMark({ status, unread, faded, icon }) {
   const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : null)
   const spins = kind === 'working' || kind === 'stopping'
   const shape = spins ? 'spinner' : kind ?? 'none'
@@ -34,7 +34,8 @@ function LeadMark({ status, unread, faded }) {
   return (
     <span className="wsess-item-lead">
       {spins ? <WorkSpinner key="spinner" label={null} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
-        : kind && <span key={kind} className={'wsess-dot is-' + kind + enter} />}
+        : kind ? <span key={kind} className={'wsess-dot is-' + kind + enter} />
+          : icon && <span className="wsess-item-kind"><Icon name={icon} /></span>}
     </span>
   )
 }
@@ -70,7 +71,7 @@ export function WorkSessionItem({
       <Guides depth={depth} guides={guides} last={last} branch={expanded === true} />
       <div className="wsess-item-box">
         <div className="wsess-item-line">
-          <LeadMark status={status} unread={unread} faded={faded} />
+          <LeadMark status={status} unread={unread} faded={faded} icon={icon} />
           <Link className="wsess-item-link" {...(href != null ? { href } : { type: 'button' })} aria-current={active && !faded ? 'page' : undefined} onClick={onClick}>
             <span className="wsess-item-title text-fade">{title}</span>
             {said && <span className="sr-only">, {said}</span>}
@@ -80,11 +81,10 @@ export function WorkSessionItem({
               <Icon name="caretRight" className={'wsess-caret' + (expanded ? ' open' : '')} />
             </button>
           )}
-          {!faded && (pinned || badge || icon || action) && (
+          {!faded && (pinned || badge || action) && (
             <span className="wsess-item-end">
               {pinned && <span className="wsess-item-icon wsess-item-pin"><Icon name="pin" size={12} /></span>}
               {badge && <span className="wsess-item-badge" aria-hidden="true">{badge}</span>}
-              {icon && <span className="wsess-item-icon"><Icon name={icon} /></span>}
               {action && <span className="wsess-item-action"><IconButton size="sm" icon={action.icon} label={action.label} onClick={action.onClick} /></span>}
             </span>
           )}

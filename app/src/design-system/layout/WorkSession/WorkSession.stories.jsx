@@ -681,3 +681,34 @@ export const PreviewWorking = {
     await expect(sweep.effect.getTiming().duration).toBe(2400)
   },
 }
+
+const WIDE = [
+  { id: 'run', title: 'Check the 248 active recipients against the unsubscribes', subtitle: 'Reading recipients.csv', status: 'running', icon: 'documents', iconLabel: 'Works on a document', action: { icon: 'clock', label: 'Snooze', onClick: () => {} } },
+  { id: 'idle', title: 'Draft the Q1 launch email for the 248 active customers', subtitle: 'Revision 2 is ready', status: 'idle', icon: 'server', iconLabel: 'Runs on this computer', action: { icon: 'check', label: 'Mark as done', onClick: () => {} } },
+  { id: 'pin', title: 'Weekly revenue digest for the finance team', subtitle: 'Runs every Monday', status: 'idle', pinned: true, icon: 'server', iconLabel: 'Runs on this computer' },
+]
+
+export const TitlesUseTheRow = {
+  name: 'Rows, a title uses the whole row',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <nav aria-label="Work sessions" style={{ width: 244, padding: '12px', background: 'var(--shell)' }}>
+      <WorkSessionTree items={WIDE} />
+    </nav>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const lineOf = id => c.getByText(WIDE.find(r => r.id === id).title).closest('.wsess-item-line')
+    for (const id of ['run', 'idle']) {
+      const title = c.getByText(WIDE.find(r => r.id === id).title)
+      const box = title.closest('.wsess-item-box')
+      await expect(title.scrollWidth).toBeGreaterThan(title.clientWidth)
+      const inner = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight)
+      await expect(title.getBoundingClientRect().right).toBeGreaterThanOrEqual(inner - 1)
+    }
+    await expect(lineOf('idle').firstElementChild.firstElementChild).toHaveClass('wsess-item-kind')
+    await expect(lineOf('run').firstElementChild.firstElementChild).not.toHaveClass('wsess-item-kind')
+    await expect(c.getByRole('button', { name: /^Check the 248.*Works on a document/ })).toBeVisible()
+    await expect(lineOf('pin').lastElementChild.firstElementChild).toHaveClass('wsess-item-pin')
+  },
+}
