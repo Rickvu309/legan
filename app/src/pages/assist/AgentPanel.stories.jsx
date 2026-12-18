@@ -258,7 +258,7 @@ async function expectSuggestions(labels) {
   const root = await panel()
   const group = await within(root).findByRole('group', { name: 'Suggestions' })
   const buttons = within(group).getAllByRole('button')
-  expect(buttons.map(b => b.textContent)).toEqual(labels)
+  expect(buttons.map(b => b.innerText.trim())).toEqual(labels)
   return { root, buttons }
 }
 
