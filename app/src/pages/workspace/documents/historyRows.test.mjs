@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorName, historyRow, localVersions, versionNote } from './historyRows.js'
+import { authorName, changedSentence, historyRow, localVersions, restoreSentence, versionNote } from './historyRows.js'
 
 const people = { ln: 'Lan Nguyen' }
 const ctx = { me: 'mv', nameOf: id => people[id] }
@@ -40,4 +40,13 @@ test('a revision kept on this device reads as a version with an author and a rea
   assert.equal(legan.time, '')
   assert.equal(historyRow(restored, ctx).note, 'Restored version 2')
   assert.deepEqual(localVersions(undefined), [])
+})
+
+test('restore says in words what it takes out, brings back and rewrites, and says so when nothing changes', () => {
+  assert.equal(restoreSentence(2, { takesOut: 3, bringsBack: 0, rewrites: 0 }), 'Restoring version 2 takes out 3 blocks you have now.')
+  assert.equal(restoreSentence(2, { takesOut: 1, bringsBack: 10, rewrites: 0 }), 'Restoring version 2 takes out 1 block you have now and brings back 10 blocks.')
+  assert.equal(restoreSentence(2, { takesOut: 2, bringsBack: 1, rewrites: 1 }), 'Restoring version 2 takes out 2 blocks you have now, brings back 1 block and rewrites 1 block.')
+  assert.equal(restoreSentence(7, { takesOut: 0, bringsBack: 0, rewrites: 0 }), 'Version 7 has the same text as the document now.')
+  assert.equal(changedSentence(3, 2), 'What version 3 changed from version 2.')
+  assert.equal(changedSentence(1), 'Version 1 is the first version.')
 })

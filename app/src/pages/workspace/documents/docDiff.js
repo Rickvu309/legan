@@ -89,3 +89,9 @@ export function diffBlocks(before = [], after = []) {
 }
 
 export const changeCount = entries => entries.filter(e => e.kind !== 'same').length
+
+export function restoreEffect(current = [], chosen = []) {
+  const entries = diffBlocks(current, chosen)
+  const count = kind => entries.filter(e => e.kind === kind).length
+  return { takesOut: count('removed'), bringsBack: count('added'), rewrites: count('changed') }
+}
