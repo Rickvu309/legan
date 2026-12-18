@@ -34,6 +34,9 @@ export const ChildrenAcrossGroups = {
         const prefix = list.querySelector(`.issue-row[data-id="${id}"] .issue-parent`)
         await expect(prefix).toHaveTextContent(parent.title)
       }
+    }
+  },
+}
 export const ListHeaderOrder = {
   ...page('/workspace'),
   name: 'List headers, one control order',
