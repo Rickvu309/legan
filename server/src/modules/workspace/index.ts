@@ -111,9 +111,9 @@ export const workspace: Module<WorkspaceHandle> = {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)
         return record?.data ? issueOf(id, record.data) : null
       },
-      addActivity: (accountId, origin, write, options) => own(accountId, origin, activityAdded(write), options),
+      addActivity: async (accountId, origin, write, options) => own(accountId, origin, activityAdded(write), options),
       linkActivity: (accountId, origin, write, options) => own(accountId, origin, activityLinked(write), options),
-      createIssue: (accountId, origin, write, options) => own(accountId, origin, issueCreated(write), options),
+      createIssue: async (accountId, origin, write, options) => own(accountId, origin, issueCreated(write), options),
       setIssueDocument: (accountId, origin, write, options) => own(accountId, origin, issueDocumentSet(write), options),
       async notify(accountId, origin, write, options = {}) {
         if (noticeRewrites(write.notice.outcome)) {

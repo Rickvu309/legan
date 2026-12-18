@@ -1,8 +1,8 @@
 import { HttpError, type AccountId, type Platform, type Queryable } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import type { Bots, TelegramState } from './bots.ts'
+import type { Bots, TelegramState } from './telegram/bots.ts'
 import { base32Token, sha256 } from './crypto.ts'
-import { normalizeAddress } from './email.ts'
+import { normalizeAddress } from './email/email.ts'
 import type { ChannelsHandle } from './index.ts'
 
 export const VERIFY_TTL_MS: number = 24 * 60 * 60_000
