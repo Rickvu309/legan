@@ -29,7 +29,7 @@
 .ws-vh-compare { flex: none; display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); line-height: 18px; color: var(--caption); }
 .ws-vh-compare > .segmented { align-self: center; }
 .ws-vh-says { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 18px; color: var(--body); text-wrap: pretty; }
-.ws-vh-gone { color: var(--heading); font-weight: var(--weight-medium); }
+.ws-vh-gone { color: var(--caption); }
 .ws-vh-doc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 9px 24px 84px; outline: none; }
 .ws-vh-title { margin-bottom: 18px; color: var(--heading); }
 .ws-vh-b { position: relative; max-width: 690px; margin-top: 8px; }
