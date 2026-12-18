@@ -16,8 +16,9 @@ export default {
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
+    statusLabel: { control: 'text', description: 'The word for the state in the row’s accessible name, from the app’s state labels. Without it the row names its mark: Working, Needs input, Lost contact and so on.' },
     done: { control: 'boolean', description: 'The person marked it done. With no state mark or unread dot, the lead slot shows a faint check, so a done child kept under an open parent reads as done.' },
-    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows the dotted spinner; stopping holds it still; waiting, queued until a computer can take it, a hollow ring; needs-review a filled yellow dot; failed a red dot.' },
+    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'lost', 'done', 'stopped', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows a turning arc; stopping holds it still; waiting, queued until a computer can take it, a hollow muted ring; needs-review a filled yellow dot; lost, the computer dropped out, a yellow alert; failed a red dot. Done and stopped show the kind icon.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
@@ -566,6 +567,61 @@ export const StoppingHoldsTheSpinner = {
     await expect(held).toHaveClass('is-static')
     await expect(held.getAnimations({ subtree: true })).toEqual([])
     await expect(c.getByRole('button', { name: /^Q1 launch email/ })).toHaveAccessibleName(/Stopping$/)
+  },
+}
+
+const colourOf = token => {
+  const probe = document.createElement('span')
+  probe.style.color = 'var(' + token + ')'
+  document.body.append(probe)
+  const colour = getComputedStyle(probe).color
+  probe.remove()
+  return colour
+}
+
+export const MarksDifferAtAGlance = {
+  name: 'Lead slot, running, needs you and waiting differ at a glance',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Tighten the Q1 launch brief" subtitle="Keep Jan 15, or move to Jan 19?" status="needs-review" />
+      <WorkSessionItem title="Invoice reminders" subtitle="Waiting for a computer" status="waiting" />
+      <WorkSessionItem title="Renewal notice" subtitle="The computer dropped out" status="lost" icon="server" />
+      <WorkSessionItem title="Vendor list cleanup" subtitle="Stopped before the end" status="stopped" statusLabel="Stopped before finishing" icon="server" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const markOf = name => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstElementChild
+    const spinner = markOf(/^Q1 launch email/)
+    await expect(spinner).toHaveClass('wsess-spinner')
+    await expect([...spinner.children].map(shape => shape.getAttribute('class'))).toEqual(['wsess-spinner-track', 'wsess-spinner-arc'])
+    const input = getComputedStyle(markOf(/^Tighten the Q1 launch brief/))
+    await expect(input.backgroundColor).toBe(colourOf('--pending'))
+    const waiting = getComputedStyle(markOf(/^Invoice reminders/))
+    await expect(waiting.backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    await expect(waiting.boxShadow).toContain(colourOf('--muted'))
+    await expect(waiting.boxShadow).not.toContain(colourOf('--pending'))
+    const arc = getComputedStyle(spinner.lastElementChild)
+    await expect(waiting.boxShadow).toContain(arc.stroke)
+    await expect(arc.opacity).toBe('1')
+    await expect(Math.round(parseFloat(arc.strokeWidth) * spinner.getBoundingClientRect().width / 16 * 4) / 4).toBe(1.5)
+    const lost = markOf(/^Renewal notice/)
+    await expect(lost).toHaveClass('wsess-lost')
+    const ring = lost.firstElementChild
+    await expect(getComputedStyle(ring).stroke).toBe(colourOf('--pending'))
+    const scale = svg => svg.getBoundingClientRect().width / 16
+    const outer = {
+      running: spinner.firstElementChild.getBoundingClientRect().width + 2.12 * scale(spinner),
+      input: markOf(/^Tighten the Q1 launch brief/).getBoundingClientRect().width,
+      waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
+      lost: ring.getBoundingClientRect().width + 2.12 * scale(lost),
+    }
+    await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
+    await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
+    await expect(markOf(/^Vendor list cleanup/)).toHaveClass('wsess-item-kind')
+    await expect(c.getByRole('button', { name: /^Vendor list cleanup/ })).toHaveAccessibleName(/, Stopped before finishing$/)
   },
 }
 

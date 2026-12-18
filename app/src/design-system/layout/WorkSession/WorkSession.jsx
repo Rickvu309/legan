@@ -14,16 +14,16 @@ import './WorkSession.css'
 const SESSION_LABEL = { running: 'Working', stopping: 'Stopping', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed', done: 'Done', stopped: 'Stopped', lost: 'Lost contact' }
 const INDENT = 21
 
-const DOTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]]
 export function WorkSpinner({ label = 'Working', className = '' }) {
   return (
-    <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 14 14" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      {DOTS.map(([x, y]) => <circle key={x + '-' + y} cx={1.45 + x * 3.7} cy={1.45 + y * 3.7} r=".95" style={{ '--wave': x + y }} />)}
+    <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      <circle className="wsess-spinner-track" cx="8" cy="8" r="6" />
+      <circle className="wsess-spinner-arc" cx="8" cy="8" r="6" pathLength="100" />
     </svg>
   )
 }
 
-const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
+const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'lost', 'needs-review': 'input', failed: 'failed' }
 
 function LeadMark({ status, unread, done, faded, icon }) {
   const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : done ? 'done' : null)
@@ -35,6 +35,7 @@ function LeadMark({ status, unread, done, faded, icon }) {
     <span className="wsess-item-lead">
       {spins ? <WorkSpinner key="spinner" label={null} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
         : kind === 'done' ? <span key={kind} className={'wsess-done' + enter}><Icon name="checkCircle" /></span>
+        : kind === 'lost' ? <svg key={kind} className={'wsess-lost' + enter} viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /></svg>
         : kind ? <span key={kind} className={'wsess-dot is-' + kind + enter} />
           : icon && !faded && <span className="wsess-item-kind"><Icon name={icon} /></span>}
     </span>
@@ -57,11 +58,11 @@ function Guides({ depth, guides = [], last, branch }) {
 }
 
 export function WorkSessionItem({
-  title, subtitle, status = 'idle', unread = false, done = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
+  title, subtitle, status = 'idle', statusLabel, unread = false, done = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
   active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
-  const said = [SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
+  const said = [statusLabel || SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
   const [firstStatus] = useState(status)
   const statusMoved = useRef(false)
   if (status !== firstStatus) statusMoved.current = true
