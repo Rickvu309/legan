@@ -30,9 +30,10 @@ export const GRAMMAR = [
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
-  ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none; {today} is the browser's date, such as 2026-12-18"],
+  ['server [new] <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
-  ['wait run settled', 'wait until the newest run is done, failed, stopped or waiting for an answer'],
+  ['wait run settled', 'wait until a run made or changed since the drive began, or since the last wait run settled, is done, failed, stopped or waiting for an answer; fail when no step started one'],
+  ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
   ['downloads', 'save downloads from now on into the drive folder'],
@@ -49,7 +50,7 @@ export const LOCAL_ONLY = ['sign-in', 'connect-computer', 'stop-computer', 'tele
 
 export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nWhile a modal dialog is open, a control step looks in the topmost one first, and outside it only at controls nothing covers. A step that matches more than one control says how many and which it took.\nThere are no time waits. Wait for what a person would see.`
 
-const NO_WAIT = 'there are no time waits; wait for what you expect instead: see <text>, find <role> <name>, url <text>, server <collection> has <words>, or wait run settled'
+const NO_WAIT = 'there are no time waits; wait for what you expect instead: see <text>, find <role> <name>, url <text>, server [new] <collection> has <words>, or wait run settled'
 
 export class StepError extends Error {}
 
@@ -135,9 +136,9 @@ const PARSERS = {
     return { ...control('value', found[1]), absent: found[2] === '!=', text: found[3] ?? '' }
   },
   server: rest => {
-    const found = /^(\S+) has (no )?(.+)$/.exec(rest)
-    if (!found) refuse(`"server ${rest}" reads as server <collection> has [no] <words>, such as server issues has Stock note`)
-    return { collection: found[1], absent: Boolean(found[2]), words: found[3].trim() }
+    const found = /^(new )?(\S+) has (no )?(.+)$/.exec(rest)
+    if (!found) refuse(`"server ${rest}" reads as server [new] <collection> has [no] <words>, such as server issues has Stock note`)
+    return { collection: found[2], fresh: Boolean(found[1]), absent: Boolean(found[3]), words: found[4].trim() }
   },
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }
@@ -154,6 +155,11 @@ const PARSERS = {
   'see-download': rest => ({ ext: needs('see-download', rest, 'see-download <ext>').replace(/^\./, '') }),
   'connect-computer': rest => ({ name: rest || 'Verify computer' }),
   'stop-computer': () => ({}),
+  'agent-started': rest => {
+    const found = /^with model (\S+)(?: and file (.+))?$/.exec(rest)
+    if (!found) refuse(`"agent-started ${rest}" reads as agent-started with model <model> [and file <name>], such as agent-started with model sonnet and file brief.md`)
+    return { model: found[1], file: found[2]?.trim() ?? null }
+  },
   'telegram-start': rest => ({ name: needs('telegram-start', rest, 'telegram-start <link name>') }),
   telegram: rest => ({ text: needs('telegram', rest, 'telegram <text>') }),
   email: rest => {

@@ -21,7 +21,8 @@ const EXAMPLES = {
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
   'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
   'value <role> <name> = <text>': ['value textbox Leave a comment = Typed = kept', { verb: 'value', role: 'textbox', name: 'Leave a comment', absent: false, text: 'Typed = kept' }],
-  'server <collection> has [no] <words>': ['server issues has Stock note', { verb: 'server', collection: 'issues', absent: false, words: 'Stock note' }],
+  'server [new] <collection> has [no] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
+  'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
   drawn: ['drawn', { verb: 'drawn' }],
   'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
@@ -68,7 +69,7 @@ test('a control step needs a known role and a name, and a value step needs " = "
   assert.throws(() => parseStep('mark button Save ='), /separate it with " = "/)
   assert.throws(() => parseStep('go workbench'), /starts with \//)
   assert.throws(() => parseStep('value textbox Title'), /value <role> <name> = <text>/)
-  assert.throws(() => parseStep('server issues Stock'), /server <collection> has \[no\] <words>/)
+  assert.throws(() => parseStep('server issues Stock'), /server \[new\] <collection> has \[no\] <words>/)
   assert.throws(() => parseStep('hover button Save'), /unknown step "hover button Save"/)
   assert.throws(() => parseSteps(['', '  ']), /name at least one step/)
 })
@@ -100,4 +101,10 @@ test('in <role> <name>: scopes only control steps, and says the form when the co
   assert.throws(() => parseStep('in dialog Team: see Saved'), /scopes click, find, find-no, fill, value, mark steps, not see/)
   assert.throws(() => parseStep('in dialog Team click button Save'), /reads as in <role> <name>: <step>/)
   assert.throws(() => parseStep('find-no button'), StepError)
+})
+
+test('server reads new before the collection, and agent-started needs a model', () => {
+  assert.deepEqual(parseStep('server issues has Stock note'), { verb: 'server', collection: 'issues', fresh: false, absent: false, words: 'Stock note', said: 'server issues has Stock note' })
+  assert.deepEqual(parseStep('agent-started with model opus'), { verb: 'agent-started', model: 'opus', file: null, said: 'agent-started with model opus' })
+  assert.throws(() => parseStep('agent-started opus'), /reads as agent-started with model <model>/)
 })

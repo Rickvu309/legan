@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { main } from '../verify.mjs'
 import { compareSides, compareText, readCookieFile } from './core/drive.mjs'
 import { parseSteps } from './core/steps.mjs'
+import { agentCallsSince } from './core/driver.mjs'
 import { prepareSource } from './core/source.mjs'
 import { defaultBase, shotPairs } from './drive.mjs'
 
@@ -27,7 +28,7 @@ test('drive, journey, records, mail and telegram answer --help with exit 0', asy
     assert.equal(code, 0, command)
     assert.match(out, new RegExp(`node ci/verify.mjs ${command}`), command)
   }
-  assert.match((await call(['drive', '--help'])).out, /server <collection> has[\s\S]*wait run settled/)
+  assert.match((await call(['drive', '--help'])).out, /server \[new\] <collection> has[\s\S]*wait run settled/)
 })
 
 test('drive refuses a bad step before it starts a browser, as a setup problem', async () => {
@@ -141,4 +142,15 @@ test('each shot both sides took becomes a before and after pair for ci/proof.mjs
   const before = [{ step: 'sign-in', ok: true }, { step: 'shot billing', ok: true, out: { shot: '01-billing.png' } }, { step: 'url /issues', ok: false }]
   const after = [{ step: 'sign-in', ok: true }, { step: 'shot billing', ok: true, out: { shot: '01-billing.png' } }, { step: 'url /issues', ok: true }, { step: 'shot settings', ok: true, out: { shot: '02-settings.png' } }]
   assert.deepEqual(shotPairs(before, after, '/e/03-drive/before', '/e/03-drive'), [{ step: 'shot billing', before: '/e/03-drive/before/01-billing.png', after: '/e/03-drive/01-billing.png' }])
+})
+
+test('agent-started reads the starts since the drive began from the run and its paired runners, oldest first', t => {
+  const scratch = mkdtempSync(join(tmpdir(), 'verify-calls-'))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  mkdirSync(join(scratch, 'runners', 'r1'), { recursive: true })
+  const line = (at, model, extra = {}) => JSON.stringify({ at, model, filesAtStart: [{ path: 'brief.md', bytes: 3 }], ...extra })
+  writeFileSync(join(scratch, 'agent-calls.jsonl'), [line('2026-12-18T09:00:00.000Z', 'opus'), line('2026-12-18T10:00:02.000Z', 'sonnet'), JSON.stringify({ at: '2026-12-18T10:00:03.000Z', ended: true }), 'not json'].join('\n') + '\n')
+  writeFileSync(join(scratch, 'runners', 'r1', 'agent-calls.jsonl'), line('2026-12-18T10:00:01.000Z', 'haiku') + '\n')
+  assert.deepEqual(agentCallsSince(scratch, '2026-12-18T10:00:00.000Z').map(c => c.model), ['haiku', 'sonnet'])
+  assert.deepEqual(agentCallsSince(null, '2026-12-18T10:00:00.000Z'), [])
 })
