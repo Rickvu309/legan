@@ -362,6 +362,8 @@ const askedOnSurvey = () => {
   }, true)
 }
 
+export const NeedsInputProjectIssues = { ...page('/project/q1-launch?tab=issues', { setup: askedOnSurvey }), name: 'Needs input on a project issue' }
+export const NeedsInputBoard = { ...page('/team/mkt/issues?view=board', { setup: askedOnSurvey }), name: 'Needs input on a board card' }
 export const NeedsInputEverywhere = {
   ...page('/inbox', { setup: askedOnSurvey }),
   name: 'Needs input everywhere',
