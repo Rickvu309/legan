@@ -140,3 +140,13 @@ export const ResultsAnswerWhileTyping = {
     await waitFor(() => expect(getState().recents[0]).toBe('zzqxv'))
   },
 }
+
+export const TypingShowsRows = {
+  ...page('/search', { setup: () => update({ recents: ['ngân sách quý 4'] }) }),
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('combobox', { name: 'Search' })
+    await userEvent.type(box, 'client on')
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBeGreaterThan(0), { timeout: 2000 })
+    await expect(canvasElement.querySelectorAll('.as-s-recent')).toHaveLength(0)
+  },
+}
