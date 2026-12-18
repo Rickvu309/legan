@@ -1,6 +1,27 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { addDeck, addProjectFiles } from './documents/storySetups.js'
+import { update } from '../../lib/store.js'
+
+const LONG_NAME = 'Phân tích chiến lược thâm nhập thị trường Đông Nam Á cho giai đoạn 2027 đến 2030, bản sửa đổi lần thứ ba.docx'
+const file = (id, name, kind, size, more = {}) => ({ id, name, kind, size, addedAt: '2026-12-16', addedBy: 'me', usedByLegan: true, ...more })
+
+function addFileStates({ many = false } = {}) {
+  update(s => ({
+    projects: s.projects.map(p => p.id !== 'q1-launch' ? p : { ...p, files: [
+      file('f-ok', 'ghi-chú-họp.txt', 'txt', 2048, { text: 'ok', excerpt: ['Họp ngày 12/12: chốt danh sách 248 người nhận.'] }),
+      file('f-failed', 'hỏng.docx', 'docx', 20480, { text: 'failed' }),
+      file('f-legacy', 'legacy.xls', 'xlsx', 6144, { text: 'unsupported' }),
+      file('f-cut', 'sổ-cái-lớn.txt', 'txt', 51380224, { text: 'ok', truncated: true, lineCount: 26363, excerpt: Array.from({ length: 260 }, (_, i) => `Dòng ${i + 1}: 1.200.000 ₫`) }),
+      file('f-photo', 'photo.png', 'img', 812000, { text: 'none' }),
+      file('f-long', LONG_NAME, 'docx', 96000, { text: 'ok', excerpt: ['Mục tiêu: mở rộng sang ba thị trường.'] }),
+      ...(many ? Array.from({ length: 24 }, (_, i) => file('f-many-' + i, `Hợp đồng khách hàng ${i + 1}.pdf`, 'pdf', 40000 + i * 1000, { text: 'ok' })) : []),
+    ] }),
+    projectUploads: [
+      { id: 'up-err', fileId: 'f-x', project: 'q1-launch', name: 'Recording.mov', kind: null, size: 82000000, progress: 0, error: 'This file type isn’t supported' },
+    ],
+  }))
+}
 
 export default {
   title: 'Pages/Projects',
@@ -84,3 +105,26 @@ export const DeleteProjectUndo = {
     await c.findByText('Q1 launch')
   },
 }
+export const ProjectFileStates = {
+  ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'Project file states',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const broken = await c.findByRole('button', { name: /^hỏng\.docx/ })
+    await expect(broken).toHaveAccessibleName(/Couldn’t read the text/)
+    await expect(broken).not.toHaveAccessibleName(/used by Legan/)
+    await expect(c.getByRole('button', { name: /^legacy\.xls/ })).toHaveAccessibleName(/can’t read this kind of file/)
+    await expect(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ })).toHaveAccessibleName(/first 26,363 lines/)
+    await expect(c.getByRole('button', { name: /^ghi-chú-họp\.txt/ })).toHaveAccessibleName(/used by Legan/)
+    await expect(c.getByRole('button', { name: /^photo\.png/ })).toHaveAccessibleName(/used by Legan/)
+    await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
+    const d = within(await screen.findByRole('dialog', { name: 'sổ-cái-lớn.txt' }))
+    await waitFor(() => expect(d.getByText(/Showing the first 200 of 260 lines/)).toBeVisible())
+    await userEvent.click(d.getByRole('button', { name: 'Done' }))
+    await userEvent.click(c.getByRole('button', { name: /^photo\.png/ }))
+    const img = within(await screen.findByRole('dialog', { name: 'photo.png' }))
+    await waitFor(() => expect(img.getByText(/gets this picture as it is/)).toBeVisible())
+    await expect(img.queryByText(/only its name/)).toBeNull()
+    await userEvent.click(img.getByRole('button', { name: 'Done' }))
+  },
+}
+export const ProjectManyFiles = { ...page('/project/q1-launch', { setup: () => addFileStates({ many: true }) }), name: 'Project many files' }
