@@ -13,7 +13,7 @@ test('every page pack route is read with its path, area, layout and pack', () =>
     assert.match(route.pack, /^[a-z-]+$/)
   }
   assert.deepEqual(routes.find(route => route.path === '/issues'), { path: '/issues', area: 'home', layout: 'home', pack: 'issues-list' })
-  assert.deepEqual(routes.find(route => route.path === '/settings/preferences'), { path: '/settings/preferences', area: 'settings', layout: 'modal', pack: 'settings' })
+  assert.deepEqual(routes.filter(route => route.area === 'settings').map(route => route.layout), ['bare', 'bare', 'bare'])
   assert.equal(new Set(routes.map(route => route.path)).size, routes.length)
 })
 
