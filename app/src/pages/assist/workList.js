@@ -123,7 +123,8 @@ export function projectNames(projects, teams = []) {
       let n = numbers.get(p) ?? null
       while (seen.has(hint + '|' + n)) n = (n ?? 1) + 1
       seen.add(hint + '|' + n)
-      names.set(p.id, { name: n ? p.name.trim() + ' (' + n + ')' : p.name, hint: hint || null })
+      const suffix = n ? '(' + n + ')' : null
+      names.set(p.id, { name: suffix ? p.name.trim() + ' ' + suffix : p.name, base: suffix ? p.name.trim() : p.name, suffix, hint: hint || null })
     }
   }
   return names
@@ -160,7 +161,7 @@ export function workList({
     group.items.push(item)
   }
   const names = projectNames(projects.filter(p => groups.some(g => g.id === p.id)), teams)
-  for (const group of groups) Object.assign(group, names.get(group.id) ?? { hint: null })
+  for (const group of groups) Object.assign(group, { base: group.name, suffix: null, hint: null }, names.get(group.id))
   return {
     groups,
     loose,

@@ -227,3 +227,28 @@ export const WorkNewChatInView = {
     await Promise.all(moving.map(a => a.finished.catch(() => {})))
   },
 }
+
+const LONG = 'Q1 coffee shop review for the northern region partners'
+export const WorkLongTwinKeepsNumber = {
+  ...page('/workbench/email', {
+    setup: () => update(s => ({
+      projects: [...s.projects, ...['long-1', 'long-2'].map(id => ({ id, name: LONG, status: 'active' }))],
+      agentSessions: s.agentSessions.map(x => ({ recipients: 'long-1', brief: 'long-2' })[x.id] ? { ...x, project: ({ recipients: 'long-1', brief: 'long-2' })[x.id] } : x),
+    })),
+  }),
+  name: 'Work, a long twin name shortens but keeps its number whole',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const group = await nav.findByRole('group', { name: LONG + ' (2)' })
+    const head = group.querySelector('.wsess-group-head')
+    const label = head.querySelector('.wsess-group-label')
+    await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+    const suffix = within(head).getByText('(2)', { exact: false })
+    await expect(suffix).toBeVisible()
+    const box = suffix.getBoundingClientRect(), edge = head.getBoundingClientRect()
+    await expect(box.left).toBeGreaterThanOrEqual(edge.left)
+    await expect(box.right).toBeLessThanOrEqual(edge.right)
+    await expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth + 1)
+    await expect(within(group).getByRole('button', { name: new RegExp('^' + LONG + '\\s\\(2\\)') })).toBe(head)
+  },
+}

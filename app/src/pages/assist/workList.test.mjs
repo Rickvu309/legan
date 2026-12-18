@@ -169,7 +169,7 @@ const labelsOf = (projects, teams) => Object.fromEntries([...projectNames(projec
 
 test('a number that tells twins apart is part of the name, in brackets, not a hint after a comma', () => {
   const twins = [{ id: 'a', name: 'Q1 coffee shop review' }, { id: 'b', name: 'Q1 coffee shop review' }]
-  assert.deepEqual([...projectNames(twins)], [['a', { name: 'Q1 coffee shop review', hint: null }], ['b', { name: 'Q1 coffee shop review (2)', hint: null }]])
+  assert.deepEqual([...projectNames(twins)], [['a', { name: 'Q1 coffee shop review', base: 'Q1 coffee shop review', suffix: null, hint: null }], ['b', { name: 'Q1 coffee shop review (2)', base: 'Q1 coffee shop review', suffix: '(2)', hint: null }]])
   const sessions = twins.map(p => asking('s-' + p.id, { project: p.id }))
   const groups = workList({ projects: twins, sessions }).groups
   assert.deepEqual(groups.map(g => projectLabel(g.name, g.hint)).sort(), ['Q1 coffee shop review', 'Q1 coffee shop review (2)'])
@@ -264,4 +264,14 @@ test('a fold counts its chats and subthreads, not the faded parents shown for co
   assert.equal(chatCount(list.done), 3)
   assert.equal(list.done.some(i => i.faded), true)
   assert.equal(chatCount([]), 0)
+})
+
+test('a twin keeps its number apart from its name, so the name can shorten and the number stays whole', () => {
+  const twins = [{ id: 'a', name: 'Q1 coffee shop review ' }, { id: 'b', name: 'Q1 coffee shop review' }]
+  const sessions = twins.map(p => asking('s-' + p.id, { project: p.id }))
+  const groups = workList({ projects: twins, sessions }).groups
+  assert.deepEqual(Object.fromEntries(groups.map(g => [g.id, [g.name, g.base, g.suffix]])), {
+    a: ['Q1 coffee shop review ', 'Q1 coffee shop review ', null],
+    b: ['Q1 coffee shop review (2)', 'Q1 coffee shop review', '(2)'],
+  })
 })
