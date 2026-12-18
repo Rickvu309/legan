@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { isGuarded, walkNpm } from '../../app/scripts/npm-walk.mjs'
 import { run } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 
@@ -344,4 +345,33 @@ test('a site that keeps answering the old commit now and then fails the deploy w
   assert.match(text, new RegExp(`^ {2}old answers {5}${repo.first.slice(0, 7)} x\\d+, \\d+ after the first new one at 0s$`, 'm'))
   assert.match(text, /^Deploy failed at the site\./m)
   assert.doesNotMatch(text, /checks (passed|failed)/)
+})
+
+test('every guarded entry point a deploy plans starts under the guard with the reason the release states, and waits for a slot', async t => {
+  const { repo, deploy } = await setup(t)
+  repo.commit({ 'runner/cli.mjs': 'export const r = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
+  const { code, text } = await deploy('--dry-run')
+  assert.equal(code, 0, text)
+  const root = resolve(import.meta.dirname, '../..')
+  const commands = text.split('\n').filter(line => /^ {2}(site|backend|smoke)\s/.test(line)).map(line => line.trim().split(/\s+/).slice(1))
+  const guarded = []
+  for (const [program, ...args] of commands) {
+    if (program === 'npm') {
+      const walk = walkNpm(args, { cwd: root })
+      assert.equal(walk.status, 0, `npm ${args.join(' ')}\n${walk.output}`)
+      for (const step of walk.guarded) {
+        assert.equal(step.status, 0, `${step.label} was refused: ${step.stderr}`)
+        assert.ok(step.reason?.length >= 12, `${step.label} ran with no reason of its own`)
+        assert.ok(Number(step.wait) > 0, `${step.label} would refuse instead of waiting for a slot`)
+      }
+      assert.deepEqual(walk.granted.map(run => run.reason), walk.guarded.map(step => step.reason))
+      guarded.push(...walk.guarded.map(step => step.label))
+    } else if (program === 'node') {
+      assert.equal(isGuarded(join(root, args[0])), false, `node ${args[0]} is guarded but the deploy gives it no reason`)
+    }
+  }
+  assert.deepEqual(guarded, ['check-browser.mjs'])
+  const rollbackBuild = walkNpm(['--prefix', 'site', 'run', 'build'], { cwd: root })
+  assert.equal(rollbackBuild.status, 0, rollbackBuild.output)
+  assert.deepEqual(rollbackBuild.guarded, [])
 })
