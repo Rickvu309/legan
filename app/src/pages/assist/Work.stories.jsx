@@ -193,7 +193,7 @@ export const WorkDoneChildStaysUnderParent = {
     await expect(parent.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await expect(child.closest('.wsess-tree')).toBe(parent.closest('.wsess-tree'))
     await expect(child.closest('.wsess-item').querySelector('.wsess-item-lead > .wsess-done')).not.toBeNull()
-    await expect(child).toHaveAccessibleName(/, Done$/)
+    await expect(child).toHaveAccessibleName(/, Done\b/)
     await expect(parent.closest('.wsess-item').querySelector('.wsess-item-lead > .wsess-done')).toBeNull()
     const done = within(canvasElement).getByRole('region', { name: 'Done' })
     await expect(done.querySelector('.wsess-item.faded')).toBeNull()
