@@ -1027,3 +1027,18 @@ test('putting back a record that was deleted before this page loaded brings it b
   assert.deepEqual(tab.client.unresolvedConflicts(), [])
   tab.client.stop()
 })
+
+test('a snoozed Inbox row leaves the unread count until its wake time, then counts again with no server change', async () => {
+  const server = fakeServer()
+  const soon = new Date(Date.now() + 150).toISOString()
+  seedRecords(server, [notice('ses-sleep', '2026-12-18T08:00:00.000Z', { snoozed: soon }), notice('ses-old', '2026-12-18T07:00:00.000Z', { snoozed: 'Tomorrow' })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+  assert.equal(store.getState().inboxUnread, 1, 'an old label snoozes nothing, a future time does')
+  const deadline = Date.now() + 5000
+  while (store.getState().inboxUnread !== 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(store.getState().inboxUnread, 2)
+  assert.equal(server.calls.mutations.flat().some(m => m.id === 'inboxUnread'), false)
+  client.stop()
+})

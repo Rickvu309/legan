@@ -5,6 +5,7 @@ const BATCH = 100
 const MAX_BACKOFF = 30_000
 const OWN_LIMIT = 2000
 const CACHE_DELAY = 1500
+const MAX_TIMER = 2 ** 31 - 1
 
 export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null }) {
   const server = new Map()
@@ -32,6 +33,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let rebuildQueued = false
   let prefetched = snapshot
   let cacheTimer = null
+  let derivedTimer = null
+  let derivedAt = null
 
   const wait = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const backoff = attempt => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
@@ -156,6 +159,35 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     wake()
   }
 
+  function refreshDerived() {
+    const state = store.getState()
+    const next = {}
+    for (const [key, rule] of Object.entries(DERIVED)) {
+      const value = rule.value(state[rule.from] ?? [])
+      if (!same(state[key], value)) next[key] = value
+    }
+    if (Object.keys(next).length) store.update(next)
+  }
+
+  function scheduleDerived() {
+    const state = store.getState()
+    let soonest = null
+    for (const rule of Object.values(DERIVED)) {
+      const at = rule.next?.(state[rule.from] ?? [])
+      if (at != null && (soonest === null || at < soonest)) soonest = at
+    }
+    if (soonest === derivedAt) return
+    clearTimeout(derivedTimer)
+    derivedAt = soonest
+    if (soonest === null) return
+    derivedTimer = setTimeout(() => {
+      derivedAt = null
+      if (stopped) return
+      refreshDerived()
+      scheduleDerived()
+    }, Math.min(MAX_TIMER, Math.max(0, soonest - Date.now()) + 50))
+  }
+
   function revOf(collection, id) {
     return server.get(rk(collection, id))?.rev ?? 0
   }
@@ -244,6 +276,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function onStoreChange() {
     if (stopped) return
+    scheduleDerived()
     const state = store.getState()
     let queued = false
     for (const key of Object.keys(SYNCED)) {
@@ -469,6 +502,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const key of Object.keys(SYNCED)) if (key in state) shadow[key] = state[key]
     rebuild(Object.keys(SYNCED).filter(key => key in state || byKey.has(key)))
     unsubscribe = store.subscribe(onStoreChange)
+    scheduleDerived()
   }
 
   async function revalidate(known) {
@@ -507,6 +541,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     start,
     stop() {
       stopped = true
+      clearTimeout(derivedTimer)
       if (cacheTimer) clearTimeout(cacheTimer)
       cacheTimer = null
       source?.close()
