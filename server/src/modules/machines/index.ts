@@ -44,8 +44,8 @@ export type MachinesHandle = {
   sweep(): Promise<number>
 }
 
-export const POLL_HOLD_MS = 25_000
-export const SWEEP_EVERY_MS = 5_000
+const POLL_HOLD_MS = 25_000
+const SWEEP_EVERY_MS = 5_000
 
 const holds = new WeakMap<Platform, number>()
 

@@ -11,19 +11,9 @@ import type { ExportedFile } from './files.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
 
-export {
-  LAYOUTS, LIMITS, parseDeck, parseDocumentBody,
-  type Block, type BlockType, type Chart, type Column, type Deck, type DeckFile, type DocumentBody, type Layout, type Problem,
-  type Result, type Slide, type SlideTable, type TextBlock,
-} from './model.ts'
-export { blocksToMarkdown, markdownToBlocks, type MarkdownToBlocksOptions } from './markdown.ts'
-export { deckFromJson, deckFromValue, deckToJson, type DeckFromJsonOptions } from './deckJson.ts'
-export { exportDocx, type ExportableDocument } from './docx.ts'
-export { exportPptx, type ExportableDeck } from './pptx.ts'
-export type { ExportedFile, ExportOptions } from './files.ts'
-export { agentInstructions, FILE_FOR } from './agent.ts'
-export { DOCUMENTS_COLLECTION, type RestoreResult, type SaveResult } from './store.ts'
-export { SAVED_GROUP_MS, VERSIONS_COLLECTION, type DocumentKind, type DocumentVersion, type VersionReason, type VersionSummary } from './versions.ts'
+export { FILE_FOR } from './agent.ts'
+export { VERSIONS_COLLECTION } from './versions.ts'
+export type { ExportedFile }
 
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string): Promise<ExportedFile | null>

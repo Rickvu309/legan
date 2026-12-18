@@ -10,6 +10,7 @@ dependencies:
   - server/src/modules/documents
 public: [index.ts]
 enforce_public_types: true
+max_public_names: 9
 owns_tables:
   - channels_accounts
   - channels_inbound

@@ -9,4 +9,5 @@ dependencies:
   - server/src/modules/runs
 public: [index.ts]
 enforce_public_types: true
+max_public_names: 5
 owns_tables: [documents_versions, documents_runs, documents_requests]
