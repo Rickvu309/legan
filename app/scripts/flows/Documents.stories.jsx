@@ -1,5 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
+import { update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Documents', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -174,5 +175,36 @@ export const EmptyStatesHoldOneLine = {
       }
     }
     for (const route of ['/documents', '/documents?tab=mine', '/documents?tab=shared', '/workspace', '/workspace?tab=documents']) await check(route)
+  },
+}
+
+export const NoPinsNoCard = {
+  ...page('/documents', { setup: () => update(s => ({ documents: s.documents.map(d => ({ ...d, pinned: false })) })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('table', { name: 'Documents' })
+    const rowTop = () => list.querySelector('[role=row][data-doc]').getBoundingClientRect().top
+    const tabs = c.getByRole('tab', { name: 'Recent' }).getBoundingClientRect().bottom
+    await expect(rowTop() - tabs).toBeLessThanOrEqual(120)
+    await expect(c.queryByRole('button', { name: 'Choose documents' })).toBeNull()
+    await expect(c.queryByText(/most at the top/)).toBeNull()
+    const first = list.querySelector('[role=row][data-doc]')
+    await userEvent.hover(first)
+    const pin = within(first).getByRole('button', { name: 'Pin' })
+    await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('1'))
+    const before = rowTop()
+    await userEvent.click(pin)
+    const strip = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-dgrid')
+      expect(found).not.toBeNull()
+      return found
+    })
+    await expect(rowTop() - before).toBeLessThanOrEqual(strip.getBoundingClientRect().height + 24)
+    await expect(within(first).getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
+    await userEvent.click(within(first).getByRole('button', { name: 'Unpin' }))
+    await waitFor(() => expect(canvasElement.querySelector('.ws-dgrid')).toBeNull())
+    await waitFor(() => expect(Math.abs(rowTop() - before)).toBeLessThanOrEqual(1))
+    await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit pins' })).toBeVisible())
   },
 }
