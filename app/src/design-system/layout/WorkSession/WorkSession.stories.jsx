@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useArrived } from '../../hooks/useArrived.js'
 import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.js'
@@ -718,5 +718,26 @@ export const TitlesUseTheRow = {
     await expect(c.getByRole('button', { name: /^Check the 248.*Works on a document/ })).toBeVisible()
     await expect(lineOf('pin').lastElementChild.firstElementChild).toHaveClass('wsess-item-pin')
     await expect(lineOf('ghost').firstElementChild.children).toHaveLength(0)
+  },
+}
+
+function FocusedRows() {
+  const nav = useRef(null)
+  useEffect(() => { nav.current.getElementsByClassName('wsess-item-link')[1].focus() }, [])
+  return (
+    <nav ref={nav} aria-label="Work sessions" style={{ width: 244, padding: '12px', background: 'var(--shell)' }}>
+      <WorkSessionTree items={WIDE} />
+    </nav>
+  )
+}
+
+export const TitleFadesUnderAction = {
+  name: 'Rows, a title fades under the action',
+  parameters: { controls: { disable: true } },
+  render: () => <FocusedRows />,
+  play: async ({ canvasElement }) => {
+    const title = within(canvasElement).getByText(WIDE[1].title)
+    await waitFor(() => expect(title.closest('.wsess-item').matches(':focus-within')).toBe(true))
+    await expect(getComputedStyle(title).maskImage).toContain('23px')
   },
 }
