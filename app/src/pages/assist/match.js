@@ -162,6 +162,16 @@ export function passesFilters(value, filters = []) {
 
 const later = key => (a, b) => (a[key] ?? Infinity) - (b[key] ?? Infinity)
 
+const FOLDED = new Map()
+function folded(text) {
+  const known = FOLDED.get(text)
+  if (known !== undefined) return known
+  if (FOLDED.size > 20000) FOLDED.clear()
+  const value = norm(text)
+  FOLDED.set(text, value)
+  return value
+}
+
 export function searchAll(state, q, { type = 'all', done = true, filters = [], order = 'relevance' } = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
@@ -170,10 +180,10 @@ export function searchAll(state, q, { type = 'all', done = true, filters = [], o
     if (type !== 'all' && e.type !== type) continue
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
-    const hay = norm([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
+    const hay = folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
-    const title = norm(e.title + ' ' + (e.code || ''))
-    const named = norm(e.hay.filter(Boolean).join(' '))
+    const title = folded(e.title + ' ' + (e.code || ''))
+    const named = folded(e.hay.filter(Boolean).join(' '))
     const match = toks.every(t => named.includes(t)) ? undefined : matchedLine(e.lines, toks)
     hits.push({ ...e, match, ...(match && e.excerpt && { context: undefined }), score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }
@@ -185,7 +195,7 @@ export function searchAll(state, q, { type = 'all', done = true, filters = [], o
 const AROUND = 24
 
 function matchedLine(lines, toks) {
-  const found = (lines ?? []).map(line => ({ line, folded: norm(line) })).map(x => ({ ...x, n: toks.filter(t => x.folded.includes(t)).length })).filter(x => x.n > 0)
+  const found = (lines ?? []).map(line => ({ line, folded: folded(line) })).map(x => ({ ...x, n: toks.filter(t => x.folded.includes(t)).length })).filter(x => x.n > 0)
   if (!found.length) return undefined
   const best = found.reduce((a, b) => (b.n > a.n ? b : a))
   const at = Math.min(...toks.map(t => best.folded.indexOf(t)).filter(i => i >= 0))
