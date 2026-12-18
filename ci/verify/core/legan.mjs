@@ -1,15 +1,15 @@
 import { freePort, SECRETS, serverProcess, startPostgres, startTelegram } from '../../acceptance/local.mjs'
 import { startSite } from './site.mjs'
 
-export async function startLegan({ work, stops, assets, sitePort, passThrough = null, headers, persistent = false, watch = false, secrets = SECRETS, say = () => {} }) {
+export async function startLegan({ root, worker, work, stops, assets, sitePort, passThrough = null, headers, persistent = false, watch = false, secrets = SECRETS, say = () => {} }) {
   const pg = await startPostgres(work, { persistent })
   stops.push(() => pg.stop())
   const telegram = await startTelegram()
   stops.push(() => telegram.stop())
   const serverPort = await freePort()
-  const site = await startSite({ port: sitePort ?? await freePort(), backend: `http://127.0.0.1:${serverPort}`, assets, passThrough, headers })
+  const site = await startSite({ port: sitePort ?? await freePort(), backend: `http://127.0.0.1:${serverPort}`, assets, passThrough, headers, worker })
   stops.push(() => site.close())
-  const server = serverProcess({ work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url, watch, secrets })
+  const server = serverProcess({ ...(root ? { root } : {}), work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url, watch, secrets })
   stops.unshift(() => server.stop())
   say('starting the server and running migrations')
   await server.start()

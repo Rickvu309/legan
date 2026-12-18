@@ -1,0 +1,135 @@
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { compareSides, compareText, driveSteps, liveTarget, localTarget, newDriveDir } from './core/drive.mjs'
+import { head, repo } from './core/runs.mjs'
+import { resolveRef } from './core/source.mjs'
+import { proof, stackDown, stackUp } from './core/stack-control.mjs'
+import { parseSteps, readSteps, stepHelp, stepsFile } from './core/steps.mjs'
+
+export const summary = 'drive the real screens with short steps found by role and name, alone or on the base and this change side by side'
+
+export const USAGE = `Usage:
+  node ci/verify.mjs drive <run> [--fresh] [--steps <file|journey>] [--timeout <ms>] [--json] <step>...
+  node ci/verify.mjs drive <run> --base [<ref>] [--base-run <run>] [--steps <file|journey>] <step>...
+  node ci/verify.mjs drive --site <origin> --cookie-file <path> --slug <slug> <step>...   (lead only)
+
+Each drive adds a numbered folder to the run's evidence folder with steps.json, the pictures and their .aria.txt
+snapshots. A drive starts signed in as the run's saved account; --fresh starts signed out. --steps reads one step per
+line from a file, or from ci/verify/journeys/<journey>.steps. --timeout sets how long each wait looks (8000 ms).
+
+--base runs the same steps on a stack built from <ref> (origin/main when no ref follows) and on <run>, both signed out,
+and writes the base side into before/ beside them, with compare.json. A step that fails on the base and passes on
+this change is the proof of a fix. --base-run reuses a stack you started with stack up --ref; otherwise drive starts
+one and stops it afterwards. Exit 0 when every step passed on <run>, 1 when one failed, 2 for a setup problem.
+
+On a deployed site (lead only) the cookie comes from the file and is never printed or saved. sign-in,
+connect-computer, stop-computer, email, telegram, telegram-start and {bot-token} need the local stand-ins.
+
+${stepHelp()}`
+
+const OPTIONS = {
+  fresh: { type: 'boolean' }, steps: { type: 'string' }, timeout: { type: 'string' }, json: { type: 'boolean' },
+  base: { type: 'string' }, 'base-run': { type: 'string' },
+  site: { type: 'string' }, 'cookie-file': { type: 'string' }, slug: { type: 'string' }, help: { type: 'boolean' },
+}
+
+const isCommit = ref => spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: repo, stdio: 'ignore' }).status === 0
+
+export function defaultBase(argv) {
+  const at = argv.indexOf('--base')
+  if (at < 0) return argv
+  const next = argv[at + 1]
+  if (next !== undefined && !next.startsWith('--') && isCommit(next)) return argv
+  return [...argv.slice(0, at + 1), 'origin/main', ...argv.slice(at + 1)]
+}
+
+const setup = (io, message) => {
+  io.err(message)
+  return 2
+}
+
+const tally = results => `${results.filter(r => r.ok).length}`
+
+export async function run(argv, io) {
+  let parsed
+  try {
+    parsed = parseArgs({ args: defaultBase(argv), allowPositionals: true, options: OPTIONS })
+  } catch (error) {
+    return setup(io, `${error.message}\n\n${USAGE}`)
+  }
+  const { values, positionals } = parsed
+  if (values.help) {
+    io.out(USAGE)
+    return 0
+  }
+  const runId = values.site ? null : positionals.shift()
+  if (!values.site && !runId) return setup(io, `name the run, as stack up printed it\n\n${USAGE}`)
+  if (values.timeout !== undefined && !/^\d+$/.test(values.timeout)) return setup(io, '--timeout takes a number of milliseconds')
+  const timeout = Number(values.timeout ?? 8000)
+  const comparing = values.base !== undefined || values['base-run'] !== undefined
+  if (comparing && values.site) return setup(io, '--base drives two local stacks; it does not run against a deployed site')
+  let steps
+  try {
+    steps = parseSteps([...(values.steps ? readSteps(stepsFile(values.steps)) : []), ...positionals])
+  } catch (error) {
+    return setup(io, error.message)
+  }
+  const say = line => !values.json && io.out(line)
+  try {
+    if (!comparing) {
+      const target = values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug }) : localTarget(runId, { fresh: values.fresh })
+      const dir = newDriveDir(target.root)
+      const { passed, results } = await driveSteps(target, steps, { dir, timeout, say })
+      if (!target.live) proof(runId, `- ${dir.split('/').at(-1)}: ${passed ? 'passed' : 'failed'} (${tally(results)}/${steps.length} steps), ${dir}`)
+      if (values.json) io.out(JSON.stringify({ ok: passed, dir, steps: results }))
+      else io.out(`${passed ? 'passed' : 'failed'}: ${join(dir, 'steps.json')}`)
+      return passed ? 0 : 1
+    }
+    return await compare({ runId, steps, values, timeout, say, io })
+  } catch (error) {
+    io.err(error.message)
+    return error.code === 2 ? 2 : 1
+  }
+}
+
+async function compare({ runId, steps, values, timeout, say, io }) {
+  const after = localTarget(runId, { fresh: true, keepAccount: false })
+  if (after.commit && after.commit !== head()) say(`note: run ${runId} serves ${after.commit} and HEAD is ${head()}; the after side is ${after.commit}`)
+  let baseRun = values['base-run'] ?? null
+  let started = null
+  const ref = baseRun ? null : resolveRef(repo, values.base ?? 'origin/main')
+  try {
+    if (!baseRun) {
+      say(`starting a stack from ${values.base ?? 'origin/main'} (${ref.slice(0, 7)}); a first build takes a few minutes`)
+      started = await stackUp({ ref })
+      baseRun = started.run
+      say(`base run ${baseRun} is up at ${started.site}`)
+    }
+    const before = localTarget(baseRun, { fresh: true, keepAccount: false })
+    const dir = newDriveDir(after.root)
+    const beforeDir = join(dir, 'before')
+    mkdirSync(beforeDir)
+    say(`before: ${before.commit} on ${baseRun}`)
+    const b = await driveSteps(before, steps, { dir: beforeDir, timeout, note: () => {}, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
+    say(`after: ${after.commit} on ${runId}`)
+    const a = await driveSteps(after, steps, { dir, timeout, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
+    const comparison = compareSides(steps, b.results, a.results)
+    const base = { ref: values.base ?? (values['base-run'] ? 'base-run' : 'origin/main'), commit: before.commit, run: baseRun, passed: b.passed, dir: beforeDir }
+    const report = { ok: a.passed, dir, base, after: { commit: after.commit, run: runId, passed: a.passed, dir }, ...comparison }
+    writeFileSync(join(dir, 'compare.json'), JSON.stringify(report, null, 2) + '\n')
+    proof(runId, `- ${dir.split('/').at(-1)}: ${a.passed ? 'passed' : 'failed'} (${tally(a.results)}/${steps.length} steps), ${dir}; before ${before.commit}: ${b.passed ? 'passed' : 'failed'} (${tally(b.results)}/${steps.length}), ${comparison.verdict}`)
+    if (values.json) io.out(JSON.stringify({ ...report, before: b.results, steps: a.results }))
+    else {
+      for (const line of compareText({ base, after, comparison })) io.out(line)
+      io.out(`${a.passed ? 'passed' : 'failed'}: ${join(dir, 'compare.json')}`)
+    }
+    return a.passed ? 0 : 1
+  } finally {
+    if (started) {
+      await stackDown(started.run).catch(error => io.err(`could not stop base run ${started.run}: ${error.message}`))
+      say(`base run ${started.run} is down`)
+    }
+  }
+}

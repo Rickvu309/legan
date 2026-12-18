@@ -7,11 +7,7 @@ description: "Prove a Legan change works by driving the real app the way a perso
 
 Name what would prove your change wrong, drive that on a running Legan, and keep the pictures. Every drive ends in passed or failed, with a folder that shows it.
 
-Run every command from the repository root.
-
-```sh
-V=.agents/skills/verify-legan/bin/verify-legan.mjs
-```
+Run every command from the repository root. Every tool is a command of `node ci/verify.mjs`; `node ci/verify.mjs <command> --help` prints its usage.
 
 ## Launch
 
@@ -28,7 +24,7 @@ Install first when `doctor` says so: `npm ci --prefix app && npm ci --prefix ser
 ## Doctor
 
 ```sh
-node ci/verify.mjs doctor <run> && node $V drive <run> ...
+node ci/verify.mjs doctor <run> && node ci/verify.mjs drive <run> ...
 ```
 
 It checks Node, the pinned Chrome, the installed packages, that the run's process is ours and alive, `/api/health`, that the Worker serves `/login` and passes `/api`, the stand-ins, and that the saved session still signs in. Exit 1 means do not drive. Run it before the first drive and again after any failed drive. A `note built from …` line means the run serves an older commit than HEAD.
@@ -38,29 +34,51 @@ It checks Node, the pinned Chrome, the installed packages, that the run's proces
 Read [features/README.md](features/README.md) first. Each feature file holds the steps that drove it.
 
 ```sh
-node $V drive <run> "sign-in" "go /workbench" "click button More destinations" "click menuitem ~Add computer" "connect-computer" "see Claude Code is ready" "shot connected of dialog Add computer"
+node ci/verify.mjs drive <run> "sign-in" "go /workbench" "click button More destinations" "click menuitem ~Add computer" "connect-computer" "see Claude Code is ready" "shot connected of dialog Add computer"
 ```
 
-A step is a few words. `node $V --help` lists them all. The ones you use most:
+A step is a few words. `node ci/verify.mjs drive --help` lists them all. All steps are read before the browser starts, so a misspelled step fails at once with exit 2. The ones you use most:
 
 - `sign-in` goes through `/login` like a person: email, the six-digit code from the captured mail, then "Create workspace". The session is saved for the run, so the next drive starts signed in. `--fresh` drops it.
 - `go /workbench` opens a route inside the workspace. `open /login` opens a path on the site.
 - `click <role> <name>` and `fill <role> <name> = <text>` find a control by ARIA role and accessible name, the way a screen reader does. A name matches in full. `~name` matches part of it, for names that carry a size or an ellipsis: `click button ~sales-q1.csv,`.
-- `see <text>`, `find <role> <name>` and `url <text>` wait up to 8 seconds (`--timeout <ms>`). Never add a fixed wait to make a step pass.
+- `see <text>`, `see-no <text>`, `find <role> <name>` and `url <text>` wait up to 8 seconds (`--timeout <ms>`). There are no time waits: `wait <ms>` and `sleep` are refused. `wait run settled` waits until the newest run is done, failed, stopped or waiting for an answer.
+- `server <collection> has <words>` and `server <collection> has no <words>` wait for the server copy, read with the page's own session. It is the second view inside the drive: `server computers has Verify computer`.
 - `shot <name>` saves a picture and an ARIA snapshot. `shot <name> of dialog Add computer` crops to that control, and `of heading Computers and button Actions for Verify computer` crops around both. Pictures are 2x. `mark <role> <name> = <note>` puts a numbered callout on a control for the next shot.
 - `upload <file>`, `downloads` then `see-download docx`, `connect-computer`, `email <subject> = <text>`, `telegram-start <link name>`, `telegram <text>` reach the runner and the channel stand-ins.
 
 A failed step prints what it looked for, the closest controls on screen, and a picture, then exits 1. Read the picture before you change the step.
 
-When steps cannot say it, write a file that exports `default async function (kit)` and run `node $V journey <run> <file>`. The kit has `step(text)` for any step above, `page` (the raw Chrome driver from `ci/verify/core/browser.mjs`), `api(method, path, body)` as the signed-in person, `records(collection)`, `shot(name)` and `note(line)`.
+## Journeys
+
+The steps worth keeping are files in `ci/verify/journeys/`, one step per line: `sign-in`, `connect-computer`, `start-work`, `documents` and `hidden-pages`. Each starts with `sign-in`, so it runs alone and on a fresh account.
+
+```sh
+node ci/verify.mjs journey <run> start-work
+```
+
+`journey <run> <name>` is `drive <run> --steps ci/verify/journeys/<name>.steps` and takes every drive option. Add a journey when you prove a feature that will be proved again, and fix it in the same PR as the change that moves it.
+
+When steps cannot say it, write a file that exports `default async function (kit)` and run `node ci/verify.mjs journey <run> <file.mjs>`. The kit has `step(text)` for any step above, `page` (the raw Chrome driver from `ci/verify/core/browser.mjs`), `api(method, path, body)` as the signed-in person, `records(collection)`, `shot(name)` and `note(line)`.
+
+## Before and after
+
+For a fix, prove the steps fail on the base and pass on the change:
+
+```sh
+node ci/verify.mjs journey <run> hidden-pages --base 8d8b936^
+node ci/verify.mjs drive <run> --base "sign-in" "go /settings/billing" "url /issues"
+```
+
+`--base [<ref>]` (origin/main when no commit follows) starts a stack from that commit with `stack up --ref`, runs the same steps there and on `<run>`, both signed out, and stops the base stack. It prints one row per step, `pass`, `fail` or `not run` on each side, and says `fixed` when a step fails on the base and passes on the change. That row is the proof of the fix. `no difference` means the steps prove nothing about the change. A first base build takes a few minutes, longer when the base's `package-lock.json` differs and needs `npm ci`. To drive one base many times, start it yourself with `node ci/verify.mjs stack up --ref <commit>` and pass `--base-run <run>`.
 
 ## Evidence
 
-Each run keeps `~/tmp/legan-verify/<run>/`. Each drive adds a numbered folder with its pictures, `.aria.txt` snapshots, `.notes.md` for marked shots, downloads, and `steps.json` with every step's address, API calls with status, console errors and failed requests. `proof.md` lists each drive with its result. Quote the run id, the drive folder and what each picture shows in your PR.
+Each run keeps `~/tmp/legan-verify/<run>/`. Each drive adds a numbered folder (`NN-drive/`) with its pictures, `.aria.txt` snapshots, `.notes.md` for marked shots, downloads, and `steps.json` with every step's address, API calls with status, console errors and failed requests. A `--base` drive adds `before/` (the same layout for the base) and `compare.json`. `proof.md` lists each drive with its result. Quote the run id, the drive folder and what each picture shows in your PR.
 
 - Drive the person's path: the composer, the menu, the dialog. A call to an internal route proves the route, not the feature.
 - Capture the action and the result, with one `shot` before and one after.
-- Prove each change of data through a second view. `node $V records <run> <collection> [field,...]` prints ids and chosen fields from the server copy, such as `records <run> agentRuns` or `records <run> computers name,status`. `node $V mail <run>` and `node $V telegram <run>` show what left through the stand-ins. A screen that looks right while the server disagrees is a failure.
+- Prove each change of data through a second view. A `server` step does it inside the drive. `node ci/verify.mjs records <run> <collection> [field,...]` prints ids and chosen fields from the server copy, such as `records <run> agentRuns` or `records <run> computers name,status`. `node ci/verify.mjs mail <run>` and `node ci/verify.mjs telegram <run>` show what left through the stand-ins. A screen that looks right while the server disagrees is a failure.
 - Claim nothing a stand-in fakes. Mail is written to a file, Telegram's API is a local server, inbound email is signed here as the Worker would sign it, and the agent is the stand-in unless you passed `--claude`. `connect-computer` pairs the repo's runner with the code the dialog shows; only `node ci/verify.mjs runner up <run> --install` runs the real installer (`curl … | bash`).
 
 ## Cleanup
@@ -76,7 +94,7 @@ It stops what that run started, removes its scratch folder, and keeps the eviden
 Only the lead drives legan.app, with a session cookie file the lead passes by path:
 
 ```sh
-node $V drive --site https://legan.app --cookie-file <path> --slug <workspace> "go /workbench" "shot workbench"
+node ci/verify.mjs drive --site https://legan.app --cookie-file <path> --slug <workspace> "go /workbench" "shot workbench"
 ```
 
 The same steps work there, except `sign-in`, `connect-computer`, `email`, `telegram*` and `{bot-token}`, which need the local stand-ins. Evidence goes to `~/tmp/legan-verify/live-<date>/`. The cookie is never printed and never saved in the evidence. An agent that needs a live check asks the lead and names the steps.

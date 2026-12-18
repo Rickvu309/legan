@@ -1,0 +1,112 @@
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { openBrowser } from './browser.mjs'
+import { createDriver } from './driver.mjs'
+import { evidenceDir, evidenceRoot, ownsPid, readAccount, readState, saveAccount } from './runs.mjs'
+
+export function newDriveDir(root) {
+  mkdirSync(root, { recursive: true })
+  const n = readdirSync(root).filter(f => /^\d+-drive$/.test(f)).length + 1
+  const dir = join(root, `${String(n).padStart(2, '0')}-drive`)
+  mkdirSync(dir)
+  return dir
+}
+
+export function readCookieFile(file) {
+  const raw = readFileSync(file, 'utf8').trim().split('\n').find(l => l.trim() && !l.startsWith('#')) ?? ''
+  const pair = raw.replace(/^cookie:\s*/i, '').split(';').map(p => p.trim()).find(p => p.startsWith('__Host-legan_session=')) ?? raw
+  return pair.includes('=') ? pair.slice(pair.indexOf('=') + 1) : pair
+}
+
+const setupError = error => Object.assign(error, { code: 2 })
+
+export function localTarget(run, { fresh = false, keepAccount = true } = {}) {
+  let state
+  try {
+    state = readState(run)
+  } catch (error) {
+    throw setupError(error)
+  }
+  if (!ownsPid(state.pid, run)) throw Object.assign(new Error(`run ${run} is not up; node ci/verify.mjs doctor ${run} says why`), { code: 2 })
+  return {
+    run, live: false, site: state.site, control: state.control, commit: state.commit ?? null, root: evidenceDir(run),
+    account: fresh ? {} : readAccount(run),
+    save: keepAccount ? next => saveAccount(run, next) : () => {},
+  }
+}
+
+export function liveTarget({ site, cookieFile, slug }) {
+  if (!cookieFile || !slug) throw Object.assign(new Error('live driving needs --cookie-file <path> and --slug <workspace>'), { code: 2 })
+  return {
+    run: null, live: true, site: new URL(site).origin, control: null, commit: null,
+    root: join(evidenceRoot, `live-${new Date().toISOString().slice(0, 10)}`),
+    account: { slug, session: readCookieFile(cookieFile) },
+    save: () => {},
+  }
+}
+
+export async function withDriver(target, { dir, timeout = 8000, note }, use) {
+  const page = await openBrowser()
+  const { account } = target
+  try {
+    if (account.session) await page.setSession(target.site, account.session)
+    const driver = createDriver({ page, site: target.site, dir, account, control: target.control, live: target.live, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    return await use({ page, driver })
+  } finally {
+    if (!target.live && account.session) target.save({ ...account, session: (await page.session(target.site).catch(() => null)) ?? account.session })
+    await page.close()
+  }
+}
+
+const unique = list => [...new Set(list)]
+
+export async function driveSteps(target, steps, { dir, timeout, note, say = () => {} }) {
+  return withDriver(target, { dir, timeout, note }, async ({ page, driver }) => {
+    const results = []
+    for (const [index, step] of steps.entries()) {
+      const started = Date.now()
+      page.log.calls.length = page.log.errors.length = page.log.failed.length = 0
+      try {
+        const out = await driver.run(step)
+        const at = await page.js('location.pathname + location.search').catch(() => '')
+        const result = { step: step.said, ok: true, ms: Date.now() - started, at, ...(out ? { out } : {}), calls: [...page.log.calls], errors: unique(page.log.errors), failed: unique(page.log.failed) }
+        results.push(result)
+        say(`ok   ${step.said}${out?.shot ? ` -> ${join(dir, out.shot)}` : ''}${result.calls.length ? ` | ${result.calls.join(', ')}` : ''}${result.errors.length ? ` | errors: ${result.errors.join(' / ')}` : ''}`)
+      } catch (error) {
+        const shot = await driver.shot(`failed-step-${index + 1}`).catch(() => null)
+        const near = await driver.nearby(step.name ?? step.text ?? step.said.split(' ').slice(1).join(' ')).catch(() => [])
+        results.push({ step: step.said, ok: false, ms: Date.now() - started, error: error.message, near, shot, errors: unique(page.log.errors), failed: unique(page.log.failed) })
+        say(`FAIL ${step.said}\n     ${error.message}\n     on screen: ${near.join(' | ')}\n     picture: ${shot ? join(dir, shot) : 'none'}`)
+        break
+      }
+    }
+    writeFileSync(join(dir, 'steps.json'), JSON.stringify(results, null, 2) + '\n')
+    const passed = results.length === steps.length && results.every(r => r.ok)
+    return { passed, results, dir }
+  })
+}
+
+const outcome = (results, index) => {
+  const r = results[index]
+  return r ? (r.ok ? 'pass' : 'fail') : 'not run'
+}
+
+export function compareSides(steps, before, after) {
+  const rows = steps.map((step, i) => ({ step: step.said, before: outcome(before, i), after: outcome(after, i) }))
+  const fixed = rows.filter(r => r.before === 'fail' && r.after === 'pass').map(r => r.step)
+  const broke = rows.filter(r => r.before === 'pass' && r.after === 'fail').map(r => r.step)
+  const afterPassed = rows.every(r => r.after === 'pass')
+  const beforePassed = rows.every(r => r.before === 'pass')
+  const verdict = !afterPassed ? 'the change fails' : !beforePassed && fixed.length ? 'fixed by this change' : 'no difference'
+  return { verdict, fixed, broke, rows }
+}
+
+export function compareText({ base, after, comparison }) {
+  const width = Math.max(4, ...comparison.rows.map(r => r.before.length))
+  const lines = [`before ${base.commit} (${base.ref})  after ${after.commit ?? 'this tree'}`]
+  for (const r of comparison.rows) lines.push(`  ${r.before.padEnd(width)}  ${r.after.padEnd(7)}  ${r.step}`)
+  if (comparison.fixed.length) lines.push(`fixed: ${comparison.fixed.length} step${comparison.fixed.length === 1 ? '' : 's'} fail on the base and pass on this change. That is the proof of the fix.`)
+  if (comparison.broke.length) lines.push(`broke: ${comparison.broke.length} step${comparison.broke.length === 1 ? '' : 's'} pass on the base and fail on this change: ${comparison.broke.join(' / ')}`)
+  if (comparison.verdict === 'no difference') lines.push('no difference: every step does the same on the base and on this change, so these steps prove no fix')
+  return lines
+}
