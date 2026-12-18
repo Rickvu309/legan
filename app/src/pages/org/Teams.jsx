@@ -4,6 +4,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { useMe, firstName, downloadCsv } from './common.jsx'
 import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.js'
+import { stamped, whenSort, whenText } from '../../lib/when.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
@@ -54,7 +55,7 @@ export function Teams() {
   const counts = useMemo(() => Object.fromEntries(teams.map(t => [t.id, issues.filter(i => i.team === t.id).length])), [teams, issues])
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
-    const val = x => ({ name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: x.created || '' })[sort.key]
+    const val = x => ({ name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: whenSort(x.created) })[sort.key]
     return teams.filter(availableTeam)
       .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
@@ -71,11 +72,11 @@ export function Teams() {
     { key: 'visibility', label: 'Visibility', width: 110, render: visibility },
     { key: 'members', label: 'Members', width: 92, render: team => team.members.length },
     { key: 'issues', label: 'Issues', width: 82, render: team => counts[team.id] || '-' },
-    { key: 'created', label: 'Created', width: 84, render: team => team.created || '-' },
+    { key: 'created', label: 'Created', width: 84, render: team => whenText(team.created, { day: true }) || '-' },
   ].map(column => ({ ...column, sortable: true }))
   const exportCsv = () => {
     downloadCsv('teams.csv', ['Name', 'Identifier', 'Description', 'Visibility', 'Members', 'Issues', 'Created'],
-      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members.length, counts[t.id], t.created || '']))
+      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members.length, counts[t.id], whenText(t.created, { day: true })]))
     toast('Exported teams.csv')
   }
 
@@ -147,7 +148,7 @@ function NewTeam({ close }) {
     let id = slug(name), n = 2
     while (teams.some(t => t.id === id)) id = slug(name) + '-' + n++
     const members = [...new Set([me.id, leadId])]
-    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: 'Today' })
+    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: stamped('Today') })
     update(s => ({
       people: s.people.map(p => members.includes(p.id) ? { ...p, teams: [...new Set([...p.teams, id])] } : p),
       teamActivity: { ...s.teamActivity, [id]: [] },

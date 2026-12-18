@@ -6,6 +6,7 @@ import { getState, insert, update, useStore } from '../../lib/store.js'
 import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectColor } from './common.jsx'
 import { dv } from './kit/dates.js'
 import { slug, sortBy } from './kit/lists.js'
+import { stamped } from '../../lib/when.js'
 
 export const sumCounts = list => list.reduce((a, p) => ({ done: a.done + (p.counts?.done || 0), active: a.active + (p.counts?.active || 0), todo: a.todo + (p.counts?.todo || 0) }), { done: 0, active: 0, todo: 0 })
 
@@ -21,7 +22,7 @@ function NewInitiative({ close }) {
     if (!name.trim()) { setError(true); return }
     const s = getState()
     const id = slug(name, s.initiatives.map(i => i.id))
-    insert('initiatives', { id, name: name.trim(), health: 'On track', owner, target: '', progress: 0, status: 'active', projects: picked, summary: '', description: '', activity: [{ id: 'ia0', who: me, text: `${people.find(p => p.id === me)?.first} created the initiative`, time: 'Today' }] })
+    insert('initiatives', { id, name: name.trim(), health: 'On track', owner, target: '', progress: 0, status: 'active', projects: picked, summary: '', description: '', activity: [{ id: 'ia0', who: me, text: `${people.find(p => p.id === me)?.first} created the initiative`, time: stamped('Today') }] })
     update(st => ({
       projects: st.projects.map(p => (picked.includes(p.id) ? { ...p, initiative: id } : p)),
       initiatives: st.initiatives.map(i => (i.id === id ? i : { ...i, projects: i.projects.filter(x => !picked.includes(x)) })),
