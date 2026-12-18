@@ -25,7 +25,6 @@ import {
 } from './store.ts'
 import { createWake } from './wake.ts'
 
-export { ACTIVITY_COLLECTION } from './store.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; projectId: string | null }
@@ -117,8 +116,8 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
-    records.policy(RUNS_COLLECTION, { serverOwned: true })
-    records.policy(SESSIONS_COLLECTION, { serverOwnedFields: SESSION_SERVER_FIELDS })
+    records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
+    records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
     const rules: { provider: PromptRules | null } = { provider: null }
     const store = createStore(platform, records, computers, stored, wake, rules)

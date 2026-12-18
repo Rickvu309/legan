@@ -119,3 +119,20 @@ export function serverPacks(root: string): PackData[] {
     }
   })
 }
+
+const CLAIMS = /\bserver:([a-z][a-z0-9_-]*)|\bowner:\s*['"`]([a-z][a-z0-9_-]*)['"`]/g
+
+export function writerProblems(packs: readonly PackData[]): string[] {
+  const problems: string[] = []
+  for (const pack of packs) {
+    for (const source of pack.sources.filter(s => !isTest(s.file))) {
+      for (const m of source.text.matchAll(CLAIMS)) {
+        const named = m[1] ?? m[2]
+        if (named === pack.prefix) continue
+        const what = m[1] ? `writes as server:${named}` : `claims a collection for ${named}`
+        problems.push(`${source.file}:${lineOf(source.text, m.index)} ${what}; a module writes and claims only as itself, server:${pack.prefix}`)
+      }
+    }
+  }
+  return problems
+}

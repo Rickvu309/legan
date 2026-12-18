@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { serverPacks, tableProblems, type PackData } from './testing/ownership.ts'
+import { serverPacks, tableProblems, writerProblems, type PackData } from './testing/ownership.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 
@@ -128,4 +128,16 @@ test('every Postgres locking and upsert form on another module table fails', () 
 test('row locks and upserts in SQL and PL/pgSQL do not count as table names', () => {
   const plpgsql = 'create function alpha_tidy() returns void language plpgsql as $$\ndeclare held record;\nbegin\n  for held in select id from alpha_items for update loop\n    insert into alpha_items (id) values (held.id) on conflict (id) do update set id = excluded.id;\n  end loop;\nend\n$$;\nselect id from alpha_items for no key update;'
   assert.deepEqual(tableProblems([alpha([], [plpgsql]), beta]), [])
+})
+
+test('every server module writes records as itself and claims collections only for itself', () => {
+  assert.deepEqual(writerProblems(serverPacks(root)), [])
+})
+
+test('a module that writes as another module, or claims a collection for one, fails', () => {
+  const sources = ["records.mutate(id, 'server:beta', [])", "records.policy('notes', { owner: 'beta' })", "records.mutate(id, 'server:alpha', [])"]
+  assert.deepEqual(writerProblems([alpha(sources)]), [
+    'mods/alpha/file0.ts:1 writes as server:beta; a module writes and claims only as itself, server:alpha',
+    'mods/alpha/file1.ts:1 claims a collection for beta; a module writes and claims only as itself, server:alpha',
+  ])
 })

@@ -110,7 +110,7 @@ async function lockAccount(q: Queryable, accountId: AccountId) {
   await q.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [accountId])
 }
 
-function checkBatch(origin: Origin, mutations: readonly Mutation[]) {
+function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null) {
   if (typeof origin !== 'string' || !ORIGIN.test(origin)) throw new WorkspaceError('invalid_origin', 'The origin must be browser or server:<module>.')
   if (!Array.isArray(mutations)) throw new WorkspaceError('invalid_mutations', 'Send a list of mutations.')
   if (mutations.length > LIMITS.mutationsPerBatch) {
@@ -119,6 +119,19 @@ function checkBatch(origin: Origin, mutations: readonly Mutation[]) {
   for (const m of mutations) {
     if (typeof m?.mutationId !== 'string' || !MUTATION_ID.test(m.mutationId)) {
       throw new WorkspaceError('invalid_mutation_id', 'Every mutation needs a mutationId of letters, digits and _.:- up to 128 characters.')
+    }
+  }
+  if (origin === 'browser') return
+  const module = origin.slice('server:'.length)
+  for (const m of mutations) {
+    if (!m.mutationId.startsWith(`${module}:`)) {
+      throw new WorkspaceError('invalid_mutation_id', `A mutation from ${origin} needs a mutationId that starts with ${module}:, so keys of different modules never collide.`)
+    }
+    const owner = typeof m.collection === 'string' ? rules.get(m.collection)?.owner : undefined
+    if ((writer ?? module) !== owner) {
+      throw new WorkspaceError('not_owner', owner
+        ? `${module} may not write ${m.collection}, which ${owner} owns; call ${owner}'s functions instead.`
+        : `No module owns ${String(m.collection)}; its owner claims it with workspace.policy before the server writes it.`)
     }
   }
 }
@@ -130,8 +143,9 @@ export async function applyBatch(
   accountId: AccountId,
   origin: Origin,
   mutations: readonly Mutation[],
+  writer: string | null,
 ): Promise<MutationResult[]> {
-  checkBatch(origin, mutations)
+  checkBatch(origin, mutations, rules, writer)
   await lockAccount(tx, accountId)
   const results: MutationResult[] = []
   let notify = false
