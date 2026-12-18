@@ -139,7 +139,7 @@ export function ToolsFold({ steps, className = '' }) {
   const shown = all ? steps : steps.slice(0, TOOLS_SHOWN)
   const rest = steps.length - shown.length
   return (
-    <Fold className={'as-tools-fold ' + className} head={<>{text}{failed && <span className="as-tools-failed">, {failed}</span>}</>}>
+    <Fold className={'as-tools-fold ' + className} head={<span>{text}{failed && <span className="as-tools-failed">, {failed}</span>}</span>}>
       <ul ref={list} className="as-tools scroll-fade" tabIndex={0} aria-label="Tool steps">
         {shown.map((s, i) => (
           <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')} title={[s.title, s.detail].filter(Boolean).join('  ')}>
