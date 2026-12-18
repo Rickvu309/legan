@@ -173,7 +173,10 @@ export const ProjectFileStates = {
     await expect(c.getByRole('button', { name: /^ghi-chú-họp\.txt/ })).toHaveAccessibleName(/used by Legan/)
     await expect(c.getByRole('button', { name: /^photo\.png/ })).toHaveAccessibleName(/used by Legan/)
     const grid = canvasElement.querySelector('.ws-resdocs').getBoundingClientRect()
-    for (const row of canvasElement.querySelectorAll('.ws-resdocs .file-row')) {
+    const fileRows = [...canvasElement.querySelectorAll('.ws-resdocs .file-row')]
+    const problems = fileRows.map(row => !!row.querySelector('.reslink-dot'))
+    await expect(problems).toEqual([...problems].sort((a, b) => a - b))
+    for (const row of fileRows) {
       if (!row.querySelector('.reslink-dot')) continue
       await expect(Math.abs(row.getBoundingClientRect().width - grid.width)).toBeLessThanOrEqual(1)
       const title = row.querySelector('.reslink-title')

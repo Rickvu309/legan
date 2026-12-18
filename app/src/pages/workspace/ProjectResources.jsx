@@ -5,7 +5,7 @@ import { getState, useStore } from '../../lib/store.js'
 import { createBlankDocument, openNew, documentRole } from './documents/index.js'
 import { useNewDocumentItems } from './documents/pages.js'
 import { EMPTY_FILE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
-import { ACCEPT, KINDS, formatSize } from '../../lib/files/files.js'
+import { ACCEPT, KINDS, fileNote, formatSize } from '../../lib/files/files.js'
 import { FilePreview, FileRow } from '../../lib/files/FileView.jsx'
 import './ProjectResources.css'
 
@@ -80,7 +80,7 @@ export function ProjectResources({ p, who, set }) {
               <ResourceLink key={d.id} variant="plain" className="ws-res" icon={d.kind === 'deck' ? 'deck' : 'docRow'} title={d.title} onClick={() => navigate('/document/' + d.id)}
                 onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
             ))}
-            {files.map(f => (
+            {[...files].sort((a, b) => !!fileNote(a) - !!fileNote(b)).map(f => (
               <FileRow key={f.id} variant="plain" className="ws-res ws-res-file" file={f} used={!!f.usedByLegan} onOpen={() => openFile(p.id, f.id)} onRemove={() => deleteFiles(p.id, [f.id])}
                 items={[{ id: 'legan', label: 'Used by Legan', icon: 'agent', checked: !!f.usedByLegan, onSelect: () => setUsedByLegan(p.id, [f.id], !f.usedByLegan) }]} />
             ))}
