@@ -38,9 +38,7 @@ css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s, box-shadow .12s, transform .16s var(--ease-out)
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
-css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base)
-css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/highlight-in-zero | src/pages/assist/work/session-page.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/work/session-page.css | :hover without var(--speed-highlight-in)
@@ -80,7 +78,6 @@ css/motion-explicit-easing | src/design-system/overlays/DatePicker/DatePicker.cs
 css/motion-explicit-easing | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s, box-shadow .12s, transform .16s var(--ease-out)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base)
-css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: opacity var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/work/session-page.css | transition: background var(--duration-base)

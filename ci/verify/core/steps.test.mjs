@@ -100,7 +100,7 @@ test('the nearest names put the full name that holds the asked words first', () 
 })
 
 test('in <role> <name>: scopes only control steps, and says the form when the colon is missing', () => {
-  assert.deepEqual(parseStep('in complementary Legan agent: fill textbox Reply = Yes: send it'), { verb: 'fill', role: 'textbox', name: 'Reply', text: 'Yes: send it', scope: { role: 'complementary', name: 'Legan agent' }, said: 'in complementary Legan agent: fill textbox Reply = Yes: send it' })
+  assert.deepEqual(parseStep('in complementary Agent: fill textbox Reply = Yes: send it'), { verb: 'fill', role: 'textbox', name: 'Reply', text: 'Yes: send it', scope: { role: 'complementary', name: 'Agent' }, said: 'in complementary Agent: fill textbox Reply = Yes: send it' })
   assert.deepEqual(parseStep('in dialog Team: find-no button ~delete').scope, { role: 'dialog', name: 'Team' })
   assert.throws(() => parseStep('in dialog Team: see Saved'), /scopes click, find, find-no, fill, value, mark steps, not see/)
   assert.throws(() => parseStep('in dialog Team click button Save'), /reads as in <role> <name>: <step>/)

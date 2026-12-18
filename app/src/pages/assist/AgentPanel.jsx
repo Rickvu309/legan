@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
+import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
-import { getRoute, match, navigate, hrefTo } from '../../lib/router.js'
+import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
@@ -10,7 +10,7 @@ import { MODELS } from './data.js'
 import { saveDraft, useDraft } from './drafts.js'
 import { replyDraftKey, useReplySending } from './replies.js'
 import { canStartWork, followUp, sessionOfIssue, startWork, stopRun } from './sessions.js'
-import { SessionActivities, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
+import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
@@ -95,7 +95,7 @@ export function RenameChat({ title, onSave, close, heading = 'Rename chat' }) {
   )
 }
 function useDrawerPosition() {
-  const [box, setBox] = useState({ top: 8, right: 8, showClose: true })
+  const [box, setBox] = useState({ top: 8, right: 8 })
   useLayoutEffect(() => {
     const trigger = agentTrigger()
     const body = trigger?.closest('.panel-body')
@@ -106,8 +106,7 @@ function useDrawerPosition() {
         && rect.bottom + 168 <= innerHeight && rect.right <= innerWidth
       const top = visible ? Math.round(rect.bottom) + 8 : 8
       const right = visible ? Math.max(8, Math.round(innerWidth - rect.right)) : 8
-      setBox(prev => prev.top === top && prev.right === right && prev.showClose === !visible
-        ? prev : { top, right, showClose: !visible })
+      setBox(prev => prev.top === top && prev.right === right ? prev : { top, right })
     }
     place()
     const observer = new ResizeObserver(place)
@@ -170,12 +169,13 @@ function PanelBody({ st }) {
   useToastClearance(foot)
   const historyMenu = usePopover()
   const started = !!chat || !!session
-  const title = session ? sessionName(session, issue) : chat?.title || 'New chat'
+  const title = session ? sessionName(session, issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
   const workPath = shown ? '/workbench/' + shown.id : '/workbench'
-  const rename = () => openDialog(close => <RenameChat title={title} onSave={title => patchRun(chat.id, { title })} close={close} />)
+  const rename = () => openDialog(close => <RenameChat title={title} onSave={title => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
   const del = () => { remove('runs', chat.id); closeAgentPanel(); toast('Chat deleted') }
   const openInWork = e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
     if (!shown) {
       update({ workDraft: context })
@@ -199,6 +199,11 @@ function PanelBody({ st }) {
     { separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
+  const draftItems = [
+    { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: rename },
+    { id: 'clear', label: 'Clear draft', icon: 'close', disabled: !text.trim(), onSelect: () => { setText(''); input.current?.focus({ preventScroll: true }) } },
+  ]
+  const optionItems = () => session ? sessionMenuItems(session) : chat ? chatItems : draftItems
   const onCardKey = e => {
     if (!chat || e.defaultPrevented || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
     if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); rename() }
@@ -254,18 +259,17 @@ function PanelBody({ st }) {
   }
 
   return (
-    <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Legan agent" tabIndex={-1} onKeyDown={onCardKey}>
+    <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">
-        <LeganLogo size={16} />
-        {started || recent.length ? (
-          <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title}
+        {started || historyItems.length > 1 ? (
+          <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}
             aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle}>
             <span className="ap-title">{title}</span><Icon name="chevronDown" />
           </Button>
-        ) : <span className="ap-title">{title}</span>}
-        {session ? <SessionMenu session={session} /> : chat && <ActionMenu label="Chat options" size="md" align="start" width={229} items={chatItems} />}
-        <a className="ap-open" href={hrefTo(workPath)} onClick={openInWork}>Open in Work<Icon name="arrowRight" /></a>
-        <IconButton className={box.showClose ? '' : 'ap-close'} icon="close" label="Close agent" onClick={closeAgentPanel} />
+        ) : <h2 className="ap-current ap-title" title={title}>{title}</h2>}
+        <ActionMenu label="Chat options" size="md" align="end" width={229} items={optionItems} />
+        <Tooltip label="Open in Work"><Button kind="ghost" icon="railWorkbench" className="ap-open" to={workPath} aria-label="Open in Work" onClick={openInWork} /></Tooltip>
+        <IconButton icon="close" label="Close agent" keys="Esc" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
       <div className="ap-body">
