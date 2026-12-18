@@ -25,7 +25,7 @@ function addHistory(revisions) {
   update(s => ({
     people: [...s.people, { id: 'long', name: LONG_NAME, initials: 'NC', color: '#68628B', teams: ['mkt'] }],
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: list[0].body, team: 'mkt', visibility: 'Marketing',
+      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]).body, team: 'mkt', visibility: 'Marketing',
       revision: list[0].n, revisions: list, updated: 'Jan 15', group: 'week', touched: Date.now(),
     }, ...s.documents],
   }))
