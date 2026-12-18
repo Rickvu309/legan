@@ -217,3 +217,19 @@ export const SettingsLabelIsTitle = {
     }
   },
 }
+
+export const SettingsNavFooter = {
+  ...page('/settings/members'),
+  name: 'Nav scrolls above its footer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const nav = await c.findByRole('navigation', { name: 'Settings sections' })
+    const help = c.getByRole('button', { name: 'Help and changelog' })
+    const fade = parseFloat(getComputedStyle(nav, '::after').height)
+    await expect(fade).toBeGreaterThan(0)
+    await expect(help.getBoundingClientRect().top).toBeGreaterThanOrEqual(nav.getBoundingClientRect().bottom)
+    nav.scrollTop = nav.scrollHeight
+    const last = [...nav.querySelectorAll('.s-item')].at(-1)
+    await waitFor(() => expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(nav.getBoundingClientRect().bottom - fade / 2))
+  },
+}

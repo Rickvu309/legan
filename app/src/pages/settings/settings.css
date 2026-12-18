@@ -10,7 +10,7 @@
 .s-search input { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); }
 .s-search input::placeholder { color: var(--caption); }
 .s-search .clear { display: flex; color: var(--caption); }
-.s-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-top: 30px; padding-bottom: var(--space-6); }
+.s-nav { --scroll-fade-end: var(--space-8); flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-top: 30px; padding-bottom: var(--space-6); }
 .s-nav::-webkit-scrollbar { display: none; }
 .s-nav.is-search { margin-top: 22px; }
 .s-group { font-size: 13px; font-weight: 500; line-height: 16px; color: var(--muted); margin: 17px 0 6px; padding-left: 10px; user-select: none; }

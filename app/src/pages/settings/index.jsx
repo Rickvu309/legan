@@ -191,7 +191,7 @@ function SettingsSidebar({ section, id }) {
     <Sidebar id="settings" navigation className="s-side" label="Settings">
       <a href={hrefTo('/issues')} className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
       <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) first.onSelect ? first.onSelect() : navigate(first.to); return !!first }} />
-      <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
+      <nav ref={nav} className={'s-nav scroll-fade' + (t ? ' is-search' : '')} aria-label="Settings sections">
         <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
       </nav>
       <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help" align="start"
