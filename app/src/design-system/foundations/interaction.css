@@ -1,6 +1,3 @@
-@media (prefers-reduced-motion: no-preference) {
-  :is(.btn, .icon-btn, .tab, button.chip):enabled:active { transform: scale(.96); }
-}
 :is(button, a, [role=button], [role=menuitem]):not(.primary, .danger, .on-fill):hover .ico { color: var(--heading); }
 .menu-item.active .ico { color: var(--heading); }
 :is(button, a, [role=button], [role=menuitem]):not(.primary, .danger, .on-fill):active .ico { color: var(--ink); }

@@ -7,7 +7,7 @@ import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.jsx'
 import { HoverCard } from '../../overlays/HoverCard/HoverCard.jsx'
 import './WorkSession.css'
 
-const SESSION_LABEL = { running: 'Working', 'needs-review': 'Needs input', failed: 'Failed' }
+const SESSION_LABEL = { running: 'Working', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed' }
 const INDENT = 21
 
 const DOTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]]
@@ -22,6 +22,7 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
 function leadMark(status) {
   if (status === 'running') return <WorkSpinner />
   if (status === 'failed') return <span className="wsess-dot is-failed" />
+  if (status === 'waiting') return <span className="wsess-dot is-waiting" />
   if (status === 'needs-review') return <span className="wsess-dot" />
   return null
 }

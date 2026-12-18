@@ -105,3 +105,17 @@ test('itemFor describes one session or chat as its row does', async () => {
   assert.equal(itemFor(state, 'chat').unread, true)
   assert.equal(itemFor(state, 'nope'), null)
 })
+
+test('a run queued for a known reason says what it waits for, without a spinner; one with no reason is still starting', () => {
+  const queued = id => addRun(base(id), id + '-r', { now: NOW })
+  const agentRuns = [
+    { id: 'none-r', queuedCause: 'no_computer', queuedReason: 'No computer is connected yet.' },
+    { id: 'ready-r', queuedCause: 'agent_not_ready', queuedReason: 'No online computer has Claude Code ready.' },
+    { id: 'later-r', queuedCause: null, queuedReason: null },
+  ]
+  const list = workList({ sessions: [queued('none'), queued('ready'), queued('later')], agentRuns })
+  const by = Object.fromEntries(list.loose.map(i => [i.id, i]))
+  assert.deepEqual([by.none.status, by.none.subtitle, by.none.live], ['waiting', 'Waiting for a computer', true])
+  assert.deepEqual([by.ready.status, by.ready.subtitle], ['waiting', 'Waiting for Claude Code to be ready'])
+  assert.deepEqual([by.later.status, by.later.subtitle], ['running', 'Starting…'])
+})

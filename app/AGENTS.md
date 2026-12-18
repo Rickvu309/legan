@@ -80,6 +80,7 @@ Use the [glossary map](../GLOSSARY-MAP.md) for product and design terms. Keep do
 
 - Folder `src/pages/<page>/`, entry `index.jsx` exporting `routes`:
   `export const routes = [{ path: '/projects', area: 'home', layout: 'home', Component: Projects }]`.
+  Each route is an object literal whose `path`, `area` and `layout` are plain strings (or `feature.to`): the product build reads them to load each area only when it is opened, and fails when it cannot.
   Components get `{ params, query, path }`. `layout: 'home'` draws the rail and Home sidebar and you render a `<Panel>`;
   `'rail'` draws only the rail (you draw the side column and panel); `'bare'` draws nothing.
 - Assign the `actions.*` entries your area owns at module load in `index.jsx`.

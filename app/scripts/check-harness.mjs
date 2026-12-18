@@ -138,12 +138,13 @@ const inspect = f => {
   return moduleCache.get(f)
 }
 
-rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. Only the local styleguide may also show documentation specimens.', report => {
+rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens may use the smaller signin.js entry, and only the local styleguide may also show documentation specimens.', report => {
   for (const f of appCode) {
     for (const dep of inspect(f).imports) {
       const target = localPath(f, dep.path, SRC)
       if (!target || !under(target, DS) || target === join(DS, 'index.js') || target === join(DS, 'index')) continue
       if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
+      if (target === join(DS, 'signin.js') && under(f, join(SRC, 'auth'))) continue
       report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)
     }
   }

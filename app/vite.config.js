@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { leganWorker } from './worker/legan-worker.mjs'
+import { pageRoutes } from './scripts/page-routes.mjs'
 
 const server = { port: 5173, strictPort: true, proxy: { '/api': env.LEGAN_API || 'http://localhost:8787' } }
 
@@ -17,8 +18,11 @@ const withoutFontPreload = {
   transformIndexHtml: { order: 'pre', handler: html => html.replace(/<link rel="preload" as="font"[^>]*>\n?/g, '') },
 }
 
+const appDir = fileURLToPath(new URL('.', import.meta.url))
+
 const product = {
-  plugins: [react(), withoutBootFrame],
+  plugins: [react(), withoutBootFrame, pageRoutes(appDir)],
+  resolve: { alias: [{ find: /^\.\/pagePacks\.js$/, replacement: fileURLToPath(new URL('src/pagePacks.lazy.js', import.meta.url)) }] },
   base: '/assets/app/',
   define: { 'import.meta.env.VITE_LEGAN_REMOTE': JSON.stringify('1') },
   build: {

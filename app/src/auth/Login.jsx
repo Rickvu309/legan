@@ -1,4 +1,4 @@
-import { DesignSystemProvider } from '../design-system'
+import { DesignSystemProvider } from '../design-system/signin.js'
 import { AuthFlow } from './AuthFlow.jsx'
 import { useLiveSignIn } from './live.js'
 
