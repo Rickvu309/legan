@@ -78,6 +78,18 @@ export const ProjectSections = {
     await expect(list.queryByText('Brief and budget')).toBeNull()
   },
 }
+export const ProjectMilestonesAdd = {
+  ...page('/project/q1-launch'), name: 'Project milestones add',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const heading = await c.findByRole('button', { name: 'Milestones' })
+    heading.focus()
+    await userEvent.tab()
+    const add = within(heading.closest('section')).getByRole('button', { name: 'Add milestone' })
+    await expect(add).toHaveFocus()
+    await waitFor(() => expect(getComputedStyle(add).opacity).toBe('1'))
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
