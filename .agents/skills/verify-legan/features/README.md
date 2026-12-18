@@ -1,6 +1,6 @@
 # Legan verification map
 
-The maintained recipes for proving what a person can do in Legan. `V` is `.agents/skills/verify-legan/bin/verify-legan.mjs`, run from the repository root. Read [../SKILL.md](../SKILL.md) for launch, doctor and cleanup.
+The maintained recipes for proving what a person can do in Legan. Run every command from the repository root. Read [../SKILL.md](../SKILL.md) for launch, doctor and cleanup. The steps worth keeping are journeys in `ci/verify/journeys/`, run with `node ci/verify.mjs journey <run> <name>`; the `static` lane parses every journey and every quoted step in these files.
 
 ## Baseline
 
@@ -12,7 +12,7 @@ The maintained recipes for proving what a person can do in Legan. `V` is `.agent
 ## Rules
 
 - Find controls by ARIA role and accessible name. Use `~` only when the name carries a size, a count or an ellipsis.
-- Prove each change of data through a second view: `node $V records <run> <collection>`, a reload, or another screen.
+- Prove each change of data through a second view: a `server <collection> has <words>` step, `node ci/verify.mjs records <run> <collection>`, a reload, or another screen.
 - When an entry point cannot be reached on the local stack, report it as not verified with the reason. Do not count another path as proof of it.
 - The app paints before the server answers. Wait for the result text or the record, never for a fixed time.
 

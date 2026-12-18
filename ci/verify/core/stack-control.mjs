@@ -12,13 +12,13 @@ export function proof(run, line) {
   appendFileSync(join(evidenceDir(run), 'proof.md'), `${line}\n`)
 }
 
-export async function stackUp({ port, build = true, claude = null, limitMs = 240_000 } = {}) {
+export async function stackUp({ port, build = true, claude = null, ref = null, limitMs = ref ? 900_000 : 240_000 } = {}) {
   const run = `v-${randomBytes(3).toString('hex')}`
   const work = scratchDir(run)
   mkdirSync(work, { recursive: true })
   mkdirSync(evidenceDir(run), { recursive: true })
   const log = openSync(join(work, 'stack.log'), 'a')
-  const child = spawn(process.execPath, [join(import.meta.dirname, 'supervisor.mjs'), run, JSON.stringify({ port, build, claude })], { detached: true, stdio: ['ignore', log, log], cwd: repo })
+  const child = spawn(process.execPath, [join(import.meta.dirname, 'supervisor.mjs'), run, JSON.stringify({ port, build, claude, ref })], { detached: true, stdio: ['ignore', log, log], cwd: repo })
   child.unref()
   const started = Date.now()
   for (;;) {
@@ -26,8 +26,8 @@ export async function stackUp({ port, build = true, claude = null, limitMs = 240
     if (existsSync(statePath(run))) {
       const state = readState(run)
       if (state.ready) {
-        proof(run, `# Legan verify run ${run}\n\n- Commit ${state.commit}, up at ${state.startedAt}, agent ${state.agent}, site ${state.site}`)
-        return { run, site: state.site, agent: state.agent, evidence: state.evidence, seconds: Math.round((Date.now() - started) / 1000) }
+        proof(run, `# Legan verify run ${run}\n\n- Commit ${state.commit}${state.ref ? ' (a --ref stack)' : ''}, up at ${state.startedAt}, agent ${state.agent}, site ${state.site}`)
+        return { run, site: state.site, commit: state.commit, agent: state.agent, evidence: state.evidence, seconds: Math.round((Date.now() - started) / 1000) }
       }
       if (state.failed) throw new Error(`stack up failed: ${state.failed}\nlog: ${join(work, 'stack.log')}\nthen run: node ci/verify.mjs stack down ${run}`)
     }

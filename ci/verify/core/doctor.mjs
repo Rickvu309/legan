@@ -40,5 +40,5 @@ export async function runChecks(run) {
     const res = await fetch(`${state.site}/api/auth/session`, { headers: { cookie: `__Host-legan_session=${account.session}`, origin: state.site }, signal: AbortSignal.timeout(5000) }).catch(() => null)
     checks.push(check('the saved session is signed in', res?.status === 200, account.slug ? `workspace ${account.slug}` : ''))
   }
-  return { state, checks, stale: state.commit !== head() ? `built from ${state.commit}, HEAD is ${head()}; stack up again to drive this change` : null }
+  return { state, checks, stale: !state.ref && state.commit !== head() ? `built from ${state.commit}, HEAD is ${head()}; stack up again to drive this change` : null }
 }

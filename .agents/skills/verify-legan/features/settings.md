@@ -18,7 +18,7 @@ A person renames the workspace and its address, edits their profile, manages com
 
 Preconditions: a signed-in run. Computers needs [connect-computer.md](./connect-computer.md) first.
 
-- **Rename the workspace.** `node $V drive <run> "go /settings/workspace" "fill textbox Workspace name = Verify Coffee" "press Enter" "see Workspace renamed"`. `steps.json` shows `PATCH /api/auth/workspace 200`.
+- **Rename the workspace.** `node ci/verify.mjs drive <run> "go /settings/workspace" "fill textbox Workspace name = Verify Coffee" "press Enter" "see Workspace renamed"`. `steps.json` shows `PATCH /api/auth/workspace 200`.
 - **Computers.** `"go /settings/agents/computer" "see Verify computer" "see Online" "shot computers"`.
 - **Account.** `"go /settings/account" "find dialog Settings" "find textbox Full name" "shot account"`.
 - **Hidden pages.** `"go /settings/billing"` lands elsewhere with a server; check with `see-no Billing`.

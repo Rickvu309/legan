@@ -20,8 +20,8 @@ A person types a request in the composer on `/workbench` and presses Enter. Lega
 
 Preconditions: a signed-in run with a connected computer ([connect-computer.md](./connect-computer.md)).
 
-- **Start and follow.** `node $V drive <run> "go /workbench" "click textbox Ask Legan…" "type [stand-in:report] Write a short report on weekly stock counts" "press Enter" "url /workbench/" "see Wrote report.md" "shot run-done"`. `steps.json` shows `POST /api/runs 200`, and the picture shows the request, "Worked for 1 second" and the answer.
-- **Second view.** `node $V records <run> agentRuns` shows the run with state `done`. `node $V records <run> documents title` shows the report as a document titled `Summary`.
+- **Start and follow.** `node ci/verify.mjs drive <run> "go /workbench" "click textbox Ask Legan…" "type [stand-in:report] Write a short report on weekly stock counts" "press Enter" "url /workbench/" "see Wrote report.md" "shot run-done"`. `steps.json` shows `POST /api/runs 200`, and the picture shows the request, "Worked for 1 second" and the answer.
+- **Second view.** `node ci/verify.mjs records <run> agentRuns` shows the run with state `done`. `node ci/verify.mjs records <run> documents title` shows the report as a document titled `Summary`.
 - **Question.** Send `[stand-in:ask] Write the report` instead, then `"see Legan needs your input" "click textbox Reply" "type [stand-in:report] Focus on March" "press Enter" "see Wrote report.md"`.
 - **Stop.** Send `[stand-in:wait] Keep working`, then `"click button Stop responding" "see Stopped after"`.
 - **Through the API, with its history checked.** With a runner from `node ci/verify.mjs runner up <run> --stand-in slow`, run `node ci/verify.mjs run <run> "Count the stock" --runner <id> --file result.md`. It starts the run with `POST /api/runs`, follows it, saves `history.jsonl` (event kinds, sequence numbers and times only) and `run.json` under `runs/<run-id>/` in the evidence folder, and checks that sequence numbers are contiguous and unique, the run ended `done`, `result.md` is present and the agent started once. `node ci/verify.mjs run check <history.jsonl>` checks a saved history again.

@@ -20,8 +20,8 @@ export function assetsFrom(dist) {
   }
 }
 
-export async function startSite({ port = 0, backend, assets, passThrough = null, headers }) {
-  const server = await serveWorker({ ASSETS: assets, BACKEND_ORIGIN: backend, EDGE_SECRET: '' }, { port, passThrough, headers })
+export async function startSite({ port = 0, backend, assets, passThrough = null, headers, worker }) {
+  const server = await serveWorker({ ASSETS: assets, BACKEND_ORIGIN: backend, EDGE_SECRET: '' }, { port, passThrough, headers, ...(worker ? { worker } : {}) })
   const close = () => new Promise(resolve => {
     server.close(resolve)
     server.closeAllConnections()

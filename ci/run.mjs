@@ -155,9 +155,9 @@ const STEPS = {
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
     inApp('test:contracts', 'npm run -s test:contracts'),
-    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/dev/land.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
+    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/dev/land.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs ci/verify/*.test.mjs ci/verify/core/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
   ],
-  ui: [inApp('check:ui', 'npm run -s check:ui')],
+  ui: [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', 'node --test ci/verify/core/*.ui-test.mjs')],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
   'cli:stories': [atRoot('cli:stories', 'npm --prefix cli run test:stories')],
   cli: [

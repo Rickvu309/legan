@@ -15,9 +15,9 @@ A person opens a document Legan wrote, reads and edits it, looks at earlier vers
 
 ## Driving it with verify-legan
 
-Preconditions: a run that made a document ([start-work.md](./start-work.md)). Get its id with `node $V records <run> documents title`.
+Preconditions: a run that made a document ([start-work.md](./start-work.md)). Get its id with `node ci/verify.mjs records <run> documents title`.
 
-- **Download as Word.** `node $V drive <run> "go /document/<id>" "see Summary" "downloads" "click button Document options" "click menuitem Download" "click menuitem Download as Word" "see-download docx" "shot document"`. The drive folder's `downloads/` holds `Summary.docx`.
+- **Download as Word.** `node ci/verify.mjs drive <run> "go /document/<id>" "see Summary" "downloads" "click button Document options" "click menuitem Download" "click menuitem Download as Word" "see-download docx" "shot document"`. The drive folder's `downloads/` holds `Summary.docx`.
 - **History.** `"click button Document options" "click menuitem Show document history" "find listbox Versions" "shot history"`.
 - **Second view.** Open the `.docx` with LibreOffice (`soffice --headless --convert-to pdf`) when the text matters.
 

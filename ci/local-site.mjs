@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { createServer, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { Readable } from 'node:stream'
-import worker from '../site/worker/index.js'
+import siteWorker from '../site/worker/index.js'
 
 const UNZIPPED = ['content-encoding', 'content-length']
 
@@ -38,7 +38,7 @@ function tunnel(req, socket, head, origin, sockets) {
   }
 }
 
-export async function serveWorker(env, { port = 0, passThrough = null, headers: adjust = entries => entries } = {}) {
+export async function serveWorker(env, { port = 0, passThrough = null, headers: adjust = entries => entries, worker = siteWorker } = {}) {
   const tunnels = new Set()
   const server = createServer(async (req, res) => {
     if (passThrough?.match(req.url)) return forward(req, res, passThrough.origin)
