@@ -63,6 +63,28 @@ app/                     the product's React app and the design system (existing
 
 `server/src/platform` and each `server/src/modules/<name>` is a ts-packwerk pack. The root `packwerk.yml` covers `app/` and `server/` together, because ts-packwerk reads every `pack.yml` in the repository. A module may import `platform` and the public file of a module listed in its `pack.yml`. Dependencies point one way, in this order: `identity`, `workspace`, `files`, `machines`, `runs`, `documents`, `channels`. A later module may use an earlier one, never the reverse. Each module is its own ts-packwerk layer in that order (`server-identity` through `server-channels`), so `ts-packwerk check` fails an import that points backwards even when the `pack.yml` lists it. A module's tables carry its name as a prefix and are listed under `owns_tables` in its `pack.yml`, so the check also fails any other pack that names them.
 
+### Who owns the data
+
+Every table has exactly one owning module. Only that module's code names it, and other modules read or change its rows through the owner's public functions. There are no foreign keys, joins, shared sequences or migrations across modules. Rows of another module are linked by id only, such as `account_id` or `run_id`.
+
+| Owner | Tables |
+| --- | --- |
+| platform | `platform_outbox`, `platform_migrations` |
+| identity | `identity_accounts`, `identity_sign_ins`, `identity_sessions`, `identity_workspaces`, `identity_slugs` |
+| workspace | `workspace_records`, `workspace_changes`, `workspace_mutations` |
+| files | `files_files` |
+| machines | `machines_pairing_codes`, `machines_computers`, `machines_pair_failures` |
+| runs | `runs_runs`, `runs_events`, `runs_artifacts`, `runs_sessions` |
+| documents | `documents_versions`, `documents_runs`, `documents_requests` |
+| channels | `channels_accounts`, `channels_inbound`, `channels_email_senders`, `channels_reply_tokens`, `channels_telegram_bots`, `channels_outbound`, `channels_threads`, `channels_runs`, `channels_sends` |
+
+Two checks hold this in the `server` lane. ts-packwerk fails a TypeScript string in one pack that names a table listed under another pack's `owns_tables`. `server/src/ownership.test.ts` reads every migration and every server source file and fails when:
+
+- a module creates a table, index, sequence, view, type, function, trigger or constraint without its own prefix;
+- a table a module creates is missing from its `owns_tables`, or `owns_tables` lists a table its migrations never create or have dropped;
+- a migration names another module's table, through `alter table`, `references`, an index or a query;
+- source code names another module's table, or a table carrying another module's prefix that is not listed anywhere.
+
 ## What a module is
 
 A module is a folder with a small interface and everything else private. Its public file is `index.ts`, which exports one value:
