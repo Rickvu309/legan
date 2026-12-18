@@ -21,7 +21,6 @@ const fullFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric
 const ORDERS = [{ value: 'new', label: 'Newest' }, { value: 'old', label: 'Oldest' }]
 const FIELDS = { source: { label: 'Source', icon: 'mail' }, from: { label: 'From', icon: 'person' } }
 const plural = (n, word) => `${n} ${n === 1 ? word : word + 's'}`
-const AND = new Intl.ListFormat('en', { type: 'conjunction' })
 const OR = new Intl.ListFormat('en', { type: 'disjunction' })
 const labels = (kinds, list) => list.format(kinds.map(k => sourceOf(k).label))
 
@@ -82,6 +81,12 @@ export function Triage({ params }) {
     before.current = ids
     if (here && next !== wanted) pick(next)
   }, [ids])
+  const arrived = useRef(false)
+  useEffect(() => {
+    if (arrived.current || !here || !ids.length) return
+    arrived.current = true
+    if (!route.query.issue) pick(ids[0])
+  }, [here, ids])
   useEffect(() => {
     if ([...sel].some(id => !ids.includes(id))) setSel(new Set([...sel].filter(id => ids.includes(id))))
   }, [ids, sel])
@@ -138,17 +143,20 @@ export function Triage({ params }) {
     return { id: f.field, field: FIELDS[f.field].label, fieldIcon: FIELDS[f.field].icon, operator: f.not ? 'is not' : 'is', value: names.join(', ') }
   })
 
-  const firstRunFor = feeding => (
-    <EmptyState illustration="issues" variant="feature" title="Triage"
-      text={!feeding ? `Requests from ${labels(KNOWN_SOURCES, AND)} land here. Accept one to add it to ${team.name}, or decline it.`
-        : feeding.length ? `Requests sent by ${labels(feeding, AND)} land here. Accept one to add it to ${team.name}, or decline it.`
-        : `Connect ${labels(KNOWN_SOURCES, OR)} and requests land here. Accept one to add it to ${team.name}, or decline it.`}>
-      {!feeding ? null
-        : !feeding.length ? <Button kind="primary" onClick={() => navigate('/settings/connections/email')}>Connect email</Button>
-        : available('localChannels') ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0])}>Send a test message</Button>
-        : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>}
-    </EmptyState>
-  )
+  const firstRunFor = feeding => {
+    const kinds = feeding?.length ? feeding : KNOWN_SOURCES
+    return (
+      <EmptyState illustration="issues" variant="feature" title="No requests yet"
+        text={`${labels(kinds, OR)} requests land here to accept or decline.`}>
+        {!feeding ? null
+          : !feeding.length ? KNOWN_SOURCES.map(kind => (
+            <Button key={kind} icon={sourceOf(kind).icon} onClick={() => navigate('/settings/connections/' + kind)}>Connect {sourceOf(kind).label}</Button>
+          ))
+          : available('localChannels') ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0])}>Send a test message</Button>
+          : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>}
+      </EmptyState>
+    )
+  }
   const Feeding = actions.FeedingChannels
   const firstRun = Feeding
     ? <Feeding teamId={teamId}>{firstRunFor}</Feeding>
@@ -184,7 +192,7 @@ export function Triage({ params }) {
   )
 
   return (
-    <Panel title={title} actions={all.length > 0 && tools} className="tri-page" bodyClassName="tri-body"
+    <Panel title={title} actions={tools} className="tri-page" bodyClassName="tri-body"
       data-picked={previewing || undefined} data-empty={!all.length || undefined}>
       <div className="tri-list-pane" onMouseLeave={() => { hover.current = null }}>
         {filters.length > 0 && (
