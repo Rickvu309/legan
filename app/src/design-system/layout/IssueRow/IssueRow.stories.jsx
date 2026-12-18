@@ -153,3 +153,41 @@ export const ChangeStatus = {
     await expect(status).toHaveAccessibleDescription('Done')
   },
 }
+
+const ANY_LENGTH = [['MKT-1', 'Draft the Q1 launch email'], ['MKT-123', 'Review the launch FAQ'], ['MKT-1000', 'Check launch region 1'], ['MKT-12345', 'Send the meeting summary']]
+const titleGaps = async titles => {
+  const lefts = titles.map(t => t.getBoundingClientRect().left)
+  for (const [i, title] of titles.entries()) {
+    const key = within(title.closest('[role=listitem], [role=menuitemradio]')).getByText(ANY_LENGTH[i][0])
+    await expect(key).toBeVisible()
+    await expect(key.getBoundingClientRect().width).toBeGreaterThan(0)
+    await expect(lefts[i] - key.getBoundingClientRect().right).toBeGreaterThanOrEqual(8)
+  }
+  await expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5)
+}
+
+export const IdsOfAnyLength = {
+  parameters: { controls: { disable: true } },
+  render: () => {
+    const column = IssueRow.keyColumn(ANY_LENGTH.map(r => r[0]))
+    return (
+      <div style={{ display: 'grid', gap: 24, justifyItems: 'start', width: '100%', maxWidth: 640 }}>
+        <div role="list" aria-label="Issues" style={{ ...column, justifySelf: 'stretch' }}>
+          {ANY_LENGTH.map(([id, title]) => <IssueRow key={id} role="listitem" id={id} title={title} status="todo" />)}
+        </div>
+        <Menu inline label="Issue" width={300} onClose={fn()} items={ANY_LENGTH.map(([id, title]) => ({
+          id, radio: true, iconNode: <StatusIcon status="todo" />,
+          checked: id === 'MKT-1', label: <><IssueRow.Key id={id} column={column} /><span>{title}</span></>,
+        }))} />
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const c = within(canvasElement)
+    const list = within(c.getByRole('list', { name: 'Issues' }))
+    await titleGaps(ANY_LENGTH.map(([, title]) => list.getByText(title)))
+    const menu = within(c.getByRole('menu', { name: 'Issue' }))
+    await titleGaps(ANY_LENGTH.map(([, title]) => menu.getByText(title)))
+  },
+}
