@@ -115,6 +115,7 @@ function IssueView({ issue, headerActions, as }) {
 
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
+  const session = useStore(s => sessionOfIssue(s, id))
   const computer = useStore(s => s.computer)
   const runTarget = useRunTarget()
   const buildPick = useStore(s => s.buildPicks?.[id])
@@ -193,10 +194,11 @@ function IssueView({ issue, headerActions, as }) {
 
   const run = kind => {
     const about = `${id}: ${issue.title}`
-    if (kind === 'work') {
-      const session = sessionOfIssue(getState(), id)
-      return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
+    if (kind === 'session') {
+      if (getState().agentPanel) actions.askLegan?.()
+      return askAgent()
     }
+    if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
       const files = (issue.files || []).map(f => ({ fileId: f.fileId }))
@@ -217,14 +219,14 @@ function IssueView({ issue, headerActions, as }) {
     toast('Legan can now read ' + id)
   }}>Share with Legan</Button> : (
     <div className="iss-build">
-      <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More build actions" menuWidth={246}
+      <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run(session ? 'session' : 'build')} menuLabel="More build actions" menuWidth={246}
         menuItems={[
           { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
           { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
           { separator: true },
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
-        ]}>Build</SplitButton>
+        ]}>{session ? 'Open session' : 'Build'}</SplitButton>
       <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} />
     </div>
   )

@@ -9,7 +9,7 @@ import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 import { saveDraft, useDraft } from './drafts.js'
 import { replyDraftKey, useReplySending } from './replies.js'
-import { canStartWork, followUp, startWork, stopRun } from './sessions.js'
+import { canStartWork, followUp, sessionOfIssue, startWork, stopRun } from './sessions.js'
 import { SessionActivities, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -58,7 +58,9 @@ export function openAgentPanel(prompt, context) {
     toast('Share this issue with Legan first')
     return
   }
+  const session = item && !match('/workbench/:id', getRoute().path) ? sessionOfIssue(state, item.id)?.id : undefined
   showChat({
+    session,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
     title: context?.title, issue, project, team, document: doc ? doc.id : undefined,
     sources: doc ? [doc.id] : context?.sources || [],
@@ -128,7 +130,7 @@ function PanelBody({ st }) {
   const chatId = useRef(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
   const [draft, setDraft] = useState({ text: '', sources: st.sources || [] })
-  const [sessionId, setSessionId] = useState(null)
+  const [sessionId, setSessionId] = useState(st.session ?? null)
   const [reply, setReply] = useDraft(replyDraftKey(sessionId))
   const text = chat ? chat.draft || '' : sessionId ? reply : draft.text
   const sources = chat?.sources || draft.sources
@@ -207,7 +209,7 @@ function PanelBody({ st }) {
   useEffect(() => {
     if (st.prompt && !sent.current) {
       sent.current = true
-      if (!remote) conv.send(st.prompt, context)
+      if (!remote && !sessionId) conv.send(st.prompt, context)
       else {
         setText(st.prompt)
         if (st.send) startSession(st.prompt)
@@ -244,7 +246,7 @@ function PanelBody({ st }) {
   const send = () => {
     const q = text.trim()
     if (!q) return
-    if (remote) return startSession(q)
+    if (remote || session) return startSession(q)
     if (conv.busy) return
     setText('')
     if (asked) setQuote(null)
