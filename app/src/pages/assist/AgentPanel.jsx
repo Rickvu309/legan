@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
+import { ActionMenu, Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate, hrefTo } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -145,6 +145,8 @@ function PanelBody({ st }) {
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))
   const input = useRef(null)
+  const foot = useRef(null)
+  useToastClearance(foot)
   const historyMenu = usePopover()
   const started = !!chat || !!session
   const title = session ? sessionName(session, issue) : chat?.title || 'New chat'
@@ -252,7 +254,7 @@ function PanelBody({ st }) {
         )}
         {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
-      <div className="ap-foot">
+      <div ref={foot} className="ap-foot">
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopWork(session.id) : conv.stop} busy={session ? live : conv.busy}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}

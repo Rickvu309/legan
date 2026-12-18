@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useDesignSystem } from '../provider/DesignSystemProvider.jsx'
 
+export const milliseconds = value => {
+  const time = /^(-?[\d.]+)(m?s)$/.exec(value ?? '')
+  return time ? Math.round(parseFloat(time[1]) * (time[2] === 's' ? 1000 : 1)) : 0
+}
+
 export function useTokenValues(names) {
   const { theme } = useDesignSystem()
   const [values, setValues] = useState({})
