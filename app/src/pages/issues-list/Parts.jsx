@@ -6,6 +6,7 @@ import { insert, uid, useStore } from '../../lib/store.js'
 import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
 import { stamped } from '../../lib/when.js'
+import { available } from '../../lib/available.js'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
@@ -112,6 +113,7 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
   const initial = first ? (first.field === 'text' ? first.values[0] : valueLabel(first.field, first.values[0], state)) : 'New view'
   const [name, setName] = useState(initial)
   const [shared, setShared] = useState(false)
+  const me = useStore(s => s.session.me)
   const save = () => {
     const nm = name.trim() || initial
     const id = uid('view')
@@ -122,7 +124,7 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
     insert('savedViews', {
       id, name: nm, kind: 'issues', team: teamId || null, filters: strings, spec: filters, tab,
       prefs,
-      owner: 'mv', shared: shared ? (teamName || 'Workspace') : 'Only me', updated: stamped('Jan 13'), favorite: false, count,
+      owner: me, shared: shared ? (teamName || 'Workspace') : 'Only me', updated: stamped('Jan 13'), favorite: false, count,
     }, true)
     close()
     toast('View saved', { action: 'Open', onAction: () => navigate('/view/' + id) })
@@ -140,13 +142,13 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
           <Text size="xs" tone="muted">{count} {count === 1 ? 'issue' : 'issues'}</Text>
         </Inline>
       </div>
-      <Inline justify="between">
+      {available('members') && <Inline justify="between">
         <div>
           <Text as="div" tone="heading">Share with {teamName || 'workspace'}</Text>
           <Text size="xs" tone="muted">Each teammate sees their own issues.</Text>
         </div>
         <Toggle checked={shared} onChange={setShared} label="Share view" />
-      </Inline>
+      </Inline>}
     </FormDialog>
   )
 }
