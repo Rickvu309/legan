@@ -18,7 +18,7 @@ async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
   const deploy = async (...args) => {
     repo.git('pull', '--quiet', '--ff-only', 'origin', 'main')
     const out = collect(repo.work, fakes.env)
-    const code = await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', ...args], out.io, { now: () => NOW })
+    const code = await run(['--site-url', platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW })
     return { code, text: out.text() }
   }
   return { platform, repo, fakes, deploy }
@@ -56,7 +56,8 @@ test('a deploy puts both parts live in order, smoke-checks both commits, and a s
     'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run deploy',
   ])
   assert.match(text, new RegExp(`^ok {6}the backend answers ${sha.slice(0, 7)} after \\d+s$`, 'm'))
-  assert.match(text, new RegExp(`^ok {6}the site serves ${sha.slice(0, 7)} and its page loads after \\d+s$`, 'm'))
+  assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 2 new hashed files answered 200 each time; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
+  assert.deepEqual([...new Set(platform.state.fileRequests)].sort(), [`/assets/app/App-${sha.slice(0, 8)}.js`, `/assets/app/App-${sha.slice(8, 16)}.css`].sort())
   assert.match(text, /^All 6 checks passed\.$/m)
   assert.match(text, new RegExp(`^Deployed backend and site at ${sha.slice(0, 7)}\\.$`, 'm'))
   assert.deepEqual(platform.state.site, { commit: sha, dirty: false })
@@ -206,7 +207,7 @@ async function greenBehindTip(t, { green: greenState = 'success' } = {}) {
   const at = async (sha, ...args) => {
     world.repo.git('switch', '--quiet', '--detach', sha)
     const out = collect(world.repo.work, world.fakes.env)
-    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', ...args], out.io, { now: () => NOW })
+    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', '--settle-answers', '3', '--settle-gap', '0.02', ...args], out.io, { now: () => NOW })
     return { code, text: out.text() }
   }
   return { ...world, green, tip, at }
@@ -283,4 +284,64 @@ test('--commit never rolls a part back: it refuses when asked for that part, and
   assert.equal(fakes.calls().filter(MUTATING).some(c => c.name === 'railway'), false)
   assert.equal(platform.state.backend, tip)
   assert.deepEqual(platform.state.site, { commit: green, dirty: false })
+})
+
+const BACKEND_CASES = [
+  ['a test file', { 'server/src/main.test.ts': 'test\n' }, false],
+  ['a testing/ door', { 'server/src/modules/files/testing/door.ts': 'export {}\n' }, false],
+  ['a fixture', { 'server/src/modules/files/fixtures/notes.txt': 'x\n' }, false],
+  ['pack metadata', { 'server/src/modules/files/pack.yml': 'layer: server-files\n', 'server/src/modules/files/pack_todo.yml': 'x: 1\n' }, false],
+  ['markdown', { 'server/AGENTS.md': 'guide\n', 'server/src/modules/files/README.md': 'notes\n' }, false],
+  ['dev config and scripts', { 'server/tsconfig.json': '{}\n', 'server/scripts/test.mjs': 'export {}\n' }, false],
+  ['runtime code', { 'server/src/main.ts': 'export const s = 40\n' }, true],
+  ['a type-only edit, which still counts', { 'server/src/main.ts': 'export type S = string\n' }, true],
+  ['package.json', { 'server/package.json': '{"version":"0.1.2"}\n' }, true],
+  ['the Dockerfile', { 'server/Dockerfile': 'FROM node\n' }, true],
+  ['the .dockerignore itself', { 'server/.dockerignore': '*\n!src/\n' }, true],
+  ['the entrypoint', { 'server/docker-entrypoint.sh': 'exec "$@"\n' }, true],
+  ['the address rules', { 'server/src/modules/identity/address.json': '{}\n' }, true],
+]
+
+for (const [name, files, runtime] of BACKEND_CASES) {
+  test(`the backend is ${runtime ? '' : 'not '}deployed for ${name}`, async t => {
+    const { platform, repo, fakes, deploy } = await setup(t)
+    const sha = repo.commit(files)
+    const { code, text } = await deploy('--dry-run')
+    assert.equal(code, 0, text)
+    const paths = Object.keys(files).filter(path => path.startsWith('server/'))
+    const runtimeLine = text.split('\n').find(line => line.startsWith('  runtime ')) ?? ''
+    const otherLine = text.split('\n').find(line => line.startsWith('  not runtime ')) ?? ''
+    for (const path of paths) assert.ok((runtime ? runtimeLine : otherLine).includes(path), `${path} is judged ${runtime ? 'runtime' : 'not runtime'}:\n${text}`)
+    if (runtime) assert.match(text, /^ {2}backend {2}railway up/m)
+    else {
+      assert.match(text, /^backend {6}\w{7}, 1 commit behind, touching server\/, nothing to deploy, no change to what the backend image runs$/m)
+      assert.doesNotMatch(text, /railway up/)
+    }
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    assert.notEqual(platform.state.backend, sha)
+  })
+}
+
+test('--backend still deploys the backend when only files it does not run changed', async t => {
+  const { platform, repo, deploy } = await setup(t)
+  const sha = repo.commit({ 'server/src/main.test.ts': 'test\n', 'server/AGENTS.md': 'guide\n' })
+  const plain = await deploy()
+  assert.equal(plain.code, 0, plain.text)
+  assert.match(plain.text, /^Nothing to deploy: nothing the site or the backend runs changed since their live commits\. --site or --backend deploys one anyway\.$/m)
+  assert.match(plain.text, /^ {2}not runtime {2}2: server\/AGENTS\.md server\/src\/main\.test\.ts$/m)
+  const forced = await deploy('--backend')
+  assert.equal(forced.code, 0, forced.text)
+  assert.match(forced.text, /^note {4}--backend deploys the backend although nothing it runs changed$/m)
+  assert.equal(platform.state.backend, sha)
+})
+
+test('a site that keeps answering the old commit now and then fails the deploy with the mixed answers, before smoke', async t => {
+  const { repo, deploy } = await setup(t, { platform: { staleEvery: 2 } })
+  const sha = repo.commit({ 'app/src/App.jsx': 'export const a = 50\n' })
+  const { code, text } = await deploy('--wait', '0.5', '--settle-gap', '0.05')
+  assert.equal(code, 1, text)
+  assert.match(text, new RegExp(`^failed {2}the site did not settle on ${sha.slice(0, 7)} within 1s: longest run 1 of 3 answers$`, 'm'))
+  assert.match(text, new RegExp(`^ {2}old answers {5}${repo.first.slice(0, 7)} x\\d+, \\d+ after the first new one at 0s$`, 'm'))
+  assert.match(text, /^Deploy failed at the site\./m)
+  assert.doesNotMatch(text, /checks (passed|failed)/)
 })
