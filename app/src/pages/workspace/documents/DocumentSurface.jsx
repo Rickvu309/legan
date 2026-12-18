@@ -404,7 +404,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {viewSwitch}
         {note}
         {lock.busy ? lock.line : <div className="spacer" />}
-        {!lock.busy && <DeckSaveControls doc={doc} readOnly={readOnly} onOpenHistory={() => onHistoryChange?.(true)} />}
+        <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
         {!lock.busy && <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>}
         {!lock.busy && askButton}

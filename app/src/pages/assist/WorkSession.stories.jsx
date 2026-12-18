@@ -327,6 +327,21 @@ export const SessionOldDocumentStaysClosed = docStory('Session with an older doc
   await expect(splitMode(canvasElement)).toBe('single')
 })
 
+export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane reads as an outline', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
+  const p = await openFromCard(canvasElement, 'Launch review deck')
+  await waitFor(() => expect(p.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
+  const separator = await screen.findByRole('separator', { name: 'Resize document pane' })
+  separator.focus()
+  await userEvent.keyboard('{End}')
+  await waitFor(() => expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
+  await expect(p.queryByRole('listbox', { name: 'Slides' })).toBeNull()
+  await expect(getState().documentView).toBeUndefined()
+  separator.focus()
+  await userEvent.keyboard('{Home}')
+  await waitFor(() => expect(p.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
+  await waitFor(() => expect(p.getByRole('listbox', { name: 'Slides' })).toBeVisible())
+})
+
 const dark = { globals: { theme: 'dark' } }
 export const SessionDocumentDark = { ...SessionWithDocument, name: 'Session with its document, dark', ...dark }
 export const SessionDeckLayoutDark = { ...SessionDeckLayout, name: 'Session deck in Layout, dark', ...dark }
