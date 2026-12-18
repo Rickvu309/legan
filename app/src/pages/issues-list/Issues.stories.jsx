@@ -43,7 +43,7 @@ export const ListHeaderOrder = {
   ...page('/workspace'),
   name: 'List headers, one control order',
   play: async ({ canvasElement }) => {
-    const pages = ['/issues', '/views', '/team/mkt/issues', '/initiatives', '/projects']
+    const pages = ['/issues', '/views', '/team/mkt/issues', '/initiatives', '/projects', '/documents']
     for (const path of pages) {
       canvasElement.querySelector('.collection-tools')?.setAttribute('data-checked', '')
       navigate(path)
