@@ -19,6 +19,7 @@ after(() => Promise.all(closers.map(close => close())))
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
 
 async function setup(options: TestPlatformOptions = {}) {
+  await Promise.all(closers.splice(0).map(close => close()))
   const settled: OutboxMessage[] = []
   const waiting: RunWaiting[] = []
   let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
