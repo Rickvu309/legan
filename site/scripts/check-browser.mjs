@@ -541,7 +541,7 @@ async function checkSignIn() {
   await until('/login without a backend', `/can’t be reached/.test(${text('email-error')})`)
   await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
   await cdp.open(origin + '/ada390studio#/projects', { width: 390, height: 900 })
-  await until('/<workspace> without a backend', `/can’t be reached/.test(document.body.innerText)`, 15000)
+  await until('/<workspace> without a backend', `/having trouble right now/.test(document.body.innerText)`, 15000)
   if (await cdp.evaluate('location.pathname') !== '/ada390studio') fail('/<workspace> without a backend', 'left the app page')
   if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`)) fail('/<workspace> without a backend', 'drew the workspace')
   backendOrigin = backend.origin
