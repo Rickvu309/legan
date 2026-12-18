@@ -406,7 +406,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return (
         <Board groups={groups} grouping={grouping} props={prefs.props}
           cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-          hiddenCount={hiddenCount} onShowOptions={showOptions} onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
+          onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
           focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )
@@ -414,7 +414,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return (
       <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={keyColumn}>
         {model.sections.map(renderSection)}
-        <HiddenByDisplay count={hiddenCount} onShow={showOptions} />
       </div>
     )
   })()
@@ -423,13 +422,13 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return (
       <EmptyState illustration="issues" variant="feature" title={title} text={text}
         action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>}
-        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />} />
+        after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }
   function noMatchEmpty() {
     return (
       <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
-        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />} />
+        after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }
 
@@ -440,7 +439,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const tools = (
     <>
       <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" aria-haspopup="menu" aria-expanded={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
-      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
+      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" count={hiddenCount} countLabel="hidden"
+        tooltip={hiddenCount > 0 ? `${hiddenCount} ${hiddenCount === 1 ? 'issue' : 'issues'} hidden by display options` : undefined} aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
       {!activityTab && <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />}
       <IconButton icon="details" label="Details" kind="secondary" pressed={panel === 'details'} onClick={() => setPanel(p => p === 'details' ? null : 'details')} />
       <AgentButton className="il-agent" context={mode === 'team' ? { team: teamId } : { type: 'issues' }} />

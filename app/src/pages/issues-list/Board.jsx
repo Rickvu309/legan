@@ -3,7 +3,7 @@ import {
   Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system'
 import { useStore } from '../../lib/store.js'
-import { HiddenByDisplay, NeedsInput, useNeedsInput } from './Parts.jsx'
+import { NeedsInput, useNeedsInput } from './Parts.jsx'
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -51,7 +51,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   )
 }
 
-export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onShowOptions, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }) {
+export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }) {
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
   const labels = useStore(s => s.labels)
@@ -85,8 +85,6 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
   const hiddenGroups = groups.filter(g => !visible(g))
   const hide = g => onCols({ show: cols.show.filter(k => k !== id(g)), hide: [...cols.hide, id(g)] })
   const show = g => onCols({ show: [...cols.show, id(g)], hide: cols.hide.filter(k => k !== id(g)) })
-  const inHidden = hiddenGroups.reduce((n, g) => n + g.count, 0)
-  const hiddenTotal = hiddenCount + inHidden
   return (
     <div className="il-boardwrap" ref={boardRef}>
       <BoardRow className="il-board">
@@ -115,9 +113,6 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
             onReveal={key => show(hiddenGroups.find(g => g.key === key))} />
         )}
       </BoardRow>
-      {hiddenTotal > 0 && (
-        <HiddenByDisplay className="il-board-foot" count={hiddenTotal} onShow={onShowOptions} />
-      )}
       {menu && <Menu label={menu.g.label + ' column options'} anchor={menu.anchor} align="end" onClose={() => setMenu(null)} items={[{ id: 'hide', label: 'Hide column', onSelect: () => hide(menu.g) }, { id: 'add', label: 'Add issue…', onSelect: () => onAdd(menu.g) }]} />}
     </div>
   )
