@@ -98,14 +98,14 @@ function entries(state) {
   for (const p of state.projects) {
     out.push({
       type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team,
-      statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: null, updated: projectAge.get(p.id), created: null,
+      statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: p.creator ?? p.lead ?? null, updated: projectAge.get(p.id), created: null,
       hay: [p.name, p.summary, teamName(state, p.team)],
     })
   }
   for (const n of state.initiatives) {
     out.push({
       type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name,
-      statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
+      statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: n.creator ?? n.owner ?? null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
       hay: [n.name, personName(state, n.owner)],
     })
   }
