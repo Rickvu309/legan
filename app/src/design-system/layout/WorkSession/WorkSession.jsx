@@ -256,19 +256,6 @@ export function WorkSessionFold({ label, count, open, onToggle, size, onResize, 
   )
 }
 
-export function WorkSessionTip({ title, text, onAccept, onDismiss, acceptLabel = 'Turn on', dismissLabel = 'Not now' }) {
-  return (
-    <section className="wsess-tip" aria-label={title}>
-      <div className="wsess-tip-title">{title}</div>
-      {text && <div className="wsess-tip-text">{text}</div>}
-      <div className="wsess-tip-actions">
-        <Button size="sm" onClick={onAccept}>{acceptLabel}</Button>
-        <Button size="sm" kind="ghost" onClick={onDismiss}>{dismissLabel}</Button>
-      </div>
-    </section>
-  )
-}
-
 const STEP_LABEL = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error' }
 
 export function RunStep({ title, detail, status = 'done', duration, children, defaultOpen = false, className = '' }) {
