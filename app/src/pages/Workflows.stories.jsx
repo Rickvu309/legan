@@ -21,7 +21,8 @@ export const PinDocuments = {
       await userEvent.click(c.getAllByRole('link', { name: 'My documents' }).at(-1))
       await c.findByRole('link', { name: title })
     }
-    await userEvent.click(c.getByRole('button', { name: 'Choose documents' }))
+    await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit pins' }))
     const picker = within(await screen.findByRole('menu', { name: 'Pinned documents' }))
     await waitFor(() => expect(screen.getByPlaceholderText('Search documents…')).toHaveFocus())
     await expect(picker.getAllByRole('menuitemcheckbox')).toHaveLength(2)
