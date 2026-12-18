@@ -15,6 +15,7 @@ import { IssueField } from './IssueField.jsx'
 import { waitingOf } from '../waiting.js'
 import { useDraft } from '../drafts.js'
 import { REASON_ACTIONS, sendReason } from './sendReason.js'
+import { useFileDrop } from '../fileDrop.js'
 import { AGENTS, AGENT_IDS, modelOf, setComputer, workTarget } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
@@ -67,6 +68,8 @@ export function NewSession({ issue: linked = null }) {
   const models = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
   const wrap = useRef(null)
+  const zone = useRef(null)
+  const dropping = useFileDrop(zone, remote ? uploads.add : undefined)
   const focusText = () => wrap.current?.querySelector('textarea')?.focus()
   useEffect(() => { focusText() }, [])
   const pickMode = id => {
@@ -159,8 +162,8 @@ export function NewSession({ issue: linked = null }) {
   </>
 
   return (
-    <Panel bodyClassName="as-hero">
-      <div className="as-hero-col" ref={wrap}>
+    <Panel bodyClassName="as-hero" bodyRef={zone}>
+      <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
         <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           placeholder={busy ? `Draft a follow-up for ${issue.id}` : existing ? `Continue ${issue.id} (optional instructions)`

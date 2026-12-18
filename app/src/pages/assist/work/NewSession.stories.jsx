@@ -621,3 +621,21 @@ export const WorkHomeReplyShowsFocus = {
     await expect(await settledStyle(pill, 'boxShadow', blurred)).not.toBe(blurred)
   },
 }
+
+export const WorkHomeDropFile = {
+  ...page('/workbench'),
+  name: 'Work home, drop a file',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const input = c.getByRole('textbox', { name: 'Ask Legan…' })
+    const data = new DataTransfer()
+    data.items.add(new File(['launch'], 'brief.txt', { type: 'text/plain' }))
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })
+    input.dispatchEvent(over)
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data })
+    input.dispatchEvent(drop)
+    await expect(over.defaultPrevented).toBe(true)
+    await expect(drop.defaultPrevented).toBe(true)
+    await expect(getRoute().path).toBe('/workbench')
+  },
+}
