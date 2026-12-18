@@ -343,7 +343,7 @@ export const DeckCompareWithCurrent = {
   play: async () => {
     const d = within(await deckDialog())
     await expect(option(d, 1)).toHaveAttribute('aria-selected', 'true')
-    await expect(d.getByRole('radio', { name: 'Current deck' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => expect(d.getByText('Compared with the current deck')).toBeVisible())
     await waitFor(() => expect(d.getByText('Restoring version 1 takes out 2 slides you have now.')).toBeVisible())
     const gone = [...document.querySelectorAll('.ws-vh .dr-slide[data-removed] .dr-title')].map(el => el.textContent.replace(/^Removed slide: /, ''))
     await expect(gone).toEqual(ADDED)
