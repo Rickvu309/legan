@@ -18,7 +18,7 @@ export const PinDocuments = {
       await userEvent.click(await c.findByRole('button', { name: 'New document' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
       await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), title)
-      await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
+      await userEvent.click(c.getAllByRole('link', { name: 'My documents' }).at(-1))
       await c.findByRole('link', { name: title })
     }
     await userEvent.click(c.getByRole('button', { name: 'Choose documents' }))

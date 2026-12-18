@@ -80,7 +80,7 @@ export const RecoverPrivateDocument = {
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
     await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'Workshop notes')
-    await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
+    await userEvent.click(c.getAllByRole('link', { name: 'My documents' }).at(-1))
     const row = await c.findByRole('link', { name: 'Workshop notes' })
     row.focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
