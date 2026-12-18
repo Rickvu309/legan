@@ -9,7 +9,8 @@ import { AgentButton } from '../../shell/AgentButton.jsx'
 import { pageLink } from '../../lib/pageLink.js'
 import { Insights } from '../issues-list/SidePanels.jsx'
 import { useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.jsx'
-import { TODAY_SHORT, dayOf, dv } from './kit/dates.js'
+import { TODAY_SHORT, dayOf, dv, shortDate, toIso } from './kit/dates.js'
+import { todayISO } from '../../lib/issueFields.js'
 import { PickButton } from './kit/pick.jsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
 import { UpdatesTab } from './Updates.jsx'
@@ -93,8 +94,10 @@ function BurnUp({ p, linked }) {
   const scope = c.done + c.active + c.todo
   const started = c.done + c.active
   const created = linked.map(i => i.created).filter(Boolean).sort((a, b) => dv(a) - dv(b))[0]
-  const startLabel = p.start || created || 'Jan 1'
-  const s0 = dayOf(startLabel), nowRaw = Math.max(dayOf(TODAY_SHORT), s0 + 1)
+  const todayIso = todayISO(toIso(TODAY_SHORT))
+  const today = shortDate(todayIso)
+  const startLabel = p.start || (created && shortDate(toIso(created))) || shortDate(new Date(Date.parse(todayIso) - 14 * 864e5).toISOString().slice(0, 10))
+  const s0 = dayOf(startLabel), nowRaw = Math.max(dayOf(today), s0 + 1)
   const endLabel = p.target || null
   const targetDay = endLabel ? dayOf(endLabel) : nowRaw + 14
   const end = Math.max(targetDay, nowRaw + 14)
@@ -103,7 +106,6 @@ function BurnUp({ p, linked }) {
   const x = d => ((d - s0) / (end - s0)) * W
   const y = v => base - (scope ? v / scope : 0) * (base - top)
   const tx = x(now)
-  const todayLabel = endLabel === TODAY_SHORT ? 'Jan 13' : TODAY_SHORT
   const rise = (v, from) => `M${x(from)} ${base} C${(x(from) + tx) / 2} ${base} ${(x(from) + tx) / 2} ${y(v)} ${tx} ${y(v)}`
   const mid = s0 + (now - s0) * .45
   const scopePath = `${rise(scope, s0 + (now - s0) * .2)} L${W} ${y(scope)}`
@@ -111,7 +113,7 @@ function BurnUp({ p, linked }) {
   const donePath = c.done ? rise(c.done, s0 + (now - s0) * .6) : `M${x(s0)} ${base} L${tx} ${base}`
   return (
     <svg className="ws-burnup" viewBox={`0 0 ${W} ${H}`} width="100%" role="img"
-      aria-label={`${scope} in scope, ${started} started, ${c.done} completed as of ${TODAY_SHORT}`}>
+      aria-label={`${scope} in scope, ${started} started, ${c.done} completed as of ${today}`}>
       <line className="wx-axis" x1="0" x2={W} y1={base} y2={base} />
       <line className="wx-today" x1={tx} x2={tx} y1={top} y2={base} />
       <path className="wx-proj-area" d={`M${tx} ${y(c.done)} L${W} ${y(scope)} L${W} ${y(c.done + (scope - c.done) * .55)} Z`} />
@@ -124,7 +126,7 @@ function BurnUp({ p, linked }) {
       <circle className="wx-started-dot" cx={tx} cy={y(started)} r="3" />
       <circle className="wx-done-dot" cx={tx} cy={y(c.done)} r="3" />
       <text className="wx-tick" x="0" y={H - 2}>{startLabel}</text>
-      <text className="wx-tick" x={tx} y={H - 2} textAnchor="middle">{todayLabel}</text>
+      <text className="wx-tick" x={tx} y={H - 2} textAnchor="middle">{today}</text>
       <text className="wx-tick" x={W} y={H - 2} textAnchor="end">{endLabel || 'No target'}</text>
     </svg>
   )
