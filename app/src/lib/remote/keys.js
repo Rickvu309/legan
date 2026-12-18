@@ -1,3 +1,5 @@
+import { nextWake, unreadCount } from '../inbox.js'
+
 export const SYNCED = {
   workspace: 'value',
   people: 'records',
@@ -64,7 +66,7 @@ export const NEWEST_FIRST = {
 }
 
 export const DERIVED = {
-  inboxUnread: { from: 'inbox', value: inbox => inbox.filter(n => !n.read && !n.archived && !n.snoozed).length },
+  inboxUnread: { from: 'inbox', value: inbox => unreadCount(inbox), next: inbox => nextWake(inbox) },
 }
 
 export const STRICT = {

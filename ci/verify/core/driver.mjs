@@ -17,6 +17,19 @@ const PLACE = `function () {
   return { modal, inModal: false, covered: !hit || !(hit === this || this.contains(hit)) }
 }`
 
+const shiftedClock = ms => `(() => {
+  globalThis.__verifyShift = ${ms}
+  if (globalThis.__verifyShifted) return
+  globalThis.__verifyShifted = true
+  const Real = Date
+  const shift = () => globalThis.__verifyShift
+  class Shifted extends Real {
+    constructor(...args) { if (args.length === 0) super(Real.now() + shift()); else super(...args) }
+    static now() { return Real.now() + shift() }
+  }
+  globalThis.Date = Shifted
+})()`
+
 export const APP_READY = '!!document.querySelector("#root .rail-ws")'
 export const SETTLED_RUN = ['done', 'failed', 'stopped', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
@@ -182,6 +195,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     return { email: address, slug: account.slug }
   }
 
+  let clockShift = 0
+
   const run = async step => {
     picked = ''
     const out = await act(step)
@@ -301,6 +316,13 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         return { status: answer.status, result: answer.body?.status ?? null }
       }
       case 'note': note(step.line); return
+      case 'clock': {
+        clockShift += step.ms
+        await page.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: shiftedClock(clockShift) })
+        await page.cdp.send('Page.reload')
+        await page.quiet(15_000)
+        return
+      }
       default: throw new Error(`no driver for step ${step.verb}`)
     }
   }

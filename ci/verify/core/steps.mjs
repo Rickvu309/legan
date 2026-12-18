@@ -17,6 +17,7 @@ export const GRAMMAR = [
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench'],
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
+  ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
   ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
   ['type <text>', 'type into the focused field'],
@@ -160,6 +161,11 @@ const PARSERS = {
     return { subject, text }
   },
   note: rest => ({ line: needs('note', rest, 'note <line>') }),
+  clock: rest => {
+    const found = /^\+(\d+)([mhd])$/.exec(needs('clock', rest, 'clock +1d'))
+    if (!found) refuse(`"clock ${rest}" reads as clock +<n>m, +<n>h or +<n>d, such as clock +1d`)
+    return { ms: Number(found[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[found[2]] }
+  },
 }
 
 export function parseStep(text) {

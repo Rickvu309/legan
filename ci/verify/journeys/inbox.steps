@@ -70,3 +70,22 @@ go /inbox
 drawn
 see-no Inbox stop check
 server inbox has no "outcome":"stopped"
+click option ~Inbox failure check
+press ContextMenu
+click menuitem ~Snooze
+click menuitem Tomorrow
+see Snoozed until Tomorrow
+server inbox has "snoozed":"20
+see-no Inbox failure check
+reload
+drawn
+see-no Inbox failure check
+click button Display options
+click switch Show snoozed
+press Escape
+find option ~Tomorrow
+shot snoozed of listbox Notifications
+clock +2d
+drawn
+find option ~Unread Legan Inbox failure check
+shot woken
