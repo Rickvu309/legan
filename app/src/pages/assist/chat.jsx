@@ -32,6 +32,19 @@ export function copyChatItem(run) {
   ] }
 }
 
+const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export function linkCites(text, cites = []) {
+  let linked = text
+  const chips = []
+  for (const c of cites) {
+    const mention = new RegExp(`(?<![\\w[/\`-])${escaped(c.label)}(?![\\w\`-])`).exec(linked)
+    if (!mention || !c.to) { chips.push(c); continue }
+    linked = linked.slice(0, mention.index) + `[${c.label}](${c.to})` + linked.slice(mention.index + c.label.length)
+  }
+  return { text: linked, chips }
+}
+
 export function Cite({ c }) {
   return (
     <a className="as-cite" href={hrefTo(c.to)}>
@@ -192,9 +205,9 @@ function CopyMessage({ text }) {
   return <IconButton icon={status === 'Copied' ? 'check' : 'copy'} label={status ?? 'Copy message'} size="sm" className={status === 'Copied' ? 'done' : ''} onClick={copy} />
 }
 
-export function MsgActions({ items, align = 'start' }) {
+export function MsgActions({ items, align = 'start', latest = false }) {
   return (
-    <div className={'as-msg-acts ' + align}>
+    <div className={'as-msg-acts ' + align + (latest ? ' is-latest' : '')}>
       {items.filter(Boolean).map(a => a.copy != null
         ? <CopyMessage key="copy" text={a.copy} />
         : <IconButton key={a.label} icon={a.icon} label={a.label} size="sm" onClick={a.onClick} />)}
@@ -380,6 +393,8 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   const now = useMinute()
   const head = stamp || stampOf(messages.find(m => m.at)?.at, now) || messages.find(m => m.time)?.time
   const items = stream && !messages.some(m => m.id === stream.id) ? [...messages, { id: stream.id, role: 'agent', live: true, label: stream.label }] : messages
+  const latest = items.findLastIndex(m => m.role !== 'user' && !m.live)
+  const said = items.map(m => linkCites(m.text ?? '', m.cites))
   return (
     <div ref={root} className="as-thread">
       {head && <div className="as-stamp">{head}</div>}
@@ -398,10 +413,10 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             {(m.worked || m.elapsed) && m.steps?.length > 0 && (
               <WorkedFor seconds={m.worked || m.elapsed} stopped={m.stopped}><ToolsFold steps={m.steps} /></WorkedFor>
             )}
-            {!m.live && <div className="as-prose"><Markdown text={m.text} breaks /></div>}
-            {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
+            {!m.live && <div className="as-prose"><Markdown text={said[i].text} breaks /></div>}
+            {said[i].chips.length > 0 && <div className="as-cites">{said[i].chips.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task, m.cites?.find(c => c.kind === 'issue')?.id)}>Start this task</button>}
-            {!m.live && <MsgActions items={[
+            {!m.live && <MsgActions latest={i === latest} items={[
               { copy: m.text },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
               onReply && { icon: 'reply', label: 'Reply', onClick: () => onReply(m) },

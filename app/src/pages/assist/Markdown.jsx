@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Checkbox, CodeBlock } from '../../design-system'
+import { hrefTo } from '../../lib/router.js'
 
 export function Markdown({ text, breaks = false }) {
   return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
@@ -131,6 +132,7 @@ function inline(text) {
     else if (bold ?? bold2) out.push(<strong key={key}>{inline(bold ?? bold2)}</strong>)
     else if (em ?? em2) out.push(<em key={key}>{inline(em ?? em2)}</em>)
     else if (/^https?:\/\//i.test(href)) out.push(<a key={key} href={href} target="_blank" rel="noreferrer">{inline(label)}</a>)
+    else if (/^\/[^/]/.test(href)) out.push(<a key={key} href={hrefTo(href)}>{inline(label)}</a>)
     else out.push(<Fragment key={key}>{inline(label)}</Fragment>)
     rest = rest.slice(m.index + whole.length)
   }
