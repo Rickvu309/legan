@@ -80,7 +80,7 @@ const kidStats = (issues, id) => {
   return kids.length ? kids.filter(i => i.status === 'done').length + '/' + kids.length : ''
 }
 
-export const IssueListRow = memo(function IssueListRow({ issue, depth, props, setSize, posInSet, selected, focused, selecting, last, faded, parentTitle, note, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef, labelById, project, kids }) {
+export const IssueListRow = memo(function IssueListRow({ issue, depth, props, setSize, posInSet, selected, focused, selecting, last, parentTitle, note, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef, labelById, project, kids }) {
   const indexed = labelById !== undefined
   const ownLabels = useStore(s => indexed ? null : s.labels)
   const ownProject = useStore(s => indexed ? null : byIdIndex(s.projects).get(issue.project))
@@ -96,7 +96,7 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
   const myLabels = useMemo(() => (issue.labels || []).map(id => labels.get(id)).filter(Boolean), [issue.labels, labels])
   return (
     <IssueRow role="listitem" aria-setsize={setSize} aria-posinset={posInSet} ref={rowRef} className={'il-row' + (menuOpen ? ' il-menu-open' : '')} id={issue.id} title={issue.title} parentTitle={parentTitle} showId={props.id}
-      depth={depth} last={last} faded={faded} selected={!faded && selected} selecting={selecting} focused={!faded && focused}
+      depth={depth} last={last} selected={selected} selecting={selecting} focused={focused}
       status={props.status ? issue.status : undefined} priority={props.priority ? issue.priority || 'none' : undefined}
       progress={progress}
       labels={props.labels ? myLabels : NO_KIDS} draft={props.labels && issue.draft}
