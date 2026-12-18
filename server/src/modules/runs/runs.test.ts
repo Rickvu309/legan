@@ -420,6 +420,47 @@ test('done settles once: the work item gets the result, the session is updated, 
   assert.equal(await errorCode(refused), 'unknown_file')
 })
 
+test('the final answer keeps the id of the thought it replaces, so a screen keeps the text it already shows', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-keep' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const activities = async () => ((await s.record(accountId, 'agentSessions', 'ses-keep'))?.['activities'] ?? []) as Array<{ id: string; type: string; body?: string }>
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'Hợp đồng có ba điều khoản.' }])
+  const live = (await activities()).find(a => a.type === 'thought')
+  assert.equal(live?.body, 'Hợp đồng có ba điều khoản.')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 3, type: 'done', text: 'Hợp đồng có ba điều khoản.' }])
+  const ended = await activities()
+  assert.deepEqual(ended.filter(a => a.type !== 'prompt').map(a => [a.id, a.type]), [[live?.id, 'response']])
+
+  const other = await s.runs.rerun(accountId, run.id, { requestId: 'keep-2' })
+  const [next] = await s.claim(token)
+  if (!next) throw new Error('nothing claimed')
+  await s.report(token, other.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'Đang đọc.' }, { seq: 3, type: 'done', text: 'Xong.' }])
+  assert.deepEqual((await activities()).filter(a => a.type === 'response').map(a => a.id), [live?.id, `${other.id}-end`])
+})
+
+test('the prompt and the session run carry the requestId the browser sent, so a screen can match them to what it drew before the server answered', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const run = await s.start(accountId, { sessionId: 'ses-req', requestId: 'req-match-1' })
+  const session = await s.record(accountId, 'agentSessions', 'ses-req')
+  const prompt = ((session?.['activities'] ?? []) as Array<Record<string, unknown>>).find(a => a['type'] === 'prompt')
+  assert.deepEqual([prompt?.['id'], prompt?.['requestId']], [`${run.id}-ask`, 'req-match-1'])
+  const summary = ((session?.['runs'] ?? []) as Array<Record<string, unknown>>).find(r => r['id'] === run.id)
+  assert.equal(summary?.['requestId'], 'req-match-1')
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['requestId'], 'req-match-1')
+  assert.equal(run.requestId, 'req-match-1')
+
+  const bare = await s.start(accountId, { sessionId: 'ses-bare' })
+  const plain = await s.record(accountId, 'agentSessions', 'ses-bare')
+  assert.equal('requestId' in (((plain?.['activities'] ?? []) as Array<Record<string, unknown>>)[0] ?? {}), false)
+  assert.equal('requestId' in (((plain?.['runs'] ?? []) as Array<Record<string, unknown>>)[0] ?? {}), false)
+  assert.equal(bare.requestId, null)
+})
+
 test('a browser cannot write a run record or the server-owned parts of a session', async () => {
   const s = await setup()
   const accountId = newAccount()
