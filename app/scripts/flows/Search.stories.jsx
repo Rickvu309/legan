@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
-import { update } from '../../src/lib/store.js'
+import { getState, update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Search', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -75,5 +75,48 @@ export const SameTitledDocumentsSayWhereTheyCameFrom = {
       await expect(row.querySelector('.as-s-ctx').getBoundingClientRect().right).toBeLessThanOrEqual(end + 1)
       if (text.scrollWidth > text.clientWidth) await expect(text.getBoundingClientRect().right).toBeGreaterThan(end - 4)
     }
+  },
+}
+
+const weeksAgo = n => new Date(Date.now() - n * 7 * 24 * 3600000).toISOString()
+const chat = me => ({
+  id: 'stock-chat', issue: null, document: null, project: 'q1-launch', title: 'Cần hỏi kho', creator: me, createdAt: weeksAgo(3), agent: 'claude',
+  sessionId: null, plan: null, runs: [], activities: [{ id: 'stock-ask', at: weeksAgo(3), type: 'prompt', body: 'Đếm lại hàng tồn kho của Hòa Phát ở kho Bình Dương trước thứ Sáu' }],
+})
+const hitRow = (canvasElement, title) => rowsOf(canvasElement).find(row => row.querySelector('.as-s-name')?.textContent === title)
+
+export const SearchFindsTextInsideDocuments = {
+  ...page('/search?q=billing%20contact'),
+  play: async ({ canvasElement }) => {
+    const row = await waitFor(() => { const found = hitRow(canvasElement, 'Client onboarding checklist'); expect(found).toBeTruthy(); return found })
+    await expect(row.querySelector('.as-s-match').textContent).toMatch(/Billing contact/i)
+    await expect(row.querySelector('.as-s-ctx')).toBeNull()
+    await expect([...row.querySelectorAll('.as-s-match mark')].map(m => m.textContent.toLowerCase())).toEqual(['billing', 'contact'])
+  },
+}
+
+export const SearchFindsWorkChatsWithoutMarks = {
+  ...page('/search?q=hoa%20phat', { setup: () => update(s => ({ agentSessions: [chat(s.session.me), ...(s.agentSessions ?? [])] })) }),
+  play: async ({ canvasElement }) => {
+    const row = await waitFor(() => { const found = hitRow(canvasElement, 'Cần hỏi kho'); expect(found).toBeTruthy(); return found })
+    await expect(row.querySelector('.as-s-kind').textContent).toBe('Chat')
+    await expect([...row.querySelectorAll('.as-s-match mark')].map(m => m.textContent)).toEqual(['Hòa', 'Phát'])
+    const s = getState()
+    const team = s.teams.find(t => t.id === s.projects.find(p => p.id === 'q1-launch').team)
+    await expect(row.querySelector('.as-s-team').textContent.trim()).toBe(team.name)
+    await expect(row.querySelector('.as-s-time').textContent).toBe('3w')
+    await userEvent.click(row)
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench/stock-chat'))
+  },
+}
+
+export const SearchFindsAChatByWhatWasAsked = {
+  ...page('/search?q=kiem%20ke%20kho', {
+    setup: () => update(s => ({ runs: [{ id: 'ask-stock', kind: 'chat', title: 'Cần hỏi', createdAt: new Date().toISOString(), messages: [{ role: 'user', text: 'Kiểm kê kho Long An vào cuối tháng này' }, { role: 'assistant', text: 'Kho Long An đã kiểm kê xong.' }] }, ...(s.runs ?? [])] })),
+  }),
+  play: async ({ canvasElement }) => {
+    const row = await waitFor(() => { const found = hitRow(canvasElement, 'Cần hỏi'); expect(found).toBeTruthy(); return found })
+    await expect(row.querySelector('.as-s-kind').textContent).toBe('Chat')
+    await expect(row.querySelector('.as-s-match').textContent).toBe('Kiểm kê kho Long An vào cuối tháng này')
   },
 }
