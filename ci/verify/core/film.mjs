@@ -20,6 +20,8 @@ export const LAYOUT_PROPERTIES = [
 export const LIMITS = [
   'Only motion the browser runs as an animation is held and sampled: CSS transitions, CSS animations and Web Animations.',
   'Motion driven by JavaScript (requestAnimationFrame loops, timers, smooth scrolling) runs in real time during the step and is not held. An element whose inline style took 4 or more values, or that scrolled 4 or more times, is named under notSeekable; script motion that does neither goes unnoticed. None of it is drawn as if it were timed.',
+  'A film holds one step a person takes and cuts at 1000ms. It cannot record a change that arrives later from the server, and an animation script starts after the step returns, such as from a finished handler, stays frozen at its first frame.',
+  'Reduced motion is turned off for the film. Every finite animation that switch starts, such as an entrance already on the page, is finished first, so the before frame matches a shot. Loops keep running and are not drawn as timed.',
   'The frames are sampled states in virtual time. They prove values and geometry, not how the motion felt, and they cannot show dropped frames.',
 ]
 
@@ -169,6 +171,26 @@ const finalScript = records => `(() => {
   })
 })()`
 
+const BEFORE_MEDIA = `(() => { globalThis.__verifyMediaPrior = new Set(document.getAnimations()) })()`
+
+const AFTER_MEDIA = `new Promise(done => {
+  let once = false
+  const settle = () => {
+    if (once) return
+    once = true
+    const prior = globalThis.__verifyMediaPrior ?? new Set()
+    delete globalThis.__verifyMediaPrior
+    let finished = 0
+    for (const a of document.getAnimations()) {
+      if (prior.has(a) || !Number.isFinite(a.effect?.getComputedTiming().endTime)) continue
+      try { a.finish(); finished++ } catch {}
+    }
+    done(finished)
+  }
+  requestAnimationFrame(settle)
+  setTimeout(settle, 100)
+})`
+
 const RELEASE = `(() => {
   const film = globalThis.__verifyFilm
   for (const a of film?.anims ?? []) { try { a.finish() } catch {} }
@@ -188,7 +210,12 @@ const MATCH = `function () {
 export function createFilm({ page, dir }) {
   let last = null
 
-  const media = reduced => page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] })
+  const switchMedia = async features => {
+    await page.js(BEFORE_MEDIA)
+    await page.cdp.send('Emulation.setEmulatedMedia', { features })
+    return page.js(AFTER_MEDIA)
+  }
+  const media = reduced => switchMedia([{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }])
 
   const viewportShot = async viewport => {
     const { data } = await page.cdp.send('Page.captureScreenshot', {
@@ -229,7 +256,11 @@ export function createFilm({ page, dir }) {
         span = spanOf(collected.records)
         times = sampleTimes(span.end)
         rectsByTarget = []
-        for (const t of times) rectsByTarget.push(await page.js(seekScript(t)))
+        const shots = []
+        for (const t of times) {
+          rectsByTarget.push(await page.js(seekScript(t)))
+          shots.push(await viewportShot(collected.viewport))
+        }
         cropBoxes = []
         for (const target of step.targets) {
           const id = await locate(target.role, target.name)
@@ -237,10 +268,7 @@ export function createFilm({ page, dir }) {
           cropBoxes.push({ target: `${target.role} ${target.name}`, boxes })
         }
         clip = unionBox(step.targets.length ? cropBoxes.flatMap(c => c.boxes) : rectsByTarget.flat(), collected.viewport)
-        for (const t of times) {
-          await page.js(`(() => { for (const a of globalThis.__verifyFilm.anims) { try { a.currentTime = ${t} } catch {} } })()`)
-          frames.push({ label: `${t}ms`, image: crop(await viewportShot(collected.viewport), clip) })
-        }
+        times.forEach((t, i) => frames.push({ label: `${t}ms`, image: crop(shots[i], clip) }))
         settled = await page.js(SETTLE)
       } finally {
         await page.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 }).catch(() => {})
@@ -250,7 +278,7 @@ export function createFilm({ page, dir }) {
       finals = await page.js(finalScript(collected.records)).catch(() => collected.records.map(() => null))
       afterImage = crop(await viewportShot(collected.viewport), clip)
     } finally {
-      await page.cdp.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {})
+      await switchMedia([]).catch(() => page.cdp.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {}))
       await page.cdp.send('Animation.disable').catch(() => {})
     }
     const roles = []
