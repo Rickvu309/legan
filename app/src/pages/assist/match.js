@@ -17,7 +17,8 @@ export const TYPES = [
   { id: 'initiatives', label: 'Initiatives', noun: 'initiatives', kind: 'Initiative' },
   { id: 'documents', label: 'Documents', noun: 'documents', kind: 'Document' },
   { id: 'reviews', label: 'Reviews', noun: 'reviews', kind: 'Review' },
-].filter(t => t.id !== 'reviews' || !hiddenPath('/reviews'))
+  { id: 'chats', label: 'Chats', noun: 'chats', kind: 'Chat' },
+].filter(t => (t.id !== 'reviews' || !hiddenPath('/reviews')) && (t.id !== 'chats' || !hiddenPath('/workbench')))
 
 const REVIEW_DONE = ['sent', 'canceled', 'approved', 'discarded']
 export const REVIEW_STATE = {
@@ -65,6 +66,9 @@ const newest = list => list.filter(v => v != null).reduce((a, b) => Math.min(a, 
 const known = v => (v === Infinity ? null : v)
 
 const written = b => typeof b?.text === 'string' && b.text.trim()
+const bodyLines = body => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(' | ')) : written(b) ? b.text.split('\n') : []))
+const slideLines = slides => (slides ?? []).flatMap(sl => [sl.title, sl.body, ...(sl.columns ?? []).flatMap(c => [c.heading, c.text]), ...(sl.table?.rows ?? []).map(r => r.join(' | '))]).filter(line => typeof line === 'string' && line.trim())
+const promptsOf = session => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter(line => typeof line === 'string' && line.trim())
 const firstLine = body => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text.trim()
 
 function entries(state) {
@@ -99,7 +103,17 @@ function entries(state) {
     out.push({
       type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
-      hay: [d.title, teamName(state, team), project?.name],
+      hay: [d.title, teamName(state, team), project?.name], lines: [...bodyLines(d.body), ...slideLines(d.slides)],
+    })
+  }
+  for (const c of hiddenPath('/workbench') ? [] : state.agentSessions ?? []) {
+    if (c.creator && c.creator !== state.session.me) continue
+    const title = c.title || promptsOf(c)[0] || ''
+    if (!title) continue
+    out.push({
+      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: null,
+      lead: c.creator, creator: c.creator, updated: minutesSince(null, c.updatedAt ?? c.createdAt), created: minutesSince(null, c.createdAt),
+      hay: [title], lines: promptsOf(c),
     })
   }
   const projectAge = new Map(state.projects.map(p => [p.id, known(newest(state.issues.filter(i => i.project === p.id).map(i => issueAge.get(i.id))))]))
@@ -140,21 +154,44 @@ export function searchAll(state, q, { type = 'all', done = true, filters = [], o
     if (type !== 'all' && e.type !== type) continue
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
-    const hay = norm(e.hay.filter(Boolean).join(' '))
+    const hay = norm([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
     const title = norm(e.title + ' ' + (e.code || ''))
-    hits.push({ ...e, score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
+    const named = norm(e.hay.filter(Boolean).join(' '))
+    const match = toks.every(t => named.includes(t)) ? undefined : matchedLine(e.lines, toks)
+    hits.push({ ...e, match, score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }
   if (order === 'updated') return hits.sort(later('updated'))
   if (order === 'created') return hits.sort(later('created'))
   return hits.sort((a, b) => b.score - a.score || later('updated')(a, b))
 }
 
+const AROUND = 24
+
+function matchedLine(lines, toks) {
+  const found = (lines ?? []).map(line => ({ line, folded: norm(line) })).map(x => ({ ...x, n: toks.filter(t => x.folded.includes(t)).length })).filter(x => x.n > 0)
+  if (!found.length) return undefined
+  const best = found.reduce((a, b) => (b.n > a.n ? b : a))
+  const at = Math.min(...toks.map(t => best.folded.indexOf(t)).filter(i => i >= 0))
+  const line = best.line.trim()
+  const start = at > AROUND ? line.lastIndexOf(' ', at - AROUND) + 1 : 0
+  return (start > 0 ? '…' : '') + line.slice(start)
+}
+
 export function highlightParts(text, q) {
   const toks = tokens(q).filter(t => t.length > 0)
-  if (!toks.length) return [{ t: text }]
-  const re = new RegExp('(' + toks.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig')
-  return String(text).split(re).map((t, i) => ({ t, hit: i % 2 === 1 })).filter(x => x.t !== '')
+  const raw = String(text)
+  if (!toks.length) return [{ t: raw }]
+  const chars = [...raw]
+  const folded = []
+  const from = []
+  chars.forEach((c, i) => { for (const f of norm(c)) { folded.push(f); from.push(i) } })
+  const flat = folded.join('')
+  const hit = chars.map(() => false)
+  for (const t of toks) for (let at = flat.indexOf(t); at >= 0; at = flat.indexOf(t, at + 1)) for (let k = at; k < at + t.length; k++) hit[from[k]] = true
+  const parts = []
+  chars.forEach((c, i) => { const last = parts[parts.length - 1]; if (last && last.hit === hit[i]) last.t += c; else parts.push({ t: c, hit: hit[i] }) })
+  return parts
 }
 
 const STOP = new Set('the a an and or of to in on for with about my me i is are was be what whats which who when where how why do does did can could would should please tell show list give find us our it this that these those any all from at by as there their have has had will just now'.split(' '))

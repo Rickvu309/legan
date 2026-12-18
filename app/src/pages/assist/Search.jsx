@@ -1,11 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, Skeleton, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system'
-import { available } from '../../lib/available.js'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { STATUS_TYPES, TYPES, ageText, highlightParts, searchAll } from './match.js'
 
-const ICON = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives' }
+const ICON = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives', chats: 'railWorkbench' }
 const ORDERS = [{ value: 'relevance', label: 'Most relevant' }, { value: 'updated', label: 'Last updated' }, { value: 'created', label: 'Last created' }]
 const SKELETON = [168, 112, 182, 128, 96, 160, 120, 140, 104, 176, 132, 88]
 const teamIcon = t => (t.id === 'fin' ? 'finance' : t.icon) || 'teamClient'
@@ -155,7 +154,7 @@ export function Search({ query }) {
           </div>
         )}
         {!q && !rows.length && (
-          <EmptyState illustration="search" variant="compact" title="Search" text={available('reviews') ? 'Find issues, projects, initiatives, documents, and reviews' : 'Find issues, projects, initiatives, and documents'} />
+          <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + TYPES.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
         )}
         {missed && (
           <EmptyState variant="inline" title={type === 'all' ? `No results for “${q}”` : `No ${TYPES.find(t => t.id === type).noun} match “${q}”`}
@@ -177,12 +176,15 @@ export function Search({ query }) {
           }
           const team = teams.find(t => t.id === item.team)
           return (
-            <div key={item.type + item.id} {...pick} className={'as-s-row' + (sel ? ' active' : '')}>
+            <div key={item.type + item.id} {...pick} className={'as-s-row' + (item.match ? ' has-match' : '') + (sel ? ' active' : '')}>
               <span className="as-s-kind">{TYPES.find(t => t.id === item.type).kind}</span>
               <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={ICON[item.type]} />}</span>
-              <span className="as-s-title">
-                <span className="as-s-name"><Hl text={item.title} q={q} /></span>
-                {(item.context || item.ref) && <span className={'as-s-ctx' + (item.excerpt ? ' excerpt' : '')}>{!item.excerpt && <Icon name="chevronRight" />}<span className="as-s-ctx-text">{item.context || item.ref}</span></span>}
+              <span className="as-s-main">
+                <span className="as-s-title">
+                  <span className="as-s-name"><Hl text={item.title} q={q} /></span>
+                  {(item.context || item.ref) && <span className={'as-s-ctx' + (item.excerpt ? ' excerpt' : '')}>{!item.excerpt && <Icon name="chevronRight" />}<span className="as-s-ctx-text">{item.context || item.ref}</span></span>}
+                </span>
+                {item.match && <span className="as-s-match"><Hl text={item.match} q={q} /></span>}
               </span>
               <span className="as-s-team">{team && <><Icon name={teamIcon(team)} /><span className="as-s-team-name">{team.name}</span></>}</span>
               <span className="as-s-time">{ageText(item.updated)}</span>
