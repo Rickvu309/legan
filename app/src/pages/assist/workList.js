@@ -151,7 +151,14 @@ export function workList({
   const listed = kept.filter(i => (archive || !isSnoozed(i, now)) && (!q || i.title.toLowerCase().includes(q)))
   if (archive) return { groups: [], loose: listed.sort(sort), running: [], done: [], live: 0, total: listed.length }
 
-  const section = i => i.done ? 'done' : collapseRunning && i.live ? 'running' : 'open'
+  const shown = new Map(listed.map(i => [i.id, i]))
+  const own = i => i.done ? 'done' : collapseRunning && i.live ? 'running' : 'open'
+  const section = (i, seen = new Set()) => {
+    const parent = i.parent !== i.id && !seen.has(i.id) && shown.get(i.parent)
+    if (!i.done || !parent) return own(i)
+    const above = section(parent, seen.add(i.id))
+    return above === 'done' ? 'done' : above
+  }
   const pick = name => nest(listed.filter(i => section(i) === name), everyone, sort)
 
   const groups = []
