@@ -72,7 +72,8 @@
 .wsess-item-lead .wsess-spinner { flex: none; width: calc(var(--wsess-mark) * 16 / 13.75); height: calc(var(--wsess-mark) * 16 / 13.75); }
 .wsess-spinner-track, .wsess-spinner-arc { fill: none; stroke: currentColor; stroke-width: 1.75; }
 .wsess-spinner-track { opacity: .2; }
-.wsess-spinner-arc { stroke-linecap: round; transform-origin: 8px 8px; animation: wsess-spin .75s linear infinite; }
+.wsess-spinner-arc { stroke-linecap: round; stroke-dasharray: 25 75; stroke-dashoffset: 25; animation: wsess-turn .75s linear infinite; }
+@keyframes wsess-turn { from { stroke-dashoffset: 25; } to { stroke-dashoffset: -75; } }
 .wsess-spinner.is-static .wsess-spinner-arc { animation: none; opacity: .75; }
 [data-sync=paused] .wsess-spinner-arc { animation: none; }
 @media (prefers-reduced-motion: reduce) {

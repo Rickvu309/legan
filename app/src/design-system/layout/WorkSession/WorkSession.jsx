@@ -18,7 +18,7 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
   return (
     <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       <circle className="wsess-spinner-track" cx="8" cy="8" r="6" />
-      <path className="wsess-spinner-arc" d="M8 2a6 6 0 0 1 6 6" />
+      <circle className="wsess-spinner-arc" cx="8" cy="8" r="6" pathLength="100" />
     </svg>
   )
 }
