@@ -10,19 +10,19 @@ const teams = [
   { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, defaultStatus: 'todo' },
 ]
 const channels = {
-  email: { status: 'connected', address: 'quan@in.legan.app', allowedSenders: ['quan@minhcorp.vn'], team: null },
-  telegram: { status: 'connected', username: 'quanvu', team: 'mkt' },
+  email: { status: 'connected', address: 'tuan@in.legan.app', allowedSenders: ['tuan@kestrel.example'], team: null },
+  telegram: { status: 'connected', username: 'tuando', team: 'mkt' },
 }
 const state = {
   session: { me: 'mv' },
-  people: [{ id: 'mv', name: 'Minh Quân Vũ', email: 'quan@minhcorp.vn' }],
+  people: [{ id: 'mv', name: 'Tuấn Đỗ', email: 'tuan@kestrel.example' }],
   teams, channels, issues: [{ id: 'CL-4', team: 'cl', status: 'todo' }], retiredIssues: ['CL-7'],
 }
 const email = {
-  id: 'msg-1', channel: 'email', from: 'Quan@minhcorp.vn', fromName: 'Minh Quân Vũ', subject: '  Soạn thư chào mừng  ',
+  id: 'msg-1', channel: 'email', from: 'Tuan@kestrel.example', fromName: 'Tuấn Đỗ', subject: '  Soạn thư chào mừng  ',
   text: 'Legan ơi,\n\nSoạn giúp mình một thư ngắn.', receivedAt: '2026-12-16T02:40:00.000Z',
 }
-const telegram = { id: 'msg-2', channel: 'telegram', from: '@quanvu', text: '/new Viết 3 gạch đầu dòng\nLưu thành loi-ich.md', receivedAt: '2026-12-16T02:41:00.000Z' }
+const telegram = { id: 'msg-2', channel: 'telegram', from: '@tuando', text: '/new Viết 3 gạch đầu dòng\nLưu thành loi-ich.md', receivedAt: '2026-12-16T02:41:00.000Z' }
 
 const made = m => issueFromMessage(m, { id: 'CL-1', team: 'cl', creator: 'mv' })
 
@@ -83,7 +83,7 @@ test('the issue keeps the source and waits in Triage, unassigned', () => {
   const issue = issueFromMessage(email, { id: 'CL-8', team: 'cl', creator: 'mv' })
   assert.equal(issue.status, 'triage')
   assert.equal(issue.assignee, null)
-  assert.deepEqual(issue.source, { kind: 'email', from: 'Quan@minhcorp.vn', name: 'Minh Quân Vũ', message: 'msg-1', at: email.receivedAt })
+  assert.deepEqual(issue.source, { kind: 'email', from: 'Tuan@kestrel.example', name: 'Tuấn Đỗ', message: 'msg-1', at: email.receivedAt })
 })
 
 test('intake adds the issue with the next free id, its activity and an Inbox notification', () => {
@@ -140,19 +140,19 @@ test('Triage shows under a team with requests waiting or a channel feeding it', 
 
 test('the list is newest first, filters by source and sender, and turns around for oldest first', () => {
   const issues = [
-    { id: 'CL-3', team: 'cl', status: 'triage', source: { kind: 'telegram', from: '@quanvu' } },
-    { id: 'CL-2', team: 'cl', status: 'triage', source: { kind: 'email', from: 'quan@minhcorp.vn', name: 'Minh Quân Vũ' } },
+    { id: 'CL-3', team: 'cl', status: 'triage', source: { kind: 'telegram', from: '@tuando' } },
+    { id: 'CL-2', team: 'cl', status: 'triage', source: { kind: 'email', from: 'tuan@kestrel.example', name: 'Tuấn Đỗ' } },
     { id: 'CL-1', team: 'cl', status: 'triage' },
-    { id: 'CL-0', team: 'cl', status: 'todo', source: { kind: 'email', from: 'quan@minhcorp.vn' } },
+    { id: 'CL-0', team: 'cl', status: 'todo', source: { kind: 'email', from: 'tuan@kestrel.example' } },
   ]
   const ids = list => list.map(i => i.id)
   assert.deepEqual(ids(triageList(issues, 'cl')), ['CL-3', 'CL-2', 'CL-1'])
   assert.deepEqual(ids(triageList(issues, 'cl', { order: 'old' })), ['CL-1', 'CL-2', 'CL-3'])
   assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'source', values: ['email'] }] })), ['CL-2'])
   assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'source', values: ['email'], not: true }] })), ['CL-3', 'CL-1'])
-  assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'from', values: ['@quanvu', 'none'] }] })), ['CL-3', 'CL-1'])
-  assert.equal(senderName(issues[1]), 'Minh Quân Vũ')
-  assert.equal(senderName(issues[0]), '@quanvu')
+  assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'from', values: ['@tuando', 'none'] }] })), ['CL-3', 'CL-1'])
+  assert.equal(senderName(issues[1]), 'Tuấn Đỗ')
+  assert.equal(senderName(issues[0]), '@tuando')
   assert.equal(senderName(issues[2]), '')
 })
 

@@ -68,10 +68,10 @@ test('a change nobody sees can say before and after in words', () => {
 })
 
 test('local files and placeholders fail outside code blocks', () => {
-  const found = faults({ body: body('No visible change: the server answers the same.\n\n![shot](/tmp/legan/board.png)\n\nSee /home/quanvm/out.txt.\n\nFixes LEG-<n>\n\nTODO: numbers'), paths: [], repository, template })
+  const found = faults({ body: body('No visible change: the server answers the same.\n\n![shot](/tmp/legan/board.png)\n\nSee /home/someone/out.txt.\n\nFixes LEG-<n>\n\nTODO: numbers'), paths: [], repository, template })
   assert.equal(found.length, 4)
   assert.match(found[0], /image from \/tmp\/legan\/board\.png/)
-  assert.match(found[1], /local path \/home\/quanvm\/out\.txt/)
+  assert.match(found[1], /local path \/home\/someone\/out\.txt/)
   assert.match(found[2], /placeholder: LEG-<n>/)
   assert.match(found[3], /placeholder: TODO/)
   assert.match(faults({ body: body('No visible change: the server answers the same.\n\nIt rejects `LEG-<n>` and TODO.'), paths: [], repository, template })[0], /placeholder: TODO\./)

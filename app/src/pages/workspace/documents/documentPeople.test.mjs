@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.js'
 
-const people = [{ id: 'mv', name: 'Minh Quân Vũ' }, { id: 'ln', name: 'Lan Nguyen' }]
+const people = [{ id: 'mv', name: 'Tuấn Đỗ' }, { id: 'ln', name: 'Lan Nguyen' }]
 
 test('a document Legan made is owned and last edited by Legan', () => {
   const made = { owner: null, createdBy: 'legan', updatedBy: 'legan' }
@@ -15,7 +15,7 @@ test('only a real person id missing from people is a former member', () => {
   assert.equal(personOf('ln', people, 'mv').name, 'Lan Nguyen')
   assert.equal(personOf('gone', people, 'mv').name, 'a former member')
   assert.equal(personOf('gone', people, 'mv').former, true)
-  assert.equal(personOf('acct_01ABC', people, 'mv').name, 'Minh Quân Vũ', 'the server’s account id is the signed-in person')
+  assert.equal(personOf('acct_01ABC', people, 'mv').name, 'Tuấn Đỗ', 'the server’s account id is the signed-in person')
   assert.equal(personOf(null, people, 'mv').former, undefined)
 })
 

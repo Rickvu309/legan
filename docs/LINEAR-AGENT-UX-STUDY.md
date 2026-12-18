@@ -1,6 +1,6 @@
 # Linear Agent ("Workbench") UX study, for Legan "Work"
 
-Captured on 2026-12-15 from the live signed-in `quanvm` workspace. Tools: headless Chromium 1255 with the persisted profile, driven over CDP with Playwright 1.66 `connectOverCDP`. The viewport was 1440×900 at DPR 1. All numbers below are computed styles or `getBoundingClientRect` values read from the live DOM. Colors are Linear's own `lch()` values, with approximate hex in brackets.
+Captured on 2026-12-15 from the owner's live signed-in workspace. Tools: headless Chromium 1255 with the persisted profile, driven over CDP with Playwright 1.66 `connectOverCDP`. The viewport was 1440×900 at DPR 1. All numbers below are computed styles or `getBoundingClientRect` values read from the live DOM. Colors are Linear's own `lch()` values, with approximate hex in brackets.
 
 Everything sits in this folder: screenshots (`NN-*.png`), raw probes (`*.json`), and one DOM dump (`07-session-main.html`).
 
@@ -287,7 +287,7 @@ Prompt "Which issues in the AirDesign project are in progress right now? Just li
 - **Header:** `AIR-82` 12px/500 `lch(40)`.
 - **Title:** 12px/600 `lch(20)`, `-webkit-line-clamp: 2`.
 - Hairline divider.
-- **Footer row:** status icon + "In Progress" · `···` "No priority" · 16px avatar + "Minh Quân Vũ", all 12px. A right-aligned **`▷ Build` pill** (24px, padding `0 8px 0 6px`, white, `aria-haspopup=menu`).
+- **Footer row:** status icon + "In Progress" · `···` "No priority" · 16px avatar + the assignee's name, all 12px. A right-aligned **`▷ Build` pill** (24px, padding `0 8px 0 6px`, white, `aria-haspopup=menu`).
 - **Build menu:** "Build here" / "Build in new chat…" (175w).
 - The whole card is a link ("Open AIR-82"). On hover the bg goes from `--agent-session-background` to `lch(97.497)`.
 

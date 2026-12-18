@@ -52,7 +52,7 @@ export const COLORS = [
 ]
 const foregrounds = new Set(['--heading', '--body', '--muted', '--caption', '--ink'])
 const type = [
-  ['3xl', 'semibold', 'Display', 'Minh Corp'],
+  ['3xl', 'semibold', 'Display', 'Kestrel Co'],
   ['2xl', 'semibold', 'Document or issue title', 'Q1 launch brief'],
   ['xl', 'semibold', 'Dialog title', 'Create a team'],
   ['editor-heading', 'semibold', 'Editor heading', 'Before sending', 'editor-heading'],

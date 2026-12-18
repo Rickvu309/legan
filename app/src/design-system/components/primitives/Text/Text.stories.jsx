@@ -36,7 +36,7 @@ export const Workspace = {
       <Text as="h3" variant="editor-heading" tone="heading">Before sending</Text>
       <Text as="p" variant="reading">Review the links and the <em>reply-to</em> address.</Text>
       <Text as="h3" variant="section" tone="heading">Activity</Text>
-      <Text variant="caption" tone="muted">Minh Quân Vũ updated the draft</Text>
+      <Text variant="caption" tone="muted">Tuấn Đỗ updated the draft</Text>
     </Stack>
   ),
   play: async ({ canvasElement }) => {

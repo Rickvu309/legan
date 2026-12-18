@@ -36,6 +36,6 @@ export const Tones = {
   ),
 }
 
-export const CompactNote = { args: { tone: 'neutral', title: undefined, children: 'Replies go to marketing@minhcorp.vn.' } }
+export const CompactNote = { args: { tone: 'neutral', title: undefined, children: 'Replies go to marketing@kestrel.example.' } }
 
 export const SettingsSize = { args: { tone: 'pending', size: 'sm', icon: 'alertCircle', title: 'Codex can’t write files on this computer', children: 'Codex runs each session in a sandbox, and bubblewrap isn’t installed.' } }

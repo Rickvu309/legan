@@ -52,7 +52,7 @@ function Steps({ session, retry, recovered }) {
         <RunStep title="Query customers" detail="248 active customers" duration="1.2s">
           <CodeBlock language="sql" copyable={false} code={"select email, first_name\nfrom customers\nwhere plan = 'active';"} />
         </RunStep>
-        <RunStep title="Draft email" detail="Meet the new Minh Corp planner" duration="3.8s">
+        <RunStep title="Draft email" detail="Meet the new Kestrel Co planner" duration="3.8s">
           Your planner goes live on Jan 15. You can now see the deadlines for all your projects in one place.
         </RunStep>
       </>

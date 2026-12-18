@@ -69,7 +69,7 @@ export const DisplayPreferences = {
     await select(/^Time format:/, '24-hour')
     await select(/^Language:/, 'Tiếng Việt')
     navigate('/issue/MKT-1')
-    await expect(await c.findByRole('button', { name: /Assignee: Quân$/ })).toBeVisible()
+    await expect(await c.findByRole('button', { name: /Assignee: Tuấn$/ })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Due date: Jan 15, 09:00 ICT' })).toBeVisible()
     await expect(c.getByRole('link', { name: 'Hộp thư' })).toBeVisible()
     await userEvent.click(c.getByRole('link', { name: 'Hộp thư' }))

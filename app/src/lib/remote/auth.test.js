@@ -24,13 +24,13 @@ test('each step sends the request the server expects', async () => {
   await auth.start('a@b.co')
   await auth.verify({ token: 't' })
   await auth.verify({ email: 'a@b.co', code: '123456' })
-  await auth.workspace({ name: 'Minh Corp' })
+  await auth.workspace({ name: 'Kestrel Co' })
   assert.deepEqual(calls.map(c => [c.method, c.url, c.body]), [
     ['GET', '/api/auth/session', undefined],
     ['POST', '/api/auth/start', '{"email":"a@b.co"}'],
     ['POST', '/api/auth/verify', '{"token":"t"}'],
     ['POST', '/api/auth/verify', '{"email":"a@b.co","code":"123456"}'],
-    ['POST', '/api/auth/workspace', '{"name":"Minh Corp"}'],
+    ['POST', '/api/auth/workspace', '{"name":"Kestrel Co"}'],
   ])
   assert.deepEqual(calls[0], { url: '/api/auth/session', method: 'GET', headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
   assert.equal(calls[1].headers['content-type'], 'application/json')

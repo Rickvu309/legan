@@ -2,18 +2,18 @@ export const TODAY = '2027-01-13'
 
 export function seed() {
   return {
-    session: { signedIn: false, me: 'mv', workspace: 'minhcorp', newAccount: false },
+    session: { signedIn: false, me: 'mv', workspace: 'kestrelco', newAccount: false },
 
     workspace: {
-      id: 'minhcorp', name: 'Minh Corp', initials: 'MC', slug: 'minhcorp', color: '#E0785A',
+      id: 'kestrelco', name: 'Kestrel Co', initials: 'KC', slug: 'kestrelco', color: '#E0785A',
       description: 'Advisory and client services for Vietnamese businesses.',
     },
 
     people: [
-      { id: 'mv', name: 'Minh Quân Vũ', first: 'Quân', initials: 'MV', color: '#647572', email: 'quan@minhcorp.vn', title: 'Founder', role: 'Admin', teams: ['mkt', 'cl', 'fin', 'ops'], online: true, lastSeen: 'Online', localTime: '8:55 AM' },
-      { id: 'ln', name: 'Lan Nguyen', first: 'Lan', initials: 'LN', color: '#92653F', email: 'lan@minhcorp.vn', title: 'Marketing lead', role: 'Member', teams: ['mkt', 'cl'], online: true, lastSeen: 'Online', localTime: '8:55 AM' },
-      { id: 'hp', name: 'Hai Pham', first: 'Hai', initials: 'HP', color: '#68628B', email: 'hai@minhcorp.vn', title: 'Finance manager', role: 'Member', teams: ['fin', 'mkt'], online: false, lastSeen: 'Yesterday', localTime: '8:55 AM' },
-      { id: 'tn', name: 'Thao Nguyen', first: 'Thao', initials: 'TN', color: '#407087', email: 'thao@minhcorp.vn', title: 'Client partner', role: 'Member', teams: ['cl', 'ops'], online: false, lastSeen: '2 hours ago', localTime: '8:55 AM' },
+      { id: 'mv', name: 'Tuấn Đỗ', first: 'Tuấn', initials: 'TD', color: '#647572', email: 'tuan@kestrel.example', title: 'Founder', role: 'Admin', teams: ['mkt', 'cl', 'fin', 'ops'], online: true, lastSeen: 'Online', localTime: '8:55 AM' },
+      { id: 'ln', name: 'Lan Nguyen', first: 'Lan', initials: 'LN', color: '#92653F', email: 'lan@kestrel.example', title: 'Marketing lead', role: 'Member', teams: ['mkt', 'cl'], online: true, lastSeen: 'Online', localTime: '8:55 AM' },
+      { id: 'hp', name: 'Hai Pham', first: 'Hai', initials: 'HP', color: '#68628B', email: 'hai@kestrel.example', title: 'Finance manager', role: 'Member', teams: ['fin', 'mkt'], online: false, lastSeen: 'Yesterday', localTime: '8:55 AM' },
+      { id: 'tn', name: 'Thao Nguyen', first: 'Thao', initials: 'TN', color: '#407087', email: 'thao@kestrel.example', title: 'Client partner', role: 'Member', teams: ['cl', 'ops'], online: false, lastSeen: '2 hours ago', localTime: '8:55 AM' },
     ],
     agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent (drafts only)', joined: 'Oct 2026', teams: ['mkt', 'cl', 'fin'] },
 

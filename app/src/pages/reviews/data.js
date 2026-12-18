@@ -33,14 +33,14 @@ export function recipientStats(r) {
 
 const body = (...p) => p.join('\n\n')
 
-const R1 = body('Hi there,', 'We’re excited to introduce a simpler way to review your team’s tasks. Starting Jan 15, you’ll have a single list for every result. Open Reviews to check the result, make edits or ask for a change.', 'Quân')
-const R2 = body('Hi there,', 'Starting Jan 15, you can review every task in one list. Open Reviews to check the result, make edits or ask for a change.', 'Quân')
+const R1 = body('Hi there,', 'We’re excited to introduce a simpler way to review your team’s tasks. Starting Jan 15, you’ll have a single list for every result. Open Reviews to check the result, make edits or ask for a change.', 'Tuấn')
+const R2 = body('Hi there,', 'Starting Jan 15, you can review every task in one list. Open Reviews to check the result, make edits or ask for a change.', 'Tuấn')
 
 export function seedReviews() {
   return [
     {
       id: 'MKT-1', issue: 'MKT-1', kind: 'email', name: 'Q1 launch email', title: 'Draft the Q1 launch email', creator: 'mv', owner: 'mv', status: 'draft', age: 1,
-      email: { from: 'Minh Quân Vũ', fromAddress: 'quan@minhcorp.vn', subject: 'Your Q1 workspace update', to: { audience: true, label: 'Active customers' } },
+      email: { from: 'Tuấn Đỗ', fromAddress: 'tuan@kestrel.example', subject: 'Your Q1 workspace update', to: { audience: true, label: 'Active customers' } },
       rev: 2,
       revisions: [
         { n: 1, by: 'legan', at: '8:41 AM', body: R1 },
@@ -54,8 +54,8 @@ export function seedReviews() {
     },
     {
       id: 'FIN-32', issue: 'FIN-32', kind: 'email', title: 'Follow up on invoice 1042', creator: 'mv', owner: 'mv', status: 'needs-input', age: 25,
-      email: { from: 'Minh Quân Vũ', fromAddress: 'quan@minhcorp.vn', subject: 'Invoice 1042 for Lotus Hotels', to: null },
-      rev: 1, revisions: [{ n: 1, by: 'legan', at: '8:30 AM', body: body('Hi Mai,', 'Could you confirm the payment date for invoice 1042? It was due on Jan 12. I’ll copy billing on the receipt once payment arrives.', 'Quân') }],
+      email: { from: 'Tuấn Đỗ', fromAddress: 'tuan@kestrel.example', subject: 'Invoice 1042 for Lotus Hotels', to: null },
+      rev: 1, revisions: [{ n: 1, by: 'legan', at: '8:30 AM', body: body('Hi Mai,', 'Could you confirm the payment date for invoice 1042? It was due on Jan 12. I’ll copy billing on the receipt once payment arrives.', 'Tuấn') }],
       proposal: null, local: null,
       input: {
         invoice: { file: 'Invoice 1042.pdf', client: 'Lotus Hotels', due: 'Due Jan 12' },
@@ -71,8 +71,8 @@ export function seedReviews() {
     },
     {
       id: 'CL-16', issue: 'CL-16', kind: 'email', title: 'Send the meeting summary', creator: 'mv', owner: 'mv', status: 'failed', age: 4320,
-      email: { from: 'Minh Quân Vũ', fromAddress: 'quan@minhcorp.vn', subject: 'Next steps from our kickoff', to: { name: 'Eva Park', address: 'eva@plain.example' } },
-      rev: 1, revisions: [{ n: 1, by: 'legan', at: 'Jan 12, 4:30 PM', body: body('Hi Eva,', 'Thanks for meeting on Tuesday. I’ll share the onboarding guide by Jan 19. Could you send the names of the people joining the first session?', 'Quân') }],
+      email: { from: 'Tuấn Đỗ', fromAddress: 'tuan@kestrel.example', subject: 'Next steps from our kickoff', to: { name: 'Eva Park', address: 'eva@plain.example' } },
+      rev: 1, revisions: [{ n: 1, by: 'legan', at: 'Jan 12, 4:30 PM', body: body('Hi Eva,', 'Thanks for meeting on Tuesday. I’ll share the onboarding guide by Jan 19. Could you send the names of the people joining the first session?', 'Tuấn') }],
       proposal: null, local: null,
       failure: { reason: 'Gmail disconnected', detail: 'Reconnect to review the draft. It won’t send automatically.', label: 'Meeting summary', saved: 'Jan 12, 4:30 PM' },
       attachment: { file: 'Client kickoff notes', note: 'Linked to this issue' },
@@ -80,8 +80,8 @@ export function seedReviews() {
     },
     {
       id: 'CL-14', issue: 'CL-14', kind: 'email', title: 'Share the kickoff summary', creator: 'mv', owner: 'mv', status: 'sent', age: 4320,
-      email: { from: 'Minh Quân Vũ', fromAddress: 'quan@minhcorp.vn', subject: 'Kickoff summary', to: { name: 'Eva Park', address: 'eva@plain.example' } },
-      rev: 1, revisions: [{ n: 1, by: 'legan', at: 'Jan 10, 2:40 PM', body: body('Hi Eva,', 'Here is the summary from our kickoff, with the owners and dates we agreed.', 'Quân') }],
+      email: { from: 'Tuấn Đỗ', fromAddress: 'tuan@kestrel.example', subject: 'Kickoff summary', to: { name: 'Eva Park', address: 'eva@plain.example' } },
+      rev: 1, revisions: [{ n: 1, by: 'legan', at: 'Jan 10, 2:40 PM', body: body('Hi Eva,', 'Here is the summary from our kickoff, with the owners and dates we agreed.', 'Tuấn') }],
       proposal: null, local: null, reviewers: [], feedback: null, sentAt: 'Jan 10, 3:02 PM ICT',
       log: [{ id: 'k1', state: 'ok', title: 'Gmail accepted 1 message', sub: 'CL-14 marked done automatically', time: '3:02 PM' }],
     },
@@ -101,7 +101,7 @@ export function seedReviews() {
     },
     {
       id: 'MKT-96', issue: null, kind: 'digest', title: 'Prepare the weekly launch digest', creator: 'legan', owner: 'ln', status: 'ready', age: 60,
-      email: { from: 'Lan Nguyen', fromAddress: 'lan@minhcorp.vn', subject: 'Q1 launch this week', to: { label: 'Marketing', count: '3 members' } },
+      email: { from: 'Lan Nguyen', fromAddress: 'lan@kestrel.example', subject: 'Q1 launch this week', to: { label: 'Marketing', count: '3 members' } },
       digest: { date: 'Monday, Jan 18', cards: [{ icon: 'project', title: 'Q1 launch', sub: '3 issues linked', to: '/project/q1-launch' }, { icon: 'docRow', title: 'Project update', sub: 'Posted Jan 15 by Lan', to: '/project/q1-launch?tab=updates' }] },
       rev: 1, revisions: [{ n: 1, by: 'legan', at: '8:00 AM', body: body('Hi team,', 'Gmail accepted all 248 launch emails on Jan 15. Hai will prepare the webinar outline by Jan 19. I’ll share the launch report by Jan 22.', 'Lan') }],
       proposal: null, local: null,

@@ -76,12 +76,12 @@ export const data = state => ({
 
   teamActivity: {
     mkt: [
-      { id: 'ta1', who: 'legan', text: 'prepared revision 2 of the launch email', sub: 'Waiting for Minh Quân Vũ to review', ref: 'MKT-1', to: '/issue/MKT-1', time: '8:54 AM', group: 'This week' },
+      { id: 'ta1', who: 'legan', text: 'prepared revision 2 of the launch email', sub: 'Waiting for Tuấn Đỗ to review', ref: 'MKT-1', to: '/issue/MKT-1', time: '8:54 AM', group: 'This week' },
       { id: 'ta2', who: 'ln', text: 'linked the final customer list', sub: 'Draft the Q1 launch email', to: '/issue/MKT-1', time: '8:40 AM' },
       { id: 'ta3', who: 'ln', text: 'commented on MKT-84', sub: '“Can we ask how useful the new inbox is?”', to: '/issue/MKT-84', time: '8:31 AM' },
       { id: 'ta4', who: 'legan', text: 'prepared Weekly launch digest for Lan', sub: 'Automation', sub2: 'Draft only, not sent', to: '/automation/weekly-launch-digest', time: 'Mon 8:00 AM' },
       { id: 'ta5', who: 'hp', text: 'approved the campaign budget', sub: 'MKT-77', sub2: 'Done', to: '/issue/MKT-77', time: 'Jan 8' },
-      { id: 'ta6', who: 'mv', text: 'posted a Q1 launch update', sub: 'On track', sub2: 'Quân will send it Jan 15 at 9:00 AM ICT', to: '/project/q1-launch', time: 'Jan 8' },
+      { id: 'ta6', who: 'mv', text: 'posted a Q1 launch update', sub: 'On track', sub2: 'Tuấn will send it Jan 15 at 9:00 AM ICT', to: '/project/q1-launch', time: 'Jan 8' },
     ],
     cl: [
       { id: 'tc1', who: 'tn', text: 'shared the kickoff summary', sub: 'CL-14', sub2: 'Done', to: '/issue/CL-14', time: 'Jan 10' },

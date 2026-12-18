@@ -49,7 +49,7 @@ export const Playground = {
     await expect(args.onClick).toHaveBeenCalled()
     const card = await screen.findByRole('dialog', { name: 'Lan Nguyen' })
     await expect(card).toHaveTextContent('Marketing lead')
-    await expect(within(card).getByRole('button')).toHaveTextContent('lan@minhcorp.vn')
+    await expect(within(card).getByRole('button')).toHaveTextContent('lan@kestrel.example')
     await userEvent.keyboard('{Escape}')
   },
 }

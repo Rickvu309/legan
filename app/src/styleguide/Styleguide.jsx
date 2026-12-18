@@ -271,7 +271,7 @@ export function Styleguide() {
             <div className="sg-grid">
               <Card title="Inputs, Field and prefix fields"><Stack gap={3}>
                 <Field label="Issue title" description="Keep it short and actionable" required><Input placeholder="Draft Q1 launch email" /></Field>
-                <PrefixInput aria-label="Workspace URL" prefix="legan.app/" defaultValue="minhcorp" />
+                <PrefixInput aria-label="Workspace URL" prefix="legan.app/" defaultValue="kestrelco" />
                 <PrefixInput aria-label="Filter by name" icon="search" placeholder="Filter by name…" clearable />
                 <Field label="Work email" error="Enter a valid email address"><Input invalid defaultValue="lan@" /></Field>
                 <Textarea aria-label="Description" rows={2} placeholder="Add a short description…" />
@@ -360,9 +360,9 @@ export function Styleguide() {
               renderItem={(c, i, position) => <IssueRow key={c.id} role="listitem" {...position} id={c.id} title={c.title} status="todo" />} /></div></Card>
             <div className="sg-grid">
               <Card title="Property list"><PropertyList><PropertySection title="Properties"><PropertyRow icon={<StatusIcon status="todo" />} label="Status" placeholder="Todo" /><PropertyRow icon={<PriorityIcon priority="high" />} label="Priority" placeholder="High" /></PropertySection></PropertyList></Card>
-              <Card title="Settings card"><SettingsSection><SettingsCard><SettingsRow label="Workspace name" description="Shown across teams" control="Minh Corp" /><SettingsRow label="Announcements" locked /></SettingsCard></SettingsSection></Card>
+              <Card title="Settings card"><SettingsSection><SettingsCard><SettingsRow label="Workspace name" description="Shown across teams" control="Kestrel Co" /><SettingsRow label="Announcements" locked /></SettingsCard></SettingsSection></Card>
             </div>
-            <Card title="Activity timeline"><ActivityTimeline title="Activity"><ActivityItem actor="mv" actorName="Minh Vu" action="created this issue" time="2h ago" /><ActivityItem actor="ln" actorName="Lan Nguyen" action="commented" time="1h ago">Looks ready for final review.</ActivityItem></ActivityTimeline></Card>
+            <Card title="Activity timeline"><ActivityTimeline title="Activity"><ActivityItem actor="mv" actorName="Tuấn Đỗ" action="created this issue" time="2h ago" /><ActivityItem actor="ln" actorName="Lan Nguyen" action="commented" time="1h ago">Looks ready for final review.</ActivityItem></ActivityTimeline></Card>
           </Section>
 
           <Section id="work" title="Work, diff and timeline">

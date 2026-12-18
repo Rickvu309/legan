@@ -7,7 +7,7 @@ const hunks = [
     lines: [
       { type: 'context', oldNum: 12, newNum: 12, text: '  const draft = legan.draft({' },
       { type: 'remove', oldNum: 13, text: "    subject: 'Our Q1 launch'," },
-      { type: 'add', newNum: 13, text: "    subject: 'Meet the new Minh Corp planner'," },
+      { type: 'add', newNum: 13, text: "    subject: 'Meet the new Kestrel Co planner'," },
       { type: 'add', newNum: 14, text: "    preview: 'Out Jan 15 for every customer'," },
       { type: 'context', oldNum: 14, newNum: 15, text: '    audience,' },
       { type: 'context', oldNum: 15, newNum: 16, text: '  })' },
