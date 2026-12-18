@@ -243,8 +243,8 @@ function HeldMail() {
   const rows = held ? heldRows(held) : []
   return (
     <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
-      {held === false ? <EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." />
-        : rows.length === 0 ? <EmptyState variant="inline" title="No mail was held in the last 30 days." />
+      {held === false ? <div className="ch-held-empty"><EmptyState variant="inline" title="Held mail could not be loaded. Open this page again to retry." /></div>
+        : rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div>
         : (
           <SettingsCard flush>
             {rows.map(row => (

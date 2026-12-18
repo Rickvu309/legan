@@ -7,3 +7,4 @@
   .ch-add > :has(.pinput) { flex: 1; min-width: 0; }
   .ch-add .pinput { width: 100%; }
 }
+.ch-held-empty { padding-inline: var(--space-4); }
