@@ -8,7 +8,7 @@ import { liveView } from './liveView.js'
 const NOTHING = Object.freeze({ runId: null, events: Object.freeze([]) })
 const ignore = () => {}
 
-export function createLive({ api, follow = followRun, page = globalThis.document }) {
+export function createLive({ api, follow = followRun, page = globalThis.document, hosted = remoteMode() }) {
   const entries = new Map()
   const watchers = new Map()
   let visible = page?.visibilityState !== 'hidden'
@@ -16,6 +16,7 @@ export function createLive({ api, follow = followRun, page = globalThis.document
   const tell = runId => { for (const fn of watchers.get(runId) ?? []) fn() }
 
   function publish(entry, events) {
+    if (events.length === entry.snap.events.length) return
     entry.snap = { runId: entry.runId, events }
     tell(entry.runId)
   }
@@ -47,6 +48,7 @@ export function createLive({ api, follow = followRun, page = globalThis.document
   }
 
   return {
+    hosted,
     open(runId) {
       const entry = entryOf(runId)
       entry.refs += 1
@@ -81,9 +83,13 @@ export function createLive({ api, follow = followRun, page = globalThis.document
   }
 }
 
+let source = null
+export const liveSource = make => (source ??= make())
+export const scriptLive = options => { source = createLive({ hosted: true, ...options }) }
+
 export function useLive(live, session) {
   const run = session ? latestRun(session) : null
-  const record = useStore(s => (remoteMode() && isLive(run) ? s.agentRuns?.find(r => r.id === run.id) ?? null : null))
+  const record = useStore(s => (live.hosted && isLive(run) ? s.agentRuns?.find(r => r.id === run.id) ?? null : null))
   const synced = useStore(s => s.remote?.status === 'live')
   const runId = isLive(record) ? record.id : null
   const subscribe = useCallback(fn => live.subscribe(runId, fn), [live, runId])

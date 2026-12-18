@@ -14,6 +14,7 @@ import { useDraft } from './drafts.js'
 import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
+import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
 import './session.css'
 
@@ -84,7 +85,8 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
+export function SessionActivities({ session: stored, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
+  const session = useLiveSession(stored)
   const segments = thread(session)
   const made = useRunDocuments(session)
   const last = latestRun(session)

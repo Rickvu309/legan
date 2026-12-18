@@ -9,8 +9,18 @@ export function foldEvents(runId, events) {
 const STEP_RANK = { active: 0, done: 1, failed: 1 }
 const behind = (stored, folded) => !folded || (stored.action && STEP_RANK[folded.action?.state] < STEP_RANK[stored.action.state])
 
+const views = new WeakMap()
+
 export function liveView(session, live) {
   if (!session || !live?.events.length) return session
+  const kept = views.get(session)
+  if (kept?.live === live) return kept.view
+  const view = fold(session, live)
+  views.set(session, { live, view })
+  return view
+}
+
+function fold(session, live) {
   const run = latestRun(session)
   if (!run || run.id !== live.runId || !isLive(run)) return session
   const folded = foldEvents(run.id, live.events)

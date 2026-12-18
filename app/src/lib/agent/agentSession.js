@@ -1,6 +1,6 @@
 const TRANSITIONS = {
   queued: { started: 'running', failed: 'failed', stopped: 'stopped' },
-  running: { done: 'done', failed: 'failed', stopped: 'stopped' },
+  running: { done: 'done', question: 'waiting_input', failed: 'failed', stopped: 'stopped' },
 }
 
 export const TERMINAL = new Set(['done', 'failed', 'stopped'])
@@ -85,7 +85,7 @@ export function applyEvent(session, runId, event, now = new Date().toISOString()
   }
   if (event.type === 'text') {
     if (!event.text?.trim()) return session
-    return addActivity(session, { id: `${runId}:t${session.activities.length}`, runId, at: now, type: 'thought', body: event.text })
+    return addActivity(session, { id: `${runId}:t${event.seq ?? session.activities.length}`, runId, at: now, type: 'thought', body: event.text })
   }
   if (event.type === 'plan') return { ...session, plan: event.items?.length ? event.items : null }
   return session
@@ -95,13 +95,17 @@ function transition(session, run, state, event, now) {
   if (state === 'running') {
     return withRun({ ...session, sessionId: event.sessionId || session.sessionId }, run.id, { state, sessionId: event.sessionId, ...(event.model && { model: event.model }) })
   }
-  const settle = state === 'done' ? 'done' : 'failed'
+  const settle = state === 'done' || state === 'waiting_input' ? 'done' : 'failed'
   let next = withActivities(session, a => a.runId === run.id && a.action?.state === 'active' ? { ...a, action: { ...a.action, state: settle } } : a)
   if (state === 'done') {
     next = withRun(next, run.id, { state, endedAt: now, costUsd: event.costUsd, durationMs: event.durationMs, tokens: event.tokens })
     return respond(next, run.id, event.text, now)
   }
   const end = { id: run.id + '-end', runId: run.id, at: now }
+  if (state === 'waiting_input') {
+    next = withRun(next, run.id, { state, endedAt: now })
+    return addActivity(next, { ...end, type: 'elicitation', body: event.text ?? '' })
+  }
   if (state === 'stopped') {
     next = withRun(next, run.id, { state, endedAt: now })
     return addActivity(next, { ...end, type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
@@ -114,7 +118,7 @@ function respond(session, runId, text, now) {
   const body = text?.trim() ? text : 'Done.'
   const last = session.activities.at(-1)
   if (last?.runId === runId && last.type === 'thought' && last.body.trim() === body.trim()) {
-    return withActivities(session, a => a === last ? { ...a, id: runId + '-end', type: 'response', at: now } : a)
+    return withActivities(session, a => a === last ? { ...a, type: 'response', at: now } : a)
   }
   return addActivity(session, { id: runId + '-end', runId, at: now, type: 'response', body })
 }

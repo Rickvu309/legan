@@ -5,7 +5,7 @@ import { createApi } from './api.js'
 import { createSaver } from './documents.js'
 import { clearSnapshots, lastSeq, snapshotCache } from './cache.js'
 import { browserStorage, forgetDrafts, keepDrafts } from './drafts.js'
-import { createLive, useLive } from './live.js'
+import { createLive, liveSource, useLive } from './live.js'
 
 export { remoteMode } from '../mode.js'
 export { ApiError, createApi, newRequestId } from './api.js'
@@ -194,8 +194,7 @@ export const remote = () => client
 let shared = null
 export const api = () => (shared ??= createApi({ onSignedOut: () => location.replace(loginAddress(location)) }))
 
-let live = null
-export const useLiveSession = session => useLive((live ??= createLive({ api: api() })), session)
+export const useLiveSession = session => useLive(liveSource(() => createLive({ api: api() })), session)
 
 export function onConflict(collection, fn) {
   if (!client) return () => {}
