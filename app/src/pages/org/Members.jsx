@@ -125,8 +125,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
       groups={sections} sort={sort} onSort={setSort} rowActions={rowActions} onRowClick={item => navigate(linkOf(item))} />
   ) : role === 'Pending' && !t ? (
-    <EmptyState title="No pending invitations" text="People you invite show up here until they accept."
-      action={allowInvites ? <Button kind="primary" onClick={() => openInvite()}>Invite people</Button> : undefined} />
+    <EmptyState title="No pending invitations" text="People you invite show up here until they accept." />
   ) : (
     <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
       action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
