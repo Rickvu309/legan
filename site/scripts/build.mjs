@@ -149,10 +149,16 @@ for (const page of ['index.html', 'login.html']) if (!existsSync(join(appOut, pa
 const primaryFont = readdirSync(appOut).find(name => /^InterVariable-(?!Italic-)[\w-]+\.woff2$/.test(name))
 if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
 const fontPreload = `<link rel="preload" href="/assets/app/${primaryFont}" as="font" type="font/woff2" crossorigin>`
+copyFileSync(join(src, 'recover.js'), join(appOut, 'recover.js'))
+const recoverScript = '<script src="/assets/app/recover.js"></script>'
 for (const page of ['index.html', 'login.html']) {
   const file = join(appOut, page)
-  const html = readFileSync(file, 'utf8')
-  if (!html.includes(fontPreload)) writeFileSync(file, html.replace('</head>', `  ${fontPreload}\n</head>`))
+  let html = readFileSync(file, 'utf8')
+  if (!html.includes(fontPreload)) html = html.replace('</head>', `  ${fontPreload}\n</head>`)
+  html = html.replace(/<script\b/, `${recoverScript}\n  <script`)
+  const scripts = html.match(/<script\b[^>]*>/gi) || []
+  if (!recoverScript.startsWith(scripts[0] ?? '-') || scripts.length < 2) throw new Error(`The app's ${page} must load /assets/app/recover.js before its module script, so a deploy cannot leave it blank`)
+  writeFileSync(file, html)
 }
 const shellHtml = readFileSync(join(appOut, 'index.html'), 'utf8')
 if (!/<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/app\/[^"']+["']/i.test(shellHtml)) throw new Error('The app shell wrote no module script under /assets/app/')
