@@ -25,13 +25,9 @@
     "app/scripts/screen-models.test.mjs": 8,
     "app/src/pages/issue/Issue.stories.jsx": 1,
     "app/src/pages/issues-list/Issues.stories.jsx": 2,
-    "site/worker/address.test.mjs": 2,
-    "site/worker/index.js": 1,
-    "site/worker/index.test.mjs": 1
+    "site/worker/address.test.mjs": 1
   },
   "server-call": {
-    "app/src/auth/demo.js": 4,
-    "app/src/auth/live.js": 9,
     "app/src/pages/assist/work/NewSession.stories.jsx": 1
   }
 }

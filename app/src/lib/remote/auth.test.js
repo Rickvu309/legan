@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createAuthApi } from './auth.js'
+
+function recorder(answer) {
+  const calls = []
+  const fetch = async (url, init) => {
+    calls.push({ url, ...init })
+    return answer(url, init)
+  }
+  return { calls, fetch }
+}
+
+const reply = (status, body, headers = {}) => ({
+  status, ok: status >= 200 && status < 300,
+  json: async () => body,
+  headers: { get: name => headers[name] ?? null },
+})
+
+test('each step sends the request the server expects', async () => {
+  const { calls, fetch } = recorder(() => reply(204))
+  const auth = createAuthApi({ fetch })
+  await auth.session()
+  await auth.start('a@b.co')
+  await auth.verify({ token: 't' })
+  await auth.verify({ email: 'a@b.co', code: '123456' })
+  await auth.workspace({ name: 'Minh Corp' })
+  assert.deepEqual(calls.map(c => [c.method, c.url, c.body]), [
+    ['GET', '/api/auth/session', undefined],
+    ['POST', '/api/auth/start', '{"email":"a@b.co"}'],
+    ['POST', '/api/auth/verify', '{"token":"t"}'],
+    ['POST', '/api/auth/verify', '{"email":"a@b.co","code":"123456"}'],
+    ['POST', '/api/auth/workspace', '{"name":"Minh Corp"}'],
+  ])
+  assert.deepEqual(calls[0], { url: '/api/auth/session', method: 'GET', headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
+  assert.equal(calls[1].headers['content-type'], 'application/json')
+})
+
+test('an answer becomes ok with data, a refusal keeps its code, and no network says so', async () => {
+  const ok = createAuthApi({ fetch: async () => reply(200, { account: { email: 'a@b.co' } }) })
+  assert.deepEqual(await ok.session(), { ok: true, status: 200, data: { account: { email: 'a@b.co' } } })
+  const limited = createAuthApi({ fetch: async () => reply(429, { error: { code: 'auth_rate_limited', message: 'Wait' } }, { 'retry-after': '30' }) })
+  assert.deepEqual(await limited.start('a@b.co'), { ok: false, status: 429, code: 'auth_rate_limited', retryAfter: 30, message: 'Wait', suggestion: null })
+  const offline = createAuthApi({ fetch: async () => { throw new TypeError('Failed to fetch') } })
+  assert.deepEqual(await offline.session(), { ok: false, status: 0, code: 'network' })
+})

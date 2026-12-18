@@ -1,7 +1,9 @@
 metadata:
   purpose: The browser half of sync. It loads the account's records into the store, sends store changes to the server and applies changes from other tabs.
 layer: platform
-public: [index.js]
+public:
+  runtime: [index.js]
+  auth: [auth.js]
 dependencies:
   - app/src/lib
-max_public_names: 16
+max_public_names: 17
