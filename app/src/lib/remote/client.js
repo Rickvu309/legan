@@ -289,6 +289,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     markDirty(entry.key)
     if (outcome.status === 'conflict') {
       if (entry.quiet) return
+      if (entry.m.op === 'put' && entry.m.baseRev === 0 && outcome.record?.deleted) {
+        enqueue(entry.key, { op: 'put', collection: entry.m.collection, id: entry.m.id, data: entry.m.data }, { baseRev: outcome.record.rev })
+        return
+      }
       const conflict = { key: entry.key, collection: entry.m.collection, id: entry.m.id, mine: entry.m, server: outcome.record }
       const handler = conflictHandlers.get(entry.m.collection)
       if (handler) handler(conflict)

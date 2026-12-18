@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActionMenu, copyWithToast, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, Popover, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
 import { getRoute, hrefTo, navigate, onRoute } from '../../../lib/router.js'
-import { getState, patch, insert, update, useStore } from '../../../lib/store.js'
+import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { availableTeam } from '../../../lib/teamState.js'
@@ -12,7 +12,7 @@ import { documentContent } from './documentPages.js'
 import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, setDocumentOwner, touch, useDocumentActions } from './DocumentActions.jsx'
 import { DocHistory } from './DocHistory.jsx'
 import { SharePopover } from './DocShare.jsx'
-import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
+import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.js'
 import { fileTitle, saveFile } from './saveFile.js'
 import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { isDeck, versionsOf } from './deckModel.js'
@@ -31,6 +31,13 @@ onDocumentSave(e => {
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
   else if (e.status === 'conflict') toast(`Your edits to “${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history`) })
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
+})
+
+subscribe(() => {
+  const state = getState()
+  if (!state.deletedDocuments?.length) return
+  const expired = expiredDeletions(state)
+  if (expired.length) update(s => ({ deletedDocuments: s.deletedDocuments.filter(row => !expired.includes(row)) }))
 })
 
 export function commitRevision(id) {
@@ -462,7 +469,7 @@ export function deleteDocument(id) {
   const entry = deleteSnapshot(getState(), id)
   if (!entry) return
   update(s => ({
-    deletedDocuments: entry.personal ? [entry, ...s.deletedDocuments] : s.deletedDocuments,
+    deletedDocuments: entry.personal ? [entry, ...s.deletedDocuments.filter(row => row.doc?.id !== id)] : s.deletedDocuments,
     documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
     pins: s.pins.filter(x => x !== id),
     library: s.library.filter(row => row.doc !== id),
