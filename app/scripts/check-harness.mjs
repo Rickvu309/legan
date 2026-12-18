@@ -10,15 +10,7 @@ const SRC = join(APP, 'src')
 const DS = join(SRC, 'design-system')
 const TODAY = new Date().toISOString().slice(0, 10)
 
-const EXCEPTIONS = [
-  {
-    rule: 'css/no-layout-transition',
-    file: 'src/design-system/templates/SplitView/SplitView.css',
-    reason: 'The pane takes the main column\'s space on Expand, Collapse and double-click reset; .split-main-inner keeps its width, so only the pane reflows, for one deliberate click. Follow-up: SplitView MOTION_MS moves onto DURATION.shift and the width transition becomes a transform version.',
-    expires: '2027-01-31',
-    approvedBy: 'lead',
-  },
-]
+const EXCEPTIONS = []
 
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)])
 const all = walk(SRC)
