@@ -423,6 +423,8 @@ export const IssueOneFile = {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
     await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
+  },
+}
 
 const LATE = 'act-in_story_late'
 const LATE_TEXT = 'One more thing: add the venue cost, $2k, to the budget.'
