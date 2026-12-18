@@ -6,7 +6,6 @@ import {
 } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
-import { actions } from '../../../shell/actions.js'
 import { sortBy } from '../kit/lists.js'
 import { DocumentPinPicker, PinWell } from './DocumentPins.jsx'
 import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
@@ -299,14 +298,10 @@ export function Documents({ query, path }) {
       <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
         {newMenu}
         <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : sharedTab ? 'Nothing shared with you yet' : 'No documents yet'}
-          text={sharedTab ? 'When someone shares a document with you directly, it appears here.'
-            : mine ? 'Documents you write appear here, wherever you keep them.'
-              : 'Write briefs, meeting notes and client letters next to the work they belong to.'}>
-          {!sharedTab && <>
-            <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
-            <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
-          </>}
-        </EmptyState>
+          text={sharedTab ? 'Documents shared with you directly show here'
+            : mine ? 'Documents you write show here, wherever they live'
+              : 'Briefs, notes and letters, next to the work they belong to'}
+          action={!sharedTab && <Button kind="primary" onClick={newDoc}>Create document<EmptyChord keys={['N', 'D']} /></Button>} />
       </Collection>
     )
   }

@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActionMenu, Button, Collection, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
-import { update, useStore } from '../../../lib/store.js'
+import { useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { pageLink } from '../../../lib/pageLink.js'
-import { DocumentPinPicker, PinnedCard, canEditDocument, documentsForTab, canLinkFromHome, recentlyEdited, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
+import { DocumentPinPicker, PinnedCard, documentsForTab, canLinkFromHome, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
 import { homeResources } from './Resources.jsx'
 import { HomeSection } from './Section.jsx'
 import './HomePage.css'
@@ -22,8 +22,6 @@ function Pins({ team, documents, me, create }) {
     : pins.map(id => all.find(d => d.id === id && canLinkFromHome(d))).filter(Boolean)
   const [startedEmpty, setStartedEmpty] = useState(false)
   const choosing = edit.open ? startedEmpty : !pinned.length
-  const suggestions = recentlyEdited(documents).filter(d => canEditDocument(d, me)).slice(0, 3)
-  const recent = () => update({ pins: suggestions.map(d => d.id) })
   const blank = !documents.length && !pinned.length && !edit.open
   const audience = team ? 'your team' : 'everyone'
   const heading = useId()
@@ -46,12 +44,8 @@ function Pins({ team, documents, me, create }) {
         {!choosing && <div className="home-pin-actions">{choose}</div>}
       </div>
       {choosing ? (
-        <EmptyState variant="inline" title={blank ? `Create a document, then pin the ones ${audience} uses most` : `Keep the documents ${audience} uses most at the top`}>
-          {blank ? <Button kind="secondary" onClick={create}>Create document<EmptyChord kind="" keys={['N', 'D']} /></Button> : <>
-            {!team && suggestions.length > 0 && <Button onClick={recent} title={suggestions.map(d => d.title).join(', ')}>Pin most recent</Button>}
-            {choose}
-          </>}
-        </EmptyState>
+        <EmptyState variant="inline" title={blank ? `Create a document, then pin the ones ${audience} uses most` : `Pin the documents ${audience} uses most`}
+          action={blank ? <Button kind="secondary" onClick={create}>Create document<EmptyChord kind="" keys={['N', 'D']} /></Button> : choose} />
       ) : (
         <DocumentCardGrid plain label="Pinned documents" className="home-pins">
           {pinned.map(doc => <PinnedCard key={doc.id} doc={doc} me={me} />)}
