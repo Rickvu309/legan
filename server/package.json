@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "migrate": "node src/migrate.ts",
-    "test": "node --test 'src/**/*.test.ts'",
+    "test": "node scripts/test.mjs",
     "typecheck": "tsc -p .",
     "lint": "cd .. && server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts server runner",
     "check:boundaries": "cd .. && server/node_modules/.bin/ts-packwerk check",

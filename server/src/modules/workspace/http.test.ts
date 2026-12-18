@@ -250,6 +250,38 @@ test('a change made through one server process reaches a stream held by another 
   await waitFor(() => other.ws.listenerCount() === 0)
 })
 
+test('snapshot sets ETag and answers 304 for matching If-None-Match or ?after= cursor', async () => {
+  const a = await testSignIn(app, platform)
+  await send(a.headers, [put('projects', 'etag-1', { name: 'First' })])
+  const snap = await app.request('/api/sync/snapshot', { headers: a.headers })
+  assert.equal(snap.status, 200)
+  assert.equal(snap.headers.get('cache-control'), 'no-store')
+  const body = (await snap.json()) as { seq: number; records: unknown[] }
+  const etag = snap.headers.get('etag')
+  assert.equal(etag, `W/"${body.seq}"`)
+
+  const notModified = await app.request('/api/sync/snapshot', { headers: { ...a.headers, 'if-none-match': etag ?? '' } })
+  assert.equal(notModified.status, 304)
+  assert.equal(notModified.headers.get('etag'), etag)
+  assert.equal(notModified.headers.get('cache-control'), 'no-store')
+
+  const byAfter = await app.request(`/api/sync/snapshot?after=${body.seq}`, { headers: a.headers })
+  assert.equal(byAfter.status, 304)
+  assert.equal(byAfter.headers.get('etag'), etag)
+
+  await send(a.headers, [put('projects', 'etag-2', { name: 'Second' })])
+  const refreshed = await app.request('/api/sync/snapshot', { headers: { ...a.headers, 'if-none-match': etag ?? '' } })
+  assert.equal(refreshed.status, 200)
+  const nextBody = (await refreshed.json()) as { seq: number; records: unknown[] }
+  assert.ok(nextBody.seq > body.seq)
+  assert.equal(refreshed.headers.get('etag'), `W/"${nextBody.seq}"`)
+  assert.equal(nextBody.records.length, 2)
+
+  const refreshedAfter = await app.request(`/api/sync/snapshot?after=${body.seq}`, { headers: a.headers })
+  assert.equal(refreshedAfter.status, 200)
+  assert.equal(((await refreshedAfter.json()) as { seq: number }).seq, nextBody.seq)
+})
+
 async function waitFor(check: () => boolean, ms = 5000) {
   const end = Date.now() + ms
   while (!check()) {

@@ -24,47 +24,103 @@ export class ConvertError extends Error {
   }
 }
 
-let running = 0
-const waiting: Array<() => void> = []
+const IDLE_MS = 30_000
 
-async function slot<T>(fn: () => Promise<T>): Promise<T> {
-  if (running >= CONVERT_LIMITS.concurrent) await new Promise<void>(resolve => waiting.push(resolve))
-  running++
-  try {
-    return await fn()
-  } finally {
-    running--
-    waiting.shift()?.()
+type QueuedJob = { job: ConvertJob; ms: number; resolve: (reply: ConvertReply) => void }
+type PoolWorker = {
+  worker: Worker
+  idleTimer: NodeJS.Timeout | undefined
+  active: { timer: NodeJS.Timeout; resolve: (reply: ConvertReply) => void } | null
+  dead: boolean
+}
+
+const idle: PoolWorker[] = []
+const queue: QueuedJob[] = []
+let totalWorkers = 0
+
+function destroyWorker(entry: PoolWorker) {
+  if (entry.dead) return
+  entry.dead = true
+  clearTimeout(entry.idleTimer)
+  const idx = idle.indexOf(entry)
+  if (idx >= 0) idle.splice(idx, 1)
+  totalWorkers--
+  void entry.worker.terminate()
+}
+
+function finishJob(entry: PoolWorker, reply: ConvertReply, keepAlive: boolean) {
+  const active = entry.active
+  if (!active) return
+  entry.active = null
+  clearTimeout(active.timer)
+  active.resolve(reply)
+  if (!keepAlive || entry.dead) {
+    destroyWorker(entry)
+    pump()
+    return
+  }
+  const next = queue.shift()
+  if (next) {
+    dispatch(entry, next)
+    return
+  }
+  entry.worker.unref()
+  entry.idleTimer = setTimeout(() => destroyWorker(entry), IDLE_MS)
+  entry.idleTimer.unref()
+  idle.push(entry)
+}
+
+function spawnWorker(): PoolWorker {
+  const worker = new Worker(new URL('./convert-worker.ts', import.meta.url), {
+    resourceLimits: { maxOldGenerationSizeMb: CONVERT_LIMITS.heapMb },
+  })
+  totalWorkers++
+  const entry: PoolWorker = { worker, idleTimer: undefined, active: null, dead: false }
+  worker.on('message', (reply: ConvertReply) => finishJob(entry, reply, true))
+  worker.on('error', error => {
+    if (entry.active) finishJob(entry, { op: 'failed', reason: error.message.slice(0, 200) }, false)
+    else destroyWorker(entry)
+  })
+  worker.on('exit', code => {
+    if (entry.active) finishJob(entry, { op: 'failed', reason: `exit_${code}` }, false)
+    else destroyWorker(entry)
+  })
+  return entry
+}
+
+function dispatch(entry: PoolWorker, item: QueuedJob) {
+  clearTimeout(entry.idleTimer)
+  entry.idleTimer = undefined
+  entry.worker.ref()
+  const timer = setTimeout(() => finishJob(entry, { op: 'failed', reason: 'timeout' }, false), item.ms)
+  entry.active = { timer, resolve: item.resolve }
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin
+  entry.worker.postMessage(item.job)
+}
+
+function pump() {
+  while (queue.length > 0) {
+    const reusable = idle.pop()
+    if (reusable) {
+      const next = queue.shift()
+      if (next) dispatch(reusable, next)
+      continue
+    }
+    if (totalWorkers >= CONVERT_LIMITS.concurrent) return
+    const next = queue.shift()
+    if (next) dispatch(spawnWorker(), next)
   }
 }
 
 function inWorker(job: ConvertJob, ms: number): Promise<ConvertReply> {
   return new Promise(resolve => {
-    const worker = new Worker(new URL('./convert-worker.ts', import.meta.url), {
-      workerData: job,
-      resourceLimits: { maxOldGenerationSizeMb: CONVERT_LIMITS.heapMb },
-      stdout: true,
-      stderr: true,
-    })
-    worker.stdout.resume()
-    worker.stderr.resume()
-    let settled = false
-    const settle = (reply: ConvertReply) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(reply)
-      void worker.terminate()
-    }
-    const timer = setTimeout(() => settle({ op: 'failed', reason: 'timeout' }), ms)
-    worker.on('message', (reply: ConvertReply) => settle(reply))
-    worker.on('error', error => settle({ op: 'failed', reason: error.message.slice(0, 200) }))
-    worker.on('exit', code => settle({ op: 'failed', reason: `exit_${code}` }))
+    queue.push({ job, ms, resolve })
+    pump()
   })
 }
 
 async function convert(job: ConvertJob): Promise<ConvertReply> {
-  const reply = await slot(() => inWorker(job, CONVERT_LIMITS.ms))
+  const reply = await inWorker(job, CONVERT_LIMITS.ms)
   if (reply.op === 'failed') throw new ConvertError(reply.reason)
   return reply
 }

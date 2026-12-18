@@ -1,5 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { Readable } from 'node:stream'
+import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import { constants as zlibConstants, createBrotliCompress } from 'node:zlib'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
+import { COMPRESSIBLE_CONTENT_TYPE_REGEX, compress } from 'hono/compress'
 import { ZodError } from 'zod'
 import type { Secret } from './config.ts'
 import { newId } from './ids.ts'
@@ -51,6 +55,64 @@ function fail(c: Context<Env>, status: number, code: string, message: string) {
   return c.json(body, status as 400)
 }
 
+const SSE_TYPE = /^\s*text\/event-stream(?:[;\s]|$)/i
+const NO_TRANSFORM = /(?:^|,)\s*no-transform\s*(?:,|$)/i
+const VARY_ENCODING = /(?:^|,)\s*accept-encoding\s*(?:,|$)/i
+const COMPRESS_THRESHOLD = 1024
+
+function isCompressibleType(type: string): boolean {
+  return !SSE_TYPE.test(type) && COMPRESSIBLE_CONTENT_TYPE_REGEX.test(type)
+}
+
+function acceptsBrotli(header: string | undefined): boolean {
+  if (!header) return false
+  for (const part of header.split(',')) {
+    const [rawName, ...params] = part.trim().split(';')
+    if (rawName?.trim().toLowerCase() !== 'br') continue
+    const qParam = params.map(p => p.trim()).find(p => p.toLowerCase().startsWith('q='))
+    if (!qParam) return true
+    const q = Number(qParam.slice(2))
+    return Number.isFinite(q) && q > 0
+  }
+  return false
+}
+
+const honoCompress = compress({
+  threshold: COMPRESS_THRESHOLD,
+  contentTypeFilter: isCompressibleType,
+})
+
+function responseCompression(): MiddlewareHandler<Env> {
+  return async (c, next) => {
+    await honoCompress(c, next)
+    if (c.res.headers.has('content-encoding') || !c.res.body) return
+    if (c.res.status === 206 || c.res.headers.has('transfer-encoding')) return
+    const cacheControl = c.res.headers.get('cache-control')
+    if (cacheControl && NO_TRANSFORM.test(cacheControl)) return
+    const type = c.res.headers.get('content-type')
+    if (!type || !isCompressibleType(type)) return
+    const length = c.res.headers.get('content-length')
+    if (length && Number(length) < COMPRESS_THRESHOLD) return
+    if (!acceptsBrotli(c.req.header('accept-encoding'))) return
+    const vary = c.res.headers.get('vary')
+    if (vary !== '*' && !(vary && VARY_ENCODING.test(vary))) {
+      c.header('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding')
+    }
+    const headers = new Headers(c.res.headers)
+    headers.delete('content-length')
+    headers.set('content-encoding', 'br')
+    const etag = headers.get('etag')
+    if (etag && !etag.startsWith('W/')) headers.set('etag', `W/${etag}`)
+    if (c.req.method === 'HEAD') {
+      c.res = new Response(null, { status: c.res.status, statusText: c.res.statusText, headers })
+      return
+    }
+    const source = Readable.fromWeb(c.res.body as WebReadableStream<Uint8Array>)
+    const encoded = source.pipe(createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } }))
+    c.res = new Response(Readable.toWeb(encoded) as ReadableStream<Uint8Array>, { status: c.res.status, statusText: c.res.statusText, headers })
+  }
+}
+
 export function createApp(modules: readonly Module[], platform: Platform): Hono<Env> {
   const handles = startModules(modules, platform)
   const app = new Hono<Env>()
@@ -68,6 +130,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   })
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config.siteOrigin))
+  app.use(responseCompression())
 
   const api = new Hono<Env>()
   api.get('/health', async c => {

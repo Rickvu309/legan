@@ -64,12 +64,12 @@ type Options = { tx?: Tx }
 export type WorkspaceHandle = {
   mutate(accountId: AccountId, origin: Origin, mutations: readonly Mutation[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
-  get(accountId: AccountId, collection: string, id: string): Promise<WorkspaceRecord | null>
-  list(accountId: AccountId, collection: string): Promise<WorkspaceRecord[]>
+  get(accountId: AccountId, collection: string, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord | null>
+  list(accountId: AccountId, collection: string, options?: { tx?: Tx }): Promise<WorkspaceRecord[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
-  issue(accountId: AccountId, id: string): Promise<Issue | null>
+  issue(accountId: AccountId, id: string, options?: Options): Promise<Issue | null>
   addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry }>, options?: Options): Promise<MutationResult>
   linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
   createIssue(accountId: AccountId, origin: ServerOrigin, write: Write<{ issue: NewIssue }>, options?: Options): Promise<MutationResult>
@@ -96,8 +96,8 @@ export const workspace: Module<WorkspaceHandle> = {
       mutate: (accountId, origin, mutations, options = {}) =>
         inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, mutations, null)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
-      get: (accountId, collection, id) => readOne(platform.db, accountId, collection, id),
-      list: (accountId, collection) => readList(platform.db, accountId, collection),
+      get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
+      list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
@@ -105,8 +105,8 @@ export const workspace: Module<WorkspaceHandle> = {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
         rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? [])] })
       },
-      async issue(accountId, id) {
-        const record = await readOne(platform.db, accountId, ISSUES_COLLECTION, id)
+      async issue(accountId, id, options = {}) {
+        const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)
         return record?.data ? issueOf(id, record.data) : null
       },
       addActivity: (accountId, origin, write, options) => own(accountId, origin, activityAdded(write), options),

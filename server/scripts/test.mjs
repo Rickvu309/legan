@@ -1,0 +1,70 @@
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import EmbeddedPostgres from 'embedded-postgres'
+
+const userArgs = process.argv.slice(2)
+const testArgs = ['--test', ...(userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
+
+function runTests(env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, testArgs, { stdio: 'inherit', env })
+    const forward = signal => {
+      child.kill(signal)
+    }
+    process.on('SIGINT', forward)
+    process.on('SIGTERM', forward)
+    child.on('error', error => {
+      process.off('SIGINT', forward)
+      process.off('SIGTERM', forward)
+      reject(error)
+    })
+    child.on('exit', (code, signal) => {
+      process.off('SIGINT', forward)
+      process.off('SIGTERM', forward)
+      resolve(code ?? (signal ? 1 : 0))
+    })
+  })
+}
+
+if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.trim()) {
+  process.exitCode = await runTests(process.env)
+} else {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
+  const postgres = new EmbeddedPostgres({
+    databaseDir: dir,
+    port: 5432,
+    user: 'legan',
+    password: 'legan',
+    persistent: false,
+    postgresFlags: [
+      '-c', 'listen_addresses=',
+      '-c', `unix_socket_directories=${dir}`,
+      '-c', 'fsync=off',
+      '-c', 'synchronous_commit=off',
+      '-c', 'full_page_writes=off',
+      '-c', 'autovacuum=off',
+      '-c', 'checkpoint_timeout=1h',
+      '-c', 'max_wal_size=2GB',
+      '-c', 'max_connections=400',
+    ],
+    onLog: () => {},
+  })
+  let started = false
+  try {
+    await postgres.initialise()
+    await postgres.start()
+    started = true
+    process.exitCode = await runTests({
+      ...process.env,
+      LEGAN_TEST_PG_HOST: dir,
+      LEGAN_TEST_PG_PORT: '5432',
+      LEGAN_TEST_PG_USER: 'legan',
+      LEGAN_TEST_PG_PASSWORD: 'legan',
+    })
+  } finally {
+    if (started) await postgres.stop().catch(() => {})
+    rmSync(dir, { recursive: true, force: true })
+  }
+}

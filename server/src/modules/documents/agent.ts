@@ -235,14 +235,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { outcome: 'invalid', document, problems: problems.map(p => p.message) }
   }
 
-  const liveIssue = async (accountId: AccountId, issueId: string | null): Promise<Issue | null> => (issueId ? records.issue(accountId, issueId) : null)
+  const liveIssue = async (accountId: AccountId, issueId: string | null, options?: { tx?: Tx }): Promise<Issue | null> =>
+    (issueId ? records.issue(accountId, issueId, options) : null)
 
-  const liveDoc = async (accountId: AccountId, id: unknown): Promise<DocState | null> =>
-    typeof id === 'string' && id ? docState(await records.get(accountId, DOCUMENTS_COLLECTION, id)) : null
+  const liveDoc = async (accountId: AccountId, id: unknown, options?: { tx?: Tx }): Promise<DocState | null> =>
+    typeof id === 'string' && id ? docState(await records.get(accountId, DOCUMENTS_COLLECTION, id, options)) : null
 
   const link = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string) => {
-    const issue = await liveIssue(accountId, run.issueId)
-    if (issue && !(await liveDoc(accountId, issue.document))) {
+    const issue = await liveIssue(accountId, run.issueId, { tx })
+    if (issue && !(await liveDoc(accountId, issue.document, { tx }))) {
       await records.setIssueDocument(accountId, 'server:documents', { mutationId: `documents:${run.id}:link`, id: issue.id, document: documentId }, { tx })
     }
     await runs.linkDocument(accountId, run.sessionId, documentId, { tx })
@@ -258,7 +259,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return store.locked(accountId, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, `run:${run.id}`)
       if (first) return first
-      const doc = await store.read(accountId, documentId)
+      const doc = await store.read(accountId, documentId, { tx })
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, doc?.title ?? null, documentId, read.problems)
       else if (!doc) {

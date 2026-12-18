@@ -1,16 +1,24 @@
-import { parentPort, workerData } from 'node:worker_threads'
-import { docxLines, pptxLines, xlsxLines } from './office.ts'
-import { pdfLines } from './pdf.ts'
-import { decodePlain, finish, type Extracted, type FileKind, type TextLine } from './text.ts'
+import { parentPort } from 'node:worker_threads'
+import { decodePlain, finish, type Extracted, type FileKind } from './text.ts'
 
-const input = workerData as { kind: FileKind; bytes: Uint8Array }
+process.stdout.write = (() => true) as typeof process.stdout.write
+process.stderr.write = (() => true) as typeof process.stderr.write
 
-async function run({ kind, bytes }: typeof input): Promise<Extracted> {
-  const office: Partial<Record<FileKind, (bytes: Uint8Array) => Promise<TextLine[]>>> = { docx: docxLines, pptx: pptxLines, xlsx: xlsxLines }
-  const read = office[kind]
-  if (read) return finish(await read(bytes))
+type ExtractInput = { kind: FileKind; bytes: Uint8Array }
+
+let officeMod: typeof import('./office.ts') | undefined
+let pdfMod: typeof import('./pdf.ts') | undefined
+
+async function run({ kind, bytes }: ExtractInput): Promise<Extracted> {
+  if (kind === 'docx' || kind === 'pptx' || kind === 'xlsx') {
+    officeMod ??= await import('./office.ts')
+    if (kind === 'docx') return finish(await officeMod.docxLines(bytes))
+    if (kind === 'pptx') return finish(await officeMod.pptxLines(bytes))
+    return finish(await officeMod.xlsxLines(bytes))
+  }
   if (kind === 'pdf') {
-    const { lines, truncated } = await pdfLines(bytes)
+    pdfMod ??= await import('./pdf.ts')
+    const { lines, truncated } = await pdfMod.pdfLines(bytes)
     const done = finish(lines)
     return { ...done, truncated: done.truncated || (truncated && done.status === 'ok') }
   }
@@ -24,4 +32,6 @@ function send(result: Extracted) {
   parentPort?.postMessage(result)
 }
 
-run(input).then(send, (error: unknown) => send({ status: 'failed', lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }))
+parentPort?.on('message', (input: ExtractInput) => {
+  run(input).then(send, (error: unknown) => send({ status: 'failed', lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }))
+})

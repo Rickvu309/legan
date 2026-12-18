@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { z } from 'zod'
 import { createApp, createDb, HttpError, Secret, type Module } from './index.ts'
 import { TEST_SITE_ORIGIN, testApp } from './testing/index.ts'
@@ -15,6 +16,9 @@ const notes: Module = {
       app.get('/notes/crash', () => {
         throw new Error('secret internals')
       })
+      app.get('/notes/large', c => c.json({ items: Array.from({ length: 100 }, (_, i) => ({ id: i, text: 'hello world '.repeat(5) })) }))
+      app.get('/notes/stream', () => new Response('event: ready\ndata: {}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } }))
+      app.get('/notes/binary', () => new Response(new Uint8Array(2048).fill(7), { status: 200, headers: { 'content-type': 'application/octet-stream' } }))
       app.post('/notes', async c => {
         const body = z.object({ title: z.string().min(1) }).parse(await c.req.json())
         return c.json({ title: body.title, requestId: c.get('requestId') }, 201)
@@ -134,4 +138,29 @@ test('HttpError refuses 502 and 504, which the edge replaces with its own page',
   assert.throws(() => new HttpError(502, 'upstream_failed', 'It failed.'), RangeError)
   assert.throws(() => new HttpError(504, 'upstream_slow', 'It was slow.'), RangeError)
   assert.equal(new HttpError(503, 'upstream_failed', 'It failed.').status, 503)
+})
+
+test('JSON compresses with gzip and brotli while SSE and binary responses stay uncompressed', async t => {
+  const { app } = await setup(t)
+  const gzipRes = await app.request('/api/notes/large', { headers: { 'accept-encoding': 'gzip' } })
+  assert.equal(gzipRes.status, 200)
+  assert.equal(gzipRes.headers.get('content-encoding'), 'gzip')
+  const gzipBody = JSON.parse(gunzipSync(Buffer.from(await gzipRes.arrayBuffer())).toString('utf8')) as { items: unknown[] }
+  assert.equal(gzipBody.items.length, 100)
+
+  const brRes = await app.request('/api/notes/large', { headers: { 'accept-encoding': 'br' } })
+  assert.equal(brRes.status, 200)
+  assert.equal(brRes.headers.get('content-encoding'), 'br')
+  const brBody = JSON.parse(brotliDecompressSync(Buffer.from(await brRes.arrayBuffer())).toString('utf8')) as { items: unknown[] }
+  assert.equal(brBody.items.length, 100)
+
+  const sse = await app.request('/api/notes/stream', { headers: { 'accept-encoding': 'gzip, br' } })
+  assert.equal(sse.status, 200)
+  assert.equal(sse.headers.get('content-encoding'), null)
+  assert.equal(await sse.text(), 'event: ready\ndata: {}\n\n')
+
+  const binary = await app.request('/api/notes/binary', { headers: { 'accept-encoding': 'gzip, br' } })
+  assert.equal(binary.status, 200)
+  assert.equal(binary.headers.get('content-encoding'), null)
+  assert.equal((await binary.arrayBuffer()).byteLength, 2048)
 })

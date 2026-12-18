@@ -17,7 +17,7 @@ export type OutboxOptions = { db: Db; clock: Clock; log: Log; leaseMs?: number; 
 
 type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number }
 
-export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 1000 }: OutboxOptions): Outbox {
+export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000 }: OutboxOptions): Outbox {
   const handlers = new Map<string, OutboxHandler>()
   let running: Promise<number> | null = null
   let again = false
