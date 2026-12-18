@@ -42,14 +42,14 @@ test('a body in the old Why / What changed form fails on its lead and its missin
 })
 
 test('a change a person sees needs a published picture or a reason', () => {
-  assert.match(faults({ body: body('The labels moved to the middle.'), paths: page, repository, template }).join('\n'), /sees \(app\/src\/design-system\/components\/SegmentedControl\.css\), and ## Before \/ after has no screenshots/)
+  assert.match(faults({ body: body('The labels moved to the middle.'), paths: page, repository, template }).join('\n'), /sees \(app\/src\/design-system\/components\/SegmentedControl\.css\), and ## Before \/ after has no screenshots\. Let CI take both and fill the section: node ci\/proof\.mjs --ci/)
   assert.deepEqual(faults({ body: body(`| Before | After |\n| --- | --- |\n| ${released} | ${released} |`), paths: page, repository, template }), [])
   assert.deepEqual(faults({ body: body(`${dropped}\n\n${dropped}`), paths: page, repository, template }), [])
   assert.deepEqual(faults({ body: body('No visible change: only the hover color token was renamed.'), paths: page, repository, template }), [])
 })
 
 test('a change a person sees needs both the before and the after screenshot', () => {
-  assert.match(faults({ body: body(released), paths: page, repository, template }).join('\n'), /has one screenshot\. Show the same state on main and on this branch/)
+  assert.match(faults({ body: body(released), paths: page, repository, template }).join('\n'), /has one screenshot\. Let CI take the same state on main and on this branch: node ci\/proof\.mjs --ci --story/)
   assert.match(faults({ body: body(dropped), paths: page, repository, template }).join('\n'), /has one screenshot/)
   assert.deepEqual(faults({ body: body(`${released}\n\n${dropped}`), paths: page, repository, template }), [])
   assert.deepEqual(faults({ body: body(dropped), paths: ['server/src/app.ts'], repository, template }), [])

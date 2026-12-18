@@ -1,10 +1,12 @@
+import { checkTargets } from '../proof/targets.mjs'
+
 export const WORKFLOW = 'remote.yml'
 export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys']
 export const VERIFY_TASKS = ['journey', 'drive']
-export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench']
+export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
 export const STORY_TASKS = ['stories', 'a11y', 'parity']
 
-const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'journeys', 'journey', 'drive', 'bench'])
+const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'journeys', 'journey', 'drive', 'bench', 'proof'])
 const INSTALLS = {
   server: ['server', 'runner'],
   site: ['site', 'server'],
@@ -22,6 +24,7 @@ const OPTION_KEYS = {
   journey: ['journey'],
   drive: ['steps'],
   bench: ['rounds', 'issues'],
+  proof: ['targets'],
 }
 
 export const LIMITS = { only: 200, files: 20, steps: 80, step: 400, rounds: [1, 30], issues: [0, 20000], shards: 12 }
@@ -88,6 +91,11 @@ export function checkTask({ task, options = {}, journeys = [] }) {
     else if (steps.some(step => typeof step !== 'string' || !step.trim() || step.length > LIMITS.step || CONTROL.test(step))) problems.push(`Each step is one line of text of at most ${LIMITS.step} characters.`)
     else clean.steps = steps
   }
+  if (task === 'proof') {
+    const checked = checkTargets(options.targets)
+    problems.push(...checked.problems)
+    if (!checked.problems.length) clean.targets = checked.targets
+  }
   if (task === 'bench') {
     clean.rounds = options.rounds ?? 5
     clean.issues = options.issues ?? 2000
@@ -100,7 +108,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
 export function planOf({ task, options }) {
   return {
     browser: BROWSER.has(task),
-    install: INSTALLS[task] ?? [],
+    install: task === 'proof' && options.targets?.some(target => target.steps) ? ['server'] : INSTALLS[task] ?? [],
     label: describeTask({ task, options }),
   }
 }
@@ -111,6 +119,7 @@ export function describeTask({ task, options = {} }) {
   if (options.only) parts.push(`--only ${options.only}`)
   if (options.shard) parts.push(`--shard ${options.shard}`)
   if (options.files) parts.push(...options.files)
+  if (options.targets) parts.push(`${options.targets.length} target${options.targets.length === 1 ? '' : 's'}`)
   if (options.steps) parts.push(`${options.steps.length} step${options.steps.length === 1 ? '' : 's'}`)
   if (task === 'bench') parts.push(`--rounds ${options.rounds} --issues ${options.issues}`)
   return parts.join(' ')
