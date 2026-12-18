@@ -107,9 +107,11 @@ function list(items) {
 
 function MarkdownImage({ src, alt }) {
   const [ratio, setRatio] = useState(null)
+  const [broken, setBroken] = useState(false)
+  if (broken) return <span className="as-md-img broken" role="img" aria-label={alt}>{alt}</span>
   return (
     <img className={'as-md-img' + (ratio ? ' loaded' : '')} src={src} alt={alt} loading="lazy" style={ratio ? { aspectRatio: ratio } : undefined}
-      onLoad={e => setRatio(`${e.currentTarget.naturalWidth} / ${e.currentTarget.naturalHeight}`)} />
+      onLoad={e => setRatio(`${e.currentTarget.naturalWidth} / ${e.currentTarget.naturalHeight}`)} onError={() => setBroken(true)} />
   )
 }
 
