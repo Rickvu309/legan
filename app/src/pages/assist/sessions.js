@@ -154,7 +154,7 @@ function failure(error) {
 }
 const setPending = (id, fn) => update(setStart('pendingWork', id, fn))
 
-const hostedRuns = () => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
+export const hostedRuns = () => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
 
 function unsent(id, error) {
   if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))

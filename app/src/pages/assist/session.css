@@ -5,7 +5,7 @@
 .ses-state[data-state=error] { color: var(--error-text); }
 .ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer-sweep 2.4s steps(54) infinite; }
 @media (prefers-reduced-motion: reduce) { .ses-state[data-state=active] { color: var(--muted); background: none; animation: none; } }
-:is(.ses-card, .ses-threaded) :is(.ses-prompt, .ses-prompt-note) { justify-content: flex-start; }
+:is(.ses-card, .ses-threaded) :is(.ses-prompt, .ses-prompt-row) { justify-content: flex-start; }
 :is(.ses-card, .ses-threaded) .ses-prompt .as-bubble { max-width: none; padding: 0 0 0 var(--space-3); border-radius: 0; background: none; box-shadow: inset 3px 0 0 var(--rule); font: var(--type-reading); color: var(--muted); }
 .ses-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
@@ -23,8 +23,14 @@
 .ses-prompt { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .ses-prompt .as-bubble { max-width: 85%; font-size: var(--text-md); line-height: 22px; position: relative; }
 .ses-prompt-alert { position: absolute; inset-inline-end: calc(100% + var(--space-2)); top: 11px; color: var(--error-text); }
-.ses-prompt-note { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
-.ses-prompt-note:empty { display: none; }
+.ses-prompt-row { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: 20px; }
+.ses-prompt-row:empty { display: none; }
+.ses-prompt-note { color: var(--error-text); }
+.ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
+.ses-sent > .btn { min-width: 0; color: var(--muted); }
+.ses-sent-name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses-sent-unread { color: var(--error-text); }
+.ses-sent-kind { color: var(--muted); }
 .ses-request { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }
