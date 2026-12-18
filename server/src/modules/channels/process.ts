@@ -117,11 +117,12 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     throw new Error('Could not find a free work item id.')
   }
 
-  async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[]) {
+  async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[], run: RunView | null, busy: boolean) {
+    const placed = run ? { session: run.sessionId, run: run.id } : busy ? { unsent: true as const } : {}
     await records.addActivity(claim.accountId, origin, {
       mutationId: `${claim.mutationId}:activity`,
       id: `act-${claim.id}`,
-      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
+      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...placed, source: { kind: m.channel, from: m.from, name: m.name } },
     })
   }
 
@@ -224,12 +225,12 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const created = !itemId
     const attached = await storeAttachments(claim, m)
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached)
-    else await addMessage(claim, m, itemId, attached)
     const item = itemId
     const save = (tx: Tx, busy: boolean) => saveThread(tx, claim.accountId, item, m.channel, columns, busy ? [claim.id] : [], claim.receivedAt)
     const title = (await records.issue(claim.accountId, itemId))?.title ?? itemId
     await db.tx(tx => save(tx, false))
     const { run, busy, blockedBy } = await startWork(claim, m, itemId, created, title, attached)
+    if (!created) await addMessage(claim, m, itemId, attached, run, busy)
     if (run && !created) await linkMessage(claim, run)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, notes }
     await db.tx(async tx => {
