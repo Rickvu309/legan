@@ -260,7 +260,7 @@ export const EnterSends = {
     await userEvent.type(input, 'Check the shortcuts')
     await userEvent.tab()
     await expect(c.getByRole('button', { name: 'Start chat' })).toHaveFocus()
-    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Start chat↵Start without opening⌘⇧↵')
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Start chat↵Start without openingCtrlShift↵')
   },
 }
 

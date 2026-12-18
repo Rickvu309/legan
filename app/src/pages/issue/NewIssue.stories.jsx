@@ -62,7 +62,7 @@ export const NewIssueMoreActions = {
     await userEvent.keyboard('Plan the webinar')
     await userEvent.click(dialog.getByRole('button', { name: 'More actions' }))
     const items = (await screen.findAllByRole('menuitem')).map(item => item.textContent.replace(/\s+/g, ''))
-    await expect(items).toEqual(['Setduedate⇧D', 'Addlink…⌃⌥L', 'Addsub-issue⌃⇧O'])
+    await expect(items).toEqual(['SetduedateShiftD', 'Addlink…CtrlAltL', 'Addsub-issueCtrlShiftO'])
     await userEvent.click(screen.getByRole('menuitem', { name: /Add sub-issue/ }))
     const sub = dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })
     await waitFor(() => expect(sub).toHaveFocus())
