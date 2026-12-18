@@ -890,10 +890,17 @@ function SearchesIssueMenu({ Story }) {
   useEffect(() => {
     const step = setInterval(() => {
       const search = document.querySelector('input[aria-label="Search issues…"], input[placeholder="Search issues…"]')
-      if (search) {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'launch region')
-        search.dispatchEvent(new Event('input', { bubbles: true }))
+      const cut = [...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('Showing '))
+      if (cut) {
+        cut.scrollIntoView({ block: 'end' })
         clearInterval(step)
+        return
+      }
+      if (search) {
+        if (search.value !== 'launch region') {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'launch region')
+          search.dispatchEvent(new Event('input', { bubbles: true }))
+        }
         return
       }
       const button = [...document.querySelectorAll('button[aria-haspopup=menu]')].find(b => b.getAttribute('aria-label') === 'Issue')
