@@ -264,7 +264,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
   const run = () => JSON.parse(execFileSync(process.execPath, [join(root, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }))
   try {
     mkdirSync(join(root, 'ci'))
-    for (const file of ['changes.mjs', 'checked.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'base')
