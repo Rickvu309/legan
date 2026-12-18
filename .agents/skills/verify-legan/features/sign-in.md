@@ -19,10 +19,10 @@ A person types an email address on `/login`, enters the six-digit code from the 
 
 Preconditions: a run that doctor passes.
 
-- **Sign in a new account.** `node $V drive <run> --fresh "sign-in" "shot home"`. It fills textbox "Email address", clicks "Continue with email", fills textbox "Sign-in code" with the code from the captured mail, fills "Workspace name" and clicks "Create workspace". `steps.json` shows `POST /api/auth/start 204`, `POST /api/auth/verify 200` and `POST /api/auth/workspace 201`, and the picture shows the app with the rail.
+- **Sign in a new account.** `node ci/verify.mjs drive <run> --fresh "sign-in" "shot home"`. It fills textbox "Email address", clicks "Continue with email", fills textbox "Sign-in code" with the code from the captured mail, fills "Workspace name" and clicks "Create workspace". `steps.json` shows `POST /api/auth/start 204`, `POST /api/auth/verify 200` and `POST /api/auth/workspace 201`, and the picture shows the app with the rail.
 - **Second view.** `node ci/verify.mjs doctor <run>` prints `ok the saved session is signed in`.
-- **Return after sign-in.** `node $V drive <run> --fresh "open /<slug>/workbench" "url /login?next=" "shot redirected"`. The address holds `next=`.
-- **Log out.** `node $V drive <run> "go /workbench" "click button ~Workspace menu for" "click menuitem ~Log out" "url /login" "shot signed-out"`.
+- **Return after sign-in.** `node ci/verify.mjs drive <run> --fresh "open /<slug>/workbench" "url /login?next=" "shot redirected"`. The address holds `next=`.
+- **Log out.** `node ci/verify.mjs drive <run> "go /workbench" "click button ~Workspace menu for" "click menuitem ~Log out" "url /login" "shot signed-out"`.
 
 ## Gotchas
 

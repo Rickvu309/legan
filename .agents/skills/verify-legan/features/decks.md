@@ -16,9 +16,9 @@ A deck is a document of slides. A person opens a deck Legan made, edits a slide'
 
 ## Driving it with verify-legan
 
-Preconditions: a run with a connected computer. Make a deck with `"go /workbench" "click textbox Ask Legan…" "type [stand-in:deck] Make a two-slide deck" "press Enter" "see Wrote deck.json"`, then get its id with `node $V records <run> documents title,kind`.
+Preconditions: a run with a connected computer. Make a deck with `"go /workbench" "click textbox Ask Legan…" "type [stand-in:deck] Make a two-slide deck" "press Enter" "see Wrote deck.json"`, then get its id with `node ci/verify.mjs records <run> documents title,kind`.
 
-- **Edit and save a version.** `node $V drive <run> "go /document/<id>" "find listbox Slides" "fill textbox Subtitle = Edited by hand" "click button Save version" "see Saved version" "shot deck-saved"`. `steps.json` shows `POST /api/documents/…/save 200`.
+- **Edit and save a version.** `node ci/verify.mjs drive <run> "go /document/<id>" "find listbox Slides" "fill textbox Subtitle = Edited by hand" "click button Save version" "see Saved version" "shot deck-saved"`. `steps.json` shows `POST /api/documents/…/save 200`.
 - **History.** `"click button Version history" "find listbox Versions" "shot deck-history"`.
 - **PowerPoint.** `"downloads" "click button Document options" "click menuitem Download" "click menuitem Download as PowerPoint" "see-download pptx"`.
 

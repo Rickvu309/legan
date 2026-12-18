@@ -18,9 +18,9 @@ A person opens "Add computer", copies the one-time command, runs it on their com
 
 Preconditions: a signed-in run with no computer yet.
 
-- **Open the dialog.** `node $V drive <run> "go /workbench" "click button More destinations" "click menuitem ~Add computer" "find dialog Add computer"`. `steps.json` shows `POST /api/machines/pairing 200`.
+- **Open the dialog.** `node ci/verify.mjs drive <run> "go /workbench" "click button More destinations" "click menuitem ~Add computer" "find dialog Add computer"`. `steps.json` shows `POST /api/machines/pairing 200`.
 - **Pair the runner.** Continue the same drive with `"connect-computer" "see Claude Code is ready" "mark button Done = Connected and the agent is ready" "shot connected of dialog Add computer" "click button Done"`. `connect-computer` reads `LEGAN_CODE` from the command in the dialog and runs `runner/cli.mjs pair` and `start` in the run's own `LEGAN_HOME`.
-- **Second view.** `node $V records <run> computers name,status` shows `Verify computer` with status `online`. `node $V drive <run> "go /settings/agents/computer" "see Verify computer" "see Online" "shot computers"`.
+- **Second view.** `node ci/verify.mjs records <run> computers name,status` shows `Verify computer` with status `online`. `node ci/verify.mjs drive <run> "go /settings/agents/computer" "see Verify computer" "see Online" "shot computers"`.
 - **Other system.** `"click radio Windows" "see irm"` shows the PowerShell command.
 - **A throwaway computer without the dialog.** `node ci/verify.mjs session new <run> --out <file>` signs in a fresh account and makes it the run's account. `node ci/verify.mjs runner up <run> --stand-in slow` pairs a computer named `verify-<id>` in its own HOME under the run's scratch folder and prints its runner id once Legan shows it online. `--install` runs the one-line installer the dialog shows instead, in that HOME, then renames the computer to `verify-<id>` (Linux only).
 - **Teardown with proof.** `node ci/verify.mjs runner down <id>` stops every process whose command or environment points at the home, uninstalls, deletes the computer on the server and removes the home, then prints one `ok` line each for no process, no home and no computer with that name. `node ci/verify.mjs runner list` shows which runners are alive.

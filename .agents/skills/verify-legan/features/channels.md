@@ -19,8 +19,8 @@ A person sends a request to `task@in.legan.app` or to their own Telegram bot. Le
 
 Preconditions: a signed-in run with a connected computer. The sign-in address is an allowed sender from the start.
 
-- **Email.** `node $V drive <run> "go /settings/connections/email" "see task@in.legan.app" "email Weekly stock note = [stand-in:report] Please write a short note on the stock count." "click link ~Open Triage" "see Weekly stock note" "shot email-triage"`. `node $V records <run> issues title,status` shows the item with status `triage`, and `node $V mail <run>` lists the reply.
-- **Telegram.** `node $V drive <run> "go /settings/connections/telegram" "fill textbox Bot token = {bot-token}" "click button Connect" "see connected" "telegram-start Start in Telegram" "telegram [stand-in:report] Draft a staff note on the March promotion."`. `node $V telegram <run>` shows "Linked.", "Got it. Legan is working on this as …", the answer, and the document sent back.
+- **Email.** `node ci/verify.mjs drive <run> "go /settings/connections/email" "see task@in.legan.app" "email Weekly stock note = [stand-in:report] Please write a short note on the stock count." "click link ~Open Triage" "see Weekly stock note" "shot email-triage"`. `node ci/verify.mjs records <run> issues title,status` shows the item with status `triage`, and `node ci/verify.mjs mail <run>` lists the reply.
+- **Telegram.** `node ci/verify.mjs drive <run> "go /settings/connections/telegram" "fill textbox Bot token = {bot-token}" "click button Connect" "see connected" "telegram-start Start in Telegram" "telegram [stand-in:report] Draft a staff note on the March promotion."`. `node ci/verify.mjs telegram <run>` shows "Linked.", "Got it. Legan is working on this as …", the answer, and the document sent back.
 
 ## Gotchas
 

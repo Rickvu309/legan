@@ -4,16 +4,19 @@ import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { agentCalls, agentCommand, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { startLegan } from './legan.mjs'
 import { assetsFrom } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir } from './runs.mjs'
+import { prepareSource } from './source.mjs'
 
 const [run, optionsJson] = process.argv.slice(2)
 const options = JSON.parse(optionsJson)
 const work = scratchDir(run)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const say = line => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`)
+const code = options.ref ? join(work, 'source') : repo
 const writeState = state => writeFileSync(statePath(run), JSON.stringify(state, null, 2) + '\n', { mode: 0o600 })
 
 async function withBuildLock(fn) {
@@ -38,12 +41,12 @@ async function buildSite() {
   const dist = join(work, 'dist')
   await withBuildLock(async () => {
     if (options.build) {
-      say('building the site and the app from this checkout')
-      const built = spawnSync(process.execPath, ['scripts/build.mjs'], { cwd: join(repo, 'site'), encoding: 'utf8' })
+      say(options.ref ? `building the site and the app from ${options.ref.slice(0, 7)}` : 'building the site and the app from this checkout')
+      const built = spawnSync(process.execPath, ['scripts/build.mjs'], { cwd: join(code, 'site'), encoding: 'utf8' })
       if (built.status !== 0) throw new Error(`site build failed: ${(built.stderr || built.stdout).trim().split('\n').slice(-3).join(' / ')}`)
     }
-    if (!existsSync(join(repo, 'site/dist/assets/app/index.html'))) throw new Error('site/dist has no app build; launch without --no-build')
-    cpSync(join(repo, 'site/dist'), dist, { recursive: true })
+    if (!existsSync(join(code, 'site/dist/assets/app/index.html'))) throw new Error('site/dist has no app build; launch without --no-build')
+    cpSync(join(code, 'site/dist'), dist, { recursive: true })
   })
   return dist
 }
@@ -113,8 +116,14 @@ async function main() {
   }
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => stopAll(signal))
 
+  if (options.ref) {
+    say(`unpacking ${options.ref.slice(0, 7)} into the scratch folder`)
+    const packages = prepareSource({ repo, commit: options.ref, into: code, say })
+    say(`packages: ${Object.entries(packages).map(([k, v]) => `${k} ${v}`).join(', ')}`)
+  }
   const dist = await buildSite()
-  const { telegram, site, server } = await startLegan({ work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
+  const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
+  const { telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
   const mail = mailbox(server.mailLog)
   const agent = agentCommand(work, options.claude ?? '')
   const telegramUser = 700_000_000 + Math.floor(Math.random() * 1_000_000)
@@ -122,7 +131,7 @@ async function main() {
 
   const runnerCli = (args, logName) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
-    const child = spawn(process.execPath, [join(repo, 'runner/cli.mjs'), ...args], {
+    const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
       env: { ...cleanEnv(), LEGAN_HOME: join(work, 'runner-home'), LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -144,6 +153,10 @@ async function main() {
       return { error: `no sign-in mail reached ${to}` }
     },
     'POST /runner': async ({ code, name }) => {
+      for (const child of runners.filter(c => c.exitCode === null)) {
+        child.kill('SIGTERM')
+        if (child.exitCode === null) await once(child, 'exit')
+      }
       const paired = runnerCli(['pair', code, '--server', site.origin, '--name', name || 'Verify computer'], 'runner-pair.log')
       const [exit] = await once(paired, 'exit')
       if (exit !== 0) return { error: `runner pair exited ${exit}; see runner-pair.log in the scratch folder` }
@@ -191,7 +204,7 @@ async function main() {
   stops.push(() => new Promise(resolve => control.close(resolve)))
 
   writeState({
-    run, repo, commit: head(), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
+    run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref, source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
     site: site.origin, server: server.url, control: `http://127.0.0.1:${control.address().port}`,
     agent: options.claude ? 'claude' : 'stand-in', evidence: evidenceDir(run), scratch: work,
   })

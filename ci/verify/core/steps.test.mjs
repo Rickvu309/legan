@@ -1,0 +1,84 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
+
+const EXAMPLES = {
+  'sign-in [email]': ['sign-in', { verb: 'sign-in', email: null }],
+  'open <path>': ['open /login', { verb: 'open', path: '/login' }],
+  'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
+  reload: ['reload', { verb: 'reload' }],
+  'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
+  'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
+  'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],
+  'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
+  'upload <file>[, <file>]': ['upload a.csv, b.csv', { verb: 'upload', files: ['a.csv', 'b.csv'] }],
+  'find <role> <name>': ['find dialog Add computer', { verb: 'find', role: 'dialog', name: 'Add computer' }],
+  'see <text>': ['see Wrote report.md', { verb: 'see', text: 'Wrote report.md' }],
+  'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
+  'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
+  'server <collection> has [no] <words>': ['server issues has Stock note', { verb: 'server', collection: 'issues', absent: false, words: 'Stock note' }],
+  'wait run settled': ['wait run settled', { verb: 'wait-run' }],
+  'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
+  'shot <name> [of <role> <name> [and <role> <name>]]': ['shot both of heading Computers and button Add computer', { verb: 'shot', name: 'both', targets: [{ role: 'heading', name: 'Computers' }, { role: 'button', name: 'Add computer' }] }],
+  downloads: ['downloads', { verb: 'downloads' }],
+  'see-download <ext>': ['see-download .docx', { verb: 'see-download', ext: 'docx' }],
+  'connect-computer [name]': ['connect-computer', { verb: 'connect-computer', name: 'Verify computer' }],
+  'stop-computer': ['stop-computer', { verb: 'stop-computer' }],
+  'telegram-start <name>': ['telegram-start Start in Telegram', { verb: 'telegram-start', name: 'Start in Telegram' }],
+  'telegram <text>': ['telegram hello', { verb: 'telegram', text: 'hello' }],
+  'email <subject> = <text>': ['email Weekly note = Please write it', { verb: 'email', subject: 'Weekly note', text: 'Please write it' }],
+  'note <line>': ['note the base had no Billing link', { verb: 'note', line: 'the base had no Billing link' }],
+}
+
+test('every step form in the help parses to its verb and arguments', () => {
+  assert.deepEqual(GRAMMAR.map(([form]) => form).sort(), Object.keys(EXAMPLES).sort())
+  for (const [form, [said, want]] of Object.entries(EXAMPLES)) {
+    assert.deepEqual(parseStep(said), { ...want, said }, form)
+  }
+})
+
+test('the forms the feature files used before the move still parse', () => {
+  for (const said of ['click menuitem ~Add computer', 'click button ~sales-q1.csv,', 'shot connected of dialog Add computer', 'fill textbox Bot token = {bot-token}', 'sign-in owner@verify-legan.test', 'shot screen']) {
+    assert.equal(parseStep(said).said, said)
+  }
+  assert.deepEqual(parseStep('see no Billing'), { verb: 'see-no', text: 'Billing', said: 'see no Billing' })
+  assert.deepEqual(parseStep('server computers has no Verify computer').absent, true)
+})
+
+test('time waits are refused and name the condition steps instead', () => {
+  for (const said of ['wait 1000', 'sleep 2', 'pause 500', 'wait saved']) {
+    assert.throws(() => parseStep(said), error => error instanceof StepError && /no time waits/.test(error.message) && /wait run settled/.test(error.message), said)
+  }
+})
+
+test('a control step needs a known role and a name, and a value step needs " = "', () => {
+  assert.throws(() => parseStep('click Save'), /names no ARIA role; write click <role> <name>/)
+  assert.throws(() => parseStep('click button'), /names a role but no name/)
+  assert.throws(() => parseStep('fill textbox Email address me@x.test'), /separate it with " = "/)
+  assert.throws(() => parseStep('go workbench'), /starts with \//)
+  assert.throws(() => parseStep('server issues Stock'), /server <collection> has \[no\] <words>/)
+  assert.throws(() => parseStep('hover button Save'), /unknown step "hover button Save"/)
+  assert.throws(() => parseSteps(['', '  ']), /name at least one step/)
+})
+
+test('every journey file parses, so a renamed step breaks CI and not the next agent', () => {
+  const names = journeyNames()
+  for (const wanted of ['sign-in', 'connect-computer', 'start-work', 'documents', 'hidden-pages']) assert.ok(names.includes(wanted), wanted)
+  for (const name of names) {
+    const steps = parseSteps(readSteps(join(journeysDir, `${name}.steps`)))
+    assert.ok(steps.length > 0, name)
+    assert.equal(steps[0].verb, 'sign-in', `${name} starts signed out like a --base side does`)
+  }
+})
+
+test('a journey name resolves to its steps file and an unknown one lists the journeys', () => {
+  assert.equal(stepsFile('sign-in'), join(journeysDir, 'sign-in.steps'))
+  assert.throws(() => stepsFile('nope'), /journeys: .*sign-in/)
+})
+
+test('the nearest names put the full name that holds the asked words first', () => {
+  const near = nearest('Save', ['link Home', 'button Save version', 'button Cancel', 'heading Settings'])
+  assert.equal(near[0], 'button Save version')
+  assert.equal(nearest('~Add comp', ['button Done', 'menuitem Add computer…'])[0], 'menuitem Add computer…')
+})

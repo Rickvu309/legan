@@ -1,0 +1,181 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const journeysDir = join(import.meta.dirname, '..', 'journeys')
+
+export const ROLES = [
+  'alert', 'alertdialog', 'article', 'banner', 'button', 'cell', 'checkbox', 'columnheader', 'combobox', 'complementary',
+  'contentinfo', 'dialog', 'figure', 'form', 'grid', 'gridcell', 'group', 'heading', 'img', 'link', 'list', 'listbox',
+  'listitem', 'log', 'main', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'navigation', 'option',
+  'progressbar', 'radio', 'radiogroup', 'region', 'row', 'rowheader', 'search', 'searchbox', 'separator', 'slider',
+  'spinbutton', 'status', 'switch', 'tab', 'table', 'tablist', 'tabpanel', 'textbox', 'toolbar', 'tooltip', 'tree',
+  'treeitem',
+]
+
+export const GRAMMAR = [
+  ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
+  ['open <path>', 'a path on the site, such as /login or /<slug>/workbench'],
+  ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
+  ['reload', 'reload the page'],
+  ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
+  ['fill <role> <name> = <text>', 'replace the value of that field; {bot-token} types the stand-in Telegram bot token'],
+  ['type <text>', 'type into the focused field'],
+  ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
+  ['upload <file>[, <file>]', 'set files on the last file input on the page'],
+  ['find <role> <name>', 'wait until that control is on screen'],
+  ['see <text>', 'wait until the page text holds it'],
+  ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
+  ['url <text>', 'wait until the address holds it'],
+  ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none"],
+  ['wait run settled', 'wait until the newest run is done, failed, stopped or waiting for an answer'],
+  ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
+  ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
+  ['downloads', 'save downloads from now on into the drive folder'],
+  ['see-download <ext>', 'wait until a downloaded file with that extension is in the drive folder'],
+  ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it'],
+  ['stop-computer', 'stop the runner this run started'],
+  ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
+  ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
+  ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
+  ['note <line>', 'add a line to proof.md'],
+]
+
+export const LOCAL_ONLY = ['sign-in', 'connect-computer', 'stop-computer', 'telegram-start', 'telegram', 'email']
+
+export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nThere are no time waits. Wait for what a person would see.`
+
+const NO_WAIT = 'there are no time waits; wait for what you expect instead: see <text>, find <role> <name>, url <text>, server <collection> has <words>, or wait run settled'
+
+export class StepError extends Error {}
+
+const refuse = message => {
+  throw new StepError(message)
+}
+
+const control = (verb, rest) => {
+  const space = rest.indexOf(' ')
+  const role = space < 0 ? rest : rest.slice(0, space)
+  const name = space < 0 ? '' : rest.slice(space + 1).trim()
+  if (!ROLES.includes(role)) refuse(`"${verb} ${rest}" names no ARIA role; write ${verb} <role> <name>, such as ${verb} button Continue`)
+  if (!name || name === '~') refuse(`"${verb} ${rest}" names a role but no name; write ${verb} ${role} <name>`)
+  return { role, name }
+}
+
+const valued = (verb, rest, what) => {
+  const at = rest.indexOf(' = ')
+  if (at < 0) refuse(`"${verb} ${rest}" has no value; separate it with " = ", such as ${verb} ${what}`)
+  return [rest.slice(0, at).trim(), rest.slice(at + 3)]
+}
+
+const needs = (verb, rest, form) => {
+  if (!rest) refuse(`"${verb}" needs more words: ${form}`)
+  return rest
+}
+
+const shotOf = rest => {
+  const of = rest.indexOf(' of ')
+  const name = (of < 0 ? rest : rest.slice(0, of)).trim() || 'screen'
+  const targets = of < 0 ? [] : rest.slice(of + 4).split(' and ').map(part => control('shot … of', part.trim()))
+  return { name, targets }
+}
+
+const PARSERS = {
+  'sign-in': rest => ({ email: rest || null }),
+  open: rest => {
+    if (!rest.startsWith('/')) refuse(`"open ${rest}" needs a path that starts with /`)
+    return { path: rest }
+  },
+  go: rest => {
+    if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /workbench`)
+    return { route: rest }
+  },
+  reload: () => ({}),
+  click: rest => control('click', rest),
+  find: rest => control('find', rest),
+  fill: rest => {
+    const [target, text] = valued('fill', rest, 'textbox Email address = me@example.com')
+    return { ...control('fill', target), text }
+  },
+  type: rest => ({ text: needs('type', rest, 'type <text>') }),
+  press: rest => ({ keys: needs('press', rest, 'press <keys>') }),
+  upload: rest => ({ files: needs('upload', rest, 'upload <file>[, <file>]').split(/,\s*/) }),
+  see: rest => {
+    const text = needs('see', rest, 'see <text>')
+    return text.startsWith('no ') ? { verb: 'see-no', text: text.slice(3).trim() } : { text }
+  },
+  'see-no': rest => ({ text: needs('see-no', rest, 'see-no <text>') }),
+  url: rest => ({ text: needs('url', rest, 'url <text>') }),
+  server: rest => {
+    const found = /^(\S+) has (no )?(.+)$/.exec(rest)
+    if (!found) refuse(`"server ${rest}" reads as server <collection> has [no] <words>, such as server issues has Stock note`)
+    return { collection: found[1], absent: Boolean(found[2]), words: found[3].trim() }
+  },
+  wait: rest => {
+    if (rest === 'run settled') return { verb: 'wait-run' }
+    return refuse(`"wait ${rest}": ${NO_WAIT}`)
+  },
+  sleep: rest => refuse(`"sleep ${rest}": ${NO_WAIT}`),
+  pause: rest => refuse(`"pause ${rest}": ${NO_WAIT}`),
+  mark: rest => {
+    const [target, note] = valued('mark', rest, 'button Done = Connected')
+    return { ...control('mark', target), note }
+  },
+  shot: rest => shotOf(rest),
+  downloads: () => ({}),
+  'see-download': rest => ({ ext: needs('see-download', rest, 'see-download <ext>').replace(/^\./, '') }),
+  'connect-computer': rest => ({ name: rest || 'Verify computer' }),
+  'stop-computer': () => ({}),
+  'telegram-start': rest => ({ name: needs('telegram-start', rest, 'telegram-start <link name>') }),
+  telegram: rest => ({ text: needs('telegram', rest, 'telegram <text>') }),
+  email: rest => {
+    const [subject, text] = valued('email', rest, 'Weekly note = Please write it')
+    return { subject, text }
+  },
+  note: rest => ({ line: needs('note', rest, 'note <line>') }),
+}
+
+export function parseStep(text) {
+  const said = String(text).trim().replace(/[ \t]+/g, ' ')
+  const space = said.indexOf(' ')
+  const verb = space < 0 ? said : said.slice(0, space)
+  const rest = space < 0 ? '' : said.slice(space + 1).trim()
+  const parse = Object.hasOwn(PARSERS, verb) ? PARSERS[verb] : null
+  if (!parse) refuse(`unknown step "${said}"\n${stepHelp()}`)
+  return { verb, ...parse(rest), said }
+}
+
+export function parseSteps(texts) {
+  const steps = texts.map(t => String(t).trim()).filter(Boolean).map(parseStep)
+  if (!steps.length) refuse(`name at least one step\n${stepHelp()}`)
+  return steps
+}
+
+export const readSteps = file => readFileSync(file, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
+
+export const journeyNames = () => (existsSync(journeysDir) ? readdirSync(journeysDir).filter(f => f.endsWith('.steps')).map(f => f.slice(0, -6)).sort() : [])
+
+export function stepsFile(nameOrFile) {
+  if (existsSync(nameOrFile)) return nameOrFile
+  const named = join(journeysDir, `${nameOrFile}.steps`)
+  if (existsSync(named)) return named
+  return refuse(`no steps file ${nameOrFile}, and no journey by that name; journeys: ${journeyNames().join(', ')}`)
+}
+
+const wordsOf = text => new Set(String(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+
+export function nearest(wanted, names, limit = 8) {
+  const lower = String(wanted).replace(/^~/, '').toLowerCase().trim()
+  const want = wordsOf(lower)
+  const score = name => {
+    const label = name.toLowerCase()
+    const shared = [...want].filter(word => wordsOf(label).has(word)).length
+    return shared + (lower && label.includes(lower) ? 2 : 0)
+  }
+  return [...new Set(names)]
+    .map((name, at) => ({ name, at, score: score(name) }))
+    .sort((a, b) => b.score - a.score || a.at - b.at)
+    .slice(0, limit)
+    .map(n => n.name)
+}
+
+export const targetOf = step => (step.role ? `${step.role} ${step.name}` : step.text ?? step.words ?? step.name ?? '')

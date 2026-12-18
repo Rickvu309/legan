@@ -1,0 +1,11 @@
+sign-in
+go /settings/billing
+shot billing
+url /issues
+go /reviews
+url /issues
+go /settings/workspace
+find link Members
+see-no Billing
+see-no Audit log
+shot settings
