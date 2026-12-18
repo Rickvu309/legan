@@ -50,9 +50,6 @@ kbd { font-family: inherit; }
 .in-detail-empty .empty-compact .empty-art { margin-bottom: var(--space-6); }
 .in-back { display: none; }
 .in-list-empty.in-none-yet { display: none; }
-.in-issue .panel-tools { padding-block: var(--space-2); }
-.in-issue .panel-tools { padding-block: var(--space-2); padding-inline-start: var(--panel-title-inset); }
-.in-events { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); margin: 0; padding: 0; list-style: none; }
 .in-latest { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin-inline-end: var(--space-2); font-size: var(--text-sm); line-height: 16px; color: var(--heading); }
 .in-latest > .avatar, .in-latest > .btn { flex: none; }
 .in-latest-text { flex: 0 1 auto; min-width: 0; max-width: clamp(0px, calc(100cqw - 680px), 44ch); display: flex; align-items: baseline; gap: var(--space-1-5); overflow: hidden; white-space: nowrap; }
