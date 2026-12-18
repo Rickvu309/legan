@@ -42,14 +42,24 @@ const TABS = [
 const PLACEHOLDER = { chat: 'Ask about your work…', action: 'What should Legan do?' }
 
 function NewIssue({ opts, chosen, close }) {
-  const state = useStore()
-  const { teams, people, labels, projects, templates, issues } = state
+  const teams = useStore(s => s.teams)
+  const people = useStore(s => s.people)
+  const labels = useStore(s => s.labels)
+  const projects = useStore(s => s.projects)
+  const templates = useStore(s => s.templates)
+  const issues = useStore(s => s.issues)
+  const settings = useStore(s => s.settings)
+  const session = useStore(s => s.session)
+  const allDocuments = useStore(s => s.documents)
+  const allConnections = useStore(s => s.connections)
+  const agentModel = useStore(s => s.agentModel)
+  const state = { teams, people, labels, projects, templates, issues, settings, session, documents: allDocuments, connections: allConnections, agentModel }
   const documents = state.documents.filter(doc => agentDocument(state, doc))
   const connections = state.connections.filter(c => c.status === 'connected')
   const model = state.agentModel || MODELS[0]
   const enabled = canAssign(state)
   const [mode, setMode] = useState(enabled ? opts.mode || 'issue' : 'issue')
-  const [d, setD] = useState(() => startForm(state, opts, chosen))
+  const [d, setD] = useState(() => startForm(getState(), opts, chosen))
   const form = useRef(d)
   form.current = d
   const created = useRef(false)

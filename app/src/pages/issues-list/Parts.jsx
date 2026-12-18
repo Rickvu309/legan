@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, Menu, FormDialog, Field, Input, toast, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
 import { navigate } from '../../lib/router.js'
@@ -47,27 +47,64 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
   return <Menu anchor={anchor} onClose={onClose} items={items} width={188} align={align} side={side} className="il-rowmenu" />
 }
 
-export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, note, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
-  const labels = useStore(s => s.labels)
-  const projects = useStore(s => s.projects)
-  const issues = useStore(s => s.issues)
-  const kids = issues.filter(i => i.parent === issue.id)
-  const kidsDone = kids.filter(i => i.status === 'done').length
-  const myLabels = (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
-  const project = projects.find(p => p.id === issue.project)
+const childIndexes = new WeakMap()
+export function childrenIndex(issues) {
+  let index = childIndexes.get(issues)
+  if (index) return index
+  index = new Map()
+  for (const i of issues) {
+    if (i.parent == null) continue
+    const kids = index.get(i.parent)
+    if (kids) kids.push(i)
+    else index.set(i.parent, [i])
+  }
+  childIndexes.set(issues, index)
+  return index
+}
+
+const byIdIndexes = new WeakMap()
+export function byIdIndex(list) {
+  let index = byIdIndexes.get(list)
+  if (index) return index
+  index = new Map()
+  for (const x of list) if (!index.has(x.id)) index.set(x.id, x)
+  byIdIndexes.set(list, index)
+  return index
+}
+
+const NO_KIDS = []
+const kidStats = (issues, id) => {
+  const kids = childrenIndex(issues).get(id) || NO_KIDS
+  return kids.length ? kids.filter(i => i.status === 'done').length + '/' + kids.length : ''
+}
+
+export const IssueListRow = memo(function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, note, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef, labelById, project, kids }) {
+  const indexed = labelById !== undefined
+  const ownLabels = useStore(s => indexed ? null : s.labels)
+  const ownProject = useStore(s => indexed ? null : byIdIndex(s.projects).get(issue.project))
+  const ownKids = useStore(s => indexed ? '' : kidStats(s.issues, issue.id))
+  const labels = indexed ? labelById : byIdIndex(ownLabels)
+  const shownProject = indexed ? project : ownProject
+  const stats = indexed ? kids : ownKids
+  const progress = useMemo(() => {
+    if (!stats) return undefined
+    const [done, total] = stats.split('/').map(Number)
+    return { done, total }
+  }, [stats])
+  const myLabels = useMemo(() => (issue.labels || []).map(id => labels.get(id)).filter(Boolean), [issue.labels, labels])
   return (
     <IssueRow role="listitem" ref={rowRef} className={'il-row' + (menuOpen ? ' il-menu-open' : '')} id={issue.id} title={issue.title} parentTitle={parentTitle} showId={props.id}
       depth={depth} last={last} faded={faded} selected={!faded && selected} selecting={selecting} focused={!faded && focused}
       status={props.status ? issue.status : undefined} priority={props.priority ? issue.priority || 'none' : undefined}
-      progress={kids.length ? { done: kidsDone, total: kids.length } : undefined}
-      labels={props.labels ? myLabels : []} draft={props.labels && issue.draft}
-      project={props.project ? project?.name : undefined} reviewers={props.reviewer ? issue.reviewers?.map(r => r.person) : undefined}
+      progress={progress}
+      labels={props.labels ? myLabels : NO_KIDS} draft={props.labels && issue.draft}
+      project={props.project ? shownProject?.name : undefined} reviewers={props.reviewer ? issue.reviewers?.map(r => r.person) : undefined}
       assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? issue.due ?? null : undefined} note={note}
       onOpen={e => onClick(e, issue)} onSelect={(_, e) => onCheck(e, issue)}
       onContextMenu={e => onContext(e, issue)} onMouseEnter={() => onHover(issue.id)}
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />
   )
-}
+})
 
 export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, count, state, prefs, tab, onSaved }) {
   const first = filters[0]

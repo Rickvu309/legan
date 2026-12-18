@@ -345,7 +345,16 @@ function useForm(query, state) {
 }
 
 export function AutomationForm({ query }) {
-  const state = useStore()
+  const teams = useStore(s => s.teams)
+  const session = useStore(s => s.session)
+  const automations = useStore(s => s.automations)
+  const projects = useStore(s => s.projects)
+  const documents = useStore(s => s.documents)
+  const labels = useStore(s => s.labels)
+  const issues = useStore(s => s.issues)
+  const updates = useStore(s => s.updates)
+  const allPeople = useStore(s => s.people)
+  const state = { teams, session, automations, projects, documents, labels, issues, updates, people: allPeople }
   const { form, set, source } = useForm(query, state)
   const options = automationSources(state, form.team)
   const [mode, setMode] = useState('form')

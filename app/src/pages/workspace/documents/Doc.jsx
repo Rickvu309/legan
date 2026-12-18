@@ -13,7 +13,6 @@ import { addDocumentPage, cloneBlocks, documentPlace, moveItems, setDocumentOwne
 import { DocHistory } from './DocHistory.jsx'
 import { SharePopover } from './DocShare.jsx'
 import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
-import { saveWord } from './documentWord.js'
 import { fileTitle, saveFile } from './saveFile.js'
 import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { isDeck, versionsOf } from './deckModel.js'
@@ -321,7 +320,7 @@ export function DocPage({ params, query, documentId }) {
     if (template) return exportTemplated(id, { onFill: () => setFlagged(true) })
     const state = getState()
     try {
-      if (!remoteMode()) return await saveWord(documentContent(state.documents.find(d => d.id === id), state))
+      if (!remoteMode()) return await (await import('./documentWord.js')).saveWord(documentContent(state.documents.find(d => d.id === id), state))
       await flushDocument(id)
       await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
       const file = await api().documents.export(id)

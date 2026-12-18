@@ -168,11 +168,18 @@ export function useSessionFiles(session) {
 }
 
 export function SessionSources({ session }) {
-  const state = useStore()
+  const settings = useStore(s => s.settings)
+  const people = useStore(s => s.people)
+  const me = useStore(s => s.session)
+  const teams = useStore(s => s.teams)
+  const projects = useStore(s => s.projects)
+  const documents = useStore(s => s.documents)
+  const issues = useStore(s => s.issues)
+  const state = { settings, people, session: me, teams, projects }
   const items = (session.sources ?? []).map(id => {
-    const doc = state.documents.find(d => d.id === id && agentDocument(state, d))
+    const doc = documents.find(d => d.id === id && agentDocument(state, d))
     if (doc) return { id, title: doc.title, icon: 'docLink', to: '/document/' + id }
-    const issue = state.issues.find(i => i.id === id && agentIssue(state, i))
+    const issue = issues.find(i => i.id === id && agentIssue(state, i))
     return issue && { id, title: issue.id + ' ' + issue.title, icon: 'issues', to: '/issue/' + id }
   }).filter(Boolean)
   if (!items.length) return null

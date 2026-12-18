@@ -63,7 +63,23 @@ test('a signed-out visitor goes to the sign-in page and the store is never fille
   assert.deepEqual(result, { state: 'signed-out' })
   assert.deepEqual(left, ['/login?next=%2Flinh-law'])
   assert.equal(getState(), before)
-  assert.deepEqual(server.calls.map(c => c.url), ['/api/auth/session'])
+  assert.deepEqual(server.calls.map(c => c.url), ['/api/auth/session', '/api/sync/snapshot'])
+})
+
+test('the snapshot is asked for while the session is still answering, and only once', async () => {
+  fresh()
+  const server = backend()
+  const slow = async (url, init) => {
+    if (url.endsWith('/auth/session')) await new Promise(resolve => setTimeout(resolve, 5))
+    return server.fetch(url, init)
+  }
+  const pending = startRemote({ fetch: slow, EventSource: server.EventSource, leave: () => {} })
+  await Promise.resolve()
+  assert.deepEqual(server.calls.map(c => c.url), ['/api/sync/snapshot'])
+  const result = await pending
+  assert.equal(result.state, 'signed-in')
+  assert.equal(server.calls.filter(c => c.url === '/api/sync/snapshot').length, 1)
+  result.client.stop()
 })
 
 test('a backend that answers 503 or cannot be reached is unavailable, with no redirect', async () => {

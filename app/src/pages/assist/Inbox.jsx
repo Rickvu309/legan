@@ -22,6 +22,12 @@ function passes(n, issue, project, filters) {
   return passesFilters({ kind: n.kind, from: n.who, team: issue?.team, project: issue?.project, initiative: project?.initiative, priority: issue?.priority || 'none', status: issue?.status }, filters)
 }
 
+function firstById(list) {
+  const map = new Map()
+  for (const x of list) if (!map.has(x.id)) map.set(x.id, x)
+  return map
+}
+
 export function Inbox({ params }) {
   const t = useNavigationLabel()
   const inbox = useStore(s => s.inbox)
@@ -38,13 +44,15 @@ export function Inbox({ params }) {
   const moreMenu = usePopover()
   const [ctx, setCtx] = useState(null)
   const snoozeMenu = usePopover()
-  const issueOf = n => issues.find(i => i.id === n.issue)
+  const issueById = useMemo(() => firstById(issues), [issues])
+  const projectById = useMemo(() => firstById(projects), [projects])
+  const issueOf = n => issueById.get(n.issue)
 
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
   const groups = useMemo(() => {
-    const issueFor = n => issues.find(i => i.id === n.issue)
+    const issueFor = n => issueById.get(n.issue)
     let list = kept.filter(n => (!n.snoozed || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
-    list = list.filter(n => { const issue = issueFor(n); return passes(n, issue, projects.find(p => p.id === issue?.project), filters) })
+    list = list.filter(n => { const issue = issueFor(n); return passes(n, issue, issue ? projectById.get(issue.project) : undefined, filters) })
     if (view.order === 'old') list = [...list].reverse()
     if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a)?.priority] ?? 4) - (RANK[issueFor(b)?.priority] ?? 4))
     if (view.unreadFirst) list = [...list].sort((a, b) => Number(a.read) - Number(b.read))
@@ -61,7 +69,7 @@ export function Inbox({ params }) {
       ].filter(g => g.items.length)
     }
     return list.length ? [{ id: 'all', label: null, items: list }] : []
-  }, [kept, issues, projects, view, filters, params.id, t])
+  }, [kept, issueById, projectById, view, filters, params.id, t])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
 
   const selected = visible.find(n => n.id === params.id) || null

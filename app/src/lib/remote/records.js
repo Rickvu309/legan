@@ -1,4 +1,4 @@
-import { fromServer, placeByTime } from '../feed.js'
+import { fromServer } from '../feed.js'
 import { FOLDS, MIRRORS, ORDER, SYNCED, VALUES } from './keys.js'
 
 export const rk = (collection, id) => `${collection}\u0000${id}`
@@ -13,11 +13,46 @@ export function same(a, b) {
   return ka.length === kb.length && ka.every(k => same(a[k], b[k]))
 }
 
-export const plain = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+function clone(value, inArray) {
+  if (value === null) return null
+  const type = typeof value
+  if (type === 'string' || type === 'boolean') return value
+  if (type === 'number') return Number.isFinite(value) ? value : null
+  if (type === 'bigint') throw new TypeError('Do not know how to serialize a BigInt')
+  if (type !== 'object') return inArray ? null : undefined
+  if (typeof value.toJSON === 'function') return clone(value.toJSON(), inArray)
+  if (Array.isArray(value)) return value.map(x => clone(x, true))
+  const out = {}
+  for (const k of Object.keys(value)) {
+    const v = clone(value[k], false)
+    if (v !== undefined) out[k] = v
+  }
+  return out
+}
+
+export const plain = value => (value === undefined ? undefined : clone(value, false))
 
 export function keyOf(collection, id) {
   if (collection === VALUES || collection === ORDER) return SYNCED[id] ? id : null
   return SYNCED[collection] && SYNCED[collection] !== 'value' ? collection : null
+}
+
+function placeAllByTime(list, entries) {
+  const out = []
+  const tail = []
+  let i = 0
+  for (const entry of entries) {
+    if (!entry.at) {
+      tail.push(entry)
+      continue
+    }
+    while (i < list.length && !(list[i].at && list[i].at > entry.at)) out.push(list[i++])
+    if (i < list.length) out.push(entry)
+    else tail.push(entry)
+  }
+  while (i < list.length) out.push(list[i++])
+  for (const entry of tail) out.push(entry)
+  return out
 }
 
 const foldedIn = (key, data) => FOLDS[key] && fromServer(data)
@@ -77,13 +112,15 @@ export function assemble(key, entries, current) {
       else out[e.id] = e.data.value
     }
     if (!folds.length) return out
-    const touched = new Set()
+    const touched = new Map()
     for (const item of folds.sort(byTime)) {
-      const into = item[FOLDS[key]]
-      out[into] = placeByTime(Array.isArray(out[into]) ? out[into] : [], item)
-      touched.add(into)
+      const into = String(item[FOLDS[key]])
+      const list = touched.get(into)
+      if (list) list.push(item)
+      else touched.set(into, [item])
     }
-    for (const id of touched) {
+    for (const [id, items] of touched) out[id] = placeAllByTime(Array.isArray(out[id]) ? out[id] : [], items)
+    for (const id of touched.keys()) {
       const was = current?.[id]
       if (Array.isArray(was) && same(was, out[id])) out[id] = was
     }
@@ -101,6 +138,7 @@ export function assemble(key, entries, current) {
 }
 
 export function changes(key, prev, next) {
+  if (prev === next) return []
   const before = project(key, prev)
   const after = project(key, next)
   const out = []

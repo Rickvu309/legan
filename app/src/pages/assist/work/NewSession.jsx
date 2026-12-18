@@ -20,10 +20,17 @@ const NO_COMPUTER = {}
 
 export function NewSession() {
   useLocalComputer()
-  const workspace = useStore()
-  const projects = workspace.projects.filter(p => canAssign(workspace, p.team))
-  const computer = workspace.computer ?? NO_COMPUTER
-  const listed = workspace.computers
+  const settings = useStore(s => s.settings)
+  const people = useStore(s => s.people)
+  const session = useStore(s => s.session)
+  const teams = useStore(s => s.teams)
+  const allProjects = useStore(s => s.projects)
+  const projects = useMemo(() => {
+    const state = { settings, people, session, teams }
+    return allProjects.filter(p => canAssign(state, p.team))
+  }, [settings, people, session, teams, allProjects])
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
+  const listed = useStore(s => s.computers)
   const { synced, list: computers } = useMemo(() => computersOf({ computers: listed, computer }), [listed, computer])
   const chosen = chosenComputer(computer, computers)
   const target = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer

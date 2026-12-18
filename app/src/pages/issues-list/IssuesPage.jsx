@@ -20,7 +20,7 @@ import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor } from './Parts.jsx'
+import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.jsx'
 
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
@@ -352,6 +352,29 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     toast(fav ? 'Removed from favorites' : 'Added to favorites')
   }
 
+  const labelById = byIdIndex(labels)
+  const projectById = byIdIndex(projects)
+  const childrenByParent = childrenIndex(issues)
+  const kidsOf = id => {
+    const kids = childrenByParent.get(id)
+    return kids ? kids.filter(i => i.status === 'done').length + '/' + kids.length : ''
+  }
+  const rowHandlers = useRef(null)
+  rowHandlers.current = { onRowClick, select, openProp, onContext }
+  const rowEvents = useMemo(() => ({
+    click: (e, issue) => rowHandlers.current.onRowClick(e, issue),
+    check: (e, issue) => rowHandlers.current.select(e, issue),
+    prop: (kind, anchor, issue) => rowHandlers.current.openProp(kind, anchor, issue),
+    context: (e, issue) => rowHandlers.current.onContext(e, issue),
+    hover: id => { hoverRef.current = id },
+  }), [])
+  const rowRefs = useRef(new Map())
+  const rowRefFor = id => {
+    let fn = rowRefs.current.get(id)
+    if (!fn) rowRefs.current.set(id, (fn = el => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }))
+    return fn
+  }
+
   const renderList = ({ rows, g }) => rows.length > 0 && (
     <div role="list" aria-label={g.label || 'Issues'}>
       {rows.map(({ issue, depth, last, faded, parentTitle }) => (
@@ -359,9 +382,10 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
           note={notes?.get(issue.id)?.note}
           menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
-          onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
-          onHover={id => { hoverRef.current = id }}
-          rowRef={faded ? undefined : el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
+          labelById={labelById} project={projectById.get(issue.project)} kids={kidsOf(issue.id)}
+          onClick={rowEvents.click} onCheck={rowEvents.check} onProp={rowEvents.prop} onContext={rowEvents.context}
+          onHover={rowEvents.hover}
+          rowRef={faded ? undefined : rowRefFor(issue.id)} />
       ))}
     </div>
   )

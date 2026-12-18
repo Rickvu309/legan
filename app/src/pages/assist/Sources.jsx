@@ -1,12 +1,24 @@
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { IconButton, Menu, ResourceLink, usePopover } from '../../design-system'
 import { agentDocument, agentIssue } from './access.js'
 import { useStore } from '../../lib/store.js'
 
 export function useSources(ids, onChange, { onFiles } = {}) {
-  const state = useStore()
-  const docs = state.documents.filter(d => agentDocument(state, d))
-  const issues = state.issues.filter(i => agentIssue(state, i))
+  const settings = useStore(s => s.settings)
+  const people = useStore(s => s.people)
+  const session = useStore(s => s.session)
+  const teams = useStore(s => s.teams)
+  const projects = useStore(s => s.projects)
+  const documents = useStore(s => s.documents)
+  const allIssues = useStore(s => s.issues)
+  const docs = useMemo(() => {
+    const state = { settings, people, session, teams, projects }
+    return documents.filter(d => agentDocument(state, d))
+  }, [settings, people, session, teams, projects, documents])
+  const issues = useMemo(() => {
+    const state = { settings, people, session, teams, projects }
+    return allIssues.filter(i => agentIssue(state, i))
+  }, [settings, people, session, teams, projects, allIssues])
   const menu = usePopover()
   const picker = useRef(null)
   const toggle = id => onChange(ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
