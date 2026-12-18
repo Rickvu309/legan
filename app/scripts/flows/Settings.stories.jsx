@@ -77,7 +77,7 @@ export const ExpiredCardRejected = {
     const d = within(await screen.findByRole('dialog', { name: 'Update payment method' }))
     await userEvent.type(d.getByRole('textbox', { name: 'Expiry' }), '12/26')
     await userEvent.type(d.getByRole('textbox', { name: 'Card number' }), '4111111111111111{Enter}')
-    await expect(d.getByText('This card has expired')).toBeVisible()
+    await waitFor(() => expect(d.getByText('This card has expired')).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
