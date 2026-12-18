@@ -13,4 +13,5 @@ export const actions = {
   canStartWork: null,
   askLegan: null,
   addComputer: null,
+  FeedingChannels: null,
 }

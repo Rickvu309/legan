@@ -7,6 +7,7 @@ import { getRoute, navigate, useRoute } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../../lib/teamState.js'
+import { available } from '../../lib/available.js'
 import { IssuePage } from '../issue/IssuePage.jsx'
 import { openDecline } from '../issue/TriageActions.jsx'
 import { openFromList } from '../issue/issueNav.js'
@@ -125,7 +126,7 @@ export function Triage({ params }) {
     source: Object.entries(SOURCES).map(([value, s]) => ({ value, label: s.label, icon: s.icon })),
     from: senders.map(([value, label]) => ({ value, label, icon: 'person' })),
   }
-  const available = Object.entries(FIELDS).map(([id, field]) => ({
+  const fields = Object.entries(FIELDS).map(([id, field]) => ({
     id, ...field, search: id === 'from',
     options: options[id].map(o => ({ ...o, checked: !!filters.find(f => f.field === id)?.values.includes(o.value) })),
   }))
@@ -134,17 +135,21 @@ export function Triage({ params }) {
     return { id: f.field, field: FIELDS[f.field].label, fieldIcon: FIELDS[f.field].icon, operator: f.not ? 'is not' : 'is', value: names.join(', ') }
   })
 
-  const feeding = Object.entries(channels).filter(([, ch]) => ch.status === 'connected' && triageTeam(ch, teams)?.id === teamId).map(([kind]) => kind)
-  const firstRun = (
+  const firstRunFor = feeding => (
     <EmptyState illustration="issues" variant="feature" title="Triage"
-      text={feeding.length
-        ? `Requests sent by ${feeding.map(k => SOURCES[k].label).join(' and ')} land here. Accept one to add it to ${team.name}, or decline it.`
+      text={!feeding ? `Requests from Email and Telegram land here. Accept one to add it to ${team.name}, or decline it.`
+        : feeding.length ? `Requests sent by ${feeding.map(k => SOURCES[k].label).join(' and ')} land here. Accept one to add it to ${team.name}, or decline it.`
         : `Connect Email or Telegram and requests land here. Accept one to add it to ${team.name}, or decline it.`}>
-      {feeding.length
-        ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0])}>Send a test message</Button>
-        : <Button kind="primary" onClick={() => navigate('/settings/connections/email')}>Connect email</Button>}
+      {!feeding ? null
+        : !feeding.length ? <Button kind="primary" onClick={() => navigate('/settings/connections/email')}>Connect email</Button>
+        : available('localChannels') ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0])}>Send a test message</Button>
+        : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{SOURCES[feeding[0]].label} settings</Button>}
     </EmptyState>
   )
+  const Feeding = actions.FeedingChannels
+  const firstRun = Feeding
+    ? <Feeding teamId={teamId}>{firstRunFor}</Feeding>
+    : firstRunFor(Object.entries(channels).filter(([, ch]) => ch.status === 'connected' && triageTeam(ch, teams)?.id === teamId).map(([kind]) => kind))
   const createTriage = () => actions.newIssue?.({ team: teamId, status: TRIAGE })
   const detail = !all.length ? firstRun
     : sel.size > 0 ? <EmptyState illustration="inbox" variant="compact" title={plural(sel.size, 'issue') + ' selected'} />
@@ -180,7 +185,7 @@ export function Triage({ params }) {
       data-picked={previewing || undefined} data-empty={!all.length || undefined}>
       <div className="tri-list-pane" onMouseLeave={() => { hover.current = null }}>
         {filters.length > 0 && (
-          <FilterBar className="tri-filters" filters={shown} availableFilters={available} onAdd={(_, def, option) => toggleFilter(def.id, option.value)}
+          <FilterBar className="tri-filters" filters={shown} availableFilters={fields} onAdd={(_, def, option) => toggleFilter(def.id, option.value)}
             onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))}
             onToggleOperator={(field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))}
             onClear={() => setFilters([])} />
@@ -202,7 +207,7 @@ export function Triage({ params }) {
       ]} />
       {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} width={220} items={rowMenu(menu.ids)} />}
       {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="start"
-        placeholder="Add filter…" searchShortcut="F" availableFilters={available} onAdd={(_, def, option) => toggleFilter(def.id, option.value)} />}
+        placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={(_, def, option) => toggleFilter(def.id, option.value)} />}
       {pop === 'display' && (
         <Popover anchor={displayBtn.current} onClose={() => setPop(null)} align="start" width={302} label="Display options">
           <div className="dpop">
