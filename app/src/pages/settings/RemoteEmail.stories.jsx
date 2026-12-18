@@ -17,11 +17,11 @@ const STRANGER = 'mara@northwind-legal.example'
 
 const HELD = [
   { id: 'held_1', from: { address: STRANGER, name: 'Mara Quill' }, subject: 'Quote for the spring move', at: '2026-12-18T09:40:00.000Z', reason: 'unknown_sender' },
-  { id: 'held_2', from: { address: 'billing@paylane.example', name: 'Paylane Billing' }, subject: 'Your invoice is ready', at: '2026-12-18T08:15:00.000Z', reason: 'dmarc' },
-  { id: 'held_3', from: { address: 'scans@copyhouse.example', name: null }, subject: 'Signed lease, all pages', at: '2026-12-17T16:05:00.000Z', reason: 'too_large' },
-  { id: 'held_4', from: { address: 'relay@oddmail.example', name: null }, subject: 'Fwd: notes', at: '2026-12-17T11:30:00.000Z', reason: 'malformed' },
-  { id: 'held_5', from: { address: 'ines@birchfield.example', name: 'Ines Varga' }, subject: null, at: '2026-12-16T14:20:00.000Z', reason: 'dmarc' },
-  { id: 'held_6', from: null, subject: 'Meeting recap', at: '2026-12-15T10:00:00.000Z', reason: 'malformed' },
+  { id: 'held_2', from: { address: 'ines@birchfield.example', name: 'Ines Varga' }, subject: null, at: '2026-12-18T08:15:00.000Z', reason: 'dmarc' },
+  { id: 'held_3', from: null, subject: 'Meeting recap', at: '2026-12-17T16:05:00.000Z', reason: 'malformed' },
+  { id: 'held_4', from: { address: 'scans@copyhouse.example', name: null }, subject: 'Signed lease, all pages', at: '2026-12-17T11:30:00.000Z', reason: 'too_large' },
+  { id: 'held_5', from: { address: 'billing@paylane.example', name: 'Paylane Billing' }, subject: 'Your invoice is ready', at: '2026-12-16T14:20:00.000Z', reason: 'dmarc' },
+  { id: 'held_6', from: { address: 'relay@oddmail.example', name: null }, subject: 'Fwd: notes', at: '2026-12-15T10:00:00.000Z', reason: 'malformed' },
 ]
 
 function stubChannels() {
@@ -37,7 +37,7 @@ export const HeldMail = {
     const c = within(canvasElement)
     const section = await c.findByRole('region', { name: 'Held mail' })
     const rows = await within(section).findAllByText(/./, { selector: '.setlist-label' })
-    await expect(rows.map(r => r.textContent)).toEqual(['Quote for the spring move', 'Your invoice is ready', 'Signed lease, all pages', 'Fwd: notes', 'No subject', 'Meeting recap'])
+    await expect(rows.map(r => r.textContent)).toEqual(['Quote for the spring move', 'No subject', 'Meeting recap', 'Signed lease, all pages', 'Your invoice is ready', 'Fwd: notes'])
     await expect(within(section).getByText(/Unknown sender/)).toBeVisible()
     for (const word of ['unknown_sender', 'dmarc', 'too_large', 'malformed']) await expect(section.textContent).not.toContain(word)
     const allow = within(section).getAllByRole('button', { name: 'Allow this sender' })
