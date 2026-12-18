@@ -299,6 +299,9 @@ export const GroupsWithTheSameName = {
     await expect(hint).toBeVisible()
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
+  },
+}
+
 export const SidebarPreviewBeside = {
   name: 'Sidebar, preview beside the list',
   parameters: { controls: { disable: true } },
