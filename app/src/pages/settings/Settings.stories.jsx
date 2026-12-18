@@ -281,3 +281,28 @@ export const SettingsPageFrame = {
     }
   },
 }
+
+export const SettingsOneMembersTable = {
+  ...page('/members'),
+  name: 'One Members table',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const read = async () => {
+      const table = within(await c.findByRole('table', { name: 'Members' }))
+      const legan = table.getByRole('link', { name: /^Legan/ }).closest('tr')
+      return {
+        headers: table.getAllByRole('columnheader').map(h => h.textContent.trim()).filter(Boolean),
+        groups: [...canvasElement.querySelectorAll('.list-head')].map(g => g.textContent.replace(/\d+/g, '').trim()),
+        legan: within(legan).getByText('Agent') && 'Agent',
+        filter: c.getByRole('button', { name: /^Filter by role/ }).getAttribute('aria-label') ?? c.getByRole('button', { name: /^Filter by role/ }).textContent,
+        application: c.queryAllByText(/Application/).length,
+      }
+    }
+    const sidebar = await read()
+    await expect(sidebar.groups).toContain('Agents')
+    await expect(sidebar.application).toBe(0)
+    navigate('/settings/members')
+    await c.findByRole('heading', { level: 1, name: 'Members' })
+    await expect(await read()).toEqual(sidebar)
+  },
+}

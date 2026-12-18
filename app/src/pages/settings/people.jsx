@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { useStore, update, patch, insert, uid } from '../../lib/store.js'
+import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
-import { teamVisibility, privateTeam, canInvite } from '../../lib/teamState.js'
+import { teamVisibility, privateTeam } from '../../lib/teamState.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
+import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
-import { openInvite } from '../org/Members.jsx'
+import { useMemberTable } from '../org/Members.jsx'
 import { inTriage } from '../../lib/triage.js'
 import { stamped, whenText } from '../../lib/when.js'
 import { useFeedingChannels } from './remoteChannelPages.jsx'
@@ -18,30 +18,9 @@ const opts = list => list.map(v => ({ value: v, label: v }))
 
 export function Members() {
   const people = useStore(s => s.people)
-  const teams = useStore(s => s.teams)
-  const agent = useStore(s => s.agent)
-  const orgPeople = useStore(s => s.orgPeople)
-  const joinedOf = p => p.joined ?? (p.id === 'legan' ? agent.joined : orgPeople?.[p.id]?.joined) ?? (available('demoCalendar') ? 'Jan 2027' : '')
-  const agentTeams = useStore(s => s.settings.agent.teams)
   const plan = useStore(s => s.settings.billing.plan)
-  const [q, setQ] = useState('')
-  const [role, setRole] = useState('All')
   const seats = plan === 'Free' ? 3 : plan === 'Business' ? 25 : 5
-  const allowInvites = useStore(canInvite)
   const admins = people.filter(p => p.role === 'Admin').length
-
-  const list = useMemo(() => {
-    const t = q.trim().toLowerCase()
-    return people.filter(p => {
-      if (role === 'Admins' && p.role !== 'Admin') return false
-      if (role === 'Members' && p.role !== 'Member') return false
-      if (role === 'Agents') return false
-      return !t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)
-    })
-  }, [people, q, role])
-  const showAgent = (role === 'All' || role === 'Agents') && (!q.trim() || 'legan'.includes(q.trim().toLowerCase()))
-
-  const teamCount = id => teams.filter(t => t.members.includes(id) && !t.archived).length
 
   const changeRole = (p, next) => {
     if (p.role === next) return
@@ -59,62 +38,27 @@ export function Members() {
       toast(`${p.name} was removed`)
     },
   })
-  const exportCsv = () => {
-    const rows = [['Name', 'Email', 'Role', 'Teams', 'Joined'], ...list.map(p => [p.name, p.email, p.role, teamCount(p.id), joinedOf(p)])]
-    download('members.csv', rows.map(r => r.map(csvCell).join(',')).join('\n'))
-    toast('Exported members.csv')
-  }
   const manage = available('members')
-  const personMenu = p => p.id === 'legan'
+  const agentPath = available('agentAccess') ? '/settings/agents/legan' : '/agent'
+  const linkOf = item => item.pending ? '/invitation/' + item.id : item.agent ? agentPath : '/settings/members/' + item.id
+  const rowActions = item => item.pending
+    ? [{ id: 'revoke', label: 'Revoke invitation', icon: 'trash', danger: true, onSelect: () => { remove('invites', item.id); toast('Invitation revoked') } }]
+    : item.agent
     ? [available('agentAccess')
       ? { id: 'setup', label: 'Open agent setup', icon: 'agent', onSelect: () => navigate('/settings/agents/legan') }
       : { id: 'profile', label: 'Open profile', icon: 'agent', onSelect: () => navigate('/agent') }]
     : [
-        { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + p.id) },
-        manage && { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => changeRole(p, r) })) },
-        { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(p.email, 'Email copied') },
+        { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + item.id) },
+        manage && { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: item.role === r, onSelect: () => changeRole(item.person, r) })) },
+        { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(item.email, 'Email copied') },
         manage && { separator: true },
-        manage && { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: p.id === me().id, onSelect: () => removeMember(p) },
+        manage && { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: item.id === me().id, onSelect: () => removeMember(item.person) },
       ].filter(Boolean)
-
-  const memberPath = p => p.id === 'legan' ? (available('agentAccess') ? '/settings/agents/legan' : '/agent') : '/settings/members/' + p.id
-  const agentRow = {
-    id: 'legan', name: agent.name, username: agent.handle, role: 'Agent', lastSeen: 'Today',
-    teamCount: available('agentAccess') ? agentTeams.filter(id => teams.some(t => t.id === id && !t.archived)).length : teams.filter(t => !t.archived).length,
-  }
+  const { tools, buttons, table } = useMemberTable({ linkOf, rowActions, Table: SettingsTable })
   return (
-    <Page title="Members" actions={<>
-      <Button onClick={exportCsv}>Export CSV</Button>
-      {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
-    </>}>
-      <div className="s-tools">
-        <FilterSearch value={q} onChange={setQ} placeholder="Search by name or email" />
-        <Select variant="field" value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
-      </div>
-
-      {!list.length && !showAgent ? (
-        <EmptyState title={q.trim() ? `No members match “${q.trim()}”` : 'No members match this filter'}>
-          <Button onClick={() => { setQ(''); setRole('All') }}>Clear filters</Button>
-        </EmptyState>
-      ) : <SettingsTable label="Members" className="s-members" rowActions={personMenu}
-        onRowClick={p => navigate(memberPath(p))}
-        groups={[
-          { id: 'active', label: 'Active', rows: list },
-          { id: 'agents', label: 'Agents', rows: showAgent ? [agentRow] : [] },
-        ]}
-        columns={[
-          { key: 'name', label: 'Name', render: p => (
-            <a className="s-cell-title" href={hrefTo(memberPath(p))}>
-              {p.id === 'legan' ? <LeganLogo size={24} /> : <Avatar person={p} size={24} />}
-              <span>{p.name}<small>{p.username ?? p.email.split('@')[0]}</small></span>
-            </a>
-          ) },
-          { key: 'email', label: 'Email', width: 168 },
-          { key: 'role', label: 'Role', width: 76, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
-          { key: 'teams', label: 'Teams', width: 72, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
-          { key: 'joined', label: 'Joined', width: 80, render: p => joinedOf(p) },
-          available('presence') && { key: 'lastSeen', label: 'Last seen', width: 136, render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
-        ].filter(Boolean)} />}
+    <Page title="Members" actions={buttons}>
+      <div className="s-tools">{tools}</div>
+      {table}
       {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}
     </Page>
   )
@@ -309,7 +253,7 @@ export function Teams() {
           available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => t.members.length },
           { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).issues },
-          { key: 'created', label: 'Created', width: 100, render: t => metaOf(t, issues).created },
+          { key: 'created', label: 'Created', width: 84, render: t => metaOf(t, issues).created },
         ].filter(Boolean)} />}
       <div className="s-note">{available('members') && 'Private teams are visible only to their members. '}Agents read a team’s items only when linked to the work.</div>
     </Page>
