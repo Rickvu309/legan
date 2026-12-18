@@ -16,7 +16,7 @@ import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
-import { AGENTS, setDefaultAgent, setModel } from '../../lib/agent/computer.js'
+import { AGENTS } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
@@ -117,7 +117,11 @@ function IssueView({ issue, headerActions, as }) {
   const agentOpen = useStore(s => !!s.agentPanel)
   const computer = useStore(s => s.computer)
   const runTarget = useRunTarget()
-  const buildAgent = runTarget.agentIds.includes(computer?.agent) ? computer.agent : runTarget.agentIds[0] ?? computer?.agent ?? 'claude'
+  const buildPick = useStore(s => s.buildPicks?.[id])
+  const defaultAgent = runTarget.agentIds.includes(computer?.agent) ? computer.agent : runTarget.agentIds[0] ?? computer?.agent ?? 'claude'
+  const buildAgent = runTarget.agentIds.includes(buildPick?.agent) ? buildPick.agent : defaultAgent
+  const buildModel = buildPick?.agent === buildAgent ? buildPick.model : runTarget.picked(buildAgent)
+  const pickBuild = (agent, model) => update(s => ({ buildPicks: { ...s.buildPicks, [id]: { agent, model } } }))
   const bodyRef = useRef(null)
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
@@ -196,7 +200,7 @@ function IssueView({ issue, headerActions, as }) {
     if (kind === 'build') {
       if (!canStartWork()) return
       const files = (issue.files || []).map(f => ({ fileId: f.fileId }))
-      if (!startWork({ issue: id, agent: buildAgent, model: runTarget.picked(buildAgent), files })) return toast('Legan doesn’t have access here')
+      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, files })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
@@ -221,7 +225,7 @@ function IssueView({ issue, headerActions, as }) {
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
         ]}>Build</SplitButton>
-      <BuildModel runTarget={runTarget} agent={buildAgent} />
+      <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} />
     </div>
   )
   const properties = (
@@ -438,17 +442,17 @@ function withSessions(feed, sessions) {
 
 const shortModel = label => label.replace(/^Claude /, '')
 
-function BuildModel({ runTarget, agent }) {
+function BuildModel({ runTarget, agent, value, onPick }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
   const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...AGENTS[id].models.map(m => ({
       id: `${id}-${m.value}`, label: m.label, radio: true, checked: offered && agent === id && model.value === m.value,
-      onSelect: () => { setDefaultAgent(id); setModel(id, m.value) },
+      onSelect: () => onPick(id, m.value),
     })),
   ]) : [
     { header: 'No agent ready on a computer' },

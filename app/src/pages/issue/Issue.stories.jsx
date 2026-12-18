@@ -1,5 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { update } from '../../lib/store.js'
+import { getState, update } from '../../lib/store.js'
+import { navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
@@ -152,13 +153,19 @@ export const BuildModelPicker = {
     expect(chip).toHaveTextContent('Opus')
     const models = await openMenuOf('Build model: Claude Opus')
     expect(models.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'true')
+    const defaults = { agent: getState().computer.agent, models: getState().computer.models }
     await userEvent.click(models.getByRole('menuitemradio', { name: 'GPT-5 Codex' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Build model: GPT-5 Codex' })).toBeInTheDocument())
+    expect({ agent: getState().computer.agent, models: getState().computer.models }).toEqual(defaults)
     const actions = await openMenuOf('More build actions')
     expect(actions.queryByRole('menuitemradio')).toBeNull()
     expect(actions.queryByRole('menuitemcheckbox')).toBeNull()
     expect(actions.getByRole('menuitem', { name: 'Plan the steps' })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
+    navigate('/issue/MKT-82')
+    expect(await screen.findByRole('button', { name: 'Build model: Claude Opus' })).toBeInTheDocument()
+    navigate('/issue/MKT-1')
+    expect(await screen.findByRole('button', { name: 'Build model: GPT-5 Codex' })).toBeInTheDocument()
   },
 }
 
