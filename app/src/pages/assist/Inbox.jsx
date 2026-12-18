@@ -13,7 +13,7 @@ import { markSeen } from './sessions.js'
 import { useListNavigation } from './useListNavigation.js'
 import { SessionPage } from './work/SessionPage.jsx'
 import { whenText } from '../../lib/when.js'
-import { SNOOZES, isSnoozed, nextWake, threads, wakeTime } from '../../lib/inbox.js'
+import { SNOOZES, isSnoozed, nextWake, readOnSight, threads, wakeTime } from '../../lib/inbox.js'
 
 const KINDS = [
   { id: 'mention', label: 'Mentions' },
@@ -97,7 +97,7 @@ export function Inbox({ params }) {
     if (document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     const ids = idsOf(selected)
-    if (!selected.read) updateInbox(l => l.map(n => ids.has(n.id) ? { ...n, read: true } : n))
+    if (!selected.read) updateInbox(l => l.map(n => ids.has(n.id) && readOnSight(n) ? { ...n, read: true } : n))
     for (const n of selected.events) if (n.session) markSeen(n.session)
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

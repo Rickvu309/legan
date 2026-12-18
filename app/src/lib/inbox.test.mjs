@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isSnoozed, nextWake, threads, unreadCount, wakeTime } from './inbox.js'
+import { isSnoozed, nextWake, readOnSight, threads, unreadCount, wakeTime } from './inbox.js'
 
 const now = new Date(2026, 11, 18, 15, 0)
 const later = new Date(2026, 11, 19, 8, 0).toISOString()
@@ -45,4 +45,11 @@ test('one issue is one thread: its newest event leads, older ones follow, and a 
 test('the unread count counts issues, not events', () => {
   const inbox = [{ issue: 'MKT-1', read: false }, { issue: 'MKT-1', read: false }, { issue: 'FIN-32', read: true }, { issue: null, read: false }]
   assert.equal(unreadCount(inbox, now.getTime()), 2)
+})
+
+test('a question Legan asked stays unread when seen; other notices are read on sight', () => {
+  assert.equal(readOnSight({ outcome: 'waiting_input', read: false }), false)
+  assert.equal(readOnSight({ outcome: 'finished', read: false }), true)
+  assert.equal(readOnSight({ outcome: 'failed', read: false }), true)
+  assert.equal(readOnSight({ kind: 'mention', read: false }), true)
 })
