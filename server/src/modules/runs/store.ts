@@ -44,6 +44,7 @@ export type RunView = {
   files: RunFile[]
   costUsd: number | null
   durationMs: number | null
+  agentDurationMs: number | null
   lastSeq: number
   createdAt: string
   claimedAt: string | null
@@ -213,13 +214,24 @@ function view(row: RunRow): RunView {
     reason: row.reason,
     files: row.result_files,
     costUsd: row.cost_usd,
-    durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+    durationMs: workedMs(row),
+    agentDurationMs: row.duration_ms === null ? null : Number(row.duration_ms),
     lastSeq: row.last_seq,
     createdAt: row.created_at.toISOString(),
     claimedAt: iso(row.claimed_at),
-    lostAt: row.state === 'lost' ? iso(row.lease_expires_at) : null,
+    lostAt: lostAt(row),
     endedAt: iso(row.ended_at),
   }
+}
+
+function lostAt(row: RunRow): string | null {
+  return row.state === 'lost' ? iso(row.lease_expires_at) : null
+}
+
+function workedMs(row: RunRow): number | null {
+  const until = row.ended_at ?? (row.state === 'lost' ? row.lease_expires_at : null)
+  if (!row.claimed_at || !until) return null
+  return Math.max(0, until.getTime() - row.claimed_at.getTime())
 }
 
 function recordData(row: RunRow): Record<string, unknown> {
@@ -248,6 +260,7 @@ function recordData(row: RunRow): Record<string, unknown> {
     files: v.files,
     costUsd: v.costUsd,
     durationMs: v.durationMs,
+    agentDurationMs: v.agentDurationMs,
     events: v.lastSeq,
     createdAt: v.createdAt,
     claimedAt: v.claimedAt,
@@ -256,7 +269,7 @@ function recordData(row: RunRow): Record<string, unknown> {
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -276,6 +289,7 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.costUsd !== null && { costUsd: v.costUsd }),
     ...(v.durationMs !== null && { durationMs: v.durationMs }),
     ...(v.interrupted && { interrupted: true as const }),
+    ...(v.agentDurationMs !== null && { agentDurationMs: v.agentDurationMs }),
   }
 }
 
