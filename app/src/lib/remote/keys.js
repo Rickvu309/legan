@@ -12,7 +12,6 @@ export const SYNCED = {
   favorites: 'value',
   savedViews: 'records',
   inbox: 'records',
-  inboxUnread: 'value',
   runs: 'records',
   agentSessions: 'records',
   agentStarred: 'value',
@@ -58,6 +57,14 @@ export const MIRRORS = {
 
 export const FOLDS = {
   activity: 'issue',
+}
+
+export const NEWEST_FIRST = {
+  inbox: 'at',
+}
+
+export const DERIVED = {
+  inboxUnread: { from: 'inbox', value: inbox => inbox.filter(n => !n.read && !n.archived && !n.snoozed).length },
 }
 
 export const STRICT = {
