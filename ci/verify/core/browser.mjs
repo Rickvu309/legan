@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findChrome } from '../../../app/scripts/chrome.mjs'
+import { chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -23,13 +23,13 @@ const KEYS = {
 }
 const MODIFIERS = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8, Mod: process.platform === 'darwin' ? 4 : 2 }
 
-export function startChrome({ width, height }) {
+function startChrome({ width, height }) {
   const profile = mkdtempSync(join(tmpdir(), 'verify-legan-chrome-'))
   const child = spawn(findChrome(), [
     '--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, '--hide-scrollbars', '--force-prefers-reduced-motion', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
-  const closed = new Promise(resolve => child.once('close', resolve))
+  const stop = chromeStopper(child, profile)
   const endpoint = new Promise((resolve, reject) => {
     let seen = ''
     child.stderr.on('data', chunk => {
@@ -39,16 +39,7 @@ export function startChrome({ width, height }) {
     })
     child.once('exit', code => reject(new Error(`Chrome exited with ${code} before it opened its debugging port`)))
   })
-  return { child, profile, endpoint, closed }
-}
-
-export async function stopChrome({ child, profile, closed }, { wait = 5000 } = {}) {
-  child.kill('SIGKILL')
-  await new Promise(resolve => {
-    setTimeout(resolve, wait).unref()
-    closed.then(resolve)
-  })
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  return { endpoint, stop }
 }
 
 function connect(url) {
@@ -284,7 +275,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
 
   const close = async () => {
     cdp.close()
-    await stopChrome(chrome)
+    await chrome.stop()
   }
 
   return {
