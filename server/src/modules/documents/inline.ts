@@ -18,8 +18,13 @@ const isControl = (code: number) => (code < 0x20 && code !== 0x09 && code !== 0x
 
 export function withoutControls(s: string): string {
   let out = ''
-  for (const ch of s) if (!isControl(ch.charCodeAt(0))) out += ch
-  return out
+  let from = 0
+  for (let i = 0; i < s.length; i++) {
+    if (!isControl(s.charCodeAt(i))) continue
+    out += s.slice(from, i)
+    from = i + 1
+  }
+  return from === 0 ? s : out + s.slice(from)
 }
 
 export function safeHref(href: string | undefined | null): string | null {
