@@ -188,7 +188,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
         <Editable className="ws-psub type-reading" value={ini.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
         {!shown && chips}
         {latest
-          ? <div className="ws-pupdate"><LatestCard u={latest} onOpen={() => go('updates')} /></div>
+          ? <div className="ws-pupdate"><LatestCard u={latest} health={false} onOpen={() => go('updates')} /></div>
           : <div className="ws-pupdate ws-firstupd"><button type="button" onClick={() => go('updates', 'update')}><Icon name="edit" />Write first initiative update</button></div>}
         <section className="ws-psec">
           <div className="ws-psec-head">
