@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate, STATUSES, PRIORITIES } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, getState } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
@@ -441,7 +442,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       <EmptyState illustration="issues" variant="feature" title={title} text={text} secondaryText={second}
         after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
-        {question && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
+        {question && available('localRunner') && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
       </EmptyState>
     )
   }
@@ -501,7 +502,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       {pop === 'filter' && <FilterMenu anchor={overTools(filterBtn.current)} onClose={() => setPop(null)} align="end" width={194}
         placeholder="Add filter…" searchShortcut="F" availableFilters={availableFilters} onAdd={chooseFilter}
         onText={filterText} actions={[
-          { id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) },
+          ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) }] : []),
           { id: 'advanced', label: 'Advanced filter', icon: 'ilAdv', onSelect: advancedFilter },
         ]} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} defaults={defaultPrefs(scope)} />}

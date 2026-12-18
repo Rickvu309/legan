@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { documentRole } from './documents/index.js'
@@ -63,7 +64,7 @@ function NewProject({ close, teamId, initiative }) {
         <span className="ws-np-sep" aria-hidden="true">›</span>
         <span className="ws-np-title">New project</span>
         <span className="spacer" />
-        <Button size="sm" className="ws-np-agent" icon="agent" aria-label="Create with Legan" onClick={draftWithLegan}><span className="ws-np-agent-text">Create with Legan</span></Button>
+        {available('localRunner') && <Button size="sm" className="ws-np-agent" icon="agent" aria-label="Create with Legan" onClick={draftWithLegan}><span className="ws-np-agent-text">Create with Legan</span></Button>}
         <IconButton icon="close" label="Discard project" onClick={close} />
       </div>
       <div className="ws-pform">
@@ -333,7 +334,7 @@ export function Projects({ team }) {
     <>
       {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={220}
         placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={chooseFilter}
-        actions={[{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these projects', { kind: 'filter' }) }]} />}
+        actions={available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these projects', { kind: 'filter' }) }] : []} />}
       {pop === 'display' && display}
       {dateFor && (() => {
         const p = all.find(x => x.id === dateFor.id)
