@@ -14,6 +14,12 @@ export { same } from './records.js'
 let client = null
 let saver = null
 const saveListeners = new Set()
+const RESTORE_AFTER_MS = 1000
+const unheard = []
+const hear = event => {
+  if (saveListeners.size) for (const fn of saveListeners) fn(event)
+  else if (event.status !== 'saved') unheard.push(event)
+}
 let signOutNow = async () => false
 let workspace = null
 let saveNow = async () => ({ ok: false, code: 'signed_out', message: '' })
@@ -166,7 +172,10 @@ export async function startRemote({
     return { state: 'unavailable', status: 0 }
   }
   client = started
-  saver = createSaver({ client: started, api: api(), emit: event => { for (const fn of saveListeners) fn(event) } })
+  saver = createSaver({ client: started, api: api(), emit: hear, storage, account: account.id })
+  const restoreLater = () => setTimeout(() => void saver.restore().catch(() => {}), RESTORE_AFTER_MS)
+  if (globalThis.document?.readyState === 'complete') restoreLater()
+  else globalThis.addEventListener?.('load', restoreLater, { once: true })
   const hidden = () => void saver.hide()
   globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
   globalThis.addEventListener?.('pagehide', hidden)
@@ -195,5 +204,6 @@ export const flushDocument = id => (saver ? saver.flush(id) : Promise.resolve(nu
 
 export function onDocumentSave(fn) {
   saveListeners.add(fn)
+  for (const event of unheard.splice(0)) fn(event)
   return () => saveListeners.delete(fn)
 }
