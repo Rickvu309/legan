@@ -261,6 +261,7 @@ export const Sidebar = {
     await expect(edge).toHaveAttribute('aria-valuenow', '176')
     await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0])
     await waitFor(() => expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible())
+    await settled(canvasElement)
     glide(canvasElement, 0, 0)
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])
     await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
