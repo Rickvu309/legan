@@ -229,7 +229,7 @@ export function checksOf(rollup) {
   return [...latest.values()]
 }
 
-function failuresOf(gh, checks) {
+export function failuresOf(gh, checks) {
   const red = checks.filter(c => c.state === 'fail')
   const own = red.some(c => c.name !== 'ci') ? red.filter(c => c.name !== 'ci') : red
   return own.map(check => {
