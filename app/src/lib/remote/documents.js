@@ -75,6 +75,12 @@ export function createSaver({
   const answered = new Map()
   const stuck = new Map()
   const watchers = new Set()
+  const waitingOn = new Map()
+  const refusals = new Map()
+  const listeners = new Set()
+  const changed = () => {
+    for (const fn of [...listeners]) fn()
+  }
   let stopped = false
 
   function pause(ms) {
@@ -92,15 +98,17 @@ export function createSaver({
 
   function cancel(id) {
     clearTimer(timers.get(id))
-    timers.delete(id)
+    if (timers.delete(id)) changed()
   }
 
   function schedule(id) {
     cancel(id)
+    refusals.delete(id)
     timers.set(id, setTimer(() => {
       timers.delete(id)
       void save(id).catch(() => {})
     }, delay))
+    changed()
   }
 
   function idFor(id, held) {
@@ -133,7 +141,11 @@ export function createSaver({
           return await api.documents.save(id, input)
         } catch (error) {
           if (!refusedForNow(error) || !retries.length || stopped) throw error
-          if (attempt === 0) emit({ id, status: 'waiting', error, newVersion: !endless })
+          if (attempt === 0) {
+            waitingOn.set(id, error)
+            changed()
+            emit({ id, status: 'waiting', error, newVersion: !endless })
+          }
           if (attempt >= patience) {
             if (!endless) throw error
             if (!stuck.has(id)) giveUpOn(id, error)
@@ -143,6 +155,7 @@ export function createSaver({
       }
     } finally {
       if (endless) stuck.delete(id)
+      if (waitingOn.delete(id)) changed()
     }
   }
 
@@ -175,6 +188,10 @@ export function createSaver({
       if (asking.get(id) === content) asking.delete(id)
       const forNow = refusedForNow(error)
       if (!forNow && pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
+      if (!forNow && !newVersion && client.held(COLLECTION, id)) {
+        refusals.set(id, error)
+        changed()
+      }
       emit({ id, status: forNow ? 'waiting' : 'error', error, newVersion })
       if (forNow && !stopped && client.held(COLLECTION, id)) schedule(id)
       throw error
@@ -216,8 +233,10 @@ export function createSaver({
     const before = running.get(id)
     const run = before ? before.catch(() => null).then(work) : work()
     running.set(id, run)
+    changed()
     const done = () => {
       if (running.get(id) === run) running.delete(id)
+      changed()
     }
     run.then(done, done)
     return run
@@ -225,6 +244,7 @@ export function createSaver({
 
   function save(id, { newVersion = false } = {}) {
     cancel(id)
+    refusals.delete(id)
     return queue(id, () => once(id, newVersion))
   }
 
@@ -260,6 +280,7 @@ export function createSaver({
       running.set(id, run)
       const done = () => {
         if (running.get(id) === run) running.delete(id)
+        changed()
       }
       run.then(done, done)
       out.push(run.catch(() => null))
@@ -304,10 +325,24 @@ export function createSaver({
     if (collection === COLLECTION) schedule(id)
   })
 
+  function state(id) {
+    if (waitingOn.has(id)) return { state: 'waiting', error: waitingOn.get(id) }
+    if (timers.has(id) || running.has(id)) return { state: 'saving', error: null }
+    if (refusals.has(id)) return { state: 'refused', error: refusals.get(id) }
+    return { state: 'saved', error: null }
+  }
+
   return {
     save,
     hide,
     restore,
+    state,
+    unsaved: () => new Set([...timers.keys(), ...running.keys(), ...waitingOn.keys(), ...refusals.keys()]).size,
+    unreachable: () => [...waitingOn.values()].some(error => error?.code === 'network'),
+    onChange(fn) {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
     flush(id) {
       if (!timers.has(id) && !client.held(COLLECTION, id)) return running.has(id) ? awaited(id, running.get(id)) : Promise.resolve(null)
       return awaited(id, save(id))
