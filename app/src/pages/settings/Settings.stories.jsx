@@ -431,7 +431,7 @@ export const SettingsSubPageBackLink = {
       ['/settings/members/nobody', 'Members', '/settings/members'],
       [`/settings/teams/${teams[0].id}`, 'Teams', '/settings/teams'],
       ['/settings/templates/new?type=issue', 'Templates', '/settings/templates'],
-      ['/settings/templates/new?type=document', 'Templates', '/settings/templates'],
+      ['/settings/templates/new?type=document', 'Templates', '/settings/templates?kind=document'],
       ['/settings/templates/missing', 'Templates', '/settings/templates'],
       ['/settings/connections/gmail', 'Integrations', '/settings/connections'],
       ['/settings/import/results', 'Import', '/settings/import'],
