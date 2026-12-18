@@ -181,13 +181,17 @@ export function retryStart(id, message) {
   return queue(id, input)
 }
 
-export function pendingSession(id, { input, at, error }) {
-  const asked = input.message ? [{ id: id + '-ask', runId: id + '-start', at, type: 'prompt', body: input.message }] : []
+export function pendingSession(id, { input, at, error, sent = false }) {
+  const request = input.requestId ? { requestId: input.requestId } : {}
+  const asked = input.message ? [{ id: id + '-ask', ...request, runId: id + '-start', at, type: 'prompt', body: input.message }] : []
   const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
     sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed],
-    runs: [{ id: id + '-start', state: error ? 'failed' : 'queued', agent: input.agent, ...(input.model && { model: input.model }), startedAt: at }],
+    runs: [{
+      id: id + '-start', ...request, state: error ? 'failed' : 'queued', agent: input.agent, ...(input.model && { model: input.model }), startedAt: at,
+      ...(!error && !sent && { sending: true }), ...(input.machineId && { requestedMachine: input.machineId }),
+    }],
   }
 }
 

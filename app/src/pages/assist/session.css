@@ -28,12 +28,12 @@
 .ses-request-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ses-work { display: flex; flex-direction: column; gap: var(--space-2); }
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
-.ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
+.ses-seg :is(.as-shimmer, .ses-line) { font-size: var(--text-sm); line-height: 20px; }
 .as-shimmer.ses-live-tool { white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .ses-status { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.ses-status > .as-shimmer { min-width: 0; }
-.as-shimmer.is-still { animation: none; background: none; color: var(--caption); }
-.as-shimmer.is-still.is-failed { color: var(--error-text); }
+.ses-status > :is(.as-shimmer, .ses-line) { min-width: 0; }
+.ses-line { width: fit-content; font-weight: var(--weight-normal); color: var(--caption); }
+.ses-line.is-failed { color: var(--error-text); }
 .ses-status .ses-retry { margin-block: -8px; }
 .ses-new { animation: enter var(--duration-slow) var(--ease-quart-out); }
 .ses-seg .as-worked { margin: 0; }
@@ -64,7 +64,7 @@
 .as-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
 .as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; }
-.as-ses-col .ses-seg .as-shimmer { font-size: 15px; line-height: 24px; }
+.as-ses-col .ses-seg :is(.as-shimmer, .ses-line) { font-size: 15px; line-height: 24px; }
 .as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
 .as-ses-props { display: grid; grid-template-columns: 88px 1fr; gap: var(--space-2) var(--space-3); align-items: center; font-size: var(--text-sm); }
@@ -72,7 +72,7 @@
 .as-ses-props dd { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; margin: 0; color: var(--heading); }
 :is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }
 :is(.ses-card, .ses-threaded) :is(.ses-response, .ses-thought) .as-md, :is(.ses-card, .ses-threaded) .ses-note { font: var(--type-reading); }
-:is(.ses-card, .ses-threaded) .ses-seg .as-shimmer, :is(.ses-card, .ses-threaded) .as-fold-head { font-size: var(--text-lg); line-height: 24px; }
+:is(.ses-card, .ses-threaded) .ses-seg :is(.as-shimmer, .ses-line), :is(.ses-card, .ses-threaded) .as-fold-head { font-size: var(--text-lg); line-height: 24px; }
 
 .ses-doc { display: flex; align-items: center; gap: var(--space-2-5); width: 448px; max-width: 100%; min-height: 56px; padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-2-5); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); text-align: start; color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out), box-shadow var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-fast) var(--ease-out); }
 .ses-doc:hover { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
