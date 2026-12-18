@@ -1,0 +1,114 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { faults, images, noVisibleChange, repositoryOf, section, seen } from './pr-body.mjs'
+
+const repository = 'Rickvu309/legan'
+const template = readFileSync(join(import.meta.dirname, '../.github/pull_request_template.md'), 'utf8')
+const released = `![Before: board](https://github.com/${repository}/releases/download/proof/branch-x-board-0123456789.png)`
+const dropped = '![after](https://github.com/user-attachments/assets/0f3c8a52-1b6e-4d2a-9c7e-5a4b3c2d1e0f)'
+const page = ['app/src/design-system/components/SegmentedControl.css']
+
+const body = pair => `**Now:** The List and Board labels sit in the middle of their halves.
+**Proof:** Storybook before and after, and node ci/run.mjs changed passed 7 lanes.
+
+## Before / after
+
+${pair}
+
+## What changed
+
+\`.segment\` centers its label.
+
+## Verification
+
+\`node ci/run.mjs changed\` passed.
+`
+
+test('the untouched template fails on every sentence it holds', () => {
+  const found = faults({ body: template, paths: page, repository, template })
+  assert.match(found[0], /\*\*Now:\*\*/)
+  assert.ok(found.some(fault => /template's sentence "Show what a person sees/.test(fault)))
+  assert.ok(found.some(fault => /template's sentence "Fixes `LEG-<n>`/.test(fault)))
+  assert.ok(found.some(fault => /has no screenshots/.test(fault)))
+})
+
+test('a body in the old Why / What changed form fails on its lead and its missing Before / after', () => {
+  const found = faults({ body: '## Why\n\nLabels sat left.\n\n## What changed\n\nCentered.\n\n## Verification\n\nPassed.\n', paths: page, repository, template })
+  assert.equal(found.length, 2)
+  assert.match(found[0], /neither lead/)
+  assert.match(found[1], /no ## Before \/ after section/)
+})
+
+test('a change a person sees needs a published picture or a reason', () => {
+  assert.match(faults({ body: body('The labels moved to the middle.'), paths: page, repository, template }).join('\n'), /sees \(app\/src\/design-system\/components\/SegmentedControl\.css\), and ## Before \/ after has no screenshots/)
+  assert.deepEqual(faults({ body: body(`| Before | After |\n| --- | --- |\n| ${released} | ${released} |`), paths: page, repository, template }), [])
+  assert.deepEqual(faults({ body: body(`${dropped}\n\n${dropped}`), paths: page, repository, template }), [])
+  assert.deepEqual(faults({ body: body('No visible change: only the hover color token was renamed.'), paths: page, repository, template }), [])
+})
+
+test('a change a person sees needs both the before and the after screenshot', () => {
+  assert.match(faults({ body: body(released), paths: page, repository, template }).join('\n'), /has one screenshot\. Show the same state on main and on this branch/)
+  assert.match(faults({ body: body(dropped), paths: page, repository, template }).join('\n'), /has one screenshot/)
+  assert.deepEqual(faults({ body: body(`${released}\n\n${dropped}`), paths: page, repository, template }), [])
+  assert.deepEqual(faults({ body: body(dropped), paths: ['server/src/app.ts'], repository, template }), [])
+})
+
+test('a picture from another repository does not count', () => {
+  const other = released.replace(repository, 'Rickvu309/AirDesign')
+  assert.match(faults({ body: body(`${other}\n${other}`), paths: page, repository, template }).join('\n'), /has no screenshots/)
+})
+
+test('a change nobody sees can say before and after in words', () => {
+  assert.deepEqual(faults({ body: body('Before: the runner kept its old version. After: it updates itself once idle.'), paths: ['runner/update.mjs'], repository, template }), [])
+  assert.deepEqual(faults({ body: body('No visible change: the server answers the same, only faster.'), paths: ['server/src/app.ts'], repository, template }), [])
+  assert.match(faults({ body: body(''), paths: ['server/src/app.ts'], repository, template }).join('\n'), /says too little/)
+  assert.match(faults({ body: body('No visible change: none'), paths: ['server/src/app.ts'], repository, template }).join('\n'), /says too little/)
+})
+
+test('local files and placeholders fail outside code blocks', () => {
+  const found = faults({ body: body('No visible change: the server answers the same.\n\n![shot](/tmp/legan/board.png)\n\nSee /home/quanvm/out.txt.\n\nFixes LEG-<n>\n\nTODO: numbers'), paths: [], repository, template })
+  assert.equal(found.length, 4)
+  assert.match(found[0], /image from \/tmp\/legan\/board\.png/)
+  assert.match(found[1], /local path \/home\/quanvm\/out\.txt/)
+  assert.match(found[2], /placeholder: LEG-<n>/)
+  assert.match(found[3], /placeholder: TODO/)
+  assert.match(faults({ body: body('No visible change: the server answers the same.\n\nIt rejects `LEG-<n>` and TODO.'), paths: [], repository, template })[0], /placeholder: TODO\./)
+  assert.deepEqual(faults({ body: body('No visible change: the server answers the same.\n\n```\n/tmp/legan/log.txt TODO\n```'), paths: [], repository, template }), [])
+})
+
+test('a body may open with the show-legan page instead of Now / Proof', () => {
+  const page = body('No visible change: the runner keeps the same screens.').replace(/^\*\*Now:\*\*.*\n\*\*Proof:\*\*.*\n/, '**Yes: a new account can connect a computer**\n\n**Result.** Yes, a new account can connect a computer (Passed)\n\n*Can a person connect a computer?*\n')
+  assert.deepEqual(faults({ body: page, paths: [], repository, template }), [])
+  const buried = page.replace('**Result.**', 'Intro.\n\nMore.\n\nStill more.\n\n**Result.**')
+  assert.match(faults({ body: buried, paths: [], repository, template })[0], /neither lead/)
+})
+
+test('a person sees the app, Storybook and the site, but not tests or logic', () => {
+  for (const path of ['app/src/pages/inbox/Inbox.jsx', 'app/src/design-system/tokens.css', 'app/src/design-system/Button.stories.jsx', 'app/.storybook/PartDocs.jsx', 'app/src/styleguide/Intro.mdx', 'site/src/index.html', 'site/src/landing.js'])
+    assert.equal(seen(path), true, path)
+  for (const path of ['app/src/lib/route.js', 'app/src/pages/inbox/Inbox.test.jsx', 'site/src/landing.test.mjs', 'server/src/app.ts', 'runner/update.mjs', 'ci/run.mjs', 'README.md'])
+    assert.equal(seen(path), false, path)
+})
+
+test('a section runs to the next heading of its level or higher', () => {
+  const text = '**Now:** x\n\n### Before/after\n\nNo visible change: a long enough reason.\n\n#### Detail\n\nmore\n\n## Verification\n\nok'
+  assert.equal(section(text, 'Before / after'), 'No visible change: a long enough reason.\n\n#### Detail\n\nmore')
+  assert.equal(noVisibleChange(section(text, 'Before / after')), 'a long enough reason.')
+  assert.equal(section('## Why\n\nx', 'Before / after'), undefined)
+})
+
+test('images count from the proof release, its rollovers and GitHub uploads', () => {
+  assert.equal(images(released, repository), 1)
+  assert.equal(images(released.replace('/proof/', '/proof-2/'), repository), 1)
+  assert.equal(images(released.replace('/proof/', '/v1.0/'), repository), 0)
+  assert.equal(images(`<img width="600" src="${dropped.slice(9, -1)}">`, repository), 1)
+  assert.equal(images(`| ${released} | ${released} |\n${dropped}`, repository), 3)
+})
+
+test('the repository comes from either form of origin', () => {
+  assert.equal(repositoryOf('https://github.com/Rickvu309/legan.git\n'), repository)
+  assert.equal(repositoryOf('git@github.com:Rickvu309/legan.git'), repository)
+  assert.throws(() => repositoryOf('https://gitlab.com/a/b'), /not a GitHub repository/)
+})
