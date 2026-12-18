@@ -57,7 +57,7 @@ export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, 
               onBlur={e => { if (!e.target.value) onRemove?.(f.id) }}
               onKeyDown={e => {
                 if (e.nativeEvent.isComposing) return
-                if (e.key === 'Enter') e.currentTarget.blur()
+                if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() }
                 if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onRemove?.(f.id) }
               }} />
           ) : <span className="fbar-seg fbar-value">{f.valueNode}<span>{f.value}</span></span>}
