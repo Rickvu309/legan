@@ -187,7 +187,7 @@ export function documentActions(doc, { team, page } = {}) {
     !page && available('members') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
     ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc), submenuWidth: 184 }] : []),
     { separator: true },
-    history && !deck && { id: 'history', label: 'Show document history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
+    history && !deck && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
     page?.download && features?.export !== false && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
     { separator: true },
     editable && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
