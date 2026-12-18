@@ -8,7 +8,7 @@ Comments are banned in every file. Name things so the code reads without one, an
 
 ## Proving a change
 
-Before you hand over a change a person sees, the API answers or the runner does, prove it with the [verify-legan](.agents/skills/verify-legan/SKILL.md) skill. It starts a local Legan with `node ci/verify.mjs stack up`, drives its real screens with `node ci/verify.mjs drive`, and shows a fix failing on the base and passing on the change with `drive --base`. Show a plan, a choice or a finished result with the [show-legan](.agents/skills/show-legan/SKILL.md) skill. [COMMANDS.md](COMMANDS.md) lists every command.
+Before you hand over a change a person sees, the API answers or the runner does, prove it with the [verify-legan](.agents/skills/verify-legan/SKILL.md) skill. It starts a local Legan with `node ci/verify.mjs stack up`, drives its real screens with `node ci/verify.mjs drive`, and shows a fix failing on the base and passing on the change with `drive --base`. `node ci/verify.mjs evidence <folder> --check` refuses a folder with no verdict, no provenance or a secret in it, and `--pr <n>` posts it on the PR. Show a plan, a choice or a finished result with the [show-legan](.agents/skills/show-legan/SKILL.md) skill. [COMMANDS.md](COMMANDS.md) lists every command.
 
 ## Landing a change
 
