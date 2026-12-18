@@ -4,6 +4,7 @@ import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
+import { navigate } from '../../lib/router.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 
 export default {
@@ -33,6 +34,26 @@ export const ChildrenAcrossGroups = {
         const prefix = list.querySelector(`.issue-row[data-id="${id}"] .issue-parent`)
         await expect(prefix).toHaveTextContent(parent.title)
       }
+export const ListHeaderOrder = {
+  ...page('/issues'),
+  name: 'List headers, one control order',
+  play: async ({ canvasElement }) => {
+    const pages = ['/issues', '/views', '/team/mkt/issues', '/initiatives', '/projects']
+    for (const path of pages) {
+      canvasElement.querySelector('.collection-tools')?.setAttribute('data-checked', '')
+      navigate(path)
+      const names = await waitFor(() => {
+        const tools = canvasElement.querySelector('.collection-tools:not([data-checked])')
+        expect(tools).not.toBeNull()
+        const found = [...tools.querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent.trim())
+        expect(found).toContain('Agent')
+        return found
+      })
+      const display = names.indexOf('Display options')
+      await expect(display, path).toBeGreaterThanOrEqual(0)
+      if (names.includes('Filter')) await expect(names.indexOf('Filter'), path).toBe(display - 1)
+      else await expect(display, path).toBe(0)
+      await expect(names.at(-1), path).toBe('Agent')
     }
   },
 }
