@@ -3,8 +3,8 @@ import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kb
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { navigate } from '../../lib/router.js'
-import { patch, update, useStore } from '../../lib/store.js'
-import { isSubscribed } from '../issue/lib.js'
+import { update, useStore } from '../../lib/store.js'
+import { hiddenPath } from '../../lib/available.js'
 import { IssuePage } from '../issue/IssuePage.jsx'
 import { updateInbox } from './runs.js'
 import { passesFilters } from './match.js'
@@ -13,14 +13,14 @@ import { markSeen } from './sessions.js'
 import { useListNavigation } from './useListNavigation.js'
 import { SessionPage } from './work/SessionPage.jsx'
 import { whenText } from '../../lib/when.js'
-import { SNOOZES, isSnoozed, nextWake, wakeTime } from '../../lib/inbox.js'
+import { SNOOZES, isSnoozed, nextWake, threads, wakeTime } from '../../lib/inbox.js'
 
 const KINDS = [
   { id: 'mention', label: 'Mentions' },
   { id: 'assigned', label: 'Assignments' },
   { id: 'agent', label: 'Agent updates' },
 ]
-const important = (n, issue) => n.kind === 'mention' || n.kind === 'assigned' || issue?.priority === 'urgent' || issue?.priority === 'high'
+const important = (t, issue) => t.events.some(n => n.kind === 'mention' || n.kind === 'assigned') || issue?.priority === 'urgent' || issue?.priority === 'high'
 const RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 
 function passes(n, issue, project, filters) {
@@ -63,20 +63,20 @@ export function Inbox({ params }) {
   const groups = useMemo(() => {
     const issueFor = n => issueById.get(n.issue)
     let list = kept.filter(n => (!isSnoozed(n, now) || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
-    list = list.filter(n => { const issue = issueFor(n); return passes(n, issue, issue ? projectById.get(issue.project) : undefined, filters) })
+    list = threads(list.filter(n => { const issue = issueFor(n); return passes(n, issue, issue ? projectById.get(issue.project) : undefined, filters) }))
     if (view.order === 'old') list = [...list].reverse()
-    if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a)?.priority] ?? 4) - (RANK[issueFor(b)?.priority] ?? 4))
+    if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a.latest)?.priority] ?? 4) - (RANK[issueFor(b.latest)?.priority] ?? 4))
     if (view.unreadFirst) list = [...list].sort((a, b) => Number(a.read) - Number(b.read))
     if (prioritized) {
       return [
-        { id: 'priority', label: t('Priority'), items: list.filter(n => important(n, issueFor(n))) },
-        { id: 'other', label: t('Other'), items: list.filter(n => !important(n, issueFor(n))) },
+        { id: 'priority', label: t('Priority'), items: list.filter(th => important(th, issueFor(th.latest))) },
+        { id: 'other', label: t('Other'), items: list.filter(th => !important(th, issueFor(th.latest))) },
       ].filter(g => g.items.length)
     }
     if (view.grouping === 'type') {
       return [
-        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(n => !n.read && n.kind === k.id) })),
-        { id: 'read', label: t('Read'), items: list.filter(n => n.read) },
+        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(th => !th.read && th.latest.kind === k.id) })),
+        { id: 'read', label: t('Read'), items: list.filter(th => th.read) },
       ].filter(g => g.items.length)
     }
     return list.length ? [{ id: 'all', label: null, items: list }] : []
@@ -85,39 +85,49 @@ export function Inbox({ params }) {
   const windowed = visible.length > VirtualList.threshold
   const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id].filter(Boolean), [visible, ctx])
 
-  const selected = visible.find(n => n.id === params.id) || null
+  const selected = threadOf(visible, params.id)
   const index = selected ? visible.indexOf(selected) : -1
-  const issue = selected && issueOf(selected)
-  const session = selected && sessionOf(selected)
+  const latest = selected?.latest
+  const session = latest && sessionOf(latest)
+  const history = useMemo(() => (selected ? threadOf(threads(kept), selected.id)?.events ?? selected.events : []), [kept, selected])
 
   useEffect(() => {
     if (!selected) return
     const row = document.querySelector('.in-row[aria-selected=true]')
     if (document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
-    if (!selected.read) updateInbox(l => l.map(n => n.id === selected.id ? { ...n, read: true } : n))
-    if (selected.session) markSeen(selected.session)
+    const ids = idsOf(selected)
+    if (!selected.read) updateInbox(l => l.map(n => ids.has(n.id) ? { ...n, read: true } : n))
+    for (const n of selected.events) if (n.session) markSeen(n.session)
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = n => navigate(n ? '/inbox/' + n.id : '/inbox', { replace: true })
+  const go = th => navigate(th ? '/inbox/' + th.id : '/inbox', { replace: true })
   const after = () => visible[index + 1] || visible[index - 1] || null
+  const isOpen = th => th.id === selected?.id
 
-  const archive = (n = selected) => {
-    if (!n) return
-    const next = n === selected ? after() : selected
-    updateInbox(l => l.map(x => x.id === n.id ? { ...x, archived: true } : x))
-    if (n === selected) go(next)
-    toast('Archived', { action: 'Undo', onAction: () => { updateInbox(l => l.map(x => x.id === n.id ? { ...x, archived: false } : x)); navigate('/inbox/' + n.id, { replace: true }) } })
+  const archive = (th = selected) => {
+    if (!th) return
+    const ids = idsOf(th)
+    const next = isOpen(th) ? after() : selected
+    updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, archived: true } : x))
+    if (isOpen(th)) go(next)
+    toast('Archived', { action: 'Undo', onAction: () => { updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, archived: false } : x)); navigate('/inbox/' + th.id, { replace: true }) } })
   }
-  const snooze = (choice, n = selected) => {
-    if (!n) return
-    const next = n === selected ? after() : selected
+  const snooze = (choice, th = selected) => {
+    if (!th) return
+    const ids = idsOf(th)
+    const before = new Map(th.events.map(n => [n.id, n]))
+    const next = isOpen(th) ? after() : selected
     const until = wakeTime(choice)
-    updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: until, read: false } : x))
-    if (n === selected && !view.showSnoozed) go(next)
-    toast('Snoozed until ' + whenText(until), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: n.snoozed ?? null, read: n.read } : x)) })
+    updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: until, read: false } : x))
+    if (isOpen(th) && !view.showSnoozed) go(next)
+    toast('Snoozed until ' + whenText(until), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: before.get(x.id).snoozed ?? null, read: before.get(x.id).read } : x)) })
   }
-  const toggleRead = (n = selected) => { if (n) updateInbox(l => l.map(x => x.id === n.id ? { ...x, read: !x.read } : x)) }
+  const toggleRead = (th = selected) => {
+    if (!th) return
+    const ids = idsOf(th)
+    updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, read: !th.read } : x))
+  }
   const setView = changes => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
   const setFilters = fn => setView(v => ({ filters: fn(v.filters ?? []) }))
 
@@ -129,23 +139,21 @@ export function Inbox({ params }) {
   useHotkey('b', () => actions.newIssue?.({ mode: 'chat' }))
   useHotkey('escape', () => selected && go(null))
 
-  const snoozes = n => SNOOZES.map(label => ({ id: label, label: t(label), icon: 'clock', onSelect: () => snooze(label, n) }))
-  const unSnooze = n => updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: null } : x))
-  const rowMenu = n => [
-    { id: 'read', label: t(n.read ? 'Mark as unread' : 'Mark as read'), icon: 'check', shortcut: 'U', onSelect: () => toggleRead(n) },
-    { id: 'archive', label: t('Archive'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(n) },
-    sleeping(n)
-      ? { id: 'unsnooze', label: t('Remove snooze'), icon: 'clock', onSelect: () => unSnooze(n) }
-      : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(n) },
+  const snoozes = th => SNOOZES.map(label => ({ id: label, label: t(label), icon: 'clock', onSelect: () => snooze(label, th) }))
+  const unSnooze = th => { const ids = idsOf(th); updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: null } : x)) }
+  const rowMenu = th => [
+    { id: 'read', label: t(th.read ? 'Mark as unread' : 'Mark as read'), icon: 'check', shortcut: 'U', onSelect: () => toggleRead(th) },
+    { id: 'archive', label: t('Archive'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(th) },
+    sleeping(th.latest)
+      ? { id: 'unsnooze', label: t('Remove snooze'), icon: 'clock', onSelect: () => unSnooze(th) }
+      : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(th) },
     { separator: true },
-    n.issue
-      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate('/issue/' + n.issue) }
-      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + n.session) },
+    th.latest.issue
+      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate('/issue/' + th.latest.issue) }
+      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
   ]
   const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
   const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
-  const subscribed = issue && isSubscribed(issue)
-  const toggleSub = () => { patch('issues', issue.id, { subscribed: !subscribed }); toast(subscribed ? 'Unfollowed' : 'Following') }
 
   const inboxIssues = kept.map(issueOf).filter(Boolean)
   const used = (ids, list) => list.filter(x => ids.includes(x.id))
@@ -236,11 +244,11 @@ export function Inbox({ params }) {
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
               <VirtualList className="in-rows" items={g.items} itemKey={noteKey} windowed={windowed} activeKey={selected?.id} keep={keepRows}
-                renderItem={(n, i, position) => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} position={position} n={n} asleep={sleeping(n)} issue={issueOf(n)} session={sessionOf(n)} selected={n === selected} onClick={() => go(n)}
+                renderItem={(th, i, position) => <Row tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => go(th)}
                   onContext={e => {
                     e.preventDefault()
                     const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
-                    setCtx({ n, anchor })
+                    setCtx({ n: th, anchor })
                   }} />} />
             </div>
           ))}
@@ -253,19 +261,18 @@ export function Inbox({ params }) {
         {ctx && <Menu anchor={ctx.anchor} onClose={() => setCtx(null)} width={200} items={rowMenu(ctx.n)} />}
       </Sidebar>
 
-      {selected && !selected.issue && session ? (
+      {selected && !latest.issue && session ? (
         <SessionPage key={session.id} session={session} />
       ) : selected ? (
         <div className="in-issue">
-          <IssuePage params={{ id: selected.issue }} actions={<div className="in-tools">
+          <IssuePage params={{ id: latest.issue }} toolbar={<Events events={history} />} actions={<div className="in-tools">
             <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={() => go(null)} />
-            <IconButton icon="bell" label={t(subscribed ? 'Unfollow' : 'Follow')} pressed={subscribed} onClick={toggleSub} />
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
           </div>} />
           {snoozeMenu.open && (
             <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184}
-              items={sleeping(selected) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(selected) }, ...snoozes(selected)] : snoozes(selected)} />
+              items={sleeping(latest) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(selected) }, ...snoozes(selected)] : snoozes(selected)} />
           )}
         </div>
       ) : (
@@ -303,15 +310,48 @@ const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
 
 const noteKey = n => n.id
 
-function Row({ n, asleep, issue, session, selected, onClick, onContext, tabbable, position }) {
+const idsOf = th => new Set(th.events.map(n => n.id))
+
+const threadOf = (list, id) => list.find(th => th.events.some(n => n.id === id)) ?? null
+
+const eventAction = n => {
+  if (n.session && !hiddenPath('/workbench')) return { label: 'Open chat', to: '/workbench/' + n.session }
+  const card = n.body?.card
+  if (card?.to && card.title && !hiddenPath(card.to)) return { label: 'Open ' + card.title, to: card.to }
+  return null
+}
+
+function Events({ events }) {
+  const t = useNavigationLabel()
+  return (
+    <ol className="in-events" aria-label={t('Notifications for this issue')}>
+      {events.map((n, i) => {
+        const action = eventAction(n)
+        return (
+          <li key={n.id} className={'in-event' + (i ? ' older' : '')}>
+            <Avatar id={n.who} size={18} />
+            <span className="in-event-text">
+              <span className="in-event-line">{n.line}</span>
+              {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
+            </span>
+            <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
+            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to}>{t(action.label)}</Button>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function Row({ n, read, asleep, issue, session, selected, onClick, onContext, tabbable, position }) {
   const badge = BADGES[n.kind]
   return (
-    <div {...position} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
+    <div {...position} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
       onKeyDown={e => {
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onContext(e)
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() }
       }}>
-      {!n.read && <span className="as-unread" aria-label="Unread" />}
+      {!read && <span className="as-unread" aria-label="Unread" />}
       <span className="in-av">
         <Avatar id={n.who} size={28} />
         {badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}

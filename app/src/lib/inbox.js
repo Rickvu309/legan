@@ -7,7 +7,24 @@ export const snoozedUntil = n => (typeof n?.snoozed === 'string' && ISO.test(n.s
 
 export const isSnoozed = (n, now = Date.now()) => (snoozedUntil(n) ?? 0) > now
 
-export const unreadCount = (inbox, now = Date.now()) => (inbox ?? []).filter(n => !n.read && !n.archived && !isSnoozed(n, now)).length
+export function threads(list) {
+  const byIssue = new Map()
+  const out = []
+  for (const n of list ?? []) {
+    const known = n.issue ? byIssue.get(n.issue) : undefined
+    if (known) {
+      known.events.push(n)
+      if (!n.read) known.read = false
+      continue
+    }
+    const thread = { id: n.id, latest: n, events: [n], read: !!n.read }
+    if (n.issue) byIssue.set(n.issue, thread)
+    out.push(thread)
+  }
+  return out
+}
+
+export const unreadCount = (inbox, now = Date.now()) => threads((inbox ?? []).filter(n => !n.read && !n.archived && !isSnoozed(n, now))).length
 
 export function nextWake(inbox, now = Date.now()) {
   let soonest = null

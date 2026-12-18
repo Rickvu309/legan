@@ -37,7 +37,7 @@ const FOLLOW = available('members')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
   : { on: 'Follow', off: 'Unfollow', done: 'Following', undone: 'Unfollowed' }
 
-export function IssuePage({ params, actions: headerActions, as }) {
+export function IssuePage({ params, actions: headerActions, as, toolbar }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
   if (!issue) {
     return (
@@ -46,10 +46,10 @@ export function IssuePage({ params, actions: headerActions, as }) {
       </Panel>
     )
   }
-  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} />
+  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} toolbar={toolbar} />
 }
 
-function IssueView({ issue, headerActions, as }) {
+function IssueView({ issue, headerActions, as, toolbar }) {
   const id = issue.id
   const time = useTime()
   const canUseAgent = useStore(s => canAssign(s, issue.team))
@@ -279,7 +279,7 @@ function IssueView({ issue, headerActions, as }) {
         <IconButton icon="chevronUp" label="Previous issue" keys="K" disabled={at <= 0} onClick={() => step(-1)} />
         <IconButton icon="chevronDown" label="Next issue" keys="J" disabled={at >= list.ids.length - 1} onClick={() => step(1)} />
       </div>
-    )}{headerActions}</>} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
+    )}{headerActions}</>} toolbar={toolbar} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
       <div className="iss-tools">
         {inline && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
