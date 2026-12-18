@@ -12,12 +12,10 @@ function Page({ online, grace = 0, onReady }) {
   const [fake] = useState(() => {
     const made = fakeSaveState({ online, waiting: online ? 0 : 2 })
     showSaveState(made)
+    onReady?.(made)
     return made
   })
-  useEffect(() => {
-    onReady?.(fake)
-    return () => showSaveState(null)
-  }, [fake, onReady])
+  useEffect(() => () => showSaveState(null), [fake])
   return (
     <>
       <OfflineLine grace={grace} />
@@ -100,6 +98,7 @@ function workThread() {
 
 export const OnWorkWithAReplyHalfTyped = {
   ...page('/workbench', { setup: workThread }),
+  tags: ['!autodocs'],
   parameters: { layout: 'fullscreen' },
   play: async ({ canvasElement, step }) => {
     const view = canvasElement.ownerDocument.defaultView
