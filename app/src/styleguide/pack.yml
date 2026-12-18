@@ -5,3 +5,4 @@ public: [Styleguide.jsx]
 dependencies:
   - app/src/design-system#docs
   - app/src/design-system#runtime
+max_public_names: 1

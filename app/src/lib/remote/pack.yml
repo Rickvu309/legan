@@ -4,3 +4,4 @@ layer: platform
 public: [index.js]
 dependencies:
   - app/src/lib
+max_public_names: 16

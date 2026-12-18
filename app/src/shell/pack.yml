@@ -5,3 +5,4 @@ public: [AgentButton.jsx, HelpMenu.jsx, Shell.jsx, actions.js, sidebarItems.js]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+max_public_names: 14
