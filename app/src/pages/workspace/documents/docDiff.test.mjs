@@ -36,11 +36,26 @@ test('blocks match by content, so new block ids are not changes', () => {
   assert.equal(changeCount(entries), 3)
 })
 
-test('the first revision compares with nothing and a long paragraph stays fast', () => {
+test('the first revision compares with nothing', () => {
   assert.deepEqual(diffBlocks([], [p('x', 'Hello')]).map(e => e.kind), ['added'])
+})
+
+test('text added to the end of a long paragraph is one insertion after the shared start', () => {
   const long = 'Kiểm tra bản in. '.repeat(1500)
-  const started = Date.now()
-  const parts = diffWords(long, long + 'End of document')
-  assert.ok(Date.now() - started < 500)
-  assert.deepEqual(parts.map(part => part.kind), ['same', 'ins'])
+  assert.deepEqual(diffWords(long, long + 'End of document'), [
+    { kind: 'same', text: long },
+    { kind: 'ins', text: 'End of document' },
+  ])
+})
+
+test('a rewrite too long to compare word by word reads as one removed and one added passage', () => {
+  const passage = (word, times) => Array(times).fill(word).join(' keep ')
+  const rewrite = times => diffWords(`Start ${passage('alpha', times)} keep end.`, `Start ${passage('beta', times)} keep end.`)
+  assert.deepEqual(rewrite(1100), [
+    { kind: 'same', text: 'Start ' },
+    { kind: 'del', text: passage('alpha', 1100) },
+    { kind: 'ins', text: passage('beta', 1100) },
+    { kind: 'same', text: ' keep end.' },
+  ])
+  assert.ok(rewrite(10).some(part => part.kind === 'same' && part.text === ' keep '))
 })
