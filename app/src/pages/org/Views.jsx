@@ -21,7 +21,7 @@ export function useViews() {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   return useMemo(() => {
-    const choices = new Map([...viewChoices('issues', teams, projects), ...viewChoices('projects', teams, projects)])
+    const choices = new Map([...viewChoices('issues', teams, projects, { saved: true }), ...viewChoices('projects', teams, projects, { saved: true })])
     const normalize = (view, src) => ({
       ...view, src, raw: view, favorite: !!view.favorite,
       filters: view.spec

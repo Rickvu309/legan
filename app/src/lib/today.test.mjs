@@ -7,6 +7,7 @@ const daySort = iso => dueFields(iso).dueSort
 
 test('the demo keeps its calendar on 13 January 2027', () => {
   assert.equal(todayISO(), '2027-01-13')
+  assert.equal(todayISO('2027-01-15'), '2027-01-15')
   assert.equal(isoDay(today()), '2027-01-13')
   assert.equal(todayDay(), 13)
   assert.equal(weekEnd(), 17)
