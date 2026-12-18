@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Collapse, copyText, copyWithToast, Icon, IconButton, reduced, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
@@ -388,7 +388,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange, model }) {
+export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, model }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}))
   const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
@@ -404,6 +404,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
     field.current?.focus()
   }
   const [held, setHeld] = useState(false)
+  const heldId = useId()
   if (held && (!busy || !ready)) setHeld(false)
   const [shownBusy, setShownBusy] = useState(busy)
   const [swapped, setSwapped] = useState(false)
@@ -418,7 +419,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
     <>
       {selected}
       <div className={'as-reply' + (busy ? ' busy' : '')} onMouseDown={focus}>
-        <Textarea bare autoSize rows={1} ref={setField} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
+        <Textarea bare autoSize rows={1} ref={setField} value={value} placeholder={placeholder} aria-label={label} aria-describedby={heldId}
           onChange={e => onChange(e.target.value)}
           onKeyDown={e => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
@@ -427,7 +428,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
             else if (ready) setHeld(true)
           }} />
         <div className="as-reply-foot">
-          <div className="as-reply-held" role="status">
+          <div className="as-reply-held" id={heldId} role="status">
             {held && <>
               <span className="fade-in">Legan is still working.</span>
               <Button size="sm" variant="ghost" className="fade-in" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>

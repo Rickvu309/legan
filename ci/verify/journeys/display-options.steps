@@ -130,7 +130,7 @@ server storeValues has "runWith"
 reload
 drawn
 find button Model: Claude Haiku
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:report] Sum up this week's stock counts
 press Enter
 url /workbench/
