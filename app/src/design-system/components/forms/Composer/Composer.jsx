@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { SegmentedControl } from '../../navigation/SegmentedControl/SegmentedControl.jsx'
 import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import { Textarea } from '../Input/Input.jsx'
@@ -8,7 +8,7 @@ import './Composer.css'
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
   label, 'aria-describedby': describedBy,
-  modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
+  modes, mode, onModeChange, modeTools, leading, card, attachments, submitReason, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
   disabled = false, submitting = false, allowEmpty = false, rows, className = '',
 }) {
   const controlled = value !== undefined
@@ -17,6 +17,8 @@ export function Composer({
   const [ownMode, setOwnMode] = useState(mode ?? modes?.[0]?.id)
   const currentMode = mode ?? ownMode
   const area = useRef(null)
+  const reasonId = useId()
+  const described = [describedBy, submitReason && reasonId].filter(Boolean).join(' ') || undefined
   const inline = variant === 'comment' || variant === 'reply'
   const minRows = rows ?? (inline ? 1 : 2)
 
@@ -46,10 +48,10 @@ export function Composer({
           {modeTools && <><span className="composer-modes-divider" aria-hidden="true" />{modeTools}</>}
         </div>
       )}
-      <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
+      {card ?? <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
         {leading && inline && <span className="composer-lead">{leading}</span>}
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}
-          aria-label={label || placeholder || 'Message'} aria-describedby={describedBy} disabled={disabled}
+          aria-label={label || placeholder || 'Message'} aria-describedby={described} disabled={disabled}
           onChange={e => set(e.target.value)}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return
@@ -57,16 +59,19 @@ export function Composer({
             if (e.key === 'Enter' && (mod || (enterSends && !e.shiftKey))) { e.preventDefault(); submit(!!backgroundLabel && mod && e.shiftKey) }
             else if (e.key === 'Escape' && inline) e.currentTarget.blur()
           }} />
+        {attachments}
         {inline && left}
         <div className="composer-foot">
           {!inline && left}
           <div className="composer-right">
             {footerRight}
-            <IconButton icon="send" label={submitLabel} tooltip={sendTip || undefined} keys={sendTip ? undefined : sendKeys} kind="secondary" size={inline ? 'sm' : 'md'}
-              className="composer-send" disabled={!canSend} aria-busy={submitting || undefined} onClick={() => submit()} />
+            <IconButton icon="send" label={submitLabel} tooltip={submitReason || sendTip || undefined} keys={submitReason || sendTip ? undefined : sendKeys} kind="secondary" size={inline ? 'sm' : 'md'}
+              className="composer-send" disabled={!canSend && !submitReason} aria-disabled={!canSend && submitReason ? true : undefined}
+              aria-describedby={submitReason ? reasonId : undefined} aria-busy={submitting || undefined} onClick={() => submit()} />
           </div>
         </div>
-      </div>
+        {submitReason && <span id={reasonId} className="sr-only">{submitReason}</span>}
+      </div>}
     </div>
   )
 }

@@ -3,8 +3,7 @@ go /inbox
 drawn
 see No notifications
 go /workbench
-click button More destinations
-click menuitem ~Add computer
+click button Add computer
 find dialog Add computer
 connect-computer
 see Claude Code is ready

@@ -281,3 +281,41 @@ export const FixedName = {
     await expect(within(canvasElement).getByRole('textbox', { name: 'Message Legan' })).toBe(box)
   },
 }
+
+export const SendReason = {
+  name: 'Send with a reason',
+  args: { modes: MODES, defaultValue: 'Draft the FAQ', submitReason: 'Add a computer so Legan can start.' },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const send = c.getByRole('button', { name: 'Send' })
+    await expect(send).toHaveAccessibleDescription('Add a computer so Legan can start.')
+    await expect(c.getByRole('textbox')).toHaveAccessibleDescription('Add a computer so Legan can start.')
+    await userEvent.click(send)
+    await expect(args.onSubmit).toHaveBeenCalledWith('Draft the FAQ', expect.anything())
+    await expect(c.getByText('Add a computer so Legan can start.', { selector: '.sr-only' }).closest('.composer-card')).toBeTruthy()
+  },
+}
+
+export const SendReasonHeld = {
+  name: 'Send held, with its reason',
+  args: { modes: MODES, defaultValue: 'Draft the FAQ', submitting: true, submitReason: 'Uploading 2 files…' },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const send = c.getByRole('button', { name: 'Send' })
+    await expect(send).toBeEnabled()
+    await expect(send).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.hover(send)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Uploading 2 files…')
+    await userEvent.click(send)
+    await expect(args.onSubmit).not.toHaveBeenCalled()
+  },
+}
+
+export const Attachments = {
+  name: 'Chips inside the card',
+  args: { modes: MODES, attachments: <div role="group" aria-label="Attached files"><Button size="sm" variant="ghost">brief.pdf</Button></div> },
+  play: async ({ canvasElement }) => {
+    const group = within(canvasElement).getByRole('group', { name: 'Attached files' })
+    await expect(group.closest('.composer-card')).toBeTruthy()
+  },
+}
