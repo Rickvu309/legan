@@ -23,6 +23,7 @@ import { canAgentRead } from '../../lib/issueFields.js'
 import { feedTime, placeByTime } from '../../lib/feed.js'
 import { SOURCES } from '../../lib/triage.js'
 import { api } from '../../lib/remote/index.js'
+import { useUploads } from '../../lib/uploads/uploads.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issue.css'
@@ -128,7 +129,12 @@ function IssueView({ issue, headerActions, as }) {
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
 
   const attachRef = useRef(null)
+  const descUploads = useUploads({ onReady: f => {
+    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name }] }))
+    logActivity(id, `attached ${f.name}`)
+  } })
   const attachFiles = list => {
+    if (!available('localFiles')) return descUploads.add([...(list || [])])
     const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
     if (!names.length) return
     patch('issues', id, { links: [...(issue.links || []), ...names] })
@@ -297,15 +303,17 @@ function IssueView({ issue, headerActions, as }) {
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
 
-          {(issue.links || []).length > 0 && (
+          {((issue.links || []).length > 0 || (issue.files || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {issue.links.map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
+              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
+              {(issue.files || []).map(f => <Chip key={f.fileId} as="a" href={api().files.downloadUrl(f.fileId)} download={f.name}><Icon name="attach" />{f.name}</Chip>)}
+              {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
           <div className="iss-desc-tools">
             <Reactions reactions={issue.reactions} onToggle={e => patch('issues', id, { reactions: toggleReaction(issue.reactions, e, meId) })} />
             <IconButton icon="attach" label="Attach files" onClick={() => attachRef.current?.click()} />
-            <input ref={attachRef} type="file" multiple hidden onChange={e => { attachFiles(e.target.files); e.target.value = '' }} />
+            <input ref={attachRef} type="file" aria-label="Attach files to the description" multiple hidden onChange={e => { attachFiles(e.target.files); e.target.value = '' }} />
           </div>
 
           {children.length > 0 ? (
@@ -435,14 +443,14 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
   const [text, setText] = useDraft(`comment:${id}`)
-  const [attach, setAttach] = useState([])
-  const fileRef = useRef(null)
+  const files = useAttachments('Attach files to the comment')
 
   const post = body => {
     const t = (body ?? text).trim()
-    if (!t && !attach.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach }])
-    setText(''); setAttach([])
+    if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
+    if (!t && !files.value.length) return
+    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value }])
+    setText(''); files.clear()
     if (!/@legan\b/i.test(t)) return
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
     const session = sessionOfIssue(getState(), id)
@@ -463,9 +471,9 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
       footer={<>
         <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
           leading={<Avatar id={meId} size={18} />}
-          footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
-          footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
-        <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
+          footerLeft={files.chips}
+          footerRight={files.button} />
+        {files.input}
       </>}>
       {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
         ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} />
@@ -533,19 +541,41 @@ const fileName = f => typeof f === 'string' ? f : f?.name ?? f?.path ?? 'file'
 
 function FileChip({ f, onRemove }) {
   const n = fileName(f)
-  const href = fileHref(f)
+  const href = !f?.state && fileHref(f)
   if (href) return <a className="ni-file" href={href} download={n}><Icon name="attach" />{n}</a>
   return (
-    <span className="ni-file"><Icon name="attach" />{n}
-      {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>}
+    <span className={'ni-file' + (f?.state === 'failed' ? ' failed' : '')}>
+      {f?.state === 'uploading' ? <ProgressRing size="sm" value={f.progress} label="" /> : <Icon name="attach" />}{n}
+      {f?.state === 'failed' && <span className="ni-file-error">{f.error}</span>}
+      {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(f?.key ?? n)}><Icon name="close" /></button>}
     </span>
   )
 }
 
-const fileKey = f => (typeof f === 'object' && f?.fileId) || fileName(f)
+const fileKey = f => (typeof f === 'object' && (f?.key || f?.fileId)) || fileName(f)
 
 function Files({ names, onRemove }) {
   return <div className="cm-files">{names.map(f => <FileChip key={fileKey(f)} f={f} onRemove={onRemove} />)}</div>
+}
+
+function useAttachments(label) {
+  const local = available('localFiles')
+  const [names, setNames] = useState([])
+  const uploads = useUploads()
+  const ref = useRef(null)
+  const pick = e => {
+    if (local) return pickNames(e, setNames)
+    uploads.add([...(e.target.files || [])])
+    e.target.value = ''
+  }
+  return {
+    value: local ? names : uploads.ready,
+    busy: !local && uploads.uploading,
+    clear: () => { setNames([]); uploads.clear() },
+    chips: local ? names.length > 0 && <Files names={names} onRemove={n => setNames(a => a.filter(x => x !== n))} /> : uploads.files.length > 0 && <Files names={uploads.files} onRemove={uploads.remove} />,
+    button: <IconButton icon="attach" label="Attach file" size="sm" onClick={() => ref.current?.click()} />,
+    input: <input ref={ref} type="file" aria-label={label} multiple hidden onChange={pick} />,
+  }
 }
 
 const statusOfEvent = text => {
@@ -600,20 +630,20 @@ function Comment({ c, issueId, onReply, session: thread }) {
     </span>
   )
   const [text, setText] = useDraft(`reply:${c.id}`)
-  const [attach, setAttach] = useState([])
-  const fileRef = useRef(null)
+  const files = useAttachments('Attach files to the reply')
   const send = body => {
     const t = (body ?? text).trim()
-    if (!t && !attach.length) return
-    onReply(c.id, t, attach); setText(''); setAttach([])
+    if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
+    if (!t && !files.value.length) return
+    onReply(c.id, t, files.value); setText(''); files.clear()
   }
   const reply = (
     <>
       <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply"
         leading={<Avatar id={meId} size={18} />}
-        footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
-        footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
-      <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
+        footerLeft={files.chips}
+        footerRight={files.button} />
+      {files.input}
     </>
   )
   return (
