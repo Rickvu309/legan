@@ -169,6 +169,46 @@ export const AgentPanelOpenInWork = {
   },
 }
 
+const withSession = state => () => {
+  update(s => ({
+    agentSessions: [{
+      id: 'ses-panel-story', issue: ISSUE, document: null, documents: [], project: null, title: '', creator: s.session.me,
+      createdAt: '2026-12-18T09:40:00.000Z', seenAt: '2026-12-18T09:41:00.000Z', agent: 'claude', sessionId: 'ses-panel-story', plan: null, folder: 'work-panel-story',
+      runs: [{ id: 'run-panel-1', state, startedAt: '2026-12-18T09:40:00.000Z', ...(state === 'done' && { endedAt: '2026-12-18T09:41:00.000Z' }), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: 'run-panel-1-ask', runId: 'run-panel-1', at: '2026-12-18T09:40:00.000Z', type: 'prompt', body: 'Count the cups sold at the riverside kiosk last week.' },
+        ...(state === 'done' ? [{ id: 'run-panel-1-end', runId: 'run-panel-1', at: '2026-12-18T09:41:00.000Z', type: 'response', body: 'The kiosk sold **1,284 cups** last week.' }] : []),
+      ],
+    }, ...s.agentSessions],
+  }))
+  return PATH
+}
+
+export const AgentPanelRunningSession = {
+  ...page(PATH, { setup: withSession('running') }),
+  name: 'Agent panel, running session',
+  play: async () => {
+    const root = await openPanel()
+    await expectHeader(root)
+    expect(within(root).getByRole('button', { name: 'Stop responding' })).toBeInTheDocument()
+  },
+}
+
+export const AgentPanelRunningSessionDark = { ...AgentPanelRunningSession, name: 'Agent panel, running session, dark', globals: { theme: 'dark' } }
+
+export const AgentPanelDoneSession = {
+  ...page(PATH, { setup: withSession('done') }),
+  name: 'Agent panel, finished session',
+  play: async () => {
+    const root = await openPanel()
+    await expectHeader(root)
+    await userEvent.click(within(root).getByRole('button', { name: 'Chat options' }))
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('complementary', { name: 'Agent' })).toBeInTheDocument()
+  },
+}
+
 export const AgentPanelDraftOptions = {
   ...page(PATH),
   name: 'Agent panel options before the first message',
