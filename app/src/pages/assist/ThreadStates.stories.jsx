@@ -33,6 +33,11 @@ const answered = () => chatWith([
   },
 ])
 
+const holdLongTimers = win => {
+  const real = win.setTimeout
+  win.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : real(fn, ms, ...rest))
+}
+
 const body = canvasElement => within(canvasElement.ownerDocument.body)
 const threadReady = canvasElement => settle(() => canvasElement.ownerDocument.querySelectorAll('.as-sess-scroll .as-msg').length >= 2)
 
@@ -44,7 +49,7 @@ export const AnswerAtRest = {
 
 export const ToolsOpen = {
   ...page('/workbench', { setup: answered }),
-  name: 'State: 200 tool steps open',
+  name: 'State: 200 tool steps open, scrolled to the end',
   play: async ({ canvasElement }) => {
     await threadReady(canvasElement)
     const worked = body(canvasElement).queryByRole('button', { name: /Worked for/ })
@@ -53,14 +58,16 @@ export const ToolsOpen = {
     const tools = canvasElement.ownerDocument.querySelector('.as-tools-fold .as-fold-head')
     if (tools) await userEvent.click(tools)
     await settle(() => canvasElement.ownerDocument.querySelector('.as-tools'))
+    canvasElement.ownerDocument.querySelector('.as-tools')?.lastElementChild?.scrollIntoView({ block: 'end' })
   },
 }
 
 export const CopyPressed = {
   ...page('/workbench', { setup: answered }),
-  name: 'State: Copy message pressed',
+  name: 'State: Copy message pressed, held',
   play: async ({ canvasElement }) => {
     await threadReady(canvasElement)
+    holdLongTimers(canvasElement.ownerDocument.defaultView)
     const copy = body(canvasElement).queryAllByRole('button', { name: 'Copy message' }).at(-1)
     if (copy) await userEvent.click(copy)
   },
