@@ -39,7 +39,7 @@ try {
 const { values: { json, shard, 'no-build': noBuild, full }, positionals: [mode, ...extra] } = args
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (extra.length || !MODES.includes(mode)) usage()
-if (shard !== undefined && !(mode.startsWith('stories') && k >= 1 && k <= n)) usage()
+if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 if (full && mode !== 'changed') usage()
 
@@ -114,7 +114,8 @@ if (preflight) {
   ].filter(name => runs.has(name))
 }
 
-const label = lane => lane === 'stories' ? `stories:${stories}${shard ? ` ${shard}` : ''}` : lane
+const sharded = shard ? ` ${shard}` : ''
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (mode === 'storybook') console.log('Builds Storybook into app/storybook-static.')
@@ -186,8 +187,8 @@ const STEPS = {
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
-  a11y: [inApp('check:a11y', 'npm run -s check:a11y')],
-  parity: [inApp('check:parity', 'npm run -s check:parity')],
+  a11y: [inApp('check:a11y', `npm run -s check:a11y${shard ? ` -- --shard ${shard}` : ''}`)],
+  parity: [inApp('check:parity', `npm run -s check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
 const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
@@ -295,6 +296,7 @@ if (preflight && ciOnly.length) {
 
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
+  if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
   if (l !== 'stories') return []
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []
 })

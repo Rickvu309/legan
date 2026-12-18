@@ -1,11 +1,20 @@
 import { createServer } from 'node:http'
-import { readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 import { findChrome } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 
-const root = resolve(process.argv[2] || 'storybook-static')
+const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
+  options: { shard: { type: 'string' }, concurrency: { type: 'string', default: '4' } },
+  allowPositionals: true,
+})
+const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
+if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
+if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency N with N >= 1, got ' + concurrencyArg)
+const concurrency = Number(concurrencyArg)
+const root = resolve(positionals[0] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const T = spec.thresholds
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
@@ -54,24 +63,48 @@ async function shutdown() {
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { await shutdown(); process.exit(130) })
 
-const { targetInfos } = await send('Target.getTargets')
-const { sessionId } = await send('Target.attachToTarget', { targetId: targetInfos.find(t => t.type === 'page').targetId, flatten: true })
-const page = (method, params) => send(method, params, sessionId)
-await page('Page.enable')
-await page('Runtime.enable')
-await page('Log.enable')
-await page('Emulation.setDeviceMetricsOverride', { width: T.viewport.width, height: T.viewport.height, deviceScaleFactor: 1, mobile: false })
-
-let errors = []
+const buckets = new Map()
 handlers.add(m => {
-  const error = m.sessionId === sessionId && browserError(m)
-  if (error) errors.push(error)
+  const error = buckets.has(m.sessionId) && browserError(m)
+  if (error) buckets.get(m.sessionId).push(error)
 })
 
-const evaluate = async expr => {
-  const r = await page('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
-  return r.result.value
+async function openTab() {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: T.viewport.width, height: T.viewport.height })
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+  const errors = []
+  buckets.set(sessionId, errors)
+  const page = (method, params) => send(method, params, sessionId)
+  await page('Page.enable')
+  await page('Runtime.enable')
+  await page('Log.enable')
+  await page('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await page('Emulation.setDeviceMetricsOverride', { width: T.viewport.width, height: T.viewport.height, deviceScaleFactor: 1, mobile: false })
+  const evaluate = async expr => {
+    const r = await page('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+    return r.result.value
+  }
+  return { page, evaluate, takeErrors: () => errors.splice(0) }
+}
+
+async function settleVisuals() {
+  await document.fonts.ready
+  const transitions = document.getAnimations().filter(animation =>
+    animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
+  await Promise.allSettled(transitions.map(animation => animation.finished))
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+}
+
+async function saveFailure(tab, id) {
+  const dir = process.env.CI_ARTIFACTS_DIR
+  if (!dir) return
+  try {
+    const shot = tab.page('Page.captureScreenshot', { format: 'png' })
+    const { data } = await Promise.race([shot, new Promise((ok, no) => setTimeout(() => no(new Error('timeout')), 5000))])
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'parity-' + id.replace(/[^\w.-]+/g, '-') + '.png'), Buffer.from(data, 'base64'))
+  } catch {}
 }
 
 async function boardAndMenus({ board, overlays }) {
@@ -282,7 +315,7 @@ const parity = `(() => {
   const dark = document.documentElement.dataset.theme === 'dark'
   const accent = dark ? B.accentDark : B.accent, accentHover = dark ? B.accentHoverDark : B.accentHover
   for (const p of primaries) { const bg = getComputedStyle(p).backgroundColor; if (!near(bg, accent) && !near(bg, accentHover)) out.brand.push('primary action ' + name(p) + ' is ' + bg + ', want Legan Green ' + accent) }
-  out.info.accentUses = [...document.querySelectorAll('body *')].filter(el => { const cs = getComputedStyle(el); return near(cs.backgroundColor, accent) || near(cs.color, accent) || near(cs.fill, accent) }).length
+  if (${!!process.env.VERBOSE}) out.info.accentUses = [...document.querySelectorAll('body *')].filter(el => { const cs = getComputedStyle(el); return near(cs.backgroundColor, accent) || near(cs.color, accent) || near(cs.fill, accent) }).length
 
   // visual integrity
   for (const ic of document.querySelectorAll('span.ico')) if (!ic.innerHTML.trim() && visible(ic)) out.integrity.push('missing icon in ' + name(ic.closest('button, a, [role=button], div') || ic))
@@ -307,39 +340,59 @@ const parity = `(() => {
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
 const SECTIONS = ['Introduction', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages']
 const sectionOf = s => s.title.split('/')[0]
-const stories = Object.values(index.entries).filter(e => e.type === 'story' && (only ? only.test(e.id) : sectionOf(e) === 'Pages'))
+const selected = Object.values(index.entries).filter(e => e.type === 'story' && (only ? only.test(e.id) : sectionOf(e) === 'Pages'))
+const stories = shard
+  ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
+  : selected
 const results = []
 
-try {
-  if (!stories.length) throw new Error('No matching stories in ' + root)
-  for (const s of stories) {
-    errors = []
-    const r = { id: s.id, section: sectionOf(s), problems: [] }
-    await page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
-    const res = await waitForPreview(evaluate, s, { timeout: T.storyTimeoutMs, settle: r.section === 'Pages' ? T.settleMs : 0 })
-    if (res.error) r.problems.push(['render', res.error])
-    if (res.play) r.problems.push(['play', res.play])
-    if (res.timeout) r.problems.push(['render', 'storyRendered never fired'])
-    if (r.section === 'Pages' && !res.error) {
-      try {
-        await evaluate('document.fonts ? document.fonts.ready.then(() => 1) : 1')
-        const p = await evaluate(parity)
-        if (s.id === 'pages--marketing-board') {
-          const measured = { board: spec.measured.board, overlays: spec.measured.overlays }
-          const issues = await evaluate(`(${boardAndMenus})(${JSON.stringify(measured)})`)
-          p.rhythm.push(...issues)
-        }
-        r.info = p.info
-        for (const k of ['frame', 'rhythm', 'brand', 'integrity']) for (const msg of p[k]) r.problems.push([k, msg])
-      } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }
-    }
-    for (const e of new Set(errors)) r.problems.push(['console', e])
-    results.push(r)
-    process.stdout.write(r.problems.length ? 'x' : '.')
+async function checkStory(tab, s) {
+  tab.takeErrors()
+  const r = { id: s.id, section: sectionOf(s), problems: [] }
+  await tab.page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
+  const res = await waitForPreview(tab.evaluate, s, { timeout: T.storyTimeoutMs })
+  if (res.error) r.problems.push(['render', res.error])
+  if (res.play) r.problems.push(['play', res.play])
+  if (res.timeout) r.problems.push(['render', 'storyRendered never fired'])
+  if (r.section === 'Pages' && !res.error) {
+    try {
+      await tab.evaluate(`(${settleVisuals})()`)
+      const p = await tab.evaluate(parity)
+      if (s.id === 'pages--marketing-board') {
+        const measured = { board: spec.measured.board, overlays: spec.measured.overlays }
+        const issues = await tab.evaluate(`(${boardAndMenus})(${JSON.stringify(measured)})`)
+        p.rhythm.push(...issues)
+      }
+      r.info = p.info
+      for (const k of ['frame', 'rhythm', 'brand', 'integrity']) for (const msg of p[k]) r.problems.push([k, msg])
+    } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }
   }
+  for (const e of new Set(tab.takeErrors())) r.problems.push(['console', e])
+  results[stories.indexOf(s)] = r
+  if (r.problems.length) await saveFailure(tab, s.id)
+  process.stdout.write(r.problems.length ? 'x' : '.')
+}
+
+try {
+  if (!selected.length) throw new Error('No matching stories in ' + root)
+  if (!stories.length) {
+    await new Promise(ok => process.stderr.write(`Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards\n`, ok))
+    await shutdown()
+    process.exit(0)
+  }
+  const SEQUENTIAL = new Set(['pages--marketing-board'])
+  const pooled = stories.filter(s => !SEQUENTIAL.has(s.id))
+  const tabs = []
+  for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await openTab())
+  let next = 0
+  await Promise.all(tabs.map(async tab => {
+    while (next < pooled.length) await checkStory(tab, pooled[next++])
+  }))
+  for (const s of stories.filter(s => SEQUENTIAL.has(s.id))) await checkStory(tabs[0], s)
 } finally {
   await shutdown()
 }
+results.splice(0, results.length, ...results.filter(Boolean))
 
 const kinds = ['render', 'play', 'console', 'frame', 'rhythm', 'brand', 'integrity']
 const rows = [...SECTIONS, ...new Set(results.map(r => r.section).filter(s => !SECTIONS.includes(s)))].map(sec => {

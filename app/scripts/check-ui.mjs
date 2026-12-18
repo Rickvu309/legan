@@ -1,11 +1,18 @@
-import { execFileSync, spawn } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 import { findChrome } from './chrome.mjs'
 
-const file = resolve(process.argv[2] || 'dist/index.html')
-const session = 'legan-check-ui'
-const ROUTES = [
+const { values: { concurrency: concurrencyArg }, positionals } = parseArgs({
+  options: { concurrency: { type: 'string', default: '4' } },
+  allowPositionals: true,
+})
+if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency N with N >= 1, got ' + concurrencyArg)
+const concurrency = Number(concurrencyArg)
+const file = resolve(positionals[0] || 'dist/index.html')
+const CORE_ROUTES = [
   '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/MKT-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
   '/projects', '/project/q1-launch', '/initiatives', '/initiative/q1-growth', '/views', '/automations', '/members', '/teams', '/team/mkt',
   '/inbox', '/workbench', '/reviews', '/search?q=launch', '/settings', '/settings/account', '/settings/labels', '/settings/members',
@@ -17,10 +24,17 @@ const ROUTES = [
   '/settings/agents', '/settings/connections/gmail', '/settings/teams', '/settings/templates/new',
   '/design-system',
 ]
+const pages = new URL('../src/pages/', import.meta.url)
+const FEATURE_ROUTES = readdirSync(pages, { withFileTypes: true })
+  .filter(dir => dir.isDirectory() && existsSync(new URL(dir.name + '/feature.json', pages)))
+  .map(dir => JSON.parse(readFileSync(new URL(dir.name + '/feature.json', pages), 'utf8')).to)
+  .filter(route => typeof route === 'string' && route.startsWith('/'))
+  .sort()
+const ROUTES = [...new Set([...CORE_ROUTES, ...FEATURE_ROUTES])]
 const EXCEPTIONS = [
 ]
 
-async function createCdpDriver() {
+async function launchChrome() {
   const userDir = join(process.env.TMPDIR || '/tmp', `legan-check-ui-${process.pid}`)
   const chrome = spawn(findChrome(), [
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
@@ -31,47 +45,101 @@ async function createCdpDriver() {
     chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
     chrome.once('exit', code => no(new Error(`chrome exited (${code})\n${buf}`)))
   })
-  const port = new URL(wsUrl).port
-  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json())
-  const ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl)
+  const ws = new WebSocket(wsUrl)
   await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', no, { once: true }) })
   let seq = 0
   const pending = new Map()
-  let exception
+  const listeners = new Map()
+  ws.addEventListener('close', () => {
+    for (const p of pending.values()) p.no(new Error('Chromium connection closed'))
+    pending.clear()
+  })
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data)
-    if (m.method === 'Runtime.exceptionThrown') {
-      const details = m.params.exceptionDetails
-      exception = details.exception?.description || details.text
-    }
     if (m.id && pending.has(m.id)) {
       const p = pending.get(m.id); pending.delete(m.id)
       m.error ? p.no(new Error(m.error.message)) : p.ok(m.result)
-    }
+    } else listeners.get(m.sessionId)?.(m)
   })
-  const send = (method, params = {}) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })) })
-  await send('Page.enable')
-  await send('Runtime.enable')
-  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-  return {
-    async resize(width, height) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-    },
-    async open(url) {
-      exception = null
-      await send('Page.navigate', { url })
-      await new Promise(r => setTimeout(r, 700))
-      const route = new URL(url).hash
-      if (exception) throw new Error(route + ' failed to render. ' + exception)
-      if (!await this.eval("document.querySelector('#root')?.childElementCount")) {
-        throw new Error(route + ' left the application empty')
+  const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })) })
+
+  async function openTab() {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: 1440, height: 900 })
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+    const page = (method, params) => send(method, params, sessionId)
+    let exception
+    let loaded = () => {}
+    listeners.set(sessionId, m => {
+      if (m.method === 'Runtime.exceptionThrown') {
+        const details = m.params.exceptionDetails
+        exception = details.exception?.description || details.text
       }
-    },
-    async eval(expression) {
-      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
-      return r.result?.value
-    },
+      if (m.method === 'Page.loadEventFired') loaded()
+    })
+    await page('Page.enable')
+    await page('Runtime.enable')
+    await page('Emulation.setFocusEmulationEnabled', { enabled: true })
+    let size = [1440, 900]
+    let at = null
+    await page('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    const tab = {
+      async resize(width, height) {
+        if (size[0] === width && size[1] === height) return
+        size = [width, height]
+        await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      },
+      async open(route, { fresh = false } = {}) {
+        exception = null
+        if (fresh || at === null) {
+          if (at !== null) await page('Page.navigate', { url: 'about:blank' })
+          const load = new Promise(ok => { loaded = ok })
+          await page('Page.navigate', { url: `file://${file}?in#${route}` })
+          await Promise.race([load, new Promise(ok => setTimeout(ok, 10000))])
+        } else {
+          await tab.eval(`new Promise(ok => {
+            const hash = ${JSON.stringify('#' + route)}
+            if (location.hash === hash) return ok()
+            addEventListener('hashchange', () => ok(), { once: true })
+            location.hash = hash
+          })`)
+        }
+        at = route
+        const end = Date.now() + 10000
+        let ready = false
+        while (!exception && !ready && Date.now() < end) {
+          ready = await tab.eval(`!!document.querySelector('#root > :not(.boot-panel)')`).catch(() => false)
+          if (!ready) await new Promise(r => setTimeout(r, 20))
+        }
+        if (ready && !exception) await tab.eval(`(${settleVisuals})()`)
+        if (exception) {
+          at = null
+          throw new Error(route + ' failed to render. ' + exception)
+        }
+        if (!ready) {
+          at = null
+          throw new Error(route + ' left the application empty')
+        }
+      },
+      async eval(expression) {
+        const r = await page('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+        return r.result?.value
+      },
+      async screenshot(name) {
+        const dir = process.env.CI_ARTIFACTS_DIR
+        if (!dir) return
+        try {
+          const shot = page('Page.captureScreenshot', { format: 'png' })
+          const { data } = await Promise.race([shot, new Promise((ok, no) => setTimeout(() => no(new Error('timeout')), 5000))])
+          await mkdir(dir, { recursive: true })
+          await writeFile(join(dir, 'ui-' + name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') + '.png'), Buffer.from(data, 'base64'))
+        } catch {}
+      },
+    }
+    return tab
+  }
+  return {
+    openTab,
     async close() {
       try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 2000))]) } catch {}
       try { ws.close() } catch {}
@@ -86,7 +154,23 @@ async function createCdpDriver() {
   }
 }
 
-const probe = `(() => {
+async function settleVisuals() {
+  let changed = true
+  const observer = new MutationObserver(() => { changed = true })
+  observer.observe(document.documentElement, { childList: true, subtree: true })
+  const deadline = Date.now() + 5000
+  while (changed && Date.now() < deadline) {
+    changed = false
+    await document.fonts.ready
+    const transitions = document.getAnimations().filter(animation =>
+      animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
+    await Promise.allSettled(transitions.map(animation => animation.finished))
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  }
+  observer.disconnect()
+}
+
+const probe = cleanup => `(cleanup => {
   const parse = c => {
     const s = c.match(/color\\(srgb ([^)]+)\\)/)
     if (s) { const [r, g, b, a = 1] = s[1].split(/[ \\/]+/).filter(Boolean).map(Number); return { r: r * 255, g: g * 255, b: b * 255, a } }
@@ -110,6 +194,7 @@ const probe = `(() => {
   // Insert the copy next to the original. A marker in the same rule lets the
   // browser apply media and container conditions before we measure a target.
   const markers = new Map()
+  const inserted = []
   for (const [index, r] of rules.entries()) {
     const host = r.parentRule || r.parentStyleSheet
     const i = [...host.cssRules].indexOf(r)
@@ -117,6 +202,7 @@ const probe = `(() => {
       const marker = '--probe-hover-' + index
       host.insertRule(r.cssText.replaceAll(':hover', '.__h'), i + 1)
       host.cssRules[i + 1].style.setProperty(marker, '1')
+      inserted.push([host, host.cssRules[i + 1]])
       markers.set(r, marker)
     } catch {}
   }
@@ -186,99 +272,133 @@ const probe = `(() => {
     const dx = (i.left + i.width / 2) - (a.left + a.width / 2), dy = (i.top + i.height / 2) - (a.top + a.height / 2)
     if (Math.abs(dx) > 1 || Math.abs(dy) > 1) out.push({ check: 'centered', el: name(c), detail: 'icon is off-center by ' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px' })
   }
+  if (cleanup) {
+    for (const [host, rule] of inserted.reverse()) { const at = [...host.cssRules].indexOf(rule); if (at >= 0) host.deleteRule(at) }
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== extra)
+  }
   return JSON.stringify(out)
+})(${cleanup})`
+
+const documentCheck = `(async () => {
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+  await frame()
+  const paragraph = document.querySelector('.ws-editor [data-block].p')
+  if (!paragraph) return 'Missing .ws-editor [data-block].p'
+  const text = 'Kiểm tra bản in. '.repeat(800) + 'End of document'
+  const id = paragraph.dataset.block
+  paragraph.textContent = text
+  paragraph.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  await frame()
+  document.querySelector('[data-id="layout"]').click()
+  await frame()
+  const sheets = document.querySelectorAll('.dl-sheet')
+  const copy = () => Array.from(document.querySelectorAll('[data-block]')).filter(n => n.dataset.block === id).map(n => n.textContent).join('')
+  if (sheets.length < 2 || copy() !== text) return 'Layout lost text at a page break'
+  document.querySelector('[aria-label="Zoom in"]').click()
+  await frame()
+  if (document.querySelectorAll('.dl-sheet').length !== sheets.length) return 'Zoom changed pagination'
+  document.querySelector('[data-id="reading"]').click()
+  await frame()
+  if (!document.querySelector('.ws-editor') || copy() !== text) return 'Reading lost the most recent edit'
+  return 'ok'
 })()`
 
-const browser = await createCdpDriver()
-const found = new Map()
-async function inspectRoute(route, width) {
-  await browser.open(`file://${file}?in#${route}`)
-  for (const v of JSON.parse(await browser.eval(probe))) {
-    const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
-    if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
-    if (!found.has(key)) found.set(key, { ...v, route: route + ' at ' + width + 'px' })
+const narrowEditor = `(async () => {
+  const issues = []
+  const panel = document.querySelector('.panel-body')
+  const title = panel?.querySelector('textarea.type-title')
+  if (!panel || !title) return ['editor missing']
+  const sample = 'Thiết kế giao diện cho dự án mới. Review the launch plan and confirm the delivery date'
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(title, sample)
+  title.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  await document.fonts.ready
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+  if (title.value !== sample || title.clientHeight < 2 * parseFloat(getComputedStyle(title).lineHeight)) issues.push('title failed to wrap')
+  if (panel.scrollWidth > panel.clientWidth + 1) issues.push('editor needs horizontal scrolling')
+  if (title.clientWidth < panel.clientWidth * .7) issues.push('title squeezed to ' + title.clientWidth + 'px')
+  for (const field of panel.querySelectorAll('textarea.type-title, textarea.type-reading')) {
+    if (field.scrollWidth > field.clientWidth + 1 || field.scrollHeight > field.clientHeight + 1) issues.push('clipped ' + field.getAttribute('aria-label'))
   }
+  for (const action of document.querySelectorAll('.panel-head button, .panel-tools button, .iss-tools button')) {
+    const rect = action.getBoundingClientRect()
+    if (rect.width && (rect.left < 0 || rect.right > innerWidth)) issues.push('unreachable ' + action.getAttribute('aria-label'))
+  }
+  return issues
+})()`
+
+const narrowTable = `(() => {
+  const issues = []
+  const root = document.querySelector('[role=dialog][aria-modal=true]') || document
+  const visible = root.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
+  const table = root.querySelector('.dtable-table')
+  if (location.hash.endsWith('/account') ? !root.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
+  if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')
+  for (const control of visible) {
+    const rect = control.getBoundingClientRect()
+    if (!rect.width || rect.left < -1 || rect.right > innerWidth + 1)
+      issues.push('unreachable ' + (control.getAttribute('aria-label') || control.textContent))
+  }
+  return issues
+})()`
+
+const TASKS = [
+  ...ROUTES.map(route => ({ route, width: 1440, probe: true })),
+  { route: '/document/q1-brief', width: 1440, fresh: true, check: documentCheck },
+  ...['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']
+    .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowEditor })),
+  ...['/settings/account', '/settings/labels', '/settings/teams', '/settings/members', '/settings/templates', '/members', '/teams', '/views', '/automations']
+    .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowTable })),
+]
+
+async function runTask(tab, { route, width, fresh, probe: inspect, check }) {
+  const at = route + ' at ' + width + 'px'
+  const result = { violations: [], problem: null }
+  try {
+    await tab.resize(width, width === 1440 ? 900 : 844)
+    await tab.open(route, { fresh })
+    if (inspect) result.violations = JSON.parse(await tab.eval(probe(!fresh)))
+    if (check === documentCheck) {
+      const outcome = await tab.eval(check)
+      if (outcome !== 'ok') result.problem = outcome
+    } else if (check) {
+      const problems = await tab.eval(check)
+      if (problems.length) result.problem = at + '. ' + problems.join(', ')
+    }
+  } catch (error) {
+    result.problem = at + '. ' + error.message.split('\n')[0]
+  }
+  if (result.problem || result.violations.length) await tab.screenshot(route + '-' + width)
+  return result
 }
 
-let documentCheck
+const browser = await launchChrome()
+const results = []
 try {
-  for (const route of ROUTES) await inspectRoute(route, 1440)
-  await browser.open(`file://${file}?in#/document/q1-brief`)
-  documentCheck = await browser.eval(`(async () => {
-    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
-    await frame()
-    const paragraph = document.querySelector('.ws-editor [data-block].p')
-    if (!paragraph) return 'Missing .ws-editor [data-block].p'
-    const text = 'Kiểm tra bản in. '.repeat(800) + 'End of document'
-    const id = paragraph.dataset.block
-    paragraph.textContent = text
-    paragraph.dispatchEvent(new InputEvent('input', { bubbles: true }))
-    await frame()
-    document.querySelector('[data-id="layout"]').click()
-    await frame()
-    const sheets = document.querySelectorAll('.dl-sheet')
-    const copy = () => Array.from(document.querySelectorAll('[data-block]')).filter(n => n.dataset.block === id).map(n => n.textContent).join('')
-    if (sheets.length < 2 || copy() !== text) return 'Layout lost text at a page break'
-    document.querySelector('[aria-label="Zoom in"]').click()
-    await frame()
-    if (document.querySelectorAll('.dl-sheet').length !== sheets.length) return 'Zoom changed pagination'
-    document.querySelector('[data-id="reading"]').click()
-    await frame()
-    if (!document.querySelector('.ws-editor') || copy() !== text) return 'Reading lost the most recent edit'
-    return 'ok'
-  })()`)
-
-  await browser.resize(390, 844)
-  for (const route of ['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']) {
-    await inspectRoute(route, 390)
-    const problems = await browser.eval(`(async () => {
-      const issues = []
-      const panel = document.querySelector('.panel-body')
-      const title = panel?.querySelector('textarea.type-title')
-      if (!panel || !title) return ['editor missing']
-      // Type through the native setter, so React also processes the wrapped line.
-      const sample = 'Thiết kế giao diện cho dự án mới. Review the launch plan and confirm the delivery date'
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(title, sample)
-      title.dispatchEvent(new InputEvent('input', { bubbles: true }))
-      await document.fonts.ready
-      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
-      if (title.value !== sample || title.clientHeight < 2 * parseFloat(getComputedStyle(title).lineHeight)) issues.push('title failed to wrap')
-      if (panel.scrollWidth > panel.clientWidth + 1) issues.push('editor needs horizontal scrolling')
-      if (title.clientWidth < panel.clientWidth * .7) issues.push('title squeezed to ' + title.clientWidth + 'px')
-      for (const field of panel.querySelectorAll('textarea.type-title, textarea.type-reading')) {
-        if (field.scrollWidth > field.clientWidth + 1 || field.scrollHeight > field.clientHeight + 1) issues.push('clipped ' + field.getAttribute('aria-label'))
-      }
-      for (const action of document.querySelectorAll('.panel-head button, .panel-tools button, .iss-tools button')) {
-        const rect = action.getBoundingClientRect()
-        if (rect.width && (rect.left < 0 || rect.right > innerWidth)) issues.push('unreachable ' + action.getAttribute('aria-label'))
-      }
-      return issues
-    })()`)
-    if (problems.length) throw new Error(route + ' at 390px. ' + problems.join(', '))
-  }
-  for (const route of ['/settings/account', '/settings/labels', '/settings/teams', '/settings/members', '/settings/templates', '/members', '/teams', '/views', '/automations']) {
-    await inspectRoute(route, 390)
-    const problems = await browser.eval(`(() => {
-      const issues = []
-      // Personal settings open as a modal over the last page, so look inside the modal, not at the page under it.
-      const root = document.querySelector('[role=dialog][aria-modal=true]') || document
-      const visible = root.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
-      const table = root.querySelector('.dtable-table')
-      if (location.hash.endsWith('/account') ? !root.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
-      if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')
-      for (const control of visible) {
-        const rect = control.getBoundingClientRect()
-        if (!rect.width || rect.left < -1 || rect.right > innerWidth + 1)
-          issues.push('unreachable ' + (control.getAttribute('aria-label') || control.textContent))
-      }
-      return issues
-    })()`)
-    if (problems.length) throw new Error(route + ' at 390px. ' + problems.join(', '))
-  }
+  const tabs = []
+  for (let i = 0; i < Math.min(concurrency, TASKS.length); i++) tabs.push(await browser.openTab())
+  let next = 0
+  await Promise.all(tabs.map(async tab => {
+    while (next < TASKS.length) {
+      const i = next++
+      results[i] = await runTask(tab, TASKS[i])
+    }
+  }))
 } finally {
   await browser.close()
 }
-if (documentCheck !== 'ok') throw new Error(documentCheck)
+
+const found = new Map()
+for (const [i, { violations }] of results.entries()) {
+  for (const v of violations) {
+    const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
+    if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
+    if (!found.has(key)) found.set(key, { ...v, route: TASKS[i].route + ' at ' + TASKS[i].width + 'px' })
+  }
+}
+const problems = results.map(r => r.problem).filter(Boolean)
+if (problems.length) {
+  console.error(`check-ui: ${problems.length} page(s) failed\n\n  ${problems.join('\n  ')}\n`)
+}
 
 if (found.size) {
   console.error(`check-ui: ${found.size} problem(s)\n`)
@@ -291,4 +411,5 @@ row only changes color on hover. Keep controls 2px+ inside a rounded surface
 with the surface's padding, not a negative margin.`)
   process.exit(1)
 }
-console.log('check-ui: ok')
+if (problems.length) process.exit(1)
+console.log(`check-ui: ok, ${TASKS.length} checks across ${ROUTES.length} routes`)

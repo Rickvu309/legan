@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -8,17 +8,19 @@ import { parseArgs } from 'node:util'
 import { findChrome } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 
-const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list }, positionals } = parseArgs({
+const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
     capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
-    shard: { type: 'string' }, list: { type: 'boolean' },
+    shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: '4' },
   },
   allowPositionals: true,
 })
 if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
 const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
 if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
+if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency N with N >= 1, got ' + concurrencyArg)
+const concurrency = capture ? 1 : Number(concurrencyArg)
 const filter = only && new RegExp(only, 'i')
 const root = resolve(positionals[0] || 'storybook-static')
 const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
@@ -335,17 +337,14 @@ async function launchCdp() {
     proc.once('exit', c => bad(new Error(`chrome exited early (${c})`)))
     setTimeout(() => bad(new Error('chrome CDP timeout')), 15000)
   })
-  const base = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*/, '')
-  const targets = await (await fetch(base + '/json/list')).json()
-  const page = targets.find(t => t.type === 'page')
-  const ws = new WebSocket(page.webSocketDebuggerUrl)
+  const ws = new WebSocket(wsUrl)
   await new Promise((ok, bad) => {
     ws.addEventListener('open', ok, { once: true })
     ws.addEventListener('error', bad, { once: true })
   })
   let seq = 0
   const pending = new Map()
-  const errors = []
+  const buckets = new Map()
   ws.addEventListener('close', () => {
     for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
     pending.clear()
@@ -356,25 +355,37 @@ async function launchCdp() {
       const { ok, bad } = pending.get(m.id)
       pending.delete(m.id)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
-    } else {
+    } else if (buckets.has(m.sessionId)) {
       const error = browserError(m)
-      if (error) errors.push(error)
+      if (error) buckets.get(m.sessionId).push(error)
     }
   })
-  const send = (method, params = {}) => new Promise((ok, bad) => {
+  const send = (method, params = {}, sessionId) => new Promise((ok, bad) => {
     const id = ++seq
     pending.set(id, { ok, bad })
-    ws.send(JSON.stringify({ id, method, params }))
+    ws.send(JSON.stringify({ id, method, params, sessionId }))
   })
-  await send('Page.enable')
-  await send('Runtime.enable')
-  await send('Log.enable')
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
-  await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
-  const evalJS = async (expr, contextId) => {
-    const r = await send('Runtime.evaluate', { expression: expr, contextId, returnByValue: true, awaitPromise: true })
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'eval failed')
-    return r.result?.value
+  const axeSource = a11y && (await import('axe-core')).default.source
+  async function openTab() {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: viewport.width, height: viewport.height })
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+    const errors = []
+    buckets.set(sessionId, errors)
+    const tabSend = (method, params) => send(method, params, sessionId)
+    await tabSend('Page.enable')
+    await tabSend('Runtime.enable')
+    await tabSend('Log.enable')
+    await tabSend('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await tabSend('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+    await tabSend('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
+    if (axeSource) await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })
+    const evalJS = async (expr, contextId) => {
+      const r = await tabSend('Runtime.evaluate', { expression: expr, contextId, returnByValue: true, awaitPromise: true })
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'eval failed')
+      return r.result?.value
+    }
+    const takeErrors = () => [...new Set(errors.splice(0))]
+    return { send: tabSend, evalJS, takeErrors }
   }
   const close = async () => {
     try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
@@ -386,10 +397,21 @@ async function launchCdp() {
     }
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 })
   }
-  const takeErrors = () => [...new Set(errors.splice(0))]
-  return { send, evalJS, close, takeErrors }
+  return { openTab, close }
 }
 
+async function saveFailure(tab, name) {
+  const dir = process.env.CI_ARTIFACTS_DIR
+  if (!dir) return
+  try {
+    const shot = tab.send('Page.captureScreenshot', { format: 'png' })
+    const { data } = await Promise.race([shot, new Promise((ok, bad) => setTimeout(() => bad(new Error('timeout')), 5000))])
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, name.replace(/[^\w.-]+/g, '-') + '.png'), Buffer.from(data, 'base64'))
+  } catch {}
+}
+
+const A11Y_WORLD = 'legan-accessibility'
 let missNextSheet = false
 async function checkPreviewRetry(cdp, url) {
   const probe = new URL(url)
@@ -433,91 +455,111 @@ const server = createServer(async (req, res) => {
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const port = server.address().port
 
-const cdp = await launchCdp()
-const failed = []
+const all = Object.values(index.entries)
+const inventory = {
+  Components: all.filter(e => e.type === 'docs' && /^(Atoms|Molecules|Organisms|Templates)\//.test(e.title)).map(e => e.id),
+  Foundations: all.filter(e => e.type === 'docs' && e.title.startsWith('Foundations/')).map(e => e.id),
+  Pages: all.filter(e => e.type === 'story' && e.title.startsWith('Pages/'))
+    .map(e => ({ id: e.id, name: e.name, group: e.title.split('/')[1] })),
+}
+
+async function checkEntry(tab, entry) {
+  const { id, type, title } = entry
+  const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
+  url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
+  if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
+  tab.takeErrors()
+  await tab.send('Page.navigate', { url: url.href })
+  const r = await waitForPreview(tab.evalJS, entry)
+  const missing = r.links?.filter(target => !index.entries[target])
+  if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
+  if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
+  if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
+    await tab.evalJS(`(${settleVisuals})()`)
+  }
+  if (a11y && !r.error && !r.play && !r.timeout) {
+    const { frameTree } = await tab.send('Page.getFrameTree')
+    const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
+    const issues = await tab.evalJS(`(${checkAccessibility})()`, executionContextId)
+    if (issues.length) r.error = issues.join('\n    ')
+  }
+  if (capture && !r.error && !r.play && !r.timeout) {
+    if (!await tab.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
+    if (!await tab.evalJS("matchMedia('(hover: hover) and (pointer: fine)').matches")) {
+      throw new Error('Chromium did not emulate a desktop pointer with hover support')
+    }
+    const { data } = await tab.send('Page.captureScreenshot', { format: 'png' })
+    const png = Buffer.from(data, 'base64')
+    const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
+    if (width !== viewport.width * scale || height !== viewport.height * scale) {
+      throw new Error(`Unexpected capture size ${width}×${height} for ${viewport.width}×${viewport.height} at ${scale}×`)
+    }
+    await writeFile(capture, png)
+    console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
+  }
+  if (narrow && !r.error && !r.play && !r.timeout) {
+    const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
+    await tab.send('Emulation.setDeviceMetricsOverride', { ...metrics, width: 320 })
+    try {
+      await tab.evalJS(`(${settleVisuals})()`)
+      const expected = id === 'introduction-overview--docs' ? inventory : null
+      r.error = await tab.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)})`)
+    } finally {
+      await tab.send('Emulation.setDeviceMetricsOverride', metrics)
+    }
+  }
+  const errors = tab.takeErrors()
+  if (errors.length && !r.error && !r.play && !r.timeout) r.error = errors.join('\n    ')
+  if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
+    r.error = await checkFonts(tab, url.origin)
+  }
+  if (id === 'components-forms-input--playground' && !capture && !r.error && !r.play && !r.timeout) {
+    r.error = await checkInputPreview(tab, url.origin, id)
+  }
+  if (id === 'pages-workflows--pin-documents' && !capture && !r.error && !r.play && !r.timeout) {
+    r.error = await checkPageNavigation(tab, url.origin, id)
+  }
+  if (id === 'pages--issue' && !capture && !r.error && !r.play && !r.timeout) {
+    r.error = await checkPreviewRetry(tab, url)
+  }
+  return r
+}
+
+const ordered = [...stories, ...docs]
+const SEQUENTIAL = new Set(['introduction-overview--docs', 'components-forms-input--playground', 'pages-workflows--pin-documents', 'pages--issue'])
+const pooled = ordered.filter(e => !SEQUENTIAL.has(e.id))
+const results = []
+async function runEntry(tab, entry) {
+  const r = await checkEntry(tab, entry)
+  const problem = r.error || r.play || r.timeout
+  if (problem) {
+    results[ordered.indexOf(entry)] = { id: entry.id, type: entry.type, ...r }
+    await saveFailure(tab, entry.id)
+  }
+  process.stdout.write(problem ? 'x' : '.')
+}
+
+const browser = await launchCdp()
 try {
-  const worldName = 'legan-accessibility'
-  if (a11y) {
-    const { default: axe } = await import('axe-core')
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: axe.source, worldName })
-  }
-  const all = Object.values(index.entries)
-  const inventory = {
-    Components: all.filter(e => e.type === 'docs' && /^(Atoms|Molecules|Organisms|Templates)\//.test(e.title)).map(e => e.id),
-    Foundations: all.filter(e => e.type === 'docs' && e.title.startsWith('Foundations/')).map(e => e.id),
-    Pages: all.filter(e => e.type === 'story' && e.title.startsWith('Pages/'))
-      .map(e => ({ id: e.id, name: e.name, group: e.title.split('/')[1] })),
-  }
-  for (const entry of [...stories, ...docs]) {
-    const { id, type, title } = entry
-    const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
-    url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
-    if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
-    cdp.takeErrors()
-    await cdp.send('Page.navigate', { url: url.href })
-    const r = await waitForPreview(cdp.evalJS, entry)
-    const missing = r.links?.filter(target => !index.entries[target])
-    if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
-    if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
-    if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
-      await cdp.evalJS(`(${settleVisuals})()`)
-    }
-    if (a11y && !r.error && !r.play && !r.timeout) {
-      const { frameTree } = await cdp.send('Page.getFrameTree')
-      const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName })
-      const issues = await cdp.evalJS(`(${checkAccessibility})()`, executionContextId)
-      if (issues.length) r.error = issues.join('\n    ')
-    }
-    if (capture && !r.error && !r.play && !r.timeout) {
-      if (!await cdp.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
-      if (!await cdp.evalJS("matchMedia('(hover: hover) and (pointer: fine)').matches")) {
-        throw new Error('Chromium did not emulate a desktop pointer with hover support')
-      }
-      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
-      const png = Buffer.from(data, 'base64')
-      const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
-      if (width !== viewport.width * scale || height !== viewport.height * scale) {
-        throw new Error(`Unexpected capture size ${width}×${height} for ${viewport.width}×${viewport.height} at ${scale}×`)
-      }
-      await writeFile(capture, png)
-      console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
-    }
-    if (narrow && !r.error && !r.play && !r.timeout) {
-      const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
-      await cdp.send('Emulation.setDeviceMetricsOverride', { ...metrics, width: 320 })
-      try {
-        await cdp.evalJS(`(${settleVisuals})()`)
-        const expected = id === 'introduction-overview--docs' ? inventory : null
-        r.error = await cdp.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)})`)
-      } finally {
-        await cdp.send('Emulation.setDeviceMetricsOverride', metrics)
-      }
-    }
-    const errors = cdp.takeErrors()
-    if (errors.length && !r.error && !r.play && !r.timeout) r.error = errors.join('\n    ')
-    if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
-      r.error = await checkFonts(cdp, url.origin)
-    }
-    if (id === 'components-forms-input--playground' && !capture && !r.error && !r.play && !r.timeout) {
-      r.error = await checkInputPreview(cdp, url.origin, id)
-    }
-    if (id === 'pages-workflows--pin-documents' && !capture && !r.error && !r.play && !r.timeout) {
-      r.error = await checkPageNavigation(cdp, url.origin, id)
-    }
-    if (id === 'pages--issue' && !capture && !r.error && !r.play && !r.timeout) {
-      r.error = await checkPreviewRetry(cdp, url)
-    }
-    const problem = r.error || r.play || r.timeout
-    if (problem) failed.push({ id, type, ...r })
-    process.stdout.write(problem ? 'x' : '.')
-  }
+  const tabs = []
+  for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await browser.openTab())
+  let next = 0
+  await Promise.all(tabs.map(async tab => {
+    while (next < pooled.length) await runEntry(tab, pooled[next++])
+  }))
+  for (const entry of ordered.filter(e => SEQUENTIAL.has(e.id))) await runEntry(tabs[0], entry)
 } finally {
-  await cdp.close()
+  await browser.close()
   server.close()
 }
+const failed = results.filter(Boolean)
 for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs, 'documentation pages']]) {
   const count = failed.filter(f => f.type === type).length
   if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
 }
-for (const f of failed) console.error(`  ${f.id}: ${f.error || f.play || 'timed out'}`)
+const brief = text => {
+  const lines = String(text).split(/\n\s*(?:Ignored nodes:|<html|<body)/)[0].trimEnd().split('\n')
+  return lines.length > 15 ? [...lines.slice(0, 15), `… ${lines.length - 15} more lines`].join('\n') : lines.join('\n')
+}
+for (const f of failed) console.error(`  ${f.id}: ${brief(f.error || f.play || 'timed out')}`)
 process.exit(failed.length ? 1 : 0)

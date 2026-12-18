@@ -71,3 +71,13 @@ test('a shard left empty by a narrow selection passes before starting Chromium',
   assert.equal((await check([build, ...workflows, '--shard', '6/6'], { CHROME: '/nonexistent' })).status, 0)
   assert.notEqual((await check([build, ...workflows, '--shard', '1/6'], { CHROME: '/nonexistent' })).status, 0)
 })
+
+test('--concurrency keeps the selection and rejects anything but a positive whole number', async () => {
+  const [plain, ...pooled] = await Promise.all([run(build), ...[1, 3, 16].map(n => run(build, '--concurrency', String(n)))])
+  for (const r of pooled) assert.deepEqual(r, plain)
+  const [shard, pooledShard] = await Promise.all([run(build, '--shard', '2/3'), run(build, '--shard', '2/3', '--concurrency', '2')])
+  assert.deepEqual(pooledShard, shard)
+  const invalid = ['0', '-1', '1.5', 'two', '']
+  const results = await Promise.all(invalid.map(n => run(build, '--concurrency', n)))
+  for (const [i, r] of results.entries()) assert.notEqual(r.status, 0, '--concurrency ' + invalid[i])
+})
