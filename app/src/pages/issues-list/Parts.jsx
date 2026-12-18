@@ -1,12 +1,9 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
-import { copyWithToast, Menu, FormDialog, Field, Input, toast, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
+import { copyWithToast, Menu, IssueRow, Button } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { insert, uid, useStore } from '../../lib/store.js'
-import { filterLabel, filterSentences, valueLabel } from './model.js'
+import { useStore } from '../../lib/store.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
-import { stamped } from '../../lib/when.js'
-import { available } from '../../lib/available.js'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
@@ -107,45 +104,3 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />
   )
 })
-
-export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, count, state, prefs, tab, onSaved }) {
-  const first = filters[0]
-  const initial = first ? (first.field === 'text' ? first.values[0] : valueLabel(first.field, first.values[0], state)) : 'New view'
-  const [name, setName] = useState(initial)
-  const [shared, setShared] = useState(false)
-  const me = useStore(s => s.session.me)
-  const save = () => {
-    const nm = name.trim() || initial
-    const id = uid('view')
-    const strings = filterSentences(filters, state)
-    insert('savedViews', {
-      id, name: nm, kind: 'issues', team: teamId || null, filters: strings, spec: filters, tab,
-      prefs,
-      owner: me, shared: shared ? (teamName || 'Workspace') : 'Only me', updated: stamped('Jan 13'), favorite: false, count,
-    }, true)
-    close()
-    toast('View saved', { action: 'Open', onAction: () => navigate('/view/' + id) })
-    onSaved?.(id)
-  }
-  return (
-    <FormDialog title="Save view" onClose={close} width={520} top={278} submitLabel="Save view" onSubmit={save}>
-      <Field label="Name">
-        <Input id="il-view-name" autoFocus value={name} onChange={e => setName(e.target.value)} onFocus={e => e.target.select()} />
-      </Field>
-      <div>
-        <Text as="div" size="xs" tone="heading">Filter</Text>
-        <Inline wrap gap={1.5} style={{ marginTop: 'var(--space-2)' }}>
-          {filters.map(f => <Chip key={f.field}>{filterLabel(f, state)}</Chip>)}
-          <Text size="xs" tone="muted">{count} {count === 1 ? 'issue' : 'issues'}</Text>
-        </Inline>
-      </div>
-      {available('members') && <Inline justify="between">
-        <div>
-          <Text as="div" tone="heading">Share with {teamName || 'workspace'}</Text>
-          <Text size="xs" tone="muted">Each teammate sees their own issues.</Text>
-        </div>
-        <Toggle checked={shared} onChange={setShared} label="Share view" />
-      </Inline>}
-    </FormDialog>
-  )
-}

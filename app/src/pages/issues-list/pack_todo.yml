@@ -52,3 +52,10 @@ app/src/pages/settings:
       - privacy
     files:
       - app/src/pages/issues-list/Triage.jsx
+app/src/pages/workspace:
+  app/src/pages/workspace/common.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issues-list/filterFields.jsx

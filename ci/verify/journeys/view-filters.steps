@@ -3,13 +3,16 @@ go /views
 drawn
 click button New view
 find dialog New view
-find button Overdue
-find button Due this month
-see-no Due before Jan 19
-see-no Review state is Waiting on me
+find radiogroup Show
+find toolbar Filters
+find-no button Overdue
 fill textbox ~Name = Overdue work
-click button Overdue
+click button Filter
+fill textbox Filter… = Due date
+press Enter
+click menuitemcheckbox ~Overdue
+find group Due date filter
 click button Save view
-server savedViews has due:overdue
+server savedViews has "values":["overdue"]
 server savedViews has "updated":"20
 shot view-saved

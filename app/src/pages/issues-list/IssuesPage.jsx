@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, VirtualList, toDate, STATUSES, PRIORITIES } from '../../design-system'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, getState } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
@@ -11,8 +11,8 @@ import { stamped } from '../../lib/when.js'
 import './icons.js'
 import './issues-list.css'
 import {
-  useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues, valueLabel,
-  lastActivity, activityGroups, filterSentences, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
+  useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues,
+  lastActivity, activityGroups, filterSentences,
 } from './model.js'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
@@ -21,14 +21,15 @@ import { dueISO } from '../issue/lib.js'
 import { todayISO } from '../../lib/issueFields.js'
 import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
+import { barFiltersOf, issueFilterFields, toggleIn } from './filterFields.jsx'
+import { openViewDialog } from './ViewDialog.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.jsx'
+import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.jsx'
 
 const EMPTY = []
 const rowKey = row => row.issue.id
-const REVIEW_FIELDS = ['prepared', 'review']
-const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
+export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const FIRST_ISSUE = ['Create your first issue', 'Work you or Legan track shows up here.']
 const EMPTY_COPY = {
@@ -41,7 +42,6 @@ const EMPTY_COPY = {
   all: ['No issues in this team yet', 'Work this team tracks shows up here.'],
   newTeam: FIRST_ISSUE,
 }
-const PLURAL = { status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -215,59 +215,16 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const filterBtn = useRef(null), displayBtn = useRef(null)
   useEffect(() => { setPanel(null) }, [scope])
 
-  const toggleFilter = (field, value) => setFilters(scope, cur => {
-    if (field === 'text') return [...cur.filter(f => f.field !== 'text'), { field: 'text', values: [value] }]
-    const f = cur.find(x => x.field === field)
-    if (!f) return [...cur, { field, values: [value] }]
-    const values = f.values.includes(value) ? f.values.filter(v => v !== value) : [...f.values, value]
-    return values.length ? cur.map(x => x === f ? { ...f, values } : x) : cur.filter(x => x !== f)
-  })
+  const toggleFilter = (field, value) => setFilters(scope, cur => toggleIn(cur, field, value))
   const clearFilters = () => setFilters(scope, [])
   const filterText = text => toggleFilter('text', text)
   const chooseFilter = (_, field, option) => toggleFilter(field.id, option.value)
   const advancedFilter = () => {
     setFilters(scope, cur => cur.some(f => f.field === 'text') ? cur : [...cur, { field: 'text', values: [''] }])
   }
-  const barFilters = useMemo(() => filters.map(f => {
-    if (f.field === 'text') return { id: 'text', field: 'Text', operator: 'contains', editable: true, value: f.values[0], autoFocus: !f.values[0] }
-    const def = FILTER_FIELDS.find(x => x.id === f.field)
-    const names = f.values.map(v => valueLabel(f.field, v, ctx))
-    return { id: f.field, field: def?.label ?? f.field, fieldIcon: def?.icon, operator: f.not ? 'is not' : 'is', value: names.length > 2 ? `${names.length} ${PLURAL[f.field] || 'values'}` : names.join(', ') }
-  }), [filters, ctx])
+  const barFilters = useMemo(() => barFiltersOf(filters, ctx), [filters, ctx])
   const filtersShown = pop === 'filter' || filters.length > 0
-  const availableFilters = useMemo(() => {
-    if (!filtersShown) return EMPTY
-    const person = (id, name) => ({ value: id, label: name, iconNode: <Avatar id={id} size={16} /> })
-    const people = ctx.people.map(p => person(p.id, p.name))
-    const dot = color => <span className="il-fdot" style={{ background: color }} />
-    const reviewIcons = {
-      waiting: <Avatar id="mv" size={18} />, ready: <StatusIcon status="in-review" />,
-      drafting: <StatusIcon status="in-progress" />, input: dot('var(--warning-text)'), approved: <StatusIcon status="done" />,
-    }
-    const options = {
-      status: STATUSES.map(x => ({ value: x.id, label: x.label, iconNode: <StatusIcon status={x.id} /> })),
-      priority: PRIORITIES.map(x => ({ value: x.id, label: x.label, icon: x.icon })),
-      owner: [...people, { value: 'none', label: 'Unassigned', icon: 'user' }],
-      prepared: [person('legan', 'Legan'), ...people],
-      creator: [...people, person('legan', 'Legan')],
-      review: REVIEW_STATES.map(r => ({ value: r.id, label: r.label, iconNode: reviewIcons[r.id] })),
-      labels: ctx.labels.map(l => ({ value: l.id, label: l.name, iconNode: dot(l.color) })),
-      project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
-      due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
-    }
-    const counted = (field, value) => {
-      const n = applyFilters(base, [{ field, values: [value] }], index).length
-      return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
-    }
-    return FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id)).map(field => {
-      if (field.separator) return field
-      const checked = filters.find(f => f.field === field.id)?.values || []
-      return {
-        ...field,
-        options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value), trail: counted(field.id, option.value) })),
-      }
-    })
-  }, [filtersShown, ctx, filters, base, index])
+  const availableFilters = useMemo(() => filtersShown ? issueFilterFields(filters, ctx, base, index) : EMPTY, [filtersShown, ctx, filters, base, index])
 
   const overTools = button => {
     const tools = button?.closest('.collection-tools')
@@ -294,9 +251,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     swapOverride({})
     toast('View reset', { action: 'Undo', onAction: () => swapOverride(kept) })
   }
-  const saveView = () => openDialog(close => (
-    <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={listed.length} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
-  ))
+  const saveView = () => openViewDialog({ team: teamId, filters, prefs: { ...prefs, view }, tab, base })
 
   const newIssue = extra => actions.newIssue?.(extra)
   const addInGroup = g => newIssue(groupDefaults(grouping, g))
