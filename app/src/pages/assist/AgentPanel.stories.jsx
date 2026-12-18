@@ -249,11 +249,6 @@ export const AgentPanelDraftOptions = {
   },
 }
 
-const openWith = (path, chat) => () => {
-  update({ agentPanel: { key: 'panel-story-' + path, path, ...chat } })
-  return path
-}
-
 async function expectSuggestions(labels) {
   const root = await panel()
   const group = await within(root).findByRole('group', { name: 'Suggestions' })
