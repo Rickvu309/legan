@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { layoutLabel, makeSlide } from './deckModel.js'
-import { numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
+import { chartNumbers, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
@@ -87,6 +87,7 @@ function ActionText({ slide, set, name }) {
 function ChartText({ slide, set, name }) {
   const chart = slide.chart
   const max = Math.max(...(chart?.series || []).map(p => p.value), 1)
+  const format = chartNumbers(slide)
   return (
     <>
       {chart?.series?.length > 0 && (
@@ -97,7 +98,7 @@ function ChartText({ slide, set, name }) {
               {chart.series.map((p, i) => (
                 <tr key={i}>
                   <th scope="row">{p.label}</th>
-                  <td className="num">{p.value.toLocaleString('vi-VN')}{chart.unit}</td>
+                  <td className="num">{format(p.value)}{chart.unit}</td>
                   <td className="dr-chart-bar" aria-hidden="true">
                     <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={{ width: (p.value / max) * 100 + '%' }} />
                   </td>
