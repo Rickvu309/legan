@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
+import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -175,6 +175,7 @@ function PanelBody({ st }) {
   const rename = () => openDialog(close => <RenameChat title={title} onSave={title => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
   const del = () => { remove('runs', chat.id); closeAgentPanel(); toast('Chat deleted') }
   const openInWork = e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
     if (!shown) {
       update({ workDraft: context })
@@ -260,12 +261,14 @@ function PanelBody({ st }) {
   return (
     <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">
-        <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={'Chat history: ' + title}
-          aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle}>
-          <span className="ap-title">{title}</span><Icon name="chevronDown" />
-        </Button>
+        {started || historyItems.length > 1 ? (
+          <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}
+            aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle}>
+            <span className="ap-title">{title}</span><Icon name="chevronDown" />
+          </Button>
+        ) : <h2 className="ap-current ap-title" title={title}>{title}</h2>}
         <ActionMenu label="Chat options" size="md" align="end" width={229} items={optionItems} />
-        <IconButton icon="railWorkbench" label="Open in Work" onClick={openInWork} />
+        <Tooltip label="Open in Work"><Button kind="ghost" icon="railWorkbench" className="ap-open" to={workPath} aria-label="Open in Work" onClick={openInWork} /></Tooltip>
         <IconButton icon="close" label="Close agent" keys="Esc" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}

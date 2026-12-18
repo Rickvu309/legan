@@ -12,14 +12,15 @@ export default {
 const ISSUE = 'MKT-1'
 const PATH = '/issue/' + ISSUE
 const LONG_TITLE = 'Count the cups sold at the riverside kiosk'
-const HEADER = ['Chat history', 'Chat options', 'Open in Work', 'Close agent']
+const HEADER = ['Title', 'Chat options', 'Open in Work', 'Close agent']
 
 const panel = () => screen.findByRole('complementary', { name: 'Agent' })
-const headerNames = root => [...root.querySelectorAll('.ap-head button')].map(b => (b.getAttribute('aria-label') ?? b.textContent).split(':')[0].trim())
+const headerParts = root => [...root.querySelectorAll('.ap-head :is(button, a[href], h2)')]
+const headerNames = root => headerParts(root).map(el => el.classList.contains('ap-current') ? 'Title' : el.getAttribute('aria-label'))
 
 async function expectHeader(root) {
   await waitFor(() => expect(headerNames(root)).toEqual(HEADER))
-  for (const button of root.querySelectorAll('.ap-head button')) expect(button).toBeVisible()
+  for (const part of headerParts(root)) expect(part).toBeVisible()
 }
 
 const chatRun = (id, title, messages) => ({
@@ -34,6 +35,13 @@ const withChat = (title, messages) => () => {
   return PATH
 }
 
+const earlier = () => chatRun('run-panel-earlier', 'Supplier prices for March', [{ id: 'e1', role: 'user', text: 'What did the suppliers charge in March?' }, { id: 'e2', role: 'agent', text: 'Beans went up 4%.', cites: [], steps: [], worked: 1 }])
+
+const openWith = (path, chat, extra = {}) => () => {
+  update(s => ({ ...extra, agentPanel: { key: 'panel-story-' + path, path, ...chat } }))
+  return path
+}
+
 const answered = [
   { id: 'm1', role: 'user', text: 'How many cups did the kiosk sell last week?' },
   { id: 'm2', role: 'agent', text: 'The kiosk sold **1,284 cups** last week, 9% more than the week before.', cites: [], steps: [], worked: 2 },
@@ -45,16 +53,29 @@ const openPanel = async () => {
 }
 
 export const AgentPanelEmpty = {
-  ...page(PATH),
+  ...page(PATH, { setup: () => { update(s => ({ runs: [earlier(), ...s.runs] })); return openWith(PATH, { issue: ISSUE })() } }),
   name: 'Agent panel, empty',
   play: async () => {
-    const root = await openPanel()
+    const root = await panel()
     await expectHeader(root)
-    expect(within(root).getByRole('button', { name: 'Chat history: New chat' })).toHaveAttribute('aria-haspopup', 'menu')
+    expect(within(root).getByRole('button', { name: 'New chat, chat history' })).toHaveAttribute('aria-haspopup', 'menu')
   },
 }
 
 export const AgentPanelEmptyDark = { ...AgentPanelEmpty, name: 'Agent panel, empty, dark', globals: { theme: 'dark' } }
+
+export const AgentPanelFirstEver = {
+  ...page(PATH, { setup: () => openWith(PATH, { issue: ISSUE }, { runs: [], agentSessions: [] })() }),
+  name: 'Agent panel, first chat ever, title is plain text',
+  play: async () => {
+    const root = await panel()
+    await expectHeader(root)
+    expect(within(root).queryByRole('button', { name: /chat history/ })).toBeNull()
+    expect(within(root).getByRole('heading', { name: 'New chat' })).toBeVisible()
+  },
+}
+
+export const AgentPanelFirstEverDark = { ...AgentPanelFirstEver, name: 'Agent panel, first chat ever, dark', globals: { theme: 'dark' } }
 
 export const AgentPanelHeaderKeepsItsControls = {
   ...page(PATH),
@@ -123,7 +144,7 @@ export const AgentPanelAnswered = {
   play: async () => {
     const root = await panel()
     await expectHeader(root)
-    expect(within(root).getByRole('button', { name: 'Chat history: Cups sold last week' })).toBeVisible()
+    expect(within(root).getByRole('button', { name: 'Cups sold last week, chat history' })).toBeVisible()
   },
 }
 
@@ -163,7 +184,9 @@ export const AgentPanelOpenInWork = {
   name: 'Agent panel opens the chat in Work',
   play: async () => {
     const root = await panel()
-    await userEvent.click(within(root).getByRole('button', { name: 'Open in Work' }))
+    const link = within(root).getByRole('link', { name: 'Open in Work' })
+    expect(link.getAttribute('href')).toContain('/workbench/run-panel-story')
+    await userEvent.click(link)
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     await waitFor(() => expect(location.hash + location.pathname).toContain('/workbench/run-panel-story'))
   },
@@ -185,10 +208,10 @@ const withSession = state => () => {
 }
 
 export const AgentPanelRunningSession = {
-  ...page(PATH, { setup: withSession('running') }),
+  ...page(PATH, { setup: () => { withSession('running')(); return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })() } }),
   name: 'Agent panel, running session',
   play: async () => {
-    const root = await openPanel()
+    const root = await panel()
     await expectHeader(root)
     expect(within(root).getByRole('button', { name: 'Stop responding' })).toBeInTheDocument()
   },
@@ -222,6 +245,6 @@ export const AgentPanelDraftOptions = {
     const field = await screen.findByRole('textbox', { name: 'Chat name' })
     await userEvent.clear(field)
     await userEvent.type(field, 'Kiosk numbers{Enter}')
-    await waitFor(() => expect(within(root).getByRole('button', { name: 'Chat history: Kiosk numbers' })).toBeInTheDocument())
+    await waitFor(() => expect(root.querySelector('.ap-head .ap-title')).toHaveTextContent('Kiosk numbers'))
   },
 }

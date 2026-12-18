@@ -196,7 +196,7 @@ const withIssueSession = () => update(s => ({ agentSessions: s.agentSessions.map
 
 const expectSessionPanel = async () => {
   const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
-  await waitFor(() => expect(panel.getByRole('button', { name: 'Chat history: ' + SESSION_TITLE })).toBeVisible())
+  await waitFor(() => expect(panel.getByRole('button', { name: SESSION_TITLE + ', chat history' })).toBeVisible())
   expect(panel.queryByText('New chat')).toBeNull()
   expect(panel.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
 }

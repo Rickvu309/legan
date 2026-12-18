@@ -238,9 +238,9 @@ async function planIssue(canvasElement) {
   await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Agent' }))
-  await expect(await drawer.findByRole('button', { name: 'Chat history: MKT-1 Plan the steps' })).toBeVisible()
+  await expect(await drawer.findByRole('button', { name: 'MKT-1 Plan the steps, chat history' })).toBeVisible()
   await expect(drawer.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus()
-  await expect(drawer.getByRole('button', { name: 'Open in Work' })).toBeVisible()
+  await expect(drawer.getByRole('link', { name: 'Open in Work' })).toBeVisible()
   return drawer
 }
 
@@ -249,7 +249,7 @@ export const PlanIssue = {
   ...page('/issue/MKT-1'),
   play: async ({ canvasElement }) => {
     const drawer = await planIssue(canvasElement)
-    await userEvent.click(drawer.getByRole('button', { name: 'Chat history: MKT-1 Plan the steps' }))
+    await userEvent.click(drawer.getByRole('button', { name: 'MKT-1 Plan the steps, chat history' }))
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'New chat' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await expect(drawer.getByRole('button', { name: 'Chat options' })).toBeVisible()
@@ -262,7 +262,7 @@ export const OpenChatInWork = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const drawer = await planIssue(canvasElement)
-    await userEvent.click(drawer.getByRole('button', { name: 'Open in Work' }))
+    await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
     await expect(await c.findByRole('textbox', { name: 'Reply' })).toBeVisible()
     await expect(canvasElement.ownerDocument.location.hash).toMatch(/^#\/workbench\/run/)
     await expect(c.queryByRole('complementary', { name: 'Agent' })).toBeNull()
@@ -285,7 +285,7 @@ export const ContinueDraftInWork = {
     await userEvent.click(drawer.getByRole('button', { name: 'Add to chat' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(drawer.getByRole('button', { name: 'Open in Work' }))
+    await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
     const draft = await c.findByRole('textbox', { name: 'Message Legan' })
     await expect(draft).toHaveValue(prompt)
     await expect(c.getByRole('button', { name: 'Issue: MKT-1 Draft the Q1 launch email' })).toBeVisible()

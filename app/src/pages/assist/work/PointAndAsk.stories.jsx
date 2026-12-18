@@ -418,7 +418,7 @@ export const PointAskFullPage = {
     await expect(figure.closest('.as-bubble')).toHaveTextContent(ASK)
     await expect(panel.queryByRole('group', { name: 'Asking about' })).toBeNull()
     await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.ap .as-msg.agent:not(.live)')).not.toBeNull())
-    await waitFor(() => expect(panel.getByRole('button', { name: 'Chat history: ' + ASK })).toBeVisible())
+    await waitFor(() => expect(panel.getByRole('button', { name: ASK + ', chat history' })).toBeVisible())
     const chat = getState().runs.find(r => r.kind === 'chat' && r.messages?.[0]?.text.startsWith('> **Audience**'))
     await expect(chat.title).toBe(ASK)
     navigate('/workbench')

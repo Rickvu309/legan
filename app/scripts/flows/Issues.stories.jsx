@@ -123,7 +123,7 @@ export const UndoWhileCreating = {
     await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Get final approval')
     navigate('/issue/MKT-94')
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue('Check contract details'))
-    await expect(c.queryByRole('button', { name: 'Open in Work' })).toBeNull()
+    await expect(c.queryByRole('link', { name: 'Open in Work' })).toBeNull()
   },
 }
 
