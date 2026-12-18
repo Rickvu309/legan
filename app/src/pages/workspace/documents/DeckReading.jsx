@@ -6,8 +6,10 @@ import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
 
-export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed }) {
-  const editable = !!onChange
+const MARK_TEXT = { changed: 'Changed', added: 'Added', removed: 'Removed' }
+
+export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, marksArrived = false, review, active }) {
+  const editable = !!onChange && !review
   const root = useRef(null)
   const added = useRef(null)
   useLayoutEffect(() => {
@@ -20,31 +22,40 @@ export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed }) {
     added.current = slide.id
     onChange([...slides, slide])
   }
+  const rows = review ?? slides.map(slide => ({ kind: changed?.has(slide.id) ? 'changed' : 'same', slide }))
+  let number = 0, step = -1
   return (
-    <div className="dr" ref={root}>
-      {slides.length === 0 && <p className="dr-blank">This deck has no slides.</p>}
-      {slides.map((slide, i) => (
-        <SlideSection key={slide.id} slide={slide} number={i + 1} changed={!!changed?.has(slide.id)} onOpen={onOpenSlide} onAsk={onAsk}
-          set={editable ? changes => onChange(withSlide(slides, slide.id, changes)) : undefined} />
-      ))}
+    <div className={'dr' + (!review && marksArrived && changed?.size ? ' dr-marks-new' : '')} ref={root} data-review={review ? '' : undefined}>
+      {rows.length === 0 && <p className="dr-blank">This deck has no slides.</p>}
+      {rows.map(({ kind, slide }) => {
+        if (kind !== 'removed') number++
+        const change = review && kind !== 'same' ? ++step : undefined
+        return (
+          <SlideSection key={(kind === 'removed' ? 'removed:' : '') + slide.id} slide={slide} number={kind === 'removed' ? null : number} mark={kind} change={change}
+            active={change !== undefined && change === active} onOpen={review ? undefined : onOpenSlide} onAsk={review ? undefined : onAsk}
+            set={editable ? changes => onChange(withSlide(slides, slide.id, changes)) : undefined} />
+        )
+      })}
       {editable && <div className="dr-add"><Button kind="ghost" size="sm" icon="plus" onClick={add}>Add slide</Button></div>}
     </div>
   )
 }
 
-function SlideSection({ slide, number, changed, onOpen, onAsk, set }) {
-  const name = `Slide ${number}`
+function SlideSection({ slide, number, mark = 'same', change, active, onOpen, onAsk, set }) {
+  const name = number == null ? 'Removed slide' : `Slide ${number}`
   const Body = BODIES[slide.layout] || ActionText
+  const changed = mark === 'changed' || mark === 'added'
   return (
-    <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined}>
+    <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined} data-removed={mark === 'removed' || undefined}
+      data-change={change} data-active={active || undefined}>
       <div className="dr-meta">
         {onOpen
           ? <Tooltip label="Open in Layout"><Button kind="ghost" size="sm" className="dr-num" aria-label={`Open slide ${number} in Layout`}
             onClick={() => onOpen(slide.id)}>{name}</Button></Tooltip>
           : <span className="dr-num">{name}</span>}
         <span className="dr-layout">{layoutLabel(slide.layout)}</span>
-        {changed && <span className="sr-only">Changed</span>}
-        {onAsk && <span className="dr-ask"><Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
+        {MARK_TEXT[mark] && <span className="sr-only">{MARK_TEXT[mark]}</span>}
+        {onAsk && number != null && <span className="dr-ask"><Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
       </div>
       <h2 className="dr-title">
         <span className="sr-only">{name}: </span>

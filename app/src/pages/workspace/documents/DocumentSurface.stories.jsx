@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.js'
+import { Button } from '../../../design-system'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocumentSurface } from './index.js'
+import { withVersion } from './deckSlides.js'
 import { addDeck } from './storySetups.js'
 
 export default {
@@ -21,13 +23,13 @@ const NOTES = [
   ['Next steps', 'Trial the phone stamp card for four weeks starting the second Monday of January.', 'Price the small cup and test it on Tuesdays and Thursdays only.'],
 ]
 
-function addFieldNotes() {
+function addFieldNotes(id = 'field-notes') {
   const me = getState().session.me
   let n = 0
   const block = (type, text) => ({ id: 'notes-' + ++n, type, text })
   const body = NOTES.flatMap(([heading, ...lines]) => [block('h', heading), ...lines.map(line => block('p', line))])
   update(s => ({ documents: [{
-    id: 'field-notes', title: 'Riverside kiosk field notes', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }
@@ -41,13 +43,13 @@ function Start({ setup, children }) {
   return <div style={{ display: 'flex', gap: 16, padding: 24, background: 'var(--shell)', minHeight: '100dvh', boxSizing: 'border-box' }}>{children}</div>
 }
 
-function Surface({ id, view: first, mode }) {
+function Surface({ id, view: first, mode, onAskAbout }) {
   const [view, setView] = useState(first)
   const [history, setHistory] = useState(false)
   return (
     <div style={{ display: 'flex', width: 560, height: 640, background: 'var(--panel)', borderRadius: 'var(--r-panel)', boxShadow: 'inset 0 0 0 1px var(--rule)', overflow: 'hidden' }}>
       <DocumentSurface id={id} view={view} onViewChange={setView} history={history} onHistoryChange={setHistory} mode={mode}
-        onAskLegan={() => {}} onOpenPage={() => {}} />
+        onAskLegan={() => {}} onAskAbout={onAskAbout} onOpenPage={() => {}} />
     </div>
   )
 }
@@ -152,5 +154,262 @@ export const ServerUpdate = {
     await expect(line).toHaveFocus()
     await expect(getSelection().toString()).toBe('payments')
     await expect(Math.abs(scroller.scrollTop - top)).toBeLessThanOrEqual(1)
+  },
+}
+
+const reviewedKey = id => 'legan.reviewed.' + id
+const forget = id => () => { localStorage.removeItem(reviewedKey(id)) }
+const RUN_LINE = 'Card payments passed cash for the first time, at 61 percent of orders.'
+const RUN_ADDED = 'The phone stamp card trial starts on the second Monday of January, at both counters.'
+const RUN_REMOVED = 'The Friday afternoon shift can drop to one person in January.'
+const summary = (id, n, extra) => ({ id: `ver_${id}_${n}`, document: id, n, rev: n, at: `2027-01-1${n}T09:00:00.000Z`, applied: true, bytes: 1200, restoredFrom: null, reason: 'edit', by: getState().session.me, ...extra })
+
+function addRunNotes(id) {
+  addFieldNotes(id)
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== id) return d
+      const after = [...d.body.filter(b => b.text !== RUN_REMOVED).map(b => (b.text === LINE ? { ...b, text: RUN_LINE } : b)), { id: 'notes-run-1', type: 'p', text: RUN_ADDED }]
+      return { ...d, body: after, revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, ...d.revisions] }
+    }),
+    documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent', run: 'run-notes-1', by: 'legan' })],
+  }))
+}
+
+const marks = canvasElement => canvasElement.querySelectorAll('.ws-editor [data-changed]')
+const lineX = (el, pseudo) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, pseudo).left)
+const spread = xs => Math.max(...xs) - Math.min(...xs)
+const changesGroup = c => c.findByRole('group', { name: 'Changes from Legan' })
+
+export const ChangesAfterRun = {
+  name: 'Changes after a run, reviewed',
+  beforeEach: forget('notes-reviewed'),
+  render: () => <Start setup={() => addRunNotes('notes-reviewed')}><Surface id="notes-reviewed" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = await changesGroup(c)
+    await expect(group).toHaveTextContent('3 changes')
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(2))
+    await expect(canvasElement.querySelector('.ws-marks-new')).toBeNull()
+    await expect(c.getByText(RUN_LINE).closest('[data-changed]')).not.toBeNull()
+    await expect(c.getByText(RUN_LINE)).toHaveAttribute('aria-description', 'Changed by Legan')
+    await expect(c.getByText(RUN_ADDED).closest('[data-changed]')).not.toBeNull()
+    await expect(spread([...marks(canvasElement)].map(el => lineX(el, '::after')))).toBeLessThanOrEqual(0.5)
+    await expect(c.getByText('Most regulars want a loyalty stamp that works on the phone.').closest('[data-changed]')).toBeNull()
+    await userEvent.click(within(group).getByRole('button', { name: /^Review \d+ changes?$/ }))
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 3'))
+    await expect(c.getByText('What Legan changed since version 1')).toBeVisible()
+    await expect(canvasElement.querySelector('.ws-vh-b.is-removed')).toHaveTextContent(RUN_REMOVED)
+    await expect(canvasElement.querySelector('.ws-vh-b.is-added')).toHaveTextContent(RUN_ADDED)
+    await expect(canvasElement.querySelector('.ws-vh-b.is-changed ins')).toHaveTextContent('61')
+    await expect(canvasElement.querySelector('.ws-vh-b.is-changed del')).toHaveTextContent('58')
+    const reviewMarks = [...canvasElement.querySelectorAll('.ws-vh-b:is(.is-changed, .is-added, .is-removed)')]
+    await expect(spread(reviewMarks.map(el => lineX(el, '::before')))).toBeLessThanOrEqual(0.5)
+    for (const filled of canvasElement.querySelectorAll('.ws-vh-b:is(.is-added, .is-removed)')) {
+      await expect(filled.getBoundingClientRect().left).toBeGreaterThan(lineX(filled, '::before') + 2)
+    }
+    const next = within(bar).getByRole('button', { name: 'Next change' })
+    await userEvent.click(next)
+    await waitFor(() => expect(bar).toHaveTextContent('2 of 3'))
+    await expect(canvasElement.querySelector('.ws-vh-b.is-active')).toHaveTextContent(RUN_REMOVED)
+    await userEvent.click(next)
+    await waitFor(() => expect(bar).toHaveTextContent('3 of 3'))
+    await expect(next).toBeDisabled()
+    await userEvent.click(within(bar).getByRole('button', { name: 'Previous change' }))
+    await waitFor(() => expect(bar).toHaveTextContent('2 of 3'))
+    await expect(within(bar).getByRole('button', { name: 'Restore previous version' })).toBeEnabled()
+    await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toBeVisible())
+    await expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull()
+    await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
+    await expect(marks(canvasElement)).toHaveLength(0)
+    await expect(c.getByText(RUN_LINE)).not.toHaveAttribute('aria-description')
+    await waitFor(() => expect(c.getByRole('radio', { name: 'Reading' })).toHaveFocus())
+  },
+}
+
+export const ChangesRestored = {
+  name: 'Changes after a run, previous version restored',
+  beforeEach: forget('notes-restored'),
+  render: () => <Start setup={() => addRunNotes('notes-restored')}><Surface id="notes-restored" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(within(await changesGroup(c)).getByRole('button', { name: /^Review \d+ changes?$/ }))
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 3'))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Restore previous version' }))
+    await waitFor(() => expect(c.getByText(RUN_REMOVED)).toBeVisible())
+    await expect(c.getByText(LINE)).toBeVisible()
+    await expect(c.queryByText(RUN_LINE)).toBeNull()
+    await expect(c.queryByText(RUN_ADDED)).toBeNull()
+    await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
+    await expect(marks(canvasElement)).toHaveLength(0)
+    await expect(getState().documents.find(d => d.id === 'notes-restored').body.some(b => b.text === RUN_REMOVED)).toBe(true)
+  },
+}
+
+export const ChangesClearOnTyping = {
+  name: 'Changes after a run, cleared by typing',
+  beforeEach: forget('notes-typed'),
+  render: () => <Start setup={() => addRunNotes('notes-typed')}><Surface id="notes-typed" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await changesGroup(c)
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(2))
+    await userEvent.type(c.getByText('Most regulars want a loyalty stamp that works on the phone.'), ' Ask them again.')
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(0))
+    await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
+    await expect(c.getByText(/Ask them again\.$/)).toBeVisible()
+  },
+}
+
+function Reloadable({ id, view }) {
+  const [round, setRound] = useState(0)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
+      <Button size="sm" onClick={() => setRound(n => n + 1)}>Reload</Button>
+      <Surface key={round} id={id} view={view} />
+    </div>
+  )
+}
+
+export const ChangesDismissedStayDismissed = {
+  name: 'Changes after a run, dismissed then reloaded',
+  beforeEach: forget('notes-dismissed'),
+  render: () => <Start setup={() => addRunNotes('notes-dismissed')}><Reloadable id="notes-dismissed" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = await changesGroup(c)
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(2))
+    await userEvent.click(within(group).getByRole('button', { name: 'Dismiss changes' }))
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(0))
+    await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
+    await expect(localStorage.getItem(reviewedKey('notes-dismissed'))).toBe('2')
+    const title = c.getByRole('textbox', { name: 'Title' })
+    await userEvent.click(c.getByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).not.toBe(title))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
+    await expect(marks(canvasElement)).toHaveLength(0)
+  },
+}
+
+const askNothing = () => {}
+const markRight = (el, pseudo) => lineX(el, pseudo) + parseFloat(getComputedStyle(el, pseudo).width)
+
+const DECK = 'market-entry-deck'
+
+function addRunDeck() {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const edited = new Set([1, 2, 3].map(i => d.slides[i]?.id))
+      const kept = d.slides.slice(0, -1).map(slide => (edited.has(slide.id) ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide))
+      const added = [1, 2, 3].map(n => ({ id: 'run-new-' + n, layout: 'action', title: `New evidence slide ${n}`, body: 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }))
+      const next = { ...d, slides: [...kept, ...added] }
+      return { ...next, ...withVersion(next, { note: 'Legan checked the numbers', by: 'legan', at: '2026-12-16T10:10:00' }) }
+    }),
+    documentVersions: [summary(DECK, 1, { kind: 'deck' }), summary(DECK, 2, { kind: 'deck' }), summary(DECK, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
+  }))
+}
+
+export const DeckChangesAfterRun = {
+  name: 'Deck changes after a run',
+  beforeEach: forget(DECK),
+  render: () => <Start setup={addRunDeck}><Surface id={DECK} view="reading" onAskAbout={askNothing} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = await changesGroup(c)
+    await expect(group).toHaveTextContent('7 changes')
+    await waitFor(() => expect(canvasElement.querySelectorAll('.dr-slide[data-changed]')).toHaveLength(6))
+    await expect(c.getAllByText('Changed', { selector: '.dr-meta .sr-only' })).toHaveLength(6)
+    const slide = canvasElement.querySelector('.dr-slide[data-changed]')
+    const ask = within(slide).getByRole('button', { name: /^Ask Legan about slide/ })
+    await expect(ask.getBoundingClientRect().left).toBeGreaterThan(markRight(slide, '::before') + 2)
+    await userEvent.click(within(group).getByRole('button', { name: /^Review \d+ changes?$/ }))
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
+    await expect(c.getByText('Removed slide')).toBeVisible()
+    const next = within(bar).getByRole('button', { name: 'Next change' })
+    for (let i = 2; i <= 7; i++) {
+      await userEvent.click(next)
+      await waitFor(() => expect(bar).toHaveTextContent(`${i} of 7`))
+    }
+    await expect(canvasElement.querySelector('.dr-slide[data-active]')).toHaveTextContent('New evidence slide 3')
+    await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+    await expect(canvasElement.querySelectorAll('.dr-slide[data-changed]')).toHaveLength(0)
+  },
+}
+
+const ARRIVING = 'notes-arriving'
+
+function addWorkingNotes() {
+  addFieldNotes(ARRIVING)
+  update(s => ({
+    documentVersions: [summary(ARRIVING, 1)],
+    agentSessions: [{ id: 'notes-session', title: 'Update the field notes', document: ARRIVING, runs: [{ id: 'run-notes-1', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions],
+  }))
+}
+
+function finishRun() {
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== ARRIVING) return d
+      const after = [...d.body.map(b => (b.text === LINE ? { ...b, text: RUN_LINE } : b)), { id: 'notes-run-1', type: 'p', text: RUN_ADDED }]
+      return { ...d, body: after, revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, ...d.revisions] }
+    }),
+    documentVersions: [...s.documentVersions, summary(ARRIVING, 2, { reason: 'agent', run: 'run-notes-1', by: 'legan' })],
+    agentSessions: s.agentSessions.map(x => x.id !== 'notes-session' ? x : { ...x, runs: x.runs.map(r => ({ ...r, state: 'done', endedAt: '2027-01-16T09:04:00.000Z' })) }),
+  }))
+}
+
+export const ChangesArriveWhileOpen = {
+  name: 'Changes arrive while the document is open',
+  beforeEach: forget(ARRIVING),
+  render: () => <Start setup={addWorkingNotes}><Surface id={ARRIVING} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Legan is working on this. Changes show when it finishes.')).toBeVisible())
+    await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
+    const line = c.getByText(LINE)
+    const scroller = line.closest('.ds-body')
+    line.scrollIntoView({ block: 'center' })
+    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0))
+    const top = line.getBoundingClientRect().top
+    finishRun()
+    await expect(await changesGroup(c)).toHaveTextContent('2 changes')
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(2))
+    await expect(canvasElement.querySelector('.ws-editor.ws-marks-new')).not.toBeNull()
+    await expect(c.getByText(RUN_LINE)).toBe(line)
+    await expect(scroller.scrollTop).toBeGreaterThan(0)
+    await expect(Math.abs(line.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+  },
+}
+
+
+export const ChangesWithAskSelection = {
+  name: 'Changes after a run, Ask Legan beside a marked block',
+  beforeEach: forget('notes-ask'),
+  render: () => <Start setup={() => addRunNotes('notes-ask')}><Surface id="notes-ask" onAskAbout={askNothing} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await changesGroup(c)
+    await waitFor(() => expect(marks(canvasElement)).toHaveLength(2))
+    const block = c.getByText(RUN_LINE)
+    const marked = block.closest('[data-changed]')
+    const text = [...block.childNodes].find(n => n.nodeType === Node.TEXT_NODE)
+    block.focus()
+    getSelection().setBaseAndExtent(text, 0, text, text.data.length)
+    const button = await waitFor(() => {
+      const found = block.closest('.ws-editor').querySelector('.ed-ask button')
+      expect(found).not.toBeNull()
+      return found
+    })
+    await waitFor(() => expect(button).toBeVisible())
+    await expect(button.getBoundingClientRect().left).toBeGreaterThanOrEqual(markRight(marked, '::after') + 2)
+    await expect(marks(canvasElement)).toHaveLength(2)
   },
 }

@@ -141,7 +141,9 @@ const TIDY = new Set(['B', 'I', 'U', 'S', 'CODE', 'A'])
 const tidy = el => !el.textContent.includes(' ') && [...el.querySelectorAll('*')].every(n =>
   TIDY.has(n.tagName) && n.attributes.length === (n.tagName === 'A' ? 1 : 0) && (n.tagName !== 'A' || n.hasAttribute('href')))
 
-function Editable({ b, className, ph, label, reg, readOnly, on, plain }) {
+const CHANGED = 'Changed by Legan'
+
+function Editable({ b, className, ph, label, reg, readOnly, on, plain, changed, outer }) {
   const ref = useRef(null)
   const html = plain ? null : blockHtml(b)
   useLayoutEffect(() => {
@@ -152,6 +154,7 @@ function Editable({ b, className, ph, label, reg, readOnly, on, plain }) {
   }, [html, plain, b.text])
   return (
     <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-block={b.id}
+      data-changed={changed && outer ? '' : undefined} aria-description={changed ? CHANGED : undefined}
       contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
       aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
       onInput={readOnly ? undefined : e => on.input(b, e.currentTarget, e.nativeEvent)}
@@ -161,10 +164,10 @@ function Editable({ b, className, ph, label, reg, readOnly, on, plain }) {
   )
 }
 
-function CodeBlock({ b, reg, readOnly, on, onRemove }) {
+function CodeBlock({ b, reg, readOnly, on, changed, onRemove }) {
   const lines = (b.text || '').split('\n').length
   return (
-    <div className="ed-code ed-node">
+    <div className="ed-code ed-node" data-changed={changed ? '' : undefined}>
       <div className="ed-code-bar">
         <span className="ed-code-lang">Plaintext</span>
         <IconButton icon="copy" label="Copy code" size="sm" onClick={() => copyWithToast(b.text || '', 'Code copied')} />
@@ -172,16 +175,16 @@ function CodeBlock({ b, reg, readOnly, on, onRemove }) {
       </div>
       <div className="ed-code-body">
         <div className="ed-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <div key={i}>{i + 1}</div>)}</div>
-        <Editable b={b} plain className="wx-code" label="Code" reg={reg} readOnly={readOnly} on={on} />
+        <Editable b={b} plain className="wx-code" label="Code" reg={reg} readOnly={readOnly} on={on} changed={changed} />
       </div>
     </div>
   )
 }
 
-function TableBlock({ b, onChange, onRemove, readOnly }) {
+function TableBlock({ b, onChange, onRemove, readOnly, changed }) {
   const set = (r, c, v) => onChange({ ...b, rows: b.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
   return (
-    <div data-block={b.id} className="ed-table-wrap ed-node">
+    <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
       <div className="ed-table-scroll">
         <table className="ed-table">
           <tbody>
@@ -207,13 +210,14 @@ function TableBlock({ b, onChange, onRemove, readOnly }) {
   )
 }
 
-function LinkBlock({ b, onRemove, readOnly, onOpenPage }) {
+function LinkBlock({ b, onRemove, readOnly, onOpenPage, changed }) {
+  const mark = { 'data-changed': changed ? '' : undefined, 'aria-description': changed ? CHANGED : undefined }
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
   if (b.type === 'issue') {
     const i = issues.find(x => x.id === b.ref)
     return (
-      <div data-block={b.id} className="ws-linkblock ed-node">
+      <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
         <a href={hrefTo('/issue/' + b.ref)} onClick={openLink('/issue/' + b.ref, onOpenPage)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
         {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
       </div>
@@ -221,7 +225,7 @@ function LinkBlock({ b, onRemove, readOnly, onOpenPage }) {
   }
   const d = documents.find(x => x.id === b.ref)
   return (
-    <div data-block={b.id} className="ws-linkblock ed-node">
+    <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
       <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, onOpenPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
       {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
     </div>
@@ -250,7 +254,7 @@ function LinkField({ at, onApply, onClose }) {
   )
 }
 
-export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands' }) {
+export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false }) {
   const root = useRef(null)
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)
@@ -541,38 +545,40 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
   const on = { input: onInput, key: onKey, paste: onPaste, blur: onBlur }
 
   const render = (b, i) => {
-    const common = { b, reg, readOnly, on }
+    const marked = !!changed?.has(b.id)
+    const row = marked ? '' : undefined
+    const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} readOnly={readOnly} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
-      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} readOnly={readOnly} onOpenPage={onOpenPage} onRemove={() => remove(b.id)} />
+      case 'table': return <TableBlock key={b.id} b={b} readOnly={readOnly} changed={marked} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
+      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} readOnly={readOnly} changed={marked} onOpenPage={onOpenPage} onRemove={() => remove(b.id)} />
       case 'code': return <CodeBlock key={b.id} {...common} onRemove={() => remove(b.id)} />
-      case 'h': return <Editable key={b.id} {...common} label="Heading" ph="Heading"
+      case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"
         className={`wx-h wx-h${levelOf(b)} ed-head` + (levelOf(b) === 2 ? ' type-editor-heading' : '')} />
-      case 'li': return <div key={b.id} className="ws-li-row li ed-list"><Editable {...common} label="Text" className="type-reading li" /></div>
+      case 'li': return <div key={b.id} className="ws-li-row li ed-list" data-changed={row}><Editable {...common} label="Text" className="type-reading li" /></div>
       case 'ol': return (
-        <div key={b.id} className="ws-li-row ol ed-list">
+        <div key={b.id} className="ws-li-row ol ed-list" data-changed={row}>
           <span className="wx-num" aria-hidden="true">{numbers[i]}. </span><Editable {...common} label="Text" className="type-reading ol" />
         </div>
       )
       case 'check': return (
-        <div key={b.id} className="ws-check ed-list">
+        <div key={b.id} className="ws-check ed-list" data-changed={row}>
           <Checkbox disabled={readOnly} checked={b.done} label="Done" onChange={() => replace(b.id, { ...b, done: !b.done })} />
           <Editable {...common} label="Text" ph="To do" className={'type-reading check' + (b.done ? ' wx-done' : '')} />
         </div>
       )
-      case 'quote': return <div key={b.id} className="ed-quote ed-text"><Editable {...common} label="Quote" className="type-reading wx-quote" /></div>
+      case 'quote': return <div key={b.id} className="ed-quote ed-text" data-changed={row}><Editable {...common} label="Quote" className="type-reading wx-quote" /></div>
       case 'callout': return (
-        <div key={b.id} className="ed-callout ed-node">
+        <div key={b.id} className="ed-callout ed-node" data-changed={row}>
           <span className="ed-callout-icon" aria-hidden="true"><Icon name="edCallout" size={16} /></span>
           <Editable {...common} label="Callout" className="type-reading wx-callout" />
         </div>
       )
-      default: return <Editable key={b.id} {...common} label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} className="type-reading p ed-text" />
+      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} className="type-reading p ed-text" />
     }
   }
 
   return (
-    <div ref={root} className="ws-editor" onClick={onClick}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
