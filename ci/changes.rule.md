@@ -53,3 +53,15 @@ On a pull request, `ci/stories.mjs` picks the stories an app change can affect, 
 - `node ci/run.mjs changed --json` prints the selection and a shard list per browser lane, sized so a shard holds no more than a full run's shard does: one shard per 125 estimated story checks, 100 a11y checks or 75 parity checks, up to 6 for stories and 3 for a11y and parity, and every shard on a full run. Parity checks a Pages story in about a second, so one shard of 147 took 3 minutes where a full run's three shards take 90 seconds each. A lane with no estimated check is dropped from the lane list, so its job is skipped. The estimate counts the exports of each selected story file, and a file without a literal title or `export const` stories counts toward every lane.
 - The workflow passes the selection to each browser job as `LEGAN_STORIES`. `app/scripts/story-selection.mjs` keeps the index entries whose `importPath` is selected, after the lane's own filter and `--only`, and each job writes how many entries it ran out of how many, and why, to the step summary. An empty selection passes at once.
 - `ci/stories.test.mjs` checks each fail-safe on a small tree, and on the real tree that every story graph resolves and that every file under `app/src` is reached from a story, the preview or an app entry, or is on the inert list.
+
+## Test groups
+
+The static lane runs the ci and skill tests (`ci/tests.mjs`) only when a changed file reaches them. A test file reaches the files it imports, directly or through other files; the files and `ci/` or `.agents/` folders its code names in a string, such as a script it copies and runs; and its subject: `ci/<name>.mjs`, `ci/<name>/` and `ci/<name>.rule.md` for `ci/<name>.test.mjs`, its own folder for a test in a subfolder of `ci/`, and its skill folder for a skill test.
+
+- A change to a file some test reaches runs those tests.
+- A change under `ci/` that no ci test reaches runs every ci test, and one under `.agents/` that no skill test reaches runs every skill test. The preflight prints which file did it.
+- A change anywhere else that no test reaches runs none of them.
+- `node ci/run.mjs changed`, locally and in the CI `changes` job on a pull request, picks the tests. The CI `static` job reads the pick from `LEGAN_CI_TESTS`. `node ci/run.mjs all`, every push to `main`, and `node ci/run.mjs static` run them all.
+
+`ci/tests.test.mjs` holds this rule. The `cli-unit` lane runs every `cli` test whenever it is selected.
+

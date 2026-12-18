@@ -9,6 +9,7 @@ import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
+import { TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -141,11 +142,14 @@ if (mode === 'quick') {
 }
 
 let selection, header, picked
+let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
   let paths = null
+  ciTests = { tests: 'all', why: ['the diff could not be read'] }
   try {
     const diff = changedPaths()
     paths = diff.paths
+    ciTests = selectTests(root, paths)
     selection = changes(paths)
     header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${diff.base.slice(0, 7)}`
   } catch (e) {
@@ -156,6 +160,7 @@ if (mode === 'changed' || mode === 'preflight') {
   if (selection.stories === 'all') picked = { all: true, reason: selection.reason ?? storiesReason(paths) }
   if (selection.stories === 'affected') picked = selectStories(paths, root)
 } else if (mode === 'all') {
+  ciTests = { tests: 'all', why: [] }
   selection = { lanes: LANES, stories: 'all' }
   picked = { all: true, reason: 'every push to main and node ci/run.mjs all run every story' }
 } else if (mode.startsWith('stories')) {
@@ -181,7 +186,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), selection: picked ?? null }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -232,6 +237,10 @@ else console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No la
 if (preflight && ciOnly.length) {
   console.log(`Preflight: ${order.join(', ')}`)
 }
+if (order.includes('static')) {
+  if (ciTests.tests === 'all') console.log(`ci:tests: every ci and skill test${ciTests.why.length ? `, because ${ciTests.why.join('; ')}` : ''}`)
+  else console.log(`ci:tests: ${ciTests.tests.length ? `${ciTests.tests.length} test file${ciTests.tests.length === 1 ? '' : 's'} the diff reaches` : 'none, no ci or skill test reaches the diff'}${ciTests.why.length ? `, because ${ciTests.why.join('; ')}` : ''}`)
+}
 
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasRunner = existsSync(join(root, 'runner/package.json'))
@@ -262,7 +271,7 @@ const STEPS = {
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
     inApp('test:contracts', 'npm run -s test:contracts'),
-    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/dev/land.test.mjs ci/dev/remote.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs ci/verify/*.test.mjs ci/verify/core/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
+    ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
   ui: [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', 'node --test ci/verify/core/*.ui-test.mjs')],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
@@ -351,6 +360,12 @@ async function runSteps(lane, steps) {
   return results
 }
 
+const runLane = (name, steps) => {
+  const start = performance.now()
+  return runSteps(name, steps).then(results => ({ results, ms: performance.now() - start }))
+}
+const together = preflight ? Object.fromEntries(order.map(name => [name, runLane(name, STEPS[name])])) : {}
+
 const tagWidth = Math.max(9, ...order.map(name => name.length))
 const recorded = []
 let failed = false
@@ -380,9 +395,8 @@ for (const name of order) {
     continue
   }
   const laneSteps = name === 'cli' && order.includes('cli-unit') ? STEPS['cli:stories'] : STEPS[name]
-  const start = performance.now()
-  const results = await runSteps(name, laneSteps)
-  const elapsed = formatSecs(performance.now() - start)
+  const { results, ms } = await (together[name] ?? runLane(name, laneSteps))
+  const elapsed = formatSecs(ms)
   for (const r of results) recorded.push({ lane: name, ...r })
   const failures = results.filter(r => !r.ok)
   const breakdown = results.length > 1

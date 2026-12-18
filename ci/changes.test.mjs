@@ -162,7 +162,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     mkdirSync(join(dir, 'app/scripts'), { recursive: true })
@@ -197,10 +197,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null}')
+    assert.equal(run('--json'), '{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null,"tests":{"tests":[],"why":[]}}')
     mkdirSync(join(dir, 'server'))
     writeFileSync(join(dir, 'server/package-lock.json'), '{}')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null}')
+    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null,"tests":{"tests":[],"why":[]}}')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -219,7 +219,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['server', '--json'], '{"lanes":["server"],"stories":null}'],
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
-    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3],"parity":[1,2,3]},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"}}'],
+    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3],"parity":[1,2,3]},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}'],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
