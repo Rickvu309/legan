@@ -112,7 +112,7 @@ export function TextField({ value, onCommit, validate, normalize, prefix, label,
 }
 
 export function SettingsTable({ className = '', ...props }) {
-  return <DataTable minWidth={740} showActions stackOnNarrow className={'s-table ' + className} {...props} />
+  return <DataTable minWidth={738} showActions stackOnNarrow className={'s-table ' + className} {...props} />
 }
 
 export const RowMenu = props => <ActionMenu className="more" {...props} />

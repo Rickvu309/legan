@@ -256,7 +256,7 @@ export const SettingsPageFrame = {
       await expect(await titleLeft(name)).toBe(column)
       if (filter) await expect(left(c.getByRole('textbox', { name: filter }).closest('.s-tools'))).toBe(column - 16)
       for (const cell of canvasElement.querySelectorAll('.s-table .dtable-td:not(:first-child):not(:has(.s-cell-desc))')) {
-        for (const el of [cell, ...cell.querySelectorAll('*')].filter(x => x.clientWidth > 0)) await expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1)
+        for (const el of [cell, ...cell.querySelectorAll('*')].filter(x => x.clientWidth > 0)) await expect(el.scrollWidth, `${path}: ${el.textContent}`).toBeLessThanOrEqual(el.clientWidth + 1)
       }
     }
   },
