@@ -1012,3 +1012,18 @@ test('a copy left after another tab changed the content comes back as a conflict
   next.saver.stop()
   next.client.stop()
 })
+
+test('putting back a record that was deleted before this page loaded brings it back, and a deleted default stays deleted', async () => {
+  const server = fakeServer()
+  seedRecords(server, [{ collection: 'documents', id: 'gone', data: { id: 'gone', title: 'Gone', body: ['kept'] } }])
+  server.mutate([{ mutationId: 'del-gone', op: 'delete', collection: 'documents', id: 'gone' }])
+  const tab = open(server)
+  await tab.client.start()
+  await settled(tab.client)
+  tab.store.update(s => ({ documents: [{ id: 'gone', title: 'Gone', body: ['kept'] }, ...s.documents] }))
+  await settled(tab.client)
+  assert.equal(server.records.get('documents/gone').deleted, false)
+  assert.deepEqual(server.records.get('documents/gone').data.body, ['kept'])
+  assert.deepEqual(tab.client.unresolvedConflicts(), [])
+  tab.client.stop()
+})

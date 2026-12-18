@@ -110,3 +110,34 @@ see IV. Khuyến nghị
 server documents has I. Tóm tắt
 server documentTemplates has I. Tóm tắt
 shot legal-memo
+go /documents
+drawn
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+click textbox Title
+type Delete me later
+click textbox Text
+type Kept for thirty days
+server documents has Kept for thirty days
+click button Document options
+click menuitem Delete
+see Document deleted
+server documents has no Delete me later
+go /documents/recently-deleted
+drawn
+find button Restore Delete me later
+server deletedDocuments has Delete me later
+reload
+drawn
+click button Restore Delete me later
+see Document restored
+server documents has Delete me later
+server deletedDocuments has no Delete me later
+go /documents
+drawn
+click link Delete me later
+url /document/
+drawn
+see Kept for thirty days
