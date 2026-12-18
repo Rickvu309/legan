@@ -48,3 +48,25 @@ drawn
 see Legan needs your input
 find textbox Reply
 server inbox has "read":true
+fill textbox Reply = [stand-in:slow] Focus on March
+press Enter
+server inbox has "outcome":"working"
+server inbox has no "outcome":"waiting_input"
+see Legan is working on this
+shot answered
+wait run settled
+server inbox has no "outcome":"working"
+see-no Legan is working on this
+shot answered-done
+go /workbench
+click textbox Ask Legan…
+type [stand-in:wait] Inbox stop check
+press Enter
+url /workbench/
+click button Stop responding
+wait run settled
+server agentRuns has "state":"stopped"
+go /inbox
+drawn
+see-no Inbox stop check
+server inbox has no "outcome":"stopped"

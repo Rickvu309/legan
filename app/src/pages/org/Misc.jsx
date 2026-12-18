@@ -5,19 +5,22 @@ import { favoriteEntries } from '../../shell/Shell.jsx'
 import { navigate } from '../../lib/router.js'
 import { getState, useStore } from '../../lib/store.js'
 import { documentRole } from '../workspace/documents/documentState.js'
+import { available, hiddenPath } from '../../lib/available.js'
+
+const at = to => () => !hiddenPath(to)
 
 const GROUPS = [
   { title: 'General', items: [
     ['Open command menu', '⌘ K'], ['Open search', '/'], ['Open help menu', '?'], ['View keyboard shortcuts', '⌘ /'],
-    ['Back', 'Esc'], ['Switch workspace', 'O then W'], ['Log out', '⌥ ⇧ Q'],
+    ['Back', 'Esc'], ['Switch workspace', 'O then W', s => s.workspaces.length > 1], ['Log out', '⌥ ⇧ Q'],
     ['Open favorite', 'O then F'], ['Open team', 'O then T'], ['Open project', 'O then P'],
     ['Open document', 'O then D'], ['Open view', 'O then V'], ['Open person', 'O then U'],
   ] },
   { title: 'Navigation', items: [
     ['Toggle left sidebar', '['], ['Go to rail item', '1-9'], ['Go to team in sidebar', '⌘ ⇧ 1-9'], ['Go to inbox', 'G then I'], ['Go to Work', 'G then W'],
-    ['Go to reviews', 'G then R'], ['Go to issues', 'G then M'], ['Go to home', 'G then H'], ['Go to triage', 'G then T'],
+    ['Go to reviews', 'G then R', at('/reviews')], ['Go to issues', 'G then M'], ['Go to home', 'G then H'], ['Go to triage', 'G then T'],
     ['Go to active issues', 'G then A'], ['Go to backlog', 'G then B'], ['Go to all issues', 'G then E'],
-    ['Go to projects', 'G then P'], ['Go to initiatives', 'G then N'], ['Go to views', 'G then U'], ['Go to Automations', 'G then L'],
+    ['Go to projects', 'G then P'], ['Go to initiatives', 'G then N'], ['Go to views', 'G then U'], ['Go to Automations', 'G then L', at('/automations')],
     ['Go to preferences', 'G then S'], ['Go to workspace settings', 'G then K'],
   ] },
   { title: 'Issues', items: [
@@ -26,21 +29,25 @@ const GROUPS = [
   ] },
   { title: 'Projects', items: [['New project', 'N then P']] },
   { title: 'Documents', items: [['New document', 'N then D']] },
-  { title: 'Tasks', items: [
-    ['New task, from the Tasks list', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
+  { title: 'Work', when: s => s.settings.features?.work?.enabled !== false, items: [
+    ['New session, in Work', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
   ] },
-  { title: 'Reviews', items: [
+  { title: 'Reviews', when: at('/reviews'), items: [
     ['Open review', '↵'], ['Edit draft', 'E'], ['Ask for changes', 'R'],
     ['Ask Legan', 'J'], ['Next review', '↓'], ['Previous review', '↑'],
   ] },
-].map(group => ({ ...group, items: group.items.map(([label, keys]) => ({ label, keys })) }))
+]
+
+const shortcutGroups = s => GROUPS.filter(group => !group.when || group.when(s)).map(({ title, items }) => ({
+  title, items: items.filter(([, , when]) => !when || when(s)).map(([label, keys]) => ({ label, keys })),
+}))
 
 let closeShortcuts = null
 export function showShortcuts() {
   if (closeShortcuts) { closeShortcuts(); return }
   openDialog(close => {
     closeShortcuts = () => { closeShortcuts = null; close() }
-    return <ShortcutSheet open groups={GROUPS} footer="No shortcut sends mail. Choose Approve and send." onClose={closeShortcuts} />
+    return <ShortcutSheet open groups={shortcutGroups(getState())} footer={available('reviews') ? 'No shortcut sends mail. Choose Approve and send.' : undefined} onClose={closeShortcuts} />
   })
 }
 
@@ -48,7 +55,7 @@ export function showHelp() {
   openDialog(close => (
     <CommandMenu open onClose={close} context="Help" placeholder="Help" emptyText="No results found" items={[
       { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
-      { id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: () => setTimeout(openContact, 0) },
+      ...available('supportInbox') ? [{ id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: () => setTimeout(openContact, 0) }] : [],
       { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => setTimeout(showShortcuts, 0) },
       { id: 'ask', label: 'Ask Legan…', iconNode: <LeganLogo size={16} />, onSelect: () => setTimeout(() => actions.askLegan?.(), 0) },
       ...WHATS_NEW.map(entry => ({ id: entry.id, label: entry.label, icon: 'calendar', group: 'What’s new', onSelect: () => navigate(entry.to) })),

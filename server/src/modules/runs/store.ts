@@ -125,7 +125,7 @@ const EVENTS_PAGE = 500
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
 const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
-const NOTICED = ['done', 'failed', 'waiting_input'] as const
+const NOTICED = ['done', 'failed', 'waiting_input', 'stopped'] as const
 const noticed = (state: RunState): state is (typeof NOTICED)[number] => (NOTICED as readonly RunState[]).includes(state)
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
@@ -583,6 +583,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       await ensureSession(tx, inserted, input)
       await show(tx, inserted, true)
+      await records.notify(accountId, ORIGIN, {
+        mutationId: `runs:${inserted.id}:inbox-start`,
+        id: inserted.session_id,
+        notice: { outcome: 'working', session: inserted.session_id, issue: inserted.issue_id, run: inserted.id, at: now.toISOString() },
+      }, { tx })
       await wake.notify(tx, accountId)
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent: input.agent, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)

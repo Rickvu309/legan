@@ -3,6 +3,51 @@ import { same } from './records.js'
 
 const COLLECTION = 'documents'
 export const KEEPALIVE_BYTES = 60_000
+const LEFT_PREFIX = 'legan.drafts.documents.'
+
+export function contentHash(value) {
+  const text = JSON.stringify(value ?? null)
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
+  return (hash >>> 0).toString(36) + '.' + text.length.toString(36)
+}
+
+function leftBehind(storage, account) {
+  const key = LEFT_PREFIX + account
+  const read = () => {
+    try {
+      const saved = JSON.parse(storage?.getItem(key) ?? 'null')
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+    } catch {
+      return {}
+    }
+  }
+  const write = all => {
+    try {
+      if (Object.keys(all).length) storage.setItem(key, JSON.stringify(all))
+      else storage.removeItem(key)
+    } catch {}
+  }
+  return {
+    all: read,
+    keep(id, entry) {
+      if (!storage || !account) return
+      write({ ...read(), [id]: entry })
+    },
+    stamp(id) {
+      return storage && account ? read()[id]?.requestId ?? null : null
+    },
+    forget(id, sent, older = null) {
+      if (!storage || !account) return
+      const all = read()
+      if (!(id in all)) return
+      const superseded = older !== null && all[id]?.requestId === older
+      if (!superseded && sent && !Object.keys(sent).every(f => same(all[id]?.content?.[f], sent[f]))) return
+      delete all[id]
+      write(all)
+    },
+  }
+}
 
 export function createSaver({
   client,
@@ -16,10 +61,17 @@ export function createSaver({
   clearTimer = clearTimeout,
   requestId = () => newRequestId('save'),
   keepaliveBytes = KEEPALIVE_BYTES,
+  storage = null,
+  account = null,
+  now = () => Date.now(),
 }) {
+  const left = leftBehind(storage, account)
   const timers = new Map()
   const running = new Map()
   const pinned = new Map()
+  const titles = new Map()
+  const asking = new Map()
+  const answered = new Map()
 
   function pause(ms) {
     if (wait) return { promise: wait(ms), cancel() {} }
@@ -60,7 +112,9 @@ export function createSaver({
     if (!data) return null
     const content = data.kind === 'deck' ? { slides: data.slides ?? [] } : { body: data.body ?? [] }
     const ask = held && !newVersion ? idFor(id, held) : requestId()
-    return { requestId: ask, baseRev: rev, ...content, ...(newVersion ? { newVersion: true } : {}) }
+    const title = titles.get(id) ?? client.parked(COLLECTION, id).title
+    const named = typeof title === 'string' && title.trim() ? { title } : {}
+    return { requestId: ask, baseRev: rev, ...content, ...named, ...(newVersion ? { newVersion: true } : {}) }
   }
 
   async function send(id, input, options) {
@@ -74,22 +128,31 @@ export function createSaver({
     }
   }
 
-  async function finish(id, input, held, newVersion, sending) {
+  async function finish(id, input, held, newVersion, sending, older = null) {
     let result
+    const content = 'slides' in input ? { slides: input.slides } : { body: input.body }
+    asking.set(id, content)
     try {
       result = await sending
     } catch (error) {
+      if (asking.get(id) === content) asking.delete(id)
       if (error?.code !== 'network' && pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
       emit({ id, status: 'error', error, newVersion })
       throw error
     }
+    if (asking.get(id) === content) asking.delete(id)
     if (pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
+    left.forget(id, content, older)
+    if (titles.get(id) === input.title) titles.delete(id)
     if (result.status === 'saved') {
+      const answer = { fields: held?.fields ?? {}, rev: result.rev }
+      answered.set(id, answer)
       const settled = pause(settleWithin)
       try {
         await Promise.race([client.reached(COLLECTION, id, result.rev), settled.promise])
       } finally {
         settled.cancel()
+        if (answered.get(id) === answer) answered.delete(id)
       }
       client.release(COLLECTION, id, held?.fields ?? {}, result.rev)
       if (client.held(COLLECTION, id)) schedule(id)
@@ -104,9 +167,10 @@ export function createSaver({
     await client.idle()
     const held = client.held(COLLECTION, id)
     if (!held && !newVersion) return null
+    const older = left.stamp(id)
     const input = prepare(id, newVersion, held)
     if (!input) return null
-    return finish(id, input, held, newVersion, send(id, input))
+    return finish(id, input, held, newVersion, send(id, input), older)
   }
 
   function queue(id, work) {
@@ -131,10 +195,21 @@ export function createSaver({
     const out = []
     for (const id of ids) {
       cancel(id)
+      const answer = answered.get(id)
+      if (answer) {
+        answered.delete(id)
+        client.release(COLLECTION, id, answer.fields, answer.rev)
+      }
       const held = client.held(COLLECTION, id)
       if (!held) continue
       const input = prepare(id, false, held)
       if (!input) continue
+      const { requestId: ask, baseRev, ...content } = input
+      const unanswered = asking.get(id)
+      const bases = [contentHash(held.base), ...(unanswered ? [contentHash(unanswered)] : [])]
+      left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now() })
+      const resend = unanswered && Object.keys(unanswered).every(f => same(unanswered[f], content[f]))
+      if ((unanswered && !resend) || client.answering(COLLECTION, id)) continue
       const bytes = new TextEncoder().encode(JSON.stringify(input)).length
       if (bytes > budget) {
         out.push(save(id).catch(() => null))
@@ -153,6 +228,37 @@ export function createSaver({
     return Promise.all(out)
   }
 
+  async function restore() {
+    const out = []
+    for (const [id, entry] of Object.entries(left.all())) {
+      const content = entry?.content
+      const field = content && ('slides' in content ? 'slides' : 'body' in content ? 'body' : null)
+      const { data, rev } = client.current(COLLECTION, id)
+      if (!field || !data || !Number.isSafeInteger(entry.baseRev) || typeof entry.requestId !== 'string') {
+        left.forget(id)
+        continue
+      }
+      if (same(data[field], content[field])) {
+        left.forget(id)
+        continue
+      }
+      const title = typeof content.title === 'string' ? content.title : data.title
+      const bases = Array.isArray(entry.base) ? entry.base : [entry.base]
+      if (bases.includes(contentHash({ [field]: data[field] })) || rev === entry.baseRev) {
+        left.forget(id)
+        if (title !== data.title && typeof title === 'string' && title.trim()) titles.set(id, title)
+        if (!client.restore(COLLECTION, id, { [field]: content[field] })) continue
+        emit({ id, status: 'restored', title, at: entry.at })
+        out.push(id)
+        continue
+      }
+      const input = { requestId: entry.requestId, baseRev: entry.baseRev, ...content }
+      out.push(id)
+      await queue(id, () => finish(id, input, null, false, send(id, input))).catch(() => null)
+    }
+    return out
+  }
+
   const off = client.onHeld((collection, id) => {
     if (collection === COLLECTION) schedule(id)
   })
@@ -160,6 +266,7 @@ export function createSaver({
   return {
     save,
     hide,
+    restore,
     flush(id) {
       if (!timers.has(id) && !client.held(COLLECTION, id)) return running.get(id) ?? Promise.resolve(null)
       return save(id)
