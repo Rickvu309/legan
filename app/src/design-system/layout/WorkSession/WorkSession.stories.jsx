@@ -3,9 +3,8 @@ import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
-import { expectNoEntranceOnLoad } from '../../testing/motion.js'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
-import { expectMotion } from '../../testing/motion.js'
+import { expectMotion, expectNoEntranceOnLoad } from '../../testing/motion.js'
 
 export default {
   title: 'Organisms/Layout/Work session',
