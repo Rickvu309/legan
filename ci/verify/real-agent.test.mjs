@@ -2,13 +2,27 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { NOTES_MD, SALES_CSV, TARGETS } from '../acceptance/samples.mjs'
 import { runnerEnv, runnerUp, standInShim } from './core/runners.mjs'
 
 const agent = join(import.meta.dirname, '../acceptance/agent.mjs')
+
+function zipEntry(zip, name) {
+  let at = zip.readUInt32LE(zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 16)
+  while (zip.readUInt32LE(at) === 0x02014b50) {
+    const [method, size, nameLength, extra, comment, local] = [zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 20), zip.readUInt16LE(at + 28), zip.readUInt16LE(at + 30), zip.readUInt16LE(at + 32), zip.readUInt32LE(at + 42)]
+    if (zip.toString('utf8', at + 46, at + 46 + nameLength) === name) {
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
+      const data = zip.subarray(start, start + size)
+      return method === 8 ? inflateRawSync(data) : data
+    }
+    at += 46 + nameLength + extra + comment
+  }
+  throw new Error(`${name} is not in the zip`)
+}
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'verify-real-agent-'))
@@ -80,13 +94,10 @@ test('runner up refuses a real agent with --install, and --model without a real 
   await assert.rejects(runnerUp({ target, standIn: 'slow', model: 'haiku' }), /goes with --stand-in real/)
 })
 
-test('the acceptance sample files in the journey fixtures are the ones the API acceptance uses', async () => {
+test('the acceptance sample files in the journey fixtures are the ones the API acceptance uses', () => {
   const fixtures = join(import.meta.dirname, 'fixtures/acceptance')
   assert.equal(readFileSync(join(fixtures, 'sales-q1.csv'), 'utf8'), SALES_CSV)
   assert.equal(readFileSync(join(fixtures, 'customer-notes.md'), 'utf8'), NOTES_MD)
-  const require = createRequire(join(import.meta.dirname, '../../server/package.json'))
-  const { default: JSZip } = await import(require.resolve('jszip'))
-  const zip = await JSZip.loadAsync(readFileSync(join(fixtures, 'q1-targets.docx')))
-  const xml = await zip.file('word/document.xml').async('string')
+  const xml = zipEntry(readFileSync(join(fixtures, 'q1-targets.docx')), 'word/document.xml').toString('utf8')
   assert.deepEqual([...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(m => m[1]), TARGETS)
 })

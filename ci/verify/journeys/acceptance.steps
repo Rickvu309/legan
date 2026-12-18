@@ -84,7 +84,7 @@ press Enter
 server documents has Edited by hand in the browser.
 shot d-hand-edit
 click button Agent
-find complementary Legan agent
+find complementary Agent
 fill textbox Ask Legan = {stand-in:edit-report} Add a section titled "Next steps" at the end of the report with three short bullet points.
 press Enter
 wait run settled done
@@ -92,7 +92,7 @@ server documents has Next steps
 see Edited by hand in the browser.
 shot d-agent-edit
 click button Document options
-click menuitem Show document history
+click menuitem Version history
 find listbox Versions
 click option ~Owner-
 shot d-history
@@ -270,7 +270,7 @@ url /document/
 drawn
 see Edited by hand in the browser.
 click button Document options
-click menuitem Show document history
+click menuitem Version history
 find listbox Versions
 shot h-report-history
 go /documents
