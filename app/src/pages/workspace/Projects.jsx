@@ -354,9 +354,8 @@ export function Projects({ team }) {
     return (
       <Collection title={title} label="Projects" create={create} tools={tools}>
         <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
-          text="Group the issues and documents for one outcome, like a launch, and follow its progress to a target date.">
-          <Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
-        </EmptyState>
+          text="Work for one outcome, like a launch, shows up here."
+          action={<Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>} />
         {overlays}
       </Collection>
     )
@@ -387,7 +386,7 @@ export function Projects({ team }) {
   ]
 
   const body = !list.length ? (
-    <EmptyState icon="filter" title="No projects match" text="Try other filters, or clear them to see every project."><Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button></EmptyState>
+    <EmptyState variant="compact" illustration="filter" title="No matching projects" text="Projects that match these filters show up here." action={<Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button>} />
   ) : view.layout === 'board' ? (
     <ProjectBoard groups={groups} onOpen={open} onContext={onBoardContext} />
   ) : (

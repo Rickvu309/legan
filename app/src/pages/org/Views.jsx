@@ -149,14 +149,12 @@ export function Views({ query }) {
   return (
     <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
-        <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'}>
-          <Button onClick={() => setMine(false)}>Show all views</Button>
-        </EmptyState>
+        <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'} text="Views you create show up here."
+          action={<Button onClick={() => setMine(false)}>Show all views</Button>} />
       ) : shown.length === 0 ? (
         <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
-          text={kind === 'projects' ? 'Save a set of filters to get back to the projects you follow in one click.' : 'Save a set of filters to get back to the issues you check often in one click.'}>
-          <Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>
-        </EmptyState>
+          text={kind === 'projects' ? 'Saved filters for projects you follow show up here.' : 'Saved filters for issues you check often show up here.'}
+          action={<Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>} />
       ) : (
         <DataTable label="Saved views" className="org-table org-views" columns={viewColumns}
           rows={shown} rowKey={view => view.src + view.id} onRowClick={open} rowActions={viewActions} />
@@ -185,9 +183,8 @@ export function ViewPage({ params, query }) {
   if (!view) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
-        <EmptyState title="View not found" text="It may have been deleted.">
-          <Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>
-        </EmptyState>
+        <EmptyState title="View not found" text="It may have been deleted."
+          action={<Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>} />
       </Panel>
     )
   }

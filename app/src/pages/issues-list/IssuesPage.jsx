@@ -30,17 +30,15 @@ const rowKey = row => row.issue.id
 const REVIEW_FIELDS = ['prepared', 'review']
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
+const FIRST_ISSUE = ['Create your first issue', 'Work you track, yourself or with Legan, shows up here.']
 const EMPTY_COPY = {
-  assigned: ['Nothing assigned to you', 'Issues assigned to you show up here. Create one, or pick one up from a team.'],
-  created: ['You haven’t created any issues', 'Issues you create show up here, whoever works on them.'],
-  subscribed: ['No subscribed issues', 'Subscribe to an issue to follow its changes here. You’re subscribed to issues you create.'],
-  activity: ['No activity yet', 'Changes and comments on issues you’re part of show up here.'],
-  active: ['Active issues', 'Active issues are the work in flight or up next: Todo, In Progress and In Review.',
-    'Move an issue out of Backlog when the team is ready to start it.', 'What counts as an active issue, and how do issues become active?'],
-  backlog: ['Backlog issues', 'The backlog holds issues the team hasn’t planned yet.',
-    'Keep ideas and requests here, then move them to Todo when the team plans to work on them.', 'How should our team use the backlog?'],
-  all: ['No issues in this team yet', 'Issues track the work this team does for clients.'],
+  assigned: ['Nothing assigned to you', 'Issues assigned to you show up here.'],
+  created: ['You haven’t created any issues', 'Issues you create show up here.'],
+  subscribed: ['No subscribed issues', 'Issues you subscribe to show up here.'],
+  activity: ['No activity yet', 'Changes and comments on your issues show up here.'],
+  active: ['No active issues', 'Issues in Todo, In Progress or In Review show up here.'],
+  backlog: ['No backlog issues', 'Issues the team hasn’t planned yet show up here.'],
+  all: ['No issues in this team yet', 'Work this team tracks shows up here.'],
   newTeam: FIRST_ISSUE,
 }
 const PLURAL = { status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
@@ -466,24 +464,22 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     )
   })()
   function emptyState() {
-    const [title, text, second, question] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
+    const [title, text] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
     return (
-      <EmptyState illustration="issues" variant="feature" title={title} text={text} secondaryText={second}
-        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
-        <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
-        {question && available('localRunner') && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
-      </EmptyState>
+      <EmptyState illustration="issues" variant="feature" title={title} text={text}
+        action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>}
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />} />
     )
   }
   function noMatchEmpty() {
     return (
-      <EmptyState variant="compact" illustration="filter" title="No matching issues"
+      <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
         after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />} />
     )
   }
 
   if (mode === 'team' && !team) {
-    return <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed."><Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button></EmptyState></Panel>
+    return <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
   }
 
   const tools = (

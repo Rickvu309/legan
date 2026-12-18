@@ -115,9 +115,8 @@ export function Initiatives({ query }) {
     return (
       <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
         <EmptyState illustration="initiatives" variant="feature" title="No initiatives yet"
-          text="Group the projects that serve one goal, like growing revenue, and follow their health in one place.">
-          <Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>
-        </EmptyState>
+          text="Goals that group your projects show up here."
+          action={<Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>} />
       </Collection>
     )
   }
@@ -180,12 +179,11 @@ export function Initiatives({ query }) {
         })}
       </div>}
       {!list.length && (filtered ? (
-        <EmptyState title="No initiatives match" text="Try other filters, or clear them to see every initiative."><Button onClick={clearFilters}>Clear filters</Button></EmptyState>
+        <EmptyState title="No initiatives match" text="Initiatives that match these filters show up here." action={<Button onClick={clearFilters}>Clear filters</Button>} />
       ) : (
         <EmptyState title={tab === 'planned' ? 'No planned initiatives' : 'No active initiatives'}
-          text={tab === 'planned' ? 'Initiatives that haven’t started yet appear here.' : 'Initiatives in progress appear here.'}>
-          <Button onClick={() => setTab('all')}>View all initiatives</Button>
-        </EmptyState>
+          text={tab === 'planned' ? 'Initiatives that haven’t started yet show up here.' : 'Initiatives in progress show up here.'}
+          action={<Button onClick={() => setTab('all')}>View all initiatives</Button>} />
       ))}
     </Collection>
   )
