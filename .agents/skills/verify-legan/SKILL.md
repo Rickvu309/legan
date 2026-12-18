@@ -11,9 +11,13 @@ Run every command from the repository root. Every tool is a command of `node ci/
 
 ## Launch
 
+Prove it on CI first. The `journeys` lane (Journeys below) starts a stack on CI, drives the kept journeys and uploads their evidence folders, so put the steps that prove your change in a journey, push, and read the lane. Launch a local stack only to iterate on what CI already showed, or for steps CI cannot run, and say why:
+
 ```sh
-node ci/verify.mjs stack up
+LEGAN_LOCAL="<why it must run here>" node ci/verify.mjs stack up
 ```
+
+Without `LEGAN_LOCAL` it exits 77 and prints how to get the check from CI. With it the stack takes one of the machine's few heavy-check slots and holds it while it runs; a full machine refuses with exit 75. A drive on the run works inside that slot. The stack stops itself after 30 minutes with no command naming the run (`LEGAN_STACK_IDLE_MINUTES`), keeping its evidence folder; `doctor`, `drive`, `journey` and the other run commands keep it alive.
 
 It builds `site/` and the app from this checkout, starts Postgres in an empty folder, runs the migrations, starts the server, the Telegram and mail stand-ins, and serves the app through the real site Worker. It prints `run v-xxxxxx is ready at http://localhost:<port>` once a person could sign in, in about 12 seconds. Each run takes its own ports and folders, so two runs live side by side. `--port <n>` fixes the site port. `--no-build` reuses the last `site/dist`. Stack up again after you change code: a run serves the build it started with.
 
@@ -102,7 +106,7 @@ node ci/verify.mjs evidence <run>/<NN-drive> --pr <n>
 node ci/verify.mjs stack down <run>
 ```
 
-It stops what that run started, removes its scratch folder, and keeps the evidence folder. Run it after every run, passed or failed, including a failed stack up. `node ci/verify.mjs stack list` shows this checkout's runs. Stop only runs you started. Other agents' stacks share the machine.
+It stops what that run started, removes its scratch folder, and keeps the evidence folder. Run it after every run, passed or failed, including a failed stack up. Do not leave a run up for later: an idle run stops itself after 30 minutes anyway. `node ci/verify.mjs stack list` shows this checkout's runs. Stop only runs you started. Other agents' stacks share the machine.
 
 ## On the live site
 

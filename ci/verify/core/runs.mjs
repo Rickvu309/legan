@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -15,7 +15,14 @@ const accountPath = run => join(scratchDir(run), 'account.json')
 export function readState(run) {
   if (!run) throw new Error('name the run, as stack up printed it')
   if (!existsSync(statePath(run))) throw new Error(`no run ${run} on this machine; start one with stack up, or see stack list`)
+  touch(run)
   return JSON.parse(readFileSync(statePath(run), 'utf8'))
+}
+
+export function touch(run) {
+  try {
+    utimesSync(statePath(run), new Date(), new Date())
+  } catch {}
 }
 
 export const readAccount = run => (existsSync(accountPath(run)) ? JSON.parse(readFileSync(accountPath(run), 'utf8')) : {})
