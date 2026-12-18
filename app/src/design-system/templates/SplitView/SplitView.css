@@ -3,9 +3,6 @@
 .split-main-inner { display: flex; flex: none; min-width: 0; }
 .split[data-mode=single] > .split-main, .split[data-mode=single] > .split-main > .split-main-inner { flex: 1; }
 .split-main[inert] { visibility: hidden; opacity: 0; }
-.split[data-moving] > .split-main { transition: width var(--duration-medium) var(--ease-out), opacity var(--duration-medium) var(--ease-out); }
-.split[data-moving] > .split-main[inert] { transition: width var(--duration-medium) var(--ease-out), opacity var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-medium); }
-.split[data-moving] > .split-pane [data-split-hold] { flex: none; margin-left: auto; }
 .split > .split-resize { width: var(--panel-gutter); margin: 0 0 0 calc(-1 * var(--panel-gutter)); }
 .split-pane { display: flex; flex: 1; min-width: 0; outline: none; animation: split-pane-in var(--duration-medium) var(--ease-out); }
 .split-pane[data-leaving] { position: absolute; top: 0; right: 0; bottom: 0; flex: none; pointer-events: none; animation: split-pane-out var(--duration-base) var(--ease-out) forwards; }
