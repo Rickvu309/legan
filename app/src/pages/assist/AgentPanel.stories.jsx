@@ -550,10 +550,14 @@ const holdingRun = (documentId, title) => update(s => ({
   agentRuns: [{ id: 'run-hold-1', session: 'ses-hold', state: 'running', agent: 'claude', document: documentId }, ...(s.agentRuns ?? [])],
 }))
 
-async function askWhileHeld(title) {
+async function editAnyway() {
   await userEvent.click(await screen.findByRole('button', { name: 'Edit anyway' }))
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit anyway' })).toBeNull())
+}
+
+async function askWhileHeld(title) {
+  await editAnyway()
   const sessions = getState().agentSessions.length
   const chats = getState().runs.filter(r => r.kind === 'chat').length
   const root = await openPanel()
@@ -577,4 +581,35 @@ export const AgentOnHeldTemplatedDocument = {
   ...page('/documents', { setup: () => { addCongVan(); holdingRun('cong-van-gia-han', 'Fill the letter'); return '/document/cong-van-gia-han' } }),
   name: 'Agent on a templated document a run holds, after Edit anyway, opens that run and starts no other',
   play: () => askWhileHeld('Fill the letter'),
+}
+
+export const AgentNewChatOnHeldDeck = {
+  ...page('/documents', { setup: () => { addDeck(); holdingRun('market-entry-deck', 'Tighten the deck'); return '/document/market-entry-deck' } }),
+  name: 'A new chat on a deck a run holds starts nothing and points to that run, until the deck chip is removed',
+  play: async () => {
+    await editAnyway()
+    const root = await openPanel()
+    await userEvent.click(await within(root).findByRole('button', { name: 'Tighten the deck, chat history' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /New chat/ }))
+    await waitFor(() => expect(within(root).getByRole('group', { name: 'Context' })).toHaveTextContent(/Thâm nhập/))
+    const sessions = getState().agentSessions.length
+    const chats = getState().runs.filter(r => r.kind === 'chat').length
+    const box = within(root).getByRole('textbox')
+    await userEvent.type(box, 'Add a closing slide{Enter}')
+    await waitFor(() => expect(within(root).getByText('Legan is still working on this document.')).toBeVisible())
+    expect(box).toHaveValue('Add a closing slide')
+    expect(getState().agentSessions.length).toBe(sessions)
+    expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+    await userEvent.click(within(root).getByRole('button', { name: 'Open its conversation' }))
+    await waitFor(() => expect(within(root).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
+    await userEvent.click(within(root).getByRole('button', { name: 'Tighten the deck, chat history' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /New chat/ }))
+    const chips = await within(root).findByRole('group', { name: 'Context' })
+    await userEvent.click(within(chips).getByRole('button', { name: /^Remove/ }))
+    const general = within(root).getByRole('textbox')
+    await userEvent.clear(general)
+    await userEvent.type(general, 'What is due this week?{Enter}')
+    await waitFor(() => expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats + 1))
+    expect(within(root).queryByText('Legan is still working on this document.')).toBeNull()
+  },
 }
