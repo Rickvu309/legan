@@ -166,7 +166,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
               pressed={display.open || custom} onClick={display.toggle} />
           </>
         )}
-        <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" pressed={finding}
+        <IconButton icon="asSearch14" label="Find chat" keys="⌘ F" pressed={finding}
           onMouseDown={e => { if (finding) e.preventDefault() }} onClick={() => (finding ? closeFind() : setFinding(true))} />
         <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
       </div>
