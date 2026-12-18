@@ -74,7 +74,7 @@ node ci/verify.mjs drive <run> --base "sign-in" "go /settings/billing" "url /iss
 
 ## Evidence
 
-Each run keeps `~/tmp/legan-verify/<run>/`. Each drive adds a numbered folder (`NN-drive/`) with its pictures, `.aria.txt` snapshots, `.notes.md` for marked shots, downloads, and `steps.json` with every step's address, API calls with status, console errors and failed requests. A `--base` drive adds `before/` (the same layout for the base) and `compare.json`. `proof.md` lists each drive with its result. Quote the run id, the drive folder and what each picture shows in your PR.
+Each run keeps `~/tmp/legan-verify/<run>/`. Each drive adds a numbered folder (`NN-drive/`) with its pictures, `.aria.txt` snapshots, `.notes.md` for marked shots, downloads, and `steps.json` with every step's address, API calls with status, console errors and failed requests. A `--base` drive adds `before/` (the same layout for the base) and `compare.json`, which pairs the pictures each `shot` step took on both sides. It prints the `node ci/proof.mjs` line that puts those pairs in the PR body's Before / after table. `proof.md` lists each drive with its result. Quote the run id, the drive folder and what each picture shows in your PR.
 
 - Drive the person's path: the composer, the menu, the dialog. A call to an internal route proves the route, not the feature.
 - Capture the action and the result, with one `shot` before and one after.

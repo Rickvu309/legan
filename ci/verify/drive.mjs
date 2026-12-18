@@ -94,6 +94,14 @@ export async function run(argv, io) {
   }
 }
 
+export function shotPairs(before, after, beforeDir, afterDir) {
+  return after.flatMap((r, i) => {
+    const was = before[i]
+    if (!r.ok || !r.out?.shot || !was?.ok || !was.out?.shot) return []
+    return [{ step: r.step, before: join(beforeDir, was.out.shot), after: join(afterDir, r.out.shot) }]
+  })
+}
+
 async function compare({ runId, steps, values, timeout, say, io }) {
   const after = localTarget(runId, { fresh: true, keepAccount: false })
   if (after.commit && after.commit !== head()) say(`note: run ${runId} serves ${after.commit} and HEAD is ${head()}; the after side is ${after.commit}`)
@@ -117,12 +125,14 @@ async function compare({ runId, steps, values, timeout, say, io }) {
     const a = await driveSteps(after, steps, { dir, timeout, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
     const comparison = compareSides(steps, b.results, a.results)
     const base = { ref: values.base ?? (values['base-run'] ? 'base-run' : 'origin/main'), commit: before.commit, run: baseRun, passed: b.passed, dir: beforeDir }
-    const report = { ok: a.passed, dir, base, after: { commit: after.commit, run: runId, passed: a.passed, dir }, ...comparison }
+    const pairs = shotPairs(b.results, a.results, beforeDir, dir)
+    const report = { ok: a.passed, dir, base, after: { commit: after.commit, run: runId, passed: a.passed, dir }, ...comparison, pairs }
     writeFileSync(join(dir, 'compare.json'), JSON.stringify(report, null, 2) + '\n')
     proof(runId, `- ${dir.split('/').at(-1)}: ${a.passed ? 'passed' : 'failed'} (${tally(a.results)}/${steps.length} steps), ${dir}; before ${before.commit}: ${b.passed ? 'passed' : 'failed'} (${tally(b.results)}/${steps.length}), ${comparison.verdict}`)
     if (values.json) io.out(JSON.stringify({ ...report, before: b.results, steps: a.results }))
     else {
       for (const line of compareText({ base, after, comparison })) io.out(line)
+      if (pairs.length) io.out(`pictures for the PR body: node ci/proof.mjs ${pairs.map(p => `--before ${p.before} --after ${p.after}`).join(' ')}`)
       io.out(`${a.passed ? 'passed' : 'failed'}: ${join(dir, 'compare.json')}`)
     }
     return a.passed ? 0 : 1

@@ -8,7 +8,7 @@ import { main } from '../verify.mjs'
 import { compareSides, compareText, readCookieFile } from './core/drive.mjs'
 import { parseSteps } from './core/steps.mjs'
 import { prepareSource } from './core/source.mjs'
-import { defaultBase } from './drive.mjs'
+import { defaultBase, shotPairs } from './drive.mjs'
 
 const capture = () => {
   const lines = { out: [], err: [] }
@@ -135,4 +135,10 @@ test('every quoted step in the verify-legan feature files parses', () => {
     }
   }
   assert.ok(seen > 40, `only ${seen} steps found in the feature files`)
+})
+
+test('each shot both sides took becomes a before and after pair for ci/proof.mjs', () => {
+  const before = [{ step: 'sign-in', ok: true }, { step: 'shot billing', ok: true, out: { shot: '01-billing.png' } }, { step: 'url /issues', ok: false }]
+  const after = [{ step: 'sign-in', ok: true }, { step: 'shot billing', ok: true, out: { shot: '01-billing.png' } }, { step: 'url /issues', ok: true }, { step: 'shot settings', ok: true, out: { shot: '02-settings.png' } }]
+  assert.deepEqual(shotPairs(before, after, '/e/03-drive/before', '/e/03-drive'), [{ step: 'shot billing', before: '/e/03-drive/before/01-billing.png', after: '/e/03-drive/01-billing.png' }])
 })
