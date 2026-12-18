@@ -48,7 +48,7 @@ export default {
     search: { control: 'boolean', description: 'Filter items as you type.' },
     autoHighlight: { control: 'boolean', if: { arg: 'search' }, description: 'Highlight the first result before you type.', table: { type: { summary: 'boolean' } } },
     placeholder: { control: 'text', if: { arg: 'search' } },
-    width: { control: { type: 'range', min: 184, max: 400, step: 4 }, description: 'Width in pixels. Pass null to fit the widest row, as Linear’s destination menu does.' },
+    width: { control: { type: 'range', min: 184, max: 400, step: 4 }, description: 'The width the menu opens at, in pixels. It is never narrower than 229px and grows to fit its longest label, up to 400px or the viewport.' },
     onSelect: { table: { disable: true } },
     inline: { control: false, table: { type: { summary: 'boolean' } }, description: 'Render in place without moving focus.' },
     create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen?, header? }' } } },
@@ -317,5 +317,75 @@ export const ItemsFromTheQuery = {
     await expect(rows()).toHaveLength(1)
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('mkt-199')
+  },
+}
+
+const workspaceItems = onSelect => {
+  const row = (id, label, icon, shortcut) => ({ id, label, icon, shortcut, onSelect: () => onSelect(id) })
+  return [
+    row('settings', 'Workspace settings', 'settings', 'G S'),
+    row('invite', 'Invite people to this workspace', 'members'),
+    { separator: true },
+    row('customize', 'Customize sidebar…', 'customize'),
+    row('move', 'Move to another team', 'teams', 'Mod ⇧ M'),
+  ]
+}
+
+function SidebarTitleMenu({ onSelect }) {
+  const p = usePopover()
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Workspace</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={184} label="Workspace" items={workspaceItems(onSelect)} />}
+    </Stack>
+  )
+}
+
+const cut = menu => [...menu.getElementsByClassName('menu-item-label')].filter(label => label.scrollWidth > label.clientWidth).map(label => label.textContent)
+
+export const LabelsFit = {
+  name: 'Labels fit',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'A page asks for 184px, but the menu is never narrower than 229px and grows to its longest label, so no label is cut.' } } },
+  render: args => <SidebarTitleMenu onSelect={args.onSelect} />,
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Workspace' }))
+    const menu = await screen.findByRole('menu', { name: 'Workspace' })
+    await expect(menu.closest('.popover').offsetWidth).toBeGreaterThanOrEqual(229)
+    await expect(cut(menu)).toEqual([])
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^Invite people to this workspace/ }))
+    await expect(args.onSelect).toHaveBeenCalledWith('invite')
+  },
+}
+
+function SortMenu({ onSelect }) {
+  const p = usePopover()
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Sort</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={160} label="Sort" items={['Name', 'Date'].map(id => ({ id, label: id, onSelect: () => onSelect(id) }))} />}
+    </Stack>
+  )
+}
+
+export const ShortMenu = {
+  name: 'Short labels',
+  parameters: { controls: { disable: true } },
+  render: args => <SortMenu onSelect={args.onSelect} />,
+
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Sort' }))
+    const menu = await screen.findByRole('menu', { name: 'Sort' })
+    await expect(menu.closest('.popover').offsetWidth).toBe(229)
+  },
+}
+
+export const LabelsFitInline = {
+  name: 'Labels fit, in place',
+  parameters: { controls: { disable: true } },
+  render: args => <Menu inline width={184} label="Workspace" items={workspaceItems(args.onSelect)} />,
+  play: async ({ canvasElement }) => {
+    const menu = within(canvasElement).getByRole('menu', { name: 'Workspace' })
+    await expect(menu.closest('.menu-inline').offsetWidth).toBeGreaterThanOrEqual(229)
+    await expect(cut(menu)).toEqual([])
   },
 }
