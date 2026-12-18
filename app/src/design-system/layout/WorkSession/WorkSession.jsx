@@ -26,7 +26,7 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
 const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
 
 function LeadMark({ status, unread, faded, icon }) {
-  const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : null)
+  const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : status === 'done' ? 'done' : null)
   const spins = kind === 'working' || kind === 'stopping'
   const shape = spins ? 'spinner' : kind ?? 'none'
   const arrived = useArrived([shape])
@@ -34,6 +34,7 @@ function LeadMark({ status, unread, faded, icon }) {
   return (
     <span className="wsess-item-lead">
       {spins ? <WorkSpinner key="spinner" label={null} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
+        : kind === 'done' ? <span key={kind} className={'wsess-done' + enter}><Icon name="checkCircle" /></span>
         : kind ? <span key={kind} className={'wsess-dot is-' + kind + enter} />
           : icon && !faded && <span className="wsess-item-kind"><Icon name={icon} /></span>}
     </span>

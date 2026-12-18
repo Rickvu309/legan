@@ -359,7 +359,7 @@ export const LeadSlotStates = {
       seen.push(mark.getAttribute('class').replace(' fade-in', ''))
       if (!mark.classList.contains('wsess-item-kind')) await expect(mark).toHaveClass('fade-in')
     }
-    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'wsess-item-kind'])
+    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'wsess-done'])
     const unreadRow = c.getByText('Split recipients by plan').closest('.wsess-item')
     await expect(lead(unreadRow).firstElementChild).toHaveClass('wsess-dot is-unread')
     await expect(getComputedStyle(lead(unreadRow).firstElementChild).width).toBe('6px')
