@@ -8,10 +8,11 @@ export default {
   title: 'Molecules/Navigation/Segmented control',
   id: 'components-navigation-segmented-control',
   component: SegmentedControl,
-  args: { options: VIEWS, value: 'reading', label: 'View', variant: 'track', disabled: false, onChange: fn() },
+  args: { options: VIEWS, value: 'reading', label: 'View', variant: 'track', fill: false, disabled: false, onChange: fn() },
   argTypes: {
     value: { control: 'select', options: VIEWS.map(view => view.id), description: 'ID of the selected option.' },
-    variant: { control: 'inline-radio', options: ['track', 'pills'] },
+    variant: { control: 'inline-radio', options: ['track', 'pills', 'inset'] },
+    fill: { description: 'Stretch to the width of its container, with equal segments.' },
     label: { description: 'Name for the group of related options.' },
     onChange: { description: 'Receives the ID selected with a click or arrow key.' },
   },
@@ -47,5 +48,59 @@ export const Pills = {
     await waitFor(() => expect(c.getByRole('radio', { name: 'Plan' })).toBeChecked())
     await userEvent.keyboard('{Home}')
     await waitFor(() => expect(c.getByRole('radio', { name: 'Ask' })).toBeChecked())
+  },
+}
+
+const SYSTEMS = [{ id: 'unix', label: 'macOS / Linux' }, { id: 'windows', label: 'Windows' }]
+const onDialog = width => function OnDialog(Story) {
+  return <div style={{ width, boxSizing: 'border-box', padding: 'var(--space-6)', background: 'var(--raised)', borderRadius: 'var(--r-dialog)', boxShadow: 'var(--shadow-dialog)' }}><Story /></div>
+}
+
+export const FullWidthInset = {
+  name: 'Full width, inset track',
+  argTypes: { value: { options: SYSTEMS.map(system => system.id) } },
+  args: { variant: 'inset', fill: true, label: 'System', value: 'unix', options: SYSTEMS },
+  decorators: [onDialog(480)],
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = c.getByRole('radiogroup', { name: 'System' })
+    await expect(group.getBoundingClientRect().width).toBe(480 - 48)
+    const [unix, windows] = c.getAllByRole('radio')
+    await expect(Math.abs(unix.getBoundingClientRect().width - windows.getBoundingClientRect().width)).toBeLessThan(1)
+    await userEvent.click(windows)
+    await waitFor(() => expect(windows).toBeChecked())
+    await userEvent.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(unix).toBeChecked())
+    await expect(unix).toHaveFocus()
+  },
+}
+
+export const FullWidthInsetNarrow = {
+  name: 'Full width, inset track, 320px',
+  argTypes: FullWidthInset.argTypes,
+  args: FullWidthInset.args,
+  decorators: [onDialog(320)],
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = c.getByRole('radiogroup', { name: 'System' })
+    for (const segment of c.getAllByRole('radio')) {
+      await expect(segment.getBoundingClientRect().right).toBeLessThanOrEqual(group.getBoundingClientRect().right)
+      await expect(segment.scrollWidth).toBeLessThanOrEqual(segment.clientWidth)
+    }
+  },
+}
+
+export const FullWidthInsetKeyboard = {
+  name: 'Full width, inset track, keyboard focus',
+  argTypes: FullWidthInset.argTypes,
+  args: FullWidthInset.args,
+  decorators: [onDialog(480)],
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.tab()
+    await userEvent.keyboard('{ArrowRight}')
+    const windows = c.getByRole('radio', { name: 'Windows' })
+    await waitFor(() => expect(windows).toBeChecked())
+    await expect(windows).toHaveFocus()
   },
 }
