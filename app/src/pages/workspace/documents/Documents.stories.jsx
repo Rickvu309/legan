@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
+import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { getDeck, setSlides } from './deckModel.js'
 import { slideFrom } from './deckSlides.js'
@@ -127,6 +128,7 @@ export const TemplatedDocumentMissingFields = {
     await expect(c.getByRole('textbox', { name: 'Number' })).toHaveAttribute('aria-invalid', 'true')
   },
 }
+const saveState = el => el.querySelector('.dk-save-state')
 export const DeckDocument = {
   ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck',
   play: async ({ canvasElement }) => {
@@ -135,12 +137,57 @@ export const DeckDocument = {
     await userEvent.click(c.getByRole('button', { name: 'Layout: Action title' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Two columns' }))
     await c.findByRole('button', { name: 'Layout: Two columns' })
-    await expect(c.getByText('Edited since version 2')).toBeVisible()
+    await expect(saveState(canvasElement)).toHaveTextContent(/^$/)
+    await expect(c.queryByText(/Edited since/)).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Save version' }))
     const d = within(await screen.findByRole('dialog', { name: 'Save version' }))
     await userEvent.type(d.getByRole('textbox', { name: 'What changed' }), 'Two columns for the answer')
     await userEvent.click(d.getByRole('button', { name: 'Save version' }))
-    await c.findByText('Version 3 saved')
+    await waitFor(() => expect(saveState(canvasElement)).toHaveTextContent('Version 3 saved'))
+    await expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()
+    await waitFor(() => expect(saveState(canvasElement)).toHaveFocus())
+    await expect(screen.queryByText('Saved version 3')).toBeNull()
+  },
+}
+const editDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 0 ? { ...s, title: s.title + ' 2027' } : s))
+}
+export const DeckSaved = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, saved',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(saveState(canvasElement)).toHaveTextContent('Version 2 saved'))
+    await expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()
+  },
+}
+export const DeckEdited = {
+  ...page('/document/market-entry-deck', { setup: editDeck }), name: 'Deck, edited since its version',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeEnabled())
+    await expect(saveState(canvasElement)).toHaveTextContent(/^$/)
+    await expect(c.queryByText(/Version \d saved|Edited since/)).toBeNull()
+  },
+}
+export const DeckSaveStates = {
+  parameters: { layout: 'centered' }, name: 'Deck, save control states',
+  render: () => (
+    <div style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
+      <DeckSaveControl status={{ text: 'Version 3 saved' }} />
+      <DeckSaveControl status={{ save: true }} />
+      <DeckSaveControl status={{ save: true }} saving />
+      <DeckSaveControl status={{ text: 'Edited since version 3' }} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const buttons = c.getAllByRole('button', { name: /Save version$/ })
+    await expect(buttons).toHaveLength(2)
+    await expect(buttons[1]).toHaveAttribute('aria-busy', 'true')
+    await expect(buttons[1].getBoundingClientRect().width).toBe(buttons[0].getBoundingClientRect().width)
+    await expect([...canvasElement.querySelectorAll('.dk-save-state')].map(s => s.textContent)).toEqual(['Version 3 saved', '', '', 'Edited since version 3'])
   },
 }
 export const DeckSlidesScaleAsOneLayer = {

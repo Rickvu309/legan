@@ -7,7 +7,7 @@ import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, formatWhen, getDeck, isDirty, layoutLabel, makeSlide, restoreVersion, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
-import { authorOf, contentOf, headerState, newestApplied, reasonText, refusalText, savedText } from './versionHistory.js'
+import { authorOf, contentOf, headerState, newestApplied, reasonText, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
 import './DocHistory.css'
@@ -200,10 +200,26 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
   )
 }
 
-export function DeckSaveState({ doc }) {
-  const dirty = isDirty(doc)
-  const n = versionsOf(doc)[0]?.n || 1
-  return <span className="dk-save-state" aria-live="polite">{dirty ? `Edited since version ${n}` : <><Icon name="check" />Version {n} saved</>}</span>
+export function DeckSaveControl({ status, saving, onSave }) {
+  const text = useRef(null)
+  const pressed = useRef(false)
+  const shown = status?.text || ''
+  useEffect(() => {
+    if (!shown || !pressed.current) return undefined
+    pressed.current = false
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) text.current?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [shown])
+  return (
+    <span className="dk-save-controls">
+      <span ref={text} className="dk-save-state" role="status" tabIndex={-1}>{shown}</span>
+      {status?.save && (
+        <Button kind="secondary" icon="dkSaveVersion" loading={saving} onClick={onSave} onFocus={() => { pressed.current = true }}>Save version</Button>
+      )}
+    </span>
+  )
 }
 
 function useServerHeader(doc) {
@@ -217,44 +233,34 @@ function useServerHeader(doc) {
 function ServerDeckSave({ doc, readOnly, onOpenHistory }) {
   const header = useServerHeader(doc)
   const [saving, setSaving] = useState(false)
+  const [savedAs, setSavedAs] = useState(null)
   const save = async () => {
     setSaving(true)
     try {
       const result = await saveDocument(doc.id, { newVersion: true })
       if (!result) return
       if (result.status === 'conflict') toast(savedText(result, 'deck'), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
-      else toast(savedText(result, 'deck'))
+      else setSavedAs({ n: result.version.n, slides: doc.slides })
     } catch (error) {
       toast(refusalText(error, 'save'), { tone: 'error' })
     } finally {
       setSaving(false)
     }
   }
-  return (
-    <span className="dk-save-controls">
-      {header && header.edited !== null && (
-        <span className="dk-save-state" aria-live="polite">{header.edited ? `Edited since version ${header.n}` : <><Icon name="check" />Version {header.n} saved</>}</span>
-      )}
-      {!readOnly && <Button kind="ghost" size="sm" disabled={saving || header?.edited === false} onClick={save}>Save version</Button>}
-    </span>
-  )
+  const fresh = savedAs?.slides === doc.slides && !(header?.edited === false && header.n >= savedAs.n)
+  return <DeckSaveControl status={fresh ? { text: `Version ${savedAs.n} saved` } : saveStatus(header, readOnly)} saving={saving} onSave={save} />
 }
 
 export function DeckSaveControls({ doc, readOnly, onOpenHistory }) {
   if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
-  return (
-    <span className="dk-save-controls">
-      <DeckSaveState doc={doc} />
-      {!readOnly && <Button kind="ghost" size="sm" disabled={!isDirty(doc)} onClick={() => openSaveVersion(doc.id)}>Save version</Button>}
-    </span>
-  )
+  const header = { n: versionsOf(doc)[0]?.n || 1, edited: isDirty(doc) }
+  return <DeckSaveControl status={saveStatus(header, readOnly)} onSave={() => openSaveVersion(doc.id)} />
 }
 
 function SaveVersionDialog({ id, close }) {
   const [note, setNote] = useState('')
   const save = () => {
-    const n = saveVersion(id, note.trim() || 'Saved by you')
-    toast(`Saved version ${n}`)
+    saveVersion(id, note.trim() || 'Saved by you')
     close()
   }
   return (

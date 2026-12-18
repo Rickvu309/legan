@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorOf, headerState, newestApplied, reasonText, refusalText, savedText, versionKey, versionsFor } from './versionHistory.js'
+import { authorOf, headerState, newestApplied, reasonText, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.js'
 
 const v = (n, over = {}) => ({ id: `ver_x_${n}`, document: 'deck-1', n, kind: 'deck', reason: 'saved', by: 'acct_1', run: null, restoredFrom: null, rev: n, applied: true, title: 'Deck', bytes: 10, at: `2026-12-17T0${n}:00:00.000Z`, ...over })
 
@@ -47,4 +47,14 @@ test('a save answer and a refusal say what happened', () => {
   assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'restore'), 'The document changed just now. Try the restore again.')
   assert.equal(refusalText({ code: 'too_large', message: 'Too large.' }, 'save'), 'Too large.')
   assert.equal(refusalText(new TypeError(), 'save'), 'Could not save. Try again.')
+})
+
+test('a deck shows one save control: the saved version as text, or a Save version button once edited', () => {
+  assert.deepEqual(saveStatus({ n: 3, edited: false }, false), { text: 'Version 3 saved' })
+  assert.deepEqual(saveStatus({ n: 3, edited: true }, false), { save: true })
+  assert.deepEqual(saveStatus(null, false), { save: true })
+  assert.equal(saveStatus({ n: 3, edited: null }, false), null)
+  assert.deepEqual(saveStatus({ n: 3, edited: false }, true), { text: 'Version 3 saved' })
+  assert.deepEqual(saveStatus({ n: 3, edited: true }, true), { text: 'Edited since version 3' })
+  assert.equal(saveStatus(null, true), null)
 })
