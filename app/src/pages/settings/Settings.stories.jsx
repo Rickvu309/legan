@@ -245,6 +245,17 @@ export const SettingsIntegrationsOneStyle = {
       const text = row.querySelector('.setlist-note')
       await expect(text.scrollWidth, row.textContent).toBeLessThanOrEqual(text.clientWidth + 1)
     }
+    for (const row of rows(enabled)) {
+      await expect(within(row).getAllByRole('button', { name: /^Actions for / }), row.textContent).toHaveLength(1)
+      await expect(row.matches('a, [role="link"]') || row.querySelector('a'), row.textContent).toBeFalsy()
+    }
+    const marks = rows(ready).map(row => row.querySelector('.setlist-icon').innerHTML)
+    await expect(new Set(marks).size).toBe(marks.length)
+    const attention = c.getByRole('region', { name: 'Needs attention' })
+    const alert = rows(attention)[0]
+    const edge = el => el.getBoundingClientRect().left
+    await expect(alert.querySelector('.setlist-icon')).not.toBeNull()
+    await expect(Math.abs(edge(alert.querySelector('.setlist-icon')) - edge(rows(enabled)[0].querySelector('.setlist-icon')))).toBeLessThanOrEqual(1)
   },
 }
 
