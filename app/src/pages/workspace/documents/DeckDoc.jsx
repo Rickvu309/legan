@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Avatar, Button, Callout, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Spinner, Textarea, toast, useLayer, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
-import { remoteMode } from '../../../lib/mode.js'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.js'
 import { useStore } from '../../../lib/store.js'
 import { WsDialog } from '../common.jsx'
@@ -11,6 +10,7 @@ import { SlideView, sectionNumber } from './SlideView.jsx'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
 import { authorOf, contentOf, headerState, newestApplied, reasonText, refusalText, savedText } from './versionHistory.js'
 import './DeckDoc.css'
+import { available } from '../../../lib/available.js'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
@@ -240,7 +240,7 @@ function ServerDeckSave({ doc, readOnly }) {
 }
 
 export function DeckSaveControls({ doc, readOnly }) {
-  if (remoteMode()) return <ServerDeckSave doc={doc} readOnly={readOnly} />
+  if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} />
   return (
     <>
       <DeckSaveState doc={doc} />
@@ -347,7 +347,7 @@ function ServerDeckHistory({ doc, readOnly }) {
 }
 
 export function DeckHistory({ doc, readOnly }) {
-  if (remoteMode()) return <ServerDeckHistory doc={doc} readOnly={readOnly} />
+  if (!available('localDocuments')) return <ServerDeckHistory doc={doc} readOnly={readOnly} />
   return <LocalDeckHistory doc={doc} readOnly={readOnly} />
 }
 

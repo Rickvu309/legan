@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canLinkFromHome, documentLocationChange, documentsForTab } from '../src/pages/workspace/documents/documentState.js'
-import { filterDocuments, toggleDocumentFilter, withParents } from '../src/pages/workspace/documents/documentFilters.js'
-import { addResource, defaultSection, moveSection, visibleResources, webLink } from '../src/pages/workspace/home/resourceState.js'
+import { canLinkFromHome, documentLocationChange, documentsForTab } from './documents/documentState.js'
+import { filterDocuments, toggleDocumentFilter, withParents } from './documents/documentFilters.js'
+import { addResource, defaultSection, moveSection, visibleResources, webLink } from './home/resourceState.js'
 
 const documents = [
   { id: 'intro', title: 'About us', owner: 'a', visibility: 'Workspace' },

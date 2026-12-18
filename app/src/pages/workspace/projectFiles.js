@@ -1,7 +1,7 @@
 import { toast } from '../../design-system'
 import { TODAY } from '../../data/seed.js'
 import { getState, update, uid } from '../../lib/store.js'
-import { remoteMode } from '../../lib/mode.js'
+import { available } from '../../lib/available.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { extractText } from './extract.js'
 
@@ -37,7 +37,7 @@ export function formatSize(bytes) {
 
 const pad = n => String(n).padStart(2, '0')
 const today = () => {
-  if (!remoteMode()) return TODAY
+  if (available('demoCalendar')) return TODAY
   const now = new Date()
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
@@ -103,11 +103,11 @@ export function uploadFiles(projectId, files) {
   const items = [...files].map(f => {
     const kind = kindOf(f.name)
     const error = !kind ? UNSUPPORTED : f.size > MAX_BYTES ? TOO_LARGE : !f.size ? EMPTY_FILE : null
-    return { id: remoteMode() ? newRequestId('upload') : uid('upload'), fileId: uid('f'), project: projectId, name: f.name, kind, size: f.size, progress: 0, error, source: f }
+    return { id: available('localFiles') ? uid('upload') : newRequestId('upload'), fileId: uid('f'), project: projectId, name: f.name, kind, size: f.size, progress: 0, error, source: f }
   })
   if (!items.length) return
   update(s => ({ projectUploads: [...s.projectUploads, ...items.map(({ source, ...u }) => u)] }))
-  if (remoteMode()) {
+  if (!available('localFiles')) {
     for (const item of items) if (!item.error) send(item)
     return
   }
@@ -146,7 +146,7 @@ async function readInto({ id, fileId, project, kind, source }) {
 }
 
 export function resumeUploads() {
-  if (remoteMode()) return
+  if (!available('localFiles')) return
   if (!timer && getState().projectUploads?.some(u => !u.error)) timer = setInterval(step, TICK)
 }
 
