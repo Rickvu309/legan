@@ -24,6 +24,7 @@ import { AskLeganButton, TemplateFields } from './TemplateDoc.jsx'
 import { PickButton } from '../kit/pick.jsx'
 import { editClaims } from './editClaims.js'
 import { openLink } from './links.js'
+import { slideReference, textReference } from './askAbout.js'
 import './DocumentSurface.css'
 
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
@@ -328,7 +329,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -376,6 +377,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }))
 
   const askLegan = () => onAskLegan?.({ id: idRef.current, title: titleRef.current.trim() })
+  const askAbout = reference => { if (reference) onAskAbout({ ...reference, documentId: doc.id }) }
+  const askText = onAskAbout && doc ? picked => askAbout(textReference({ ...picked, title: titleRef.current })) : undefined
+  const askSlide = onAskAbout && doc ? slideId => askAbout(slideReference(doc.slides || [], slideId)) : undefined
 
   if (id && !doc) return children({ toolbar: null, bodyClassName: '', body: <EmptyState compact title="Document not found" text="It may have been deleted." /> })
   if (doc && !role) return children({ toolbar: null, bodyClassName: '', body: <EmptyState compact title="You can’t open this document" text="Ask its owner to share it with you." /> })
@@ -422,7 +426,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} /></div>
                 <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => setSlides(doc.id, slides)}
-                  onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} />
+                  onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
               </div>
             </div>
             {presenter}
@@ -435,7 +439,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       toolbar: deckToolbar,
       body: (
         <>
-          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} head={
+          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} head={
             <div className="dk-head">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
@@ -504,7 +508,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="template" />{template.name}</span></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
-              <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onOpenPage={onOpenPage} readOnly={readOnly} />
+              <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly} />
             </div>
           </div>
         </div>

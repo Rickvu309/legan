@@ -13,6 +13,7 @@ import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart
 import { blockLines } from '../workspace/documents/documentBlocks.js'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
+import { promptTitle, withQuote } from './quote.js'
 import { available } from '../../lib/available.js'
 
 const read = () => getState().agentSessions
@@ -132,10 +133,7 @@ async function begin(id, { ask, attach, agent } = {}) {
   return null
 }
 
-const titleOf = text => {
-  const line = text.split('\n')[0].trim().replace(/\s+/g, ' ')
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + '…' : line
-}
+const titleOf = promptTitle
 
 export const workComputer = (state = getState()) => chosenComputer(state.computer, computersOf(state).list)
 
@@ -237,13 +235,13 @@ function startRemote({ issue, ask, project, document, agent, model, sources, fil
   return id
 }
 
-function followUpRemote(session, text, documentId = session.document ?? null) {
+function followUpRemote(session, text, documentId = session.document ?? null, quote = null) {
   const run = latestRun(session)
   if (isLive(run) || replyInFlight(session, getState().pendingReplies?.[session.id])) return false
   const runs = hostedRuns()
   if (run?.state === 'waiting_input' && text) {
     const requestId = newRequestId()
-    sendReply(session.id, { requestId, text }, () => runs.answer(run.id, { requestId, text }))
+    sendReply(session.id, { requestId, text, quote }, () => runs.answer(run.id, { requestId, text: withQuote(quote, text) }))
     return true
   }
   const s = getState()
@@ -253,9 +251,9 @@ function followUpRemote(session, text, documentId = session.document ?? null) {
   if (computer?.status !== 'online') return canStartWork()
   const input = {
     requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId,
-    projectId: session.project ?? null, message: text || null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
+    projectId: session.project ?? null, message: text ? withQuote(quote, text) : null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
   }
-  if (text) sendReply(session.id, { requestId: input.requestId, text }, () => runs.start(input))
+  if (text) sendReply(session.id, { requestId: input.requestId, text, quote }, () => runs.start(input))
   else queue(session.id, input)
   return true
 }
@@ -292,7 +290,7 @@ function clearDraftIf(id, text) {
   if ((getState().composerDrafts?.[key] ?? '').trim() === text) saveDraft(key, '')
 }
 
-export function followUp(id, text, { documentId } = {}) {
+export function followUp(id, text, { documentId, quote = null } = {}) {
   const session = sessionById(getState(), id)
   const ask = text.trim()
   if (!session && hostedRuns() && getState().pendingWork?.[id]?.error && ask) {
@@ -300,9 +298,9 @@ export function followUp(id, text, { documentId } = {}) {
     return true
   }
   if (!session || !ask) return false
-  if (hostedRuns()) return followUpRemote(session, ask, documentId ?? session.document ?? null)
+  if (hostedRuns()) return followUpRemote(session, ask, documentId ?? session.document ?? null, quote)
   if (isLive(latestRun(session))) return false
-  Promise.resolve(begin(id, { ask })).then(() => clearDraftIf(id, ask), () => {})
+  Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
   return true
 }
 

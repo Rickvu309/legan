@@ -17,7 +17,8 @@ import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
 import { sendOrigin, takeSendOrigin } from './NewSession.jsx'
 import { updateInbox } from '../runs.js'
-import { replyDraftKey, useReplySending } from '../replies.js'
+import { replyDraftKey, usePendingReply, useReplySending } from '../replies.js'
+import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.jsx'
 import './session-page.css'
 
 const NO_COMPUTER = {}
@@ -128,6 +129,14 @@ function usePane(session, docs) {
   }
 }
 
+function useQuoteBack(session, setQuote) {
+  const pending = usePendingReply(session)
+  const failed = pending?.state === 'failed' && pending.quote ? pending : null
+  useEffect(() => {
+    if (failed) setQuote(current => current ?? failed.quote)
+  }, [failed?.requestId]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export function SessionPage({ session }) {
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const toggle = useRef(null)
@@ -137,6 +146,8 @@ export function SessionPage({ session }) {
   const foot = useRef(null)
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
+  const [quote, setQuote] = useState(null)
+  useQuoteBack(session, setQuote)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const { target, agentIds } = useMemo(() => workTarget(computer, listed), [computer, listed])
@@ -160,7 +171,11 @@ export function SessionPage({ session }) {
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
-    if (followUp(session.id, text, { documentId: pane.document ?? undefined })) follow.toEnd()
+    const asked = quote && { label: quote.label, text: quote.text }
+    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked })) {
+      if (asked) setQuote(null)
+      follow.toEnd()
+    }
   }
   const agent = run?.agent ?? session.agent ?? [computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? AGENT_IDS[0]
   const options = AGENTS[agent].models
@@ -180,10 +195,16 @@ export function SessionPage({ session }) {
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
     </span>
   )
+  const askAbout = (reference, narrow) => {
+    setQuote(reference)
+    if (!narrow) return reply.current?.focus({ preventScroll: true })
+    pane.close()
+    requestAnimationFrame(() => reply.current?.focus({ preventScroll: true }))
+  }
   const paneLabel = docs.length ? 'Documents and details' : 'Session details'
   const drawPane = pane.open && (({ narrow }) => (
     <DocumentPane docs={docs} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} narrow={narrow}
-      onAskLegan={() => reply.current?.focus()} details={<SessionDetails session={session} issue={issue} run={run} />} />
+      onAskLegan={() => reply.current?.focus()} onAskAbout={reference => askAbout(reference, narrow)} details={<SessionDetails session={session} issue={issue} run={run} />} />
   ))
   return (
     <SplitView id="work-session" label={docs.length ? 'document pane' : 'session details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
@@ -196,8 +217,10 @@ export function SessionPage({ session }) {
             <SessionFiles session={session} />
           </div>
         </div>
-        <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}>
+        <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}
+          onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
+          <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} />
         </div>
       </Panel>

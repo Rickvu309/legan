@@ -1,5 +1,6 @@
 import { getState, update, useStore } from '../../lib/store.js'
 import { saveDraft } from '../../lib/drafts.js'
+import { withQuote } from './quote.js'
 
 export const replyDraftKey = id => `session:${id}`
 
@@ -15,9 +16,9 @@ const setReply = (id, fn) => update(s => {
 
 const draftOf = id => getState().composerDrafts?.[replyDraftKey(id)] ?? ''
 
-function attempt(id, requestId, text) {
+function attempt(id, requestId, text, quote) {
   const call = calls.get(requestId)
-  setReply(id, () => ({ requestId, text, at: new Date().toISOString(), state: 'sending' }))
+  setReply(id, () => ({ requestId, text, quote, at: new Date().toISOString(), state: 'sending' }))
   return Promise.resolve().then(call).then(
     () => {
       calls.delete(requestId)
@@ -33,15 +34,15 @@ function attempt(id, requestId, text) {
   )
 }
 
-export function sendReply(id, { requestId, text }, call) {
+export function sendReply(id, { requestId, text, quote = null }, call) {
   calls.set(requestId, call)
-  return attempt(id, requestId, text)
+  return attempt(id, requestId, text, quote)
 }
 
 export function retryReply(id) {
   const reply = getState().pendingReplies?.[id]
   if (reply?.state !== 'failed' || !calls.has(reply.requestId)) return null
-  return attempt(id, reply.requestId, reply.text)
+  return attempt(id, reply.requestId, reply.text, reply.quote ?? null)
 }
 
 const arrived = (session, reply) => session.activities.some(a => a.requestId === reply.requestId) || session.runs.some(r => r.requestId === reply.requestId)
@@ -61,7 +62,7 @@ export const keyOf = item => item.requestId ?? item.id
 
 export function withReply(segments, reply) {
   if (!reply) return segments
-  const prompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: reply.text, reply: reply.state }
+  const prompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: withQuote(reply.quote, reply.text), reply: reply.state }
   return [...segments, { key: reply.requestId, run: null, activities: [prompt] }]
 }
 
