@@ -54,7 +54,7 @@ export default {
     create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen?, header? }' } } },
     searchShortcut: { control: 'text', if: { arg: 'search' }, description: 'Key hint beside the search field.' },
     checkboxes: { control: false, table: { type: { summary: 'boolean' } }, description: 'Show a leading box on checkable rows, for menus that pick several values.' },
-    items: { control: false, table: { type: { summary: 'MenuItem[]' } }, description: 'Actions, dividers, headings and submenus. A checkable item with `switch` shows a switch instead of a check.' },
+    items: { control: false, table: { type: { summary: 'MenuItem[] | (query) => MenuItem[]' } }, description: 'Actions, dividers, headings and submenus. A checkable item with `switch` shows a switch instead of a check. Pass a function of the typed query for a long list: it returns the rows to show, and the menu filters nothing itself, so the list can open on a short default and show the first matches while typing.' },
     anchor: { control: false, table: { type: { summary: 'Element' } } },
     onClose: { control: false },
   },
@@ -274,5 +274,48 @@ export const ModShortcut = {
     await userEvent.keyboard('{Meta>}k{/Meta}')
     await expect(args.onSelect).toHaveBeenCalledTimes(2)
     await expect(args.onSelect).toHaveBeenLastCalledWith('link')
+  },
+}
+
+const MANY = Array.from({ length: 300 }, (_, i) => ({ id: 'mkt-' + (i + 1), label: `MKT-${i + 1} Issue number ${i + 1}`, radio: true }))
+
+function IssuePicker({ onSelect }) {
+  const p = usePopover()
+  const [picked, setPicked] = useState('mkt-250')
+  const row = item => ({ ...item, checked: item.id === picked, onSelect: () => { setPicked(item.id); onSelect(item.id) } })
+  const items = query => {
+    const chosen = MANY.find(item => item.id === picked)
+    if (query) {
+      const words = query.toLowerCase()
+      return MANY.filter(item => item.label.toLowerCase().includes(words)).slice(0, 50).map(row)
+    }
+    const rest = MANY.filter(item => item !== chosen).slice(0, 30)
+    return [{ header: 'Selected' }, row(chosen), { header: 'Other issues' }, ...rest.map(row), { id: 'more', label: 'Type to search all issues', disabled: true }]
+  }
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Pick an issue</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} search placeholder="Search issues…" width={280} />}
+    </Stack>
+  )
+}
+
+export const ItemsFromTheQuery = {
+  name: 'Items from the query',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'Three hundred issues. With no query the menu shows the selected one, thirty others and a hint; while typing, the first fifty matches.' } } },
+  render: args => <IssuePicker onSelect={args.onSelect} />,
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Pick an issue' }))
+    const menu = await screen.findByRole('menu')
+    const rows = () => within(menu).queryAllByRole('menuitemradio')
+    await expect(rows()).toHaveLength(31)
+    await expect(within(menu).getByRole('menuitemradio', { name: /^MKT-250 / })).toHaveAttribute('aria-checked', 'true')
+    await expect(within(menu).getByRole('menuitem', { name: 'Type to search all issues' })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), '1')
+    await expect(rows()).toHaveLength(50)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), '99')
+    await expect(rows()).toHaveLength(1)
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('mkt-199')
   },
 }

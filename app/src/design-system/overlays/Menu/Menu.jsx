@@ -38,7 +38,9 @@ export function Menu({
   const intent = useRef(null)
   useEffect(() => () => clearTimeout(intent.current), [])
   const query = q.trim().toLowerCase()
-  const matches = query ? items.filter(i => !i.separator && !i.header && titleOf(i).includes(query)) : items
+  const fromQuery = typeof items === 'function'
+  const shown = fromQuery ? items(q.trim()) : items
+  const matches = query && !fromQuery ? shown.filter(i => !i.separator && !i.header && titleOf(i).includes(query)) : shown
   const exact = query && matches.some(item => titleOf(item) === query)
   const list = creating && !exact ? [] : [...matches]
   const prompt = creating ? create?.placeholder || placeholder : placeholder
