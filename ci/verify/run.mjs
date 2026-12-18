@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { newRequestId } from '../../app/src/lib/remote/api.js'
 import { EXPECTS, TERMINAL, checkHistory, loadHistory, saveHistory } from './core/history.mjs'
 import { agentStarts, knownRunners } from './core/runners.mjs'
 import { processesUnder } from './core/homes.mjs'
@@ -147,7 +146,7 @@ export async function run(argv, io) {
   try {
     const sessionId = `ses-verify-${randomBytes(4).toString('hex')}`
     const started = await api.json('POST', '/runs', {
-      requestId: newRequestId(), sessionId, message, agent: 'claude',
+      requestId: `verify-${randomBytes(8).toString('hex')}`, sessionId, message, agent: 'claude',
       ...(values.project ? { projectId: values.project } : {}), ...(values.issue ? { issueId: values.issue } : {}), ...(runner ? { machineId: runner.machineId } : {}),
     })
     if (started.status !== 200) throw new Error(`POST /runs answered ${started.status}${started.data?.error?.code ? ` (${started.data.error.code})` : ''}`)
