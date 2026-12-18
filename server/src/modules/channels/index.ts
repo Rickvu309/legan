@@ -9,6 +9,7 @@ import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
 import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
+import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
 import { CHANNELS } from './registry.ts'
@@ -68,7 +69,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kit = createSendKit(platform, stored, queue)
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(kinds)
-    const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored })
+    const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.siteOrigin, signedIn) })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, onSettledLate: settleLater })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))

@@ -4,6 +4,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Outgoing, Thread } from './channel.ts'
+import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { readThread } from './store.ts'
@@ -18,7 +19,7 @@ export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: Qu
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> = {
-  no_computer: () => 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, This computer.',
+  no_computer: () => 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.',
   all_offline: () => 'None of your computers is online right now, so it starts by itself as soon as one is back online.',
   agent_not_ready: agent => `${agent} is not ready on any online computer, so it starts by itself once it is ready on one.`,
 }
@@ -46,10 +47,17 @@ function compose(run: RunView, item: string, busy: boolean, result: { files: Rep
   return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}`, files: [] }
 }
 
-export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; channels: Channels; docs: DocumentsHandle; stored: FilesHandle }
+export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; channels: Channels; docs: DocumentsHandle; stored: FilesHandle; links: Links }
 
-export function createReplies({ platform, records, work, sender, channels, docs, stored }: ReplyDeps) {
+export function createReplies({ platform, records, work, sender, channels, docs, stored, links }: ReplyDeps) {
   const { db, log } = platform
+
+  async function waitingLine(accountId: AccountId, run: RunView | null): Promise<string | null> {
+    const line = untilItStarts(run)
+    if (!line || run?.queuedCause !== 'no_computer') return line
+    const add = await links.page(accountId, COMPUTERS_PAGE)
+    return add ? `${line}\n\nAdd a computer: ${add}` : line
+  }
 
   async function tellWaitingOnce(accountId: AccountId, runId: string, key: string): Promise<boolean> {
     const { rowCount } = await db.query(
@@ -139,7 +147,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const key = `channels:notice:${n.inboundId}`
     const run = n.runId ? await work.get(n.accountId, n.runId as RunView['id']) : null
     const item = await label(n.accountId, n.workItemId)
-    const line = untilItStarts(run)
+    const line = await waitingLine(n.accountId, run)
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
     const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : n.instead ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
@@ -166,7 +174,7 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const workItemId = rows[0]?.work_item_id
     if (!workItemId) return
     const run = await work.get(w.accountId, w.runId)
-    const line = untilItStarts(run)
+    const line = await waitingLine(w.accountId, run)
     if (!line) return
     const t = await thread(w.accountId, workItemId)
     if (!t) return
