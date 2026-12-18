@@ -471,7 +471,7 @@ function BuildModel({ runTarget, agent, value, onPick }) {
   ]
   return (
     <>
-      <Button ref={menu.ref} kind="ghost" size="sm" icon="sparkle" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
+      <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
         aria-label={`Build model: ${name}`} onClick={menu.toggle}>
         <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>
         <Icon name="chevronDown" className="iss-model-caret" />
