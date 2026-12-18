@@ -6,7 +6,7 @@ import { Page, SettingsTable, confirmDialog } from './kit.jsx'
 
 const pageOf = t => `${t.format.paper}, ${t.format.font} ${t.format.size} pt`
 const fieldCount = t => t.fields?.length ? `${t.fields.length} ${t.fields.length === 1 ? 'field' : 'fields'}` : 'No fields'
-const back = () => navigate('/settings/templates')
+const back = () => navigate('/settings/templates?kind=document')
 
 export function DocumentTemplateTable() {
   const templates = useStore(s => s.documentTemplates)
@@ -27,9 +27,9 @@ export function DocumentTemplateTable() {
     { id: 'del', label: 'Delete template', icon: 'trash', danger: true, onSelect: () => del(t) },
   ]
   return (
-    <SettingsTable label="Document templates" className="s-templates s-doc-templates" rowActions={menu}
+    <SettingsTable label="Document templates" className="s-templates" rowActions={menu}
       onRowClick={t => navigate('/settings/templates/' + t.id)}
-      groups={[{ label: 'Document templates', id: 'document', rows: templates, keepEmpty: true }]}
+      rows={templates}
       columns={[
         { key: 'name', label: 'Name', render: t => (
           <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
@@ -37,8 +37,7 @@ export function DocumentTemplateTable() {
         { key: 'standard', label: 'Standard', width: 176, render: t => <Clip text={t.standard || 'House style'} /> },
         { key: 'page', label: 'Page', width: 190, render: t => <Clip text={pageOf(t)} /> },
         { key: 'fields', label: 'Fields', width: 104, render: fieldCount },
-      ]}
-      empty="No document templates. Create one for letters and memos your team sends often." />
+      ]} />
   )
 }
 
