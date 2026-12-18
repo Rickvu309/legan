@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
-  WorkSessionTip, WorkSessionTree, statusLabel, useHotkey, usePopover,
+  Collapse, DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
+  WorkSessionTip, WorkSessionTree, statusLabel, useDelayedPending, useHotkey, usePopover,
 } from '../../../design-system'
 import { hrefTo, navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -21,6 +21,7 @@ const ICON_LABEL = { documents: 'Works on a document', server: 'Runs on this com
 const AUTO_ARCHIVE = [['never', 'Never'], ['12h', '12 hours'], ['1d', '1 day'], ['1w', '1 week']]
 const PROPERTIES = [['where', 'Where it runs'], ['summary', 'Summary'], ['time', 'Timestamp']]
 const DONE_SIZE = 216
+const TIP_WAIT = { delay: 3000, minDuration: 3000 }
 
 const setView = changes => update(s => ({ workView: { ...s.workView, ...changes } }))
 const opts = list => list.map(([value, label]) => ({ value, label }))
@@ -110,6 +111,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   )
   const [list, watch] = useSteadyOrder(fresh)
   const unread = sessions.filter(isUnread)
+  const tipOpen = useDelayedPending(fresh.live > 0, TIP_WAIT)
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
   useEffect(() => { if (inDone) setView({ doneOpen: true }) }, [inDone])
@@ -212,9 +214,11 @@ export function WorkSidebar({ runs: chats, selectedId }) {
           <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>
         )}
       </nav>
-      {!archived && !collapseRunning && view.tip !== false && list.live > 0 && (
-        <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you"
-          onAccept={() => setView({ collapseRunning: true })} onDismiss={() => setView({ tip: false })} />
+      {!archived && !collapseRunning && view.tip !== false && (
+        <Collapse open={tipOpen}>
+          <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you"
+            onAccept={() => setView({ collapseRunning: true })} onDismiss={() => setView({ tip: false })} />
+        </Collapse>
       )}
       {list.running.length > 0 && (
         <WorkSessionFold label="Running" open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
