@@ -264,3 +264,8 @@ a.as-perm:hover { background: var(--hover-raised); }
 .as-md li.as-md-task > .as-md-sub { flex-basis: 100%; margin-left: var(--space-5); }
 .as-md li > .as-md-sub { margin: var(--space-1) 0 0; }
 .as-md :is(th, td) { overflow-wrap: normal; min-width: 64px; }
+.ap-body:has(> .ap-start, > .ap-hint) { display: flex; flex-direction: column; justify-content: flex-end; }
+.ap-start { display: flex; flex-direction: column; gap: 2px; margin-inline: calc(-1 * var(--space-2)); }
+.ap-start .ap-suggestion { justify-content: flex-start; width: 100%; height: 32px; padding-inline: var(--space-2); font-weight: var(--weight-normal); color: var(--body); }
+.ap-start .ap-suggestion .ico { color: var(--caption); }
+.ap-hint { margin: 0; color: var(--caption); }
