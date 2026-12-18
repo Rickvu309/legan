@@ -75,7 +75,7 @@ A PR body opens with the page:
 <tree.md>
 ```
 
-GitHub does not show local pictures. Publish `tree.png` and the annotated shots with `node ci/proof.mjs <tree.png> <shot.png> …`, or a pair with `--before <base.png> --after <change.png>`, and paste the lines it prints: the tree picture under the answer, the pair under `## Before / after`. `node ci/pr-body.mjs <body.md>` checks the body the way CI does, and the rule is in [ci/pr-body.rule.md](../../../ci/pr-body.rule.md). Outside a PR, such as in Linear, upload with `prepare_file_upload` and paste the markdown it returns.
+GitHub does not show local pictures. Publish `tree.png` and the annotated shots with `node ci/proof.mjs <tree.png> <shot.png> …`, and paste the lines it prints under the answer. For the pair under `## Before / after`, let CI take both pictures: `node ci/proof.mjs --ci --story <story id> --route <path> --pr <n>` fills the section; `--before <base.png> --after <change.png>` publishes a pair you already have. `node ci/pr-body.mjs <body.md>` checks the body the way CI does, and the rule is in [ci/pr-body.rule.md](../../../ci/pr-body.rule.md). Outside a PR, such as in Linear, upload with `prepare_file_upload` and paste the markdown it returns.
 
 ## Done when
 
