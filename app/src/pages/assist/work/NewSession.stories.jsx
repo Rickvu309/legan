@@ -275,7 +275,7 @@ export const WorkHomeIssueBusy = {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' }))
     const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByText('Recent')).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Selected')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     const line = c.getByText('Legan is working on MKT-84. Open it to follow along.')
