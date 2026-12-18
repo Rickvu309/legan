@@ -104,3 +104,43 @@ export const RestoredRow = {
     await expect(option(d, 3)).toHaveTextContent('Current')
   },
 }
+
+const LEGAN_LINE = 'Legan added a summary of the January trial.'
+const TAB_LINE = 'A line typed in another tab.'
+
+function addCompare() {
+  const me = getState().session.me
+  const goal = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const first = [goal, { id: 'c-1', type: 'p', text: 'Send the email.' }]
+  const now = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }, { id: 'c-2', type: 'p', text: LEGAN_LINE }, { id: 'c-3', type: 'p', text: TAB_LINE }]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 2,
+      revisions: [{ n: 2, who: 'legan', date: 'Jan 15, 2027', time: '8:10 PM', body: now }, { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: first }],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const CompareWithCurrent = {
+  ...page(`/document/${ID}?v=history`, { setup: addCompare }),
+  name: 'Compare with current',
+  play: async () => {
+    const d = within(await dialog())
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await expect(within(switcher).getByRole('radio', { name: 'Version 1' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    await userEvent.click(option(d, 1))
+    await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
+    const says = 'Restoring version 1 takes out 2 blocks you have now and rewrites 1 block.'
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+    await expect(d.getByRole('button', { name: 'Restore version' })).toHaveAccessibleDescription(says)
+    const removed = [...document.querySelectorAll('.ws-vh-b.is-removed')].map(el => el.textContent)
+    await expect(removed).toEqual([LEGAN_LINE, TAB_LINE])
+    await expect(within(switcher).getByRole('radio', { name: 'Previous version' })).toBeDisabled()
+    await userEvent.click(option(d, 2))
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
+    await waitFor(() => expect(d.getByText('Version 2 has the same text as the document now.')).toBeVisible())
+    await expect(document.querySelectorAll('.ws-vh-b:is(.is-removed, .is-added, .is-changed)')).toHaveLength(0)
+  },
+}
