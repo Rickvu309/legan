@@ -11,13 +11,16 @@ node cli check triage
 npm --prefix app run storybook
 ```
 
-Open [Pages → Features → Triage](http://localhost:6006/?path=/story/pages-feature-triage--page). You can also open [Triage in the app](http://localhost:5173/?in#/triage) with the app dev server running.
+Open [Pages -> Features -> Triage](http://localhost:6006/?path=/story/pages-feature-triage--page). You can also open [Triage in the app](http://localhost:5173/?in#/triage) with the app dev server running.
 
 | Template | Example | Behavior |
 | --- | --- | --- |
-| `collection` (default) | `node cli create release-notes --item "release note"` | Search, create and rename records. The demo starts with names from workspace projects. |
-| `issues` | `node cli create triage --template issues` | Browse open and closed issues, open issue details and create issues in the shared workspace. |
-| `settings` | `node cli create team-alerts --template settings --icon bell` | Enable a preference per team and see the active count. |
+| `collection` (default) | `node cli create release-notes --item "release note"` | Search, create, edit, duplicate, bulk delete via SelectionBar and ContextMenu with `c` and `/` hotkeys. |
+| `issues` | `node cli create triage --template issues` | Grouped open and closed issues with `GroupHead`, `Collapse`, `IssueRow.keyColumn`, `SelectionBar`, `ContextMenu`, `hrefTo` links and `j`/`k`/`x`/`c` hotkeys. |
+| `settings` | `node cli create team-alerts --template settings --icon bell` | Linear `SettingsPage` column with `SettingsSection`, `SettingsCard`, `SettingsRow`, `Select`, `Toggle`, `EmptyState` and `toast` feedback. |
+| `table` | `node cli create approvals --template table` | Sortable `DataTable` (`stackOnNarrow showActions`) with search filter, `FormDialog` editor, row `Menu` actions, `EmptyState` and `toast`. |
+| `detail` | `node cli create brief --template detail` | `Panel` + `Crumbs`, `.type-title` and `.type-reading` editor, `PropertyList` inspector menus, `ActivityTimeline` and `Composer`. |
+| `board` | `node cli create pipeline --template board` | Contained `Board` with `BoardColumn` and `BoardCard` across workflow stages, context stage movement, `FormDialog` and `EmptyState`. |
 
 Use a lowercase name such as `weekly-reports`. Override the defaults with `--title "Weekly reports"`, `--route /reports/weekly` and `--icon file`. Use `--dry-run --json` to inspect every source file before writing. The CLI rejects existing folders, duplicate sidebar labels, unknown icons and conflicting routes, including parameterized routes.
 
@@ -33,20 +36,51 @@ The only files created live in `app/src/pages/<slug>/`. The app and Storybook di
 | `data.js` | Session data for demo and fresh workspaces. |
 | `Feature.stories.jsx` | Keep `Page` and `Fresh`. Match the title to `Pages/Features/<label>`. Extra story exports appear in the Overview. |
 
-## Find and check parts
+## Discover parts, tokens, icons and recipes
 
 ```sh
 node cli list --layer molecules
-node cli list button
+node cli list --layer hooks
+node cli list --for kanban
+node cli show Button
+node cli show Button --props
+node cli show Button --usages
 node cli show FormDialog --code
-node cli icons bell
-node cli tokens accent
+node cli show useHotkey --source
+node cli tokens 13px
+node cli tokens '#288164'
+node cli tokens --category motion
+node cli icons delete
+node cli recipe
+node cli recipe filterable-list
 node cli routes team
-node cli check
-node cli check triage team-alerts
 ```
 
-`check` runs token, icon and strict design checks. Pass one or more feature names to build a temporary Storybook and test the initial states, interactions, accessibility, 320px layout, typography and Overview links. Browser checks use cached Chromium or `CHROME=/path/to/chrome`.
+`list` indexes all 140 public exports from `app/src/design-system/index.js` (Atoms, Molecules, Organisms, Templates, Hooks and Utilities) plus CSS utility classes (`.type-title`, `.type-reading`, `.spacer`, `.sr-only`, `.halo`). Pass `--for <intent>` to search by UI goal (`kanban`, `modal`, `dropdown`, `bulk`, `inspector`, `toast`, `loading`, `hotkey`, `table`, `empty`, `search`).
+
+`show` extracts descriptions, exact import lines, props merged from source and story `argTypes`, named stories, dependency and reverse-dependency graphs, real `app/src/pages/` usages and copy-ready example code.
+
+`tokens` categorizes every token in `tokens.css`, resolves `var(--...)` aliases to computed values and matches by name, category, semantic role or raw value.
+
+`icons` matches shared icon names and semantic synonyms (`delete`, `add`, `edit`, `settings`, `close`, `search`).
+
+`recipe` lists and prints 10 copy-ready Linear-craft composition recipes with exact imports, shortcuts, layout rules and state checklists.
+
+## Audit and check
+
+```sh
+node cli audit app/src/pages/issues-list
+node cli audit --changed
+node cli audit triage --strict --json
+node cli check
+node cli check triage team-alerts
+node cli check issues-list --no-build
+node cli check triage --storybook-dir app/storybook-static
+```
+
+`audit` runs fast, zero-browser static design-craft analysis: comments, banned punctuation, undefined tokens, invalid icons, deep imports, raw CSS spacing/font-size/radius/hover/focus/motion rules, raw `#/...` hash links, raw primitives (`<table>`, unclassed `<button>`), design-system prop traps (`Button variant`, `IconButton variant`, `Select aria-label`, `PrefixInput ariaLabel`), inline style magic numbers and missing `EmptyState` or `toast` states.
+
+`check` runs token, icon and strict design checks. Pass one or more feature names or page areas under `app/src/pages/` to verify light and dark themes, initial and empty states, interactions, accessibility, 320px layout, typography and Overview links. Pass `--no-build` to reuse `app/storybook-static` or `--storybook-dir <path>` to target an existing build. Browser checks use cached Chromium or `CHROME=/path/to/chrome`.
 
 Run `node cli --help` for all options. To use `legan-ds` from a nested directory, run `npm link` inside `cli/`. Use `--root <checkout>` to target another Legan checkout. With `--json`, results go to stdout and errors go to stderr with a nonzero exit code.
 
@@ -57,4 +91,4 @@ npm --prefix cli test
 npm --prefix cli run test:stories
 ```
 
-The tests generate all three templates in temporary copies of the app. The CLI stays separate from the app build and deployment.
+The tests generate all six templates in temporary copies of the app. The CLI stays separate from the app build and deployment.

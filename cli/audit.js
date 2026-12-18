@@ -1,0 +1,676 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const read = path => readFileSync(path, 'utf8')
+const load = (app, path) => import(pathToFileURL(join(app, path)).href)
+const under = (file, dir) => file.startsWith(dir + sep)
+const lineAt = (text, offset) => {
+  let line = 1
+  for (let i = 0; i < offset && i < text.length; i++) if (text.charCodeAt(i) === 10) line++
+  return line
+}
+
+const RULE_NAME = '(@[\\w-]+/)?[a-z][\\w-]*(/[\\w-]+)?'
+const LINT_DIRECTIVE = new RegExp(`^(//|/\\*)\\s*(eslint|oxlint)-(disable(-line|-next-line)?|enable)\\s+${RULE_NAME}(\\s*,\\s*${RULE_NAME})*\\s*(\\*/)?$`)
+const LINEAR_BLUE = /#(?:5e6ad2|5e6bd2|6e7bf2|4e5ac0)\b|rgba?\(\s*94\s*,\s*106\s*,\s*210\b/gi
+const COLOR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])/gi
+const COLOR_LITERAL_TEST = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])/i
+const RAW_COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i
+const COLOR_PROPS = /^(?:background(?:-color)?|color|border(?:-[a-z]+)?-color|border(?:-(?:top|right|bottom|left))?|outline(?:-color)?|box-shadow|fill|stroke)$/
+const SPACING_PROPS = /^(?:padding(?:-(?:top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?|margin(?:-(?:top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?|gap|row-gap|column-gap)$/
+const INLINE_SPACING_PROPS = new Set([
+  'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'paddingInline', 'paddingBlock',
+  'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'marginInline', 'marginBlock',
+  'gap', 'rowGap', 'columnGap',
+])
+const INLINE_COLOR_PROPS = new Set(['color', 'background', 'backgroundColor', 'borderColor', 'outlineColor', 'fill', 'stroke'])
+const REUSE_CLASSES = new Map(Object.entries({
+  avatar: 'Avatar', btn: 'Button', 'icon-btn': 'IconButton', chip: 'Chip', tab: 'Tabs', kbd: 'Kbd', input: 'Input', textarea: 'Textarea',
+  checkbox: 'Checkbox', toggle: 'Toggle', fld: 'Field', sel: 'Select', row: 'Row', 'group-head': 'GroupHead',
+  app: 'Frame', rail: 'Rail', side: 'Sidebar', panel: 'Panel', dialog: 'Dialog', popover: 'Popover', 'menu-item': 'Menu', 'menu-search': 'Menu', dtable: 'DataTable',
+}))
+const NATIVE_INPUTS = new Set(['file', 'color', 'range', 'hidden'])
+
+function staticClassNames(expr) {
+  if (!expr) return []
+  switch (expr.type) {
+    case 'StringLiteral': return expr.value.split(/\s+/)
+    case 'TemplateLiteral': return expr.quasis.flatMap(q => q.value.cooked?.split(/\s+/) || [])
+    case 'BinaryExpression': return expr.operator === '+' ? [...staticClassNames(expr.left), ...staticClassNames(expr.right)] : []
+    case 'LogicalExpression': return [...(expr.operator === '&&' ? [] : staticClassNames(expr.left)), ...staticClassNames(expr.right)]
+    case 'ConditionalExpression': return [...staticClassNames(expr.consequent), ...staticClassNames(expr.alternate)]
+    default: return []
+  }
+}
+
+function staticLiteral(node) {
+  if (node?.type === 'StringLiteral') return node.value
+  if (node?.type === 'TemplateLiteral' && !node.expressions.length) return node.quasis[0].value.cooked
+  return undefined
+}
+
+const EM_DASH = /\u2014|&(?:mdash|#0*8212|#x0*2014);|\\u(?:2014|\{0*2014\})/gi
+const MIDDLE_DOT = /\u00b7|&(?:middot|#0*183|#x0*b7);|\\(?:xB7|u(?:00B7|\{0*B7\}))/gi
+const MOTION_CAP = 350
+
+const PROP_TRAPS = {
+  Button: {
+    variant: { fix: 'Replace variant with kind ("primary", "secondary", "ghost" or "danger").' },
+  },
+  IconButton: {
+    variant: { fix: 'Replace variant with kind ("ghost" or "secondary").' },
+  },
+  Select: {
+    'aria-label': { fix: 'Replace aria-label with ariaLabel on Select.' },
+  },
+  PrefixInput: {
+    ariaLabel: { fix: 'Replace ariaLabel with aria-label on PrefixInput.' },
+  },
+  EmptyState: {
+    description: { fix: 'Replace description with text on EmptyState.' },
+  },
+  Row: {
+    label: { fix: 'Replace label with title on Row.' },
+  },
+}
+
+const TEXT_CLASS_HINTS = {
+  '12px': 'var(--text-xs) or .type-caption / <Text size="xs">',
+  '13px': 'var(--text-sm) or <Text size="sm">',
+  '14px': 'var(--text-md) or <Text size="md">',
+  '15px': 'var(--text-lg) or .type-reading / .type-section / <Text size="lg">',
+  '19px': 'var(--text-editor-heading) or .type-editor-heading',
+  '20px': 'var(--text-xl) or <Text size="xl">',
+  '24px': 'var(--text-2xl) or .type-title / <Text variant="title">',
+  '32px': 'var(--text-3xl) or <Text size="3xl">',
+  '11px': 'var(--text-2xs) or <Text size="2xs">',
+}
+
+function walkFiles(dir) {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist' || entry.name === 'storybook-static') return []
+    const full = join(dir, entry.name)
+    return entry.isDirectory() ? walkFiles(full) : [full]
+  })
+}
+
+const stripCssComments = src => src.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+
+function stripJsComments(src) {
+  let out = '', i = 0, quote = null
+  while (i < src.length) {
+    const c = src[i], n = src[i + 1]
+    if (quote) {
+      out += c
+      if (c === '\\') { out += n ?? ''; i += 2; continue }
+      if (c === quote || (c === '\n' && quote !== '`')) quote = null
+      i++
+      continue
+    }
+    if (c === '/' && n === '/') { while (i < src.length && src[i] !== '\n') { out += ' '; i++ } continue }
+    if (c === '/' && n === '*') {
+      const end = src.indexOf('*/', i + 2)
+      const stop = end < 0 ? src.length : end + 2
+      for (; i < stop; i++) out += src[i] === '\n' ? '\n' : ' '
+      continue
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c
+    out += c
+    i++
+  }
+  return out
+}
+
+function cssRules(src) {
+  const text = stripCssComments(src)
+  const rules = []
+  const stack = []
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '{') {
+      const prelude = text.slice(start, i).trim()
+      const open = i
+      if (prelude.startsWith('@')) { stack.push(prelude); start = i + 1; continue }
+      let depth = 1, j = i + 1
+      for (; j < text.length && depth; j++) { if (text[j] === '{') depth++; else if (text[j] === '}') depth-- }
+      const bodyStart = open + 1
+      rules.push({
+        selector: prelude,
+        body: text.slice(bodyStart, j - 1),
+        bodyStart,
+        line: lineAt(text, start + (text.slice(start, i).length - text.slice(start, i).trimStart().length)),
+        at: [...stack],
+      })
+      i = j - 1
+      start = j
+    } else if (c === '}') { stack.pop(); start = i + 1 } else if (c === ';' && !stack.length) start = i + 1
+  }
+  return rules
+}
+
+function declarationsWithLines(text, rule) {
+  const result = []
+  let offset = rule.bodyStart
+  for (const segment of rule.body.split(';')) {
+    const trimmed = segment.trim()
+    if (trimmed) {
+      const colon = trimmed.indexOf(':')
+      if (colon > 0) {
+        const lead = segment.indexOf(trimmed[0])
+        result.push({
+          prop: trimmed.slice(0, colon).trim().toLowerCase(),
+          value: trimmed.slice(colon + 1).trim(),
+          line: lineAt(text, offset + Math.max(0, lead)),
+        })
+      }
+    }
+    offset += segment.length + 1
+  }
+  return result
+}
+
+function splitTop(str, sepChar = ',') {
+  const parts = []
+  let depth = 0, cur = ''
+  for (const c of str) {
+    if (c === '(') depth++
+    if (c === ')') depth--
+    if (c === sepChar && !depth) { parts.push(cur); cur = '' } else cur += c
+  }
+  parts.push(cur)
+  return parts.map(p => p.trim()).filter(Boolean)
+}
+
+function resolveTargets(app, targets, changed) {
+  const repoRoot = dirname(app)
+  const files = new Set()
+  const isAuditable = file => /\.(?:css|[cm]?jsx?|tsx?)$/.test(file)
+
+  const addPath = full => {
+    if (!existsSync(full)) return false
+    const st = statSync(full)
+    if (st.isDirectory()) {
+      for (const f of walkFiles(full)) if (isAuditable(f)) files.add(f)
+    } else if (isAuditable(full)) {
+      files.add(full)
+    }
+    return true
+  }
+
+  if (changed) {
+    let gitRoot = repoRoot
+    try {
+      gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repoRoot, encoding: 'utf8' }).trim()
+    } catch {}
+    const listed = []
+    for (const args of [['diff', '--name-only', 'HEAD'], ['ls-files', '--others', '--exclude-standard']]) {
+      try {
+        const out = execFileSync('git', args, { cwd: gitRoot, encoding: 'utf8' })
+        listed.push(...out.split('\n').map(s => s.trim()).filter(Boolean))
+      } catch {}
+    }
+    for (const rel of new Set(listed)) {
+      const full = join(gitRoot, rel)
+      if (existsSync(full) && isAuditable(full)) files.add(full)
+    }
+  }
+
+  for (const raw of targets) {
+    const pageDir = join(app, 'src/pages', raw)
+    if (existsSync(pageDir) && statSync(pageDir).isDirectory()) {
+      addPath(pageDir)
+      continue
+    }
+    const candidates = [resolve(process.cwd(), raw), resolve(repoRoot, raw), resolve(app, raw)]
+    const hit = candidates.find(candidate => existsSync(candidate))
+    if (!hit) throw new Error(`Cannot find audit target "${raw}".`)
+    addPath(hit)
+  }
+
+  if (!targets.length && !changed) {
+    addPath(join(app, 'src/pages'))
+  }
+
+  return [...files].sort()
+}
+
+function buildTokenLookups(tokensCss) {
+  const spacingByPx = new Map()
+  const fontSizeByPx = new Map()
+  const radiusByPx = new Map()
+  const durations = {}
+  for (const match of tokensCss.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;}\n]+)/gi)) {
+    const name = match[1]
+    const value = match[2].trim()
+    if (name.startsWith('--space-') && value !== '0px') spacingByPx.set(value, name)
+    if (name.startsWith('--text-')) fontSizeByPx.set(value, name)
+    if (name.startsWith('--r-') && !radiusByPx.has(value)) radiusByPx.set(value, name)
+    if (name.startsWith('--duration-') || name.startsWith('--speed-')) durations[name] = value
+  }
+  radiusByPx.set('999px', '--r-pill')
+  return { spacingByPx, fontSizeByPx, radiusByPx, durations }
+}
+
+function durationMs(token, durations) {
+  let raw = token.trim()
+  const varMatch = raw.match(/^var\((--[\w-]+)\)$/)
+  if (varMatch) raw = durations[varMatch[1]] || '0ms'
+  const num = raw.match(/^(-?[\d.]+)(m?s)$/)
+  return num ? parseFloat(num[1]) * (num[2] === 's' ? 1000 : 1) : null
+}
+
+function startsWithHashRoute(expr) {
+  if (!expr) return null
+  if (expr.type === 'StringLiteral' && expr.value.startsWith('#/')) return expr.value
+  if (expr.type === 'TemplateLiteral' && expr.quasis[0]?.value?.cooked?.startsWith('#/')) return expr.quasis[0].value.cooked
+  if (expr.type === 'BinaryExpression' && expr.operator === '+') return startsWithHashRoute(expr.left)
+  return null
+}
+
+function jsxName(node) {
+  if (!node) return null
+  if (node.type === 'JSXIdentifier') return node.name
+  if (node.type === 'JSXMemberExpression') return jsxName(node.object) + '.' + jsxName(node.property)
+  return null
+}
+
+function propKeyName(node) {
+  if (!node) return null
+  if (node.type === 'Identifier') return node.name
+  if (node.type === 'StringLiteral') return node.value
+  return null
+}
+
+export async function audit(app, targets = [], options = {}) {
+  const started = Date.now()
+  const repoRoot = dirname(app)
+  const srcDir = join(app, 'src')
+  const dsDir = join(srcDir, 'design-system')
+  const pagesDir = join(srcDir, 'pages')
+  const tokensFile = join(dsDir, 'tokens/tokens.css')
+  const tokensCss = read(tokensFile)
+  const { spacingByPx, fontSizeByPx, radiusByPx, durations } = buildTokenLookups(tokensCss)
+
+  const require = createRequire(join(app, 'package.json'))
+  const { parse: babelParse } = require('@babel/parser')
+  const postcss = require('postcss')
+  const tokenize = require('postcss/lib/tokenize')
+  const { inspectTokens } = await load(app, 'scripts/token-contract.mjs')
+  const { localPath } = await load(app, 'scripts/atomic-design.mjs')
+
+  const files = resolveTargets(app, targets, !!options.changed)
+  const allSrcFiles = walkFiles(srcDir).filter(f => /\.(css|jsx?|mdx)$/.test(f))
+  const definedTokens = new Set()
+  const dsTokens = new Set()
+  const validIcons = new Set()
+
+  const iconsText = read(join(dsDir, 'icons/icons.js'))
+  for (const m of iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)) validIcons.add(m[1])
+  for (const f of allSrcFiles) {
+    const src = read(f)
+    const relSrc = relative(srcDir, f).split(sep).join('/')
+    if (src.includes('--')) {
+      const tok = inspectTokens(relSrc, src)
+      for (const name of tok.defined) {
+        definedTokens.add(name)
+        if (relSrc.startsWith('design-system/')) dsTokens.add(name)
+      }
+    }
+    if (/\.jsx?$/.test(f) && src.includes('registerIcons')) {
+      for (const m of src.matchAll(/registerIcons\(\s*\{([\s\S]*?)\}\s*\)/g)) {
+        for (const k of m[1].matchAll(/["']?([A-Za-z_]\w*)["']?\s*:\s*['"`]<svg/g)) validIcons.add(k[1])
+      }
+    }
+  }
+
+  const findings = []
+  const seen = new Set()
+  const add = (file, line, severity, rule, message, fix) => {
+    const rel = relative(repoRoot, file).split(sep).join('/')
+    const key = `${rel}:${line}:${rule}:${message}`
+    if (seen.has(key)) return
+    seen.add(key)
+    findings.push({ file: rel, line, severity, rule, message, fix })
+  }
+
+  for (const file of files) {
+    const source = read(file)
+    const ext = extname(file).slice(1)
+    const isCss = ext === 'css'
+    const isJs = /^(?:[cm]?jsx?|tsx?)$/.test(ext)
+    const isDs = under(file, dsDir)
+    const isStory = file.endsWith('.stories.jsx') || file.endsWith('.stories.js')
+    const isPage = under(file, pagesDir) && !isStory
+
+    let parsedAst = null
+    if (isJs) {
+      const plugins = ext === 'ts' ? ['typescript'] : ext === 'tsx' ? ['typescript', 'jsx'] : ['jsx']
+      try {
+        parsedAst = babelParse(source, { sourceType: 'module', plugins, createImportExpressions: true, sourceFilename: file })
+        for (const c of parsedAst.comments || []) {
+          if (c.start === 0 && source.startsWith('#!')) continue
+          const text = source.slice(c.start, c.end)
+          if (LINT_DIRECTIVE.test(text)) continue
+          add(file, c.loc.start.line, 'error', 'comments/no-comments', `Comment found: ${text.replace(/\s+/g, ' ').trim().slice(0, 60)}`, 'Remove the comment. Name identifiers clearly and put rationale in commit messages.')
+        }
+      } catch {}
+    } else if (isCss) {
+      const cssTokens = tokenize(new postcss.Input(source, { from: file }))
+      while (!cssTokens.endOfFile()) {
+        const [type, text, start] = cssTokens.nextToken()
+        if (type === 'comment') {
+          add(file, lineAt(source, start), 'error', 'comments/no-comments', `CSS comment found: ${text.replace(/\s+/g, ' ').trim().slice(0, 60)}`, 'Remove the CSS comment.')
+        }
+      }
+    }
+
+    const uncommented = isJs ? stripJsComments(source) : isCss ? stripCssComments(source) : source
+
+    for (const m of uncommented.matchAll(EM_DASH)) {
+      add(file, lineAt(uncommented, m.index), 'error', 'copy/no-em-dash', 'Em dash is banned in product copy and code.', 'Use natural wording, commas or spacing instead of an em dash.')
+    }
+    for (const m of uncommented.matchAll(MIDDLE_DOT)) {
+      add(file, lineAt(uncommented, m.index), 'error', 'copy/no-middle-dot', 'Middle dot is banned in product copy and code.', 'Separate metadata with spacing or layout gaps instead of a middle dot.')
+    }
+    for (const m of uncommented.matchAll(LINEAR_BLUE)) {
+      add(file, lineAt(uncommented, m.index), 'error', 'brand/no-linear-blue', `${m[0]} is Linear indigo, not Legan Green.`, 'Use var(--accent) instead.')
+    }
+
+    if (under(file, srcDir)) {
+      const relSrc = relative(srcDir, file).split(sep).join('/')
+      const tok = inspectTokens(relSrc, source)
+      const scope = isDs ? dsTokens : definedTokens
+      for (const used of tok.used) {
+        if (!scope.has(used.name)) {
+          add(file, used.line, 'error', 'tokens/undefined-token', `Undefined CSS token ${used.name}.`, 'Use a semantic token from src/design-system/tokens/tokens.css (run legan-ds tokens).')
+        }
+      }
+    }
+
+    if (isCss && file !== tokensFile) {
+      const withoutUrls = uncommented.replace(/url\([^)]*\)/g, m => ' '.repeat(m.length))
+      for (const m of withoutUrls.matchAll(COLOR_LITERAL)) {
+        add(file, lineAt(withoutUrls, m.index), 'error', 'ds/no-raw-hex-in-css', `Literal color ${m[0]} in CSS.`, 'Replace with a semantic color token from tokens.css (run legan-ds tokens).')
+      }
+
+      for (const rule of cssRules(source)) {
+        const inKeyframes = rule.at.some(a => a.startsWith('@keyframes'))
+        const decls = declarationsWithLines(uncommented, rule)
+
+        if (!inKeyframes && /:hover|:active/.test(rule.selector)) {
+          for (const d of decls) {
+            if (!COLOR_PROPS.test(d.prop)) continue
+            const cleaned = d.value.replace(/color-mix\((?:[^()]|\([^()]*\))*var\(--[\w-]+\)(?:[^()]|\([^()]*\))*\)/g, 'TOKEN_MIX')
+            if (d.prop === 'color' && /^(?:#fff|#ffffff)$/i.test(cleaned)) continue
+            if (RAW_COLOR.test(cleaned)) {
+              add(file, d.line, 'error', 'css/raw-hover-color', `${rule.selector.replace(/\s+/g, ' ')} uses raw color in ${d.prop}: ${d.value}.`, 'Use var(--hover-row), var(--hover-control), var(--hover-raised) or var(--press).')
+            }
+          }
+        }
+
+        for (const sel of splitTop(rule.selector)) {
+          if (!/:focus(?![-\w])/.test(sel) || sel.includes('[data-focus=key]')) continue
+          const outline = decls.find(d => /^outline(?:-style|-width|-color)?$/.test(d.prop) && !/^(?:none|0|0px)(?:\s*!important)?$/.test(d.value))
+          if (outline) {
+            add(file, outline.line, 'error', 'css/bare-focus-outline', `${sel} sets outline on :focus without [data-focus=key].`, 'Scope keyboard focus rings with [data-focus=key] ... :focus-visible.')
+          }
+        }
+
+        if (!inKeyframes) {
+          for (const d of decls) {
+            let msList = []
+            if (d.prop === 'transition' || d.prop === 'animation') {
+              for (const item of splitTop(d.value)) {
+                if (d.prop === 'animation' && /\binfinite\b/.test(item)) continue
+                const first = splitTop(item, ' ').map(t => durationMs(t, durations)).find(v => v !== null)
+                if (first != null) msList.push(first)
+              }
+            } else if (d.prop === 'transition-duration' || d.prop === 'animation-duration') {
+              if (d.prop === 'animation-duration' && /\binfinite\b/.test(rule.body)) continue
+              msList = splitTop(d.value).map(t => durationMs(t, durations)).filter(v => v !== null)
+            }
+            const slow = msList.filter(v => v > MOTION_CAP)
+            if (slow.length) {
+              add(file, d.line, 'error', 'css/motion-duration-cap', `${d.prop}: ${d.value} runs ${Math.max(...slow)}ms (cap is ${MOTION_CAP}ms).`, 'Use var(--duration-fast), var(--duration-base), var(--duration-medium) or var(--duration-slow).')
+            }
+
+            if (SPACING_PROPS.test(d.prop)) {
+              for (const m of d.value.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)px\b/g)) {
+                const px = m[0]
+                const tok = spacingByPx.get(px)
+                if (tok) {
+                  add(file, d.line, 'warning', 'css/raw-spacing', `Raw spacing ${px} in ${d.prop}.`, `Use var(${tok}).`)
+                }
+              }
+            }
+
+            if (d.prop === 'font-size') {
+              const m = d.value.match(/^(\d+(?:\.\d+)?)px$/)
+              if (m) {
+                const px = m[0]
+                const tok = fontSizeByPx.get(px)
+                const hint = TEXT_CLASS_HINTS[px] || (tok ? `var(${tok})` : 'a --text-* token, .type-* class or <Text>')
+                add(file, d.line, 'warning', 'css/raw-font-size', `Raw font-size: ${px}.`, `Use ${hint}.`)
+              }
+            }
+
+            if (d.prop === 'border-radius') {
+              for (const m of d.value.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)px\b/g)) {
+                const px = m[0]
+                const tok = radiusByPx.get(px)
+                if (tok) {
+                  add(file, d.line, 'warning', 'css/raw-radius', `Raw border-radius ${px}.`, `Use var(${tok}).`)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (isJs && (ext === 'js' || ext === 'jsx' || ext === 'mjs') && parsedAst) {
+      for (const m of uncommented.matchAll(/<Icon\b[^>]*?\bname=(?:"([^"]+)"|'([^']+)'|\{\s*['"]([^'"]+)['"]\s*\})/g)) {
+        const iconName = m[1] || m[2] || m[3]
+        if (!validIcons.has(iconName)) {
+          add(file, lineAt(uncommented, m.index), 'error', 'icons/valid-icon-references', `Unknown icon "${iconName}".`, 'Choose a valid icon name with legan-ds icons.')
+        }
+      }
+
+      const program = parsedAst.program
+      const inputFile = join(dsDir, 'components/forms/Input/Input.jsx')
+      const inSrc = under(file, srcDir)
+      const checkDeepImport = (spec, line) => {
+        if (!inSrc || isDs || !spec) return
+        const target = localPath(file, spec, srcDir)
+        if (!target || !under(target, dsDir) || target === join(dsDir, 'index.js') || target === join(dsDir, 'index')) return
+        if (under(file, join(srcDir, 'styleguide')) && under(target, join(dsDir, 'docs'))) return
+        add(file, line, 'error', 'ds/entry-only-imports', `Deep import '${spec}' bypasses the design system entry.`, `Import from '${relative(dirname(file), dsDir).split(sep).join('/')}'.`)
+      }
+
+      const dsImports = new Map()
+      let importsEmptyState = false
+      let importsToast = false
+      let exportsRoutesOrPage = false
+      let rendersListOrCollection = false
+      let usesDataTableEmpty = false
+      let mutatesStore = false
+      const storeMutators = new Set(['insert', 'patch', 'remove', 'update'])
+
+      for (const node of program.body) {
+        if (node.type === 'ImportDeclaration') {
+          const spec = node.source.value
+          if (spec.endsWith('/design-system') || spec.endsWith('/design-system/index.js') || spec === '../../design-system') {
+            for (const s of node.specifiers) {
+              if (s.type !== 'ImportSpecifier') continue
+              const imported = s.imported.name ?? s.imported.value
+              const local = s.local.name
+              dsImports.set(local, imported)
+              if (imported === 'EmptyState') importsEmptyState = true
+              if (imported === 'toast' || imported === 'copyWithToast') importsToast = true
+            }
+          }
+        }
+        if (node.type === 'ExportNamedDeclaration' && node.declaration) {
+          if (node.declaration.type === 'VariableDeclaration') {
+            for (const d of node.declaration.declarations) {
+              if (d.id.type === 'Identifier' && (d.id.name === 'routes' || /Page$/.test(d.id.name))) exportsRoutesOrPage = true
+            }
+          } else if (node.declaration.type === 'FunctionDeclaration' && /Page$/.test(node.declaration.id?.name || '')) {
+            exportsRoutesOrPage = true
+          }
+        }
+      }
+
+      const visit = (node, inJsxExpr = false) => {
+        if (!node || typeof node !== 'object') return
+
+        if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type) && node.source) {
+          checkDeepImport(staticLiteral(node.source), node.loc.start.line)
+        }
+        if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') {
+          checkDeepImport(staticLiteral(node.arguments[0]), node.loc.start.line)
+        }
+
+        if (node.type === 'JSXText' && /\bWorkbench\b/.test(node.value)) {
+          add(file, node.loc.start.line, 'error', 'brand/no-workbench-copy', `Visible copy says "Workbench": "${node.value.trim().slice(0, 50)}".`, 'Use the product name "Work" in user-facing copy.')
+        }
+
+        if (node.type === 'CallExpression') {
+          if (node.callee.type === 'Identifier' && storeMutators.has(node.callee.name)) {
+            mutatesStore = true
+          }
+          if (inJsxExpr && node.callee.type === 'MemberExpression' && node.callee.property?.name === 'map') {
+            rendersListOrCollection = true
+          }
+        }
+
+        if (node.type === 'JSXOpeningElement') {
+          const tag = jsxName(node.name)
+          const line = node.loc.start.line
+          const attrs = node.attributes.filter(a => a.type === 'JSXAttribute')
+          const getAttr = name => attrs.find(a => a.name?.name === name)
+
+          if (inSrc && file !== inputFile && tag && /^[a-z]/.test(tag)) {
+            const typeAttr = getAttr('type')?.value
+            const typeVal = staticLiteral(typeAttr?.type === 'JSXExpressionContainer' ? typeAttr.expression : typeAttr)
+            if (tag === 'textarea' || (tag === 'input' && !NATIVE_INPUTS.has(typeVal))) {
+              const comp = tag === 'input' ? 'Input' : 'Textarea'
+              add(file, line, 'error', 'ds/reuse-controls', `Use <${comp}> instead of <${tag}>.`, `Import ${comp} from ../../design-system.`)
+            }
+            if (!isDs) {
+              const clsAttr = getAttr('className')?.value
+              const clsExpr = clsAttr?.type === 'JSXExpressionContainer' ? clsAttr.expression : clsAttr
+              for (const cls of new Set(staticClassNames(clsExpr))) {
+                if (REUSE_CLASSES.has(cls)) {
+                  const comp = REUSE_CLASSES.get(cls)
+                  add(file, line, 'error', 'ds/reuse-controls', `Use <${comp}> instead of <${tag} className="${cls}">.`, `Import ${comp} from ../../design-system.`)
+                }
+              }
+            }
+          }
+
+          const hrefAttr = getAttr('href')
+          if (hrefAttr && !isStory) {
+            const expr = hrefAttr.value?.type === 'JSXExpressionContainer' ? hrefAttr.value.expression : hrefAttr.value
+            const badHash = startsWithHashRoute(expr)
+            if (badHash) {
+              add(file, hrefAttr.loc.start.line, 'error', 'routing/raw-hash-link', `Raw hash link "${badHash}" breaks path-based workspace routing.`, "Use hrefTo('/...') from '../../lib/router.js'.")
+            }
+          }
+
+          if (!isDs && !isStory) {
+            if (tag === 'table') {
+              add(file, line, 'warning', 'ds/raw-primitive', 'Raw <table> element in page JSX.', 'Use <DataTable stackOnNarrow showActions> from ../../design-system.')
+            }
+            if (tag === 'button' && !getAttr('className')) {
+              add(file, line, 'warning', 'ds/raw-primitive', 'Unclassed native <button> in page JSX.', 'Use <Button> or <IconButton> from ../../design-system.')
+            }
+          }
+
+          const dsComponent = dsImports.get(tag) || tag
+          if (dsComponent === 'Collection' || dsComponent === 'DataTable' || dsComponent === 'Board') {
+            rendersListOrCollection = true
+          }
+          if (dsComponent === 'DataTable' && getAttr('empty')) {
+            usesDataTableEmpty = true
+          }
+
+          if (Object.hasOwn(PROP_TRAPS, dsComponent)) {
+            const traps = PROP_TRAPS[dsComponent]
+            for (const attr of attrs) {
+              const attrName = attr.name?.name
+              if (attrName && Object.hasOwn(traps, attrName)) {
+                add(file, attr.loc.start.line, 'error', 'ds/prop-trap', `<${tag} ${attrName}=...> is a known design system prop mismatch.`, traps[attrName].fix)
+              }
+            }
+          }
+
+          const styleAttr = getAttr('style')
+          if (!isDs && !isStory && styleAttr?.value?.type === 'JSXExpressionContainer' && styleAttr.value.expression.type === 'ObjectExpression') {
+            for (const prop of styleAttr.value.expression.properties) {
+              if (prop.type !== 'ObjectProperty' || prop.computed) continue
+              const key = propKeyName(prop.key)
+              const val = prop.value
+              const isNum = val.type === 'NumericLiteral' && val.value !== 0
+              const isStr = val.type === 'StringLiteral'
+              if (INLINE_COLOR_PROPS.has(key) && isStr && COLOR_LITERAL_TEST.test(val.value)) {
+                add(file, prop.loc.start.line, 'warning', 'ds/inline-style', `Inline style sets literal color ${key}: "${val.value}".`, 'Use a semantic token from tokens.css or a design system tone prop.')
+              } else if (INLINE_SPACING_PROPS.has(key) && (isNum || (isStr && /\d+px/.test(val.value)))) {
+                add(file, prop.loc.start.line, 'warning', 'ds/inline-style', `Inline style sets literal spacing ${key}.`, 'Use <Stack gap={...} padding={...}>, <Inline> or a --space-* CSS token.')
+              } else if (key === 'fontSize' && (isNum || (isStr && /\d+px/.test(val.value)))) {
+                add(file, prop.loc.start.line, 'warning', 'ds/inline-style', `Inline style sets literal fontSize.`, 'Use <Text size="..."> or a .type-* utility class.')
+              } else if (key === 'borderRadius' && (isNum || (isStr && /\d+px/.test(val.value)))) {
+                add(file, prop.loc.start.line, 'warning', 'ds/inline-style', `Inline style sets literal borderRadius.`, 'Use a --r-* radius token in CSS or a shared surface component.')
+              } else if (key === 'maxWidth' && (isNum || (isStr && /\d+px/.test(val.value)))) {
+                add(file, prop.loc.start.line, 'warning', 'ds/inline-style', `Inline style sets magic maxWidth.`, 'Use <SettingsPage> for 640px pages or a scoped CSS class with design tokens.')
+              }
+            }
+          }
+        }
+
+        const nextInJsx = inJsxExpr || node.type === 'JSXExpressionContainer'
+        for (const [k, child] of Object.entries(node)) {
+          if (k === 'loc' || k === 'start' || k === 'end') continue
+          if (Array.isArray(child)) child.forEach(item => visit(item, nextInJsx))
+          else if (child && typeof child.type === 'string') visit(child, nextInJsx)
+        }
+      }
+
+      visit(program, false)
+
+      if (isPage && exportsRoutesOrPage && basename(file) !== 'StoryPage.jsx') {
+        if (rendersListOrCollection && !importsEmptyState && !usesDataTableEmpty) {
+          add(file, 1, 'warning', 'craft/missing-states', 'Page renders a list or collection without an EmptyState.', 'Import EmptyState from ../../design-system and render empty and no-match states.')
+        }
+        if (mutatesStore && !importsToast) {
+          add(file, 1, 'warning', 'craft/missing-states', 'Page mutates store state without toast confirmation feedback.', 'Import toast from ../../design-system and confirm user mutations.')
+        }
+      }
+    }
+  }
+
+  findings.sort((a, b) => {
+    if (a.severity !== b.severity) return a.severity === 'error' ? -1 : 1
+    return a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule)
+  })
+
+  const errors = findings.filter(f => f.severity === 'error').length
+  const warnings = findings.filter(f => f.severity === 'warning').length
+  const score = Math.max(0, 100 - errors * 10 - warnings * 3)
+  const passed = errors === 0 && (!options.strict || warnings === 0)
+
+  return {
+    passed,
+    targets: targets.length ? targets : options.changed ? ['--changed'] : ['app/src/pages'],
+    filesChecked: files.length,
+    durationMs: Date.now() - started,
+    score,
+    summary: { errors, warnings, total: findings.length },
+    findings,
+  }
+}
