@@ -16,7 +16,7 @@ export default {
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
-    status: { control: 'inline-radio', options: ['idle', 'running', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows the dotted spinner; waiting, queued until a computer can take it, a hollow ring; needs-review a filled yellow dot; failed a red dot.' },
+    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows the dotted spinner; stopping holds it still; waiting, queued until a computer can take it, a hollow ring; needs-review a filled yellow dot; failed a red dot.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
@@ -531,5 +531,46 @@ export const GroupArrives = {
     await expect(fresh.getAnimations().filter(a => a.id === 'legan-flip-in').map(a => a.effect.getTiming().duration).sort()).toEqual([220, 250])
     const old = c.getByRole('group', { name: 'Q1 launch' })
     await expect(old.getAnimations().filter(a => a.id === 'legan-flip-in')).toEqual([])
+  },
+}
+
+export const StoppingHoldsTheSpinner = {
+  parameters: { controls: { disable: true } },
+  render: function Stopping() {
+    const [status, setStatus] = useState('running')
+    return (
+      <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+        <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status={status} />
+        <Button size="sm" onClick={() => setStatus('stopping')}>Stop</Button>
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const spinner = c.getByRole('img', { name: 'Working' })
+    await expect(spinner.getAnimations({ subtree: true }).some(a => a.playState === 'running')).toBe(true)
+    await userEvent.click(c.getByRole('button', { name: 'Stop' }))
+    const held = c.getByRole('img', { name: 'Stopping' })
+    await expect(held).toBe(spinner)
+    await expect(held).toHaveClass('is-static')
+    await expect(held.getAnimations({ subtree: true })).toEqual([])
+    await expect(c.getByRole('button', { name: /^Q1 launch email/ })).toHaveAccessibleName(/Stopping$/)
+  },
+}
+
+export const RunningAndStopping = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Invoice reminders" subtitle="Stopping…" status="stopping" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const held = c.getByRole('img', { name: 'Stopping' })
+    await expect(held).toHaveClass('is-static')
+    await expect(held.getAnimations({ subtree: true })).toEqual([])
+    await expect(c.getByRole('img', { name: 'Working' }).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
   },
 }

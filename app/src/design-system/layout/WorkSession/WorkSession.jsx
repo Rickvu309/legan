@@ -11,7 +11,7 @@ import { useFlip, insertMotion } from '../../hooks/useFlip.js'
 import { reduced } from '../../foundations/motion.js'
 import './WorkSession.css'
 
-const SESSION_LABEL = { running: 'Working', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed' }
+const SESSION_LABEL = { running: 'Working', stopping: 'Stopping', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed' }
 const INDENT = 21
 
 const DOTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]]
@@ -23,15 +23,17 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
   )
 }
 
-const MARK_KIND = { running: 'working', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
+const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
 
 function LeadMark({ status, unread, faded }) {
   const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : null)
-  const arrived = useArrived([kind ?? 'none'])
-  const enter = arrived(kind ?? 'none') ? ' fade-in' : ''
+  const spins = kind === 'working' || kind === 'stopping'
+  const shape = spins ? 'spinner' : kind ?? 'none'
+  const arrived = useArrived([shape])
+  const enter = arrived(shape) ? ' fade-in' : ''
   return (
     <span className="wsess-item-lead">
-      {kind === 'working' ? <WorkSpinner key={kind} className={enter.trim()} />
+      {spins ? <WorkSpinner key="spinner" label={kind === 'stopping' ? 'Stopping' : 'Working'} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
         : kind && <span key={kind} className={'wsess-dot is-' + kind + enter} />}
     </span>
   )
