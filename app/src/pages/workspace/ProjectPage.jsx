@@ -15,6 +15,7 @@ import { PickButton } from './kit/pick.jsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
 import { UpdatesTab } from './Updates.jsx'
 import { ProjectResources } from './ProjectResources.jsx'
+import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.jsx'
 import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.jsx'
 
