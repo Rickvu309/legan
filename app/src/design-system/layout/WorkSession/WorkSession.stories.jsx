@@ -341,7 +341,7 @@ export const LeadSlotStates = {
     const label = c.getByText('Q1 launch', { selector: '.wsess-group-label' })
     await expect(label.getBoundingClientRect().left).toBe(left)
     await expect(c.getByText('Compare the two NDA templates').getBoundingClientRect().left).toBe(left)
-    await expect(lead(row()).children).toHaveLength(0)
+    await expect(lead(row()).firstElementChild).toHaveClass('wsess-item-kind')
     const seen = []
     for (const [status] of FLIPS.slice(1)) {
       await userEvent.click(c.getByRole('button', { name: 'Next state' }))
@@ -350,14 +350,14 @@ export const LeadSlotStates = {
       const sub = c.getByText('Revision 2 is ready')
       await expect(Math.abs(sub.getBoundingClientRect().left - left)).toBeLessThanOrEqual(0.5)
       const mark = lead(row()).firstElementChild
-      seen.push(mark ? mark.getAttribute('class').replace(' fade-in', '') : 'empty')
-      if (mark) await expect(mark).toHaveClass('fade-in')
+      seen.push(mark.getAttribute('class').replace(' fade-in', ''))
+      if (!mark.classList.contains('wsess-item-kind')) await expect(mark).toHaveClass('fade-in')
     }
-    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'empty'])
+    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'wsess-item-kind'])
     const unreadRow = c.getByText('Split recipients by plan').closest('.wsess-item')
     await expect(lead(unreadRow).firstElementChild).toHaveClass('wsess-dot is-unread')
     await expect(getComputedStyle(lead(unreadRow).firstElementChild).width).toBe('6px')
-    await expect(lead(c.getByText('Compare the two NDA templates').closest('.wsess-item')).children).toHaveLength(0)
+    await expect(lead(c.getByText('Compare the two NDA templates').closest('.wsess-item')).firstElementChild).toHaveClass('wsess-item-kind')
   },
 }
 
