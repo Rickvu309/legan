@@ -455,7 +455,7 @@ test('a commit on main in another area never holds the PR back', async () => {
   const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
   onGitHub(s)
   const first = s.git('rev-parse', 'HEAD')
-  mainGains(s, 'server/src/modules/runs/stop.ts', 'fix(runs): keep the last event (#300)')
+  mainGains(s, '.railway/railway.ts', 'fix(deploy): name the volume (#300)')
   mainGains(s, 'docs/NOTES.md', 'docs(repo): a note (#301)')
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)

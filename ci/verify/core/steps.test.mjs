@@ -19,6 +19,7 @@ const EXAMPLES = {
   'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
   'server <collection> has [no] <words>': ['server issues has Stock note', { verb: 'server', collection: 'issues', absent: false, words: 'Stock note' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
+  drawn: ['drawn', { verb: 'drawn' }],
   'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
   'shot <name> [of <role> <name> [and <role> <name>]]': ['shot both of heading Computers and button Add computer', { verb: 'shot', name: 'both', targets: [{ role: 'heading', name: 'Computers' }, { role: 'button', name: 'Add computer' }] }],
   downloads: ['downloads', { verb: 'downloads' }],

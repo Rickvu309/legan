@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes } from './changes.mjs'
 
-const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image'], stories: 'all' }
-const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site'], stories: 'all' }
-const appShell = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site'], stories: 'pages' }
-const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'site'], stories: 'pages' }
-const server = { lanes: ['server', 'image'], stories: null }
-const runner = { lanes: ['server', 'site', 'install', 'windows'], stories: null }
+const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys'], stories: 'all' }
+const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
+const appShell = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'pages' }
+const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'pages' }
+const server = { lanes: ['server', 'image', 'journeys'], stories: null }
+const runner = { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
-const site = { lanes: ['site'], stories: null }
+const site = { lanes: ['site', 'journeys'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
@@ -56,9 +56,9 @@ test('each row selects its lanes', () => {
 
 test('the workspace address rule the Worker shares with identity also runs the site lane', () => {
   for (const path of ['server/src/modules/identity/address.json', 'server/src/modules/identity/address.ts']) {
-    assertSelects([path], { lanes: ['server', 'site', 'image'], stories: null })
+    assertSelects([path], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
   }
-  assertSelects(['server/src/modules/identity/index.ts'], { lanes: ['server', 'image'], stories: null })
+  assertSelects(['server/src/modules/identity/index.ts'], server)
 })
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
@@ -68,9 +68,9 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   for (const path of ['runner/package.json', 'runner/package-lock.json']) assertSelects([path], runner)
   for (const path of ['.railway/package.json', '.railway/package-lock.json']) assertSelects([path], image)
   for (const path of ['site/package.json', 'site/package-lock.json', 'site/README.md']) assertSelects([path], site)
-  assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image'], stories: null })
-  assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'image'], stories: null })
-  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'install', 'windows'], stories: null })
+  assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
+  assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'image', 'journeys'], stories: null })
+  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'journeys', 'install', 'windows'], stories: null })
   assert.equal(assertSelects(['server/src/main.ts', 'app/package.json'], everything), null)
 })
 
@@ -163,7 +163,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'ci')
-    assert.equal(run('--json'), '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image"],"stories":"all"}')
+    assert.equal(run('--json'), '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all"}')
 
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     mkdirSync(join(dir, 'docs'))
@@ -175,7 +175,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
       env: { ...envWithoutGitHookVars, GITHUB_STEP_SUMMARY: summaryFile },
       encoding: 'utf8',
     }).trim()
-    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, image. Main runs every lane after merge.')
+    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, image, journeys. Main runs every lane after merge.')
     assert.match(out.split('\n').at(-1), /^Passed as run [0-9a-f]{12}\. Land it without checking again: node ci\/dev\.mjs land --checked [0-9a-f]{12}$/)
     const summary = readFileSync(summaryFile, 'utf8')
     assert.match(summary, /\| Step \| Status \| Duration \|/)
@@ -186,7 +186,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     assert.equal(run('--json'), '{"lanes":["cli-unit","cli"],"stories":null}')
     mkdirSync(join(dir, 'server'))
     writeFileSync(join(dir, 'server/package-lock.json'), '{}')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image"],"stories":null}')
+    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null}')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -205,7 +205,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['server', '--json'], '{"lanes":["server"],"stories":null}'],
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
-    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image"],"stories":"all"}'],
+    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all"}'],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))

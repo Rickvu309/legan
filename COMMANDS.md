@@ -33,6 +33,7 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/verify.mjs drive <run> <step>...` | Drives the real screens with short steps found by role and full name, with condition waits only, and keeps pictures, ARIA snapshots and the API calls. With `--site --cookie-file --slug` it drives a deployed site | Every agent locally; only the lead on legan.app |
 | `node ci/verify.mjs drive <run> --base [<ref>] <step>...` | Runs the same steps on a stack of the base and on the run, side by side, and names the steps the change fixed | Every agent proving a fix |
 | `node ci/verify.mjs journey <run> <name>` | Runs a saved journey from `ci/verify/journeys/` (sign-in, connect-computer, start-work, documents, hidden-pages), or a script journey | Every agent |
+| `node ci/run.mjs journeys` | Starts a stack of this tree, runs the kept journeys (every signed-in page draws, connect a computer, start work, documents, hidden pages) and stops it | CI on every change under `app/`, `site/`, `server/` or `runner/`; any agent before a push |
 | `node ci/verify.mjs records <run> <collection> [fields]` | Prints the server copy of one collection as the run's account sees it | Every agent, as the second view |
 | `node ci/verify.mjs mail <run>` / `telegram <run>` | Shows what left a run through the mail and Telegram stand-ins | Every agent |
 | `node .agents/skills/show-legan/bin/show-legan.mjs <tree.json>` | Checks a decision or result page and draws it as Markdown and a picture | Every agent showing a plan or a result |
