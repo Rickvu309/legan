@@ -3,6 +3,7 @@ import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, I
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
 import { uid, useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { pageLink } from '../../lib/pageLink.js'
@@ -75,9 +76,11 @@ function MilestonesCard({ p, adding, setAdding }) {
     <InspectorCard title="Milestones" action={<IconButton icon="plus" size="sm" label="Add milestone" onClick={() => setAdding(true)} />}>
       {!(p.milestones || []).length && !adding && (
         <p className="ws-icard-note">
-          Add milestones to organize work within your project and break it into more granular stages.{' '}
-          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-          <button type="button" className="ws-learn" onClick={() => actions.askLegan?.('How should I use milestones in a project?')}>Learn more</button>
+          Add milestones to organize work within your project and break it into more granular stages.
+          {available('localRunner') && <>{' '}
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+            <button type="button" className="ws-learn" onClick={() => actions.askLegan?.('How should I use milestones in a project?')}>Learn more</button>
+          </>}
         </p>
       )}
       <MilestoneList p={p} adding={adding} setAdding={setAdding} />

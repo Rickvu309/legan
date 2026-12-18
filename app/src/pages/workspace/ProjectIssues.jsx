@@ -3,6 +3,7 @@ import { Avatar, Button, Collapse, EmptyChord, EmptyState, FilterBar, FilterMenu
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
 import { DisplayMenu } from '../issues-list/DisplayMenu.jsx'
@@ -198,7 +199,7 @@ export function useProjectIssues(p, { active }) {
     <>
       {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={207}
         placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={(_, f, o) => toggleFilter(f.id, o.value)}
-        actions={[{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter the issues in ' + p.name, { kind: 'filter' }) }]} />}
+        actions={available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter the issues in ' + p.name, { kind: 'filter' }) }] : []} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={prefs} set={setPrefsHere}
         defaults={{ ...defaultPrefs(scope), completed: true }} />}
       {menu && (menu.kind === 'row'
