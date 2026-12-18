@@ -83,7 +83,7 @@ export { DataTable, ColumnHeader } from './layout/DataTable/DataTable.jsx'
 export { SettingsSection, SettingsCard, SettingsRow, SettingsPage } from './layout/SettingsList/SettingsList.jsx'
 export { DocumentCard, DocumentCardGrid } from './layout/DocumentCard/DocumentCard.jsx'
 export { DiffView } from './layout/DiffView/DiffView.jsx'
-export { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './layout/WorkSession/WorkSession.jsx'
+export { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, LeadMark as WorkSessionMark, ApprovalCard } from './layout/WorkSession/WorkSession.jsx'
 export { Timeline, TimelineRow, TimelineBar, MilestoneMarker } from './layout/Timeline/Timeline.jsx'
 
 export { Popover, usePopover, place } from './overlays/Popover/Popover.jsx'
