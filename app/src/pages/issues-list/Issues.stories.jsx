@@ -37,6 +37,27 @@ export const ChildrenAcrossGroups = {
   },
 }
 export const MarketingBoard = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
+export const BoardCardProperties = {
+  ...page('/team/mkt/issues?view=board'),
+  name: 'Board cards, empty properties hidden',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.il-drag[data-id]')).not.toBeNull())
+    const issues = getState().issues
+    const cards = () => [...canvasElement.querySelectorAll('.il-drag[data-id]')]
+    for (const card of cards()) {
+      const issue = issues.find(i => i.id === card.dataset.id)
+      const empty = !issue.priority || issue.priority === 'none'
+      await expect(!!card.querySelector('[aria-label="Priority"]'), issue.id).toBe(!empty)
+      await expect(card.textContent, issue.id).not.toMatch(/Created /)
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Display options' }))
+    const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Created' }))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent)).length).toBeGreaterThan(0))
+  },
+}
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
 export const IssueReactions = {

@@ -32,6 +32,7 @@ export const PROPS = [
   { id: 'due', label: 'Due date' },
   { id: 'labels', label: 'Labels' },
   { id: 'project', label: 'Project' },
+  { id: 'created', label: 'Created', board: true },
 ]
 
 export const REVIEW_STATES = [
@@ -72,7 +73,7 @@ export function defaultPrefs(scope) {
     subIssues: true,
     completed: my ? 'none' : 'all',
     nested: 'matching',
-    props: { id: true, status: true, owner: true, reviewer: false, priority: true, due: true, labels: true, project: false },
+    props: { id: true, status: true, owner: true, reviewer: false, priority: true, due: true, labels: true, project: false, created: false },
     collapsed: {},
   }
 }
