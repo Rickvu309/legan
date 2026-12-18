@@ -108,7 +108,7 @@ export const RestoredRow = {
 }
 
 const LEGAN_LINE = 'Legan added a summary of the January trial.'
-const TAB_LINE = 'A line typed in another tab.'
+const TAB_LINE = 'Delivery moves to the January 20 window.'
 
 function addCompare() {
   const me = getState().session.me
@@ -252,5 +252,58 @@ export const Keyboard = {
     await userEvent.keyboard('{ArrowUp}{ArrowUp}')
     await waitFor(() => expect(d.getByRole('option', { name: named('Version 40, Jan 15 8:12 PM, You, Not applied, edited elsewhere') })).toHaveFocus())
     await expect(d.getByRole('option', { name: named('Version 35, Jan 14 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
+  },
+}
+
+const OLD_TAB_LINE = 'Typed in a tab that was offline.'
+
+function addKept() {
+  addCompare()
+  update(s => ({
+    documents: s.documents.map(d => d.id !== ID ? d : {
+      ...d, revision: 4,
+      revisions: [{ n: 4, who: getState().session.me, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'conflict', applied: false, body: [...d.body, { id: 'c-4', type: 'p', text: OLD_TAB_LINE }] }, ...d.revisions],
+    }),
+    keptEdits: { [ID]: 4 },
+  }))
+}
+
+const keptNote = c => c.findByText(/Your last edits weren’t applied because this document changed elsewhere/)
+
+export const OldTabNote = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab edits kept, not applied',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const note = await keptNote(c)
+    await expect(note).toHaveTextContent('They’re kept as version 4.')
+    const left = el => Math.round(el.getBoundingClientRect().left)
+    const title = c.getByRole('textbox', { name: 'Title' })
+    await expect(Math.abs(left(canvasElement.querySelector('.ws-kept .banner-icon')) - left(title))).toBeLessThanOrEqual(1)
+    if (window.innerWidth >= 1440) await expect(canvasElement.querySelector('.ws-kept .banner-text').getBoundingClientRect().height).toBeLessThanOrEqual(18)
+    await expect(c.queryByText(OLD_TAB_LINE)).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Compare' }))
+    const d = within(await dialog())
+    await expect(option(d, 4)).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(d.getByText('Compared with the current text')).toBeVisible())
+    await waitFor(() => expect(d.getByText('Restoring version 4 brings back 1 block.')).toBeVisible())
+    await expect(document.querySelector('.ws-vh-b.is-added')).toHaveTextContent(OLD_TAB_LINE)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(c.queryByText(/changed elsewhere/)).toBeNull()
+  },
+}
+
+export const OldTabNoteDismissed = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab note, dismissed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await keptNote(c)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await expect(c.getByText(/changed elsewhere/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(c.queryByText(/changed elsewhere/)).toBeNull())
+    await expect(getState().keptEdits).toEqual({})
   },
 }

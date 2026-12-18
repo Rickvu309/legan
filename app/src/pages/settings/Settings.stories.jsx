@@ -229,7 +229,8 @@ export const SettingsTelegramLink = {
     await expect(code).toHaveAccessibleDescription(/does not match/)
     await userEvent.clear(code)
     await userEvent.type(code, '482915{Enter}')
-    await c.findByText(/Linked to @/)
+    await c.findByText('Connected')
+    await expect(c.getAllByText(/@\w/)).toHaveLength(1)
     await c.findByRole('button', { name: 'Send test message' })
   },
 }
@@ -456,5 +457,17 @@ export const SettingsSubPageBackLink = {
         for (const field of back.closest('.s-page').querySelectorAll('.s-form > .grp > :is(input, .input, .pinput)')) await expect(Math.abs(field.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: field on the title's edge`).toBeLessThanOrEqual(1)
       }
     }
+  },
+}
+
+export const SettingsChannelSaysOnce = {
+  ...page('/settings/connections/email', { fresh: true }),
+  name: 'Email says each thing once',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
+    const address = (await c.findByRole('button', { name: 'Copy address' })).closest('.setlist-row').querySelector('.s-val').textContent
+    await expect(c.getAllByText(address)).toHaveLength(1)
+    await expect(canvasElement.querySelectorAll('.setlist-card a.setlist-row')).toHaveLength(0)
   },
 }

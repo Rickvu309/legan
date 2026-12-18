@@ -1,6 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { triageTeam } from '../../lib/triage.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
@@ -253,7 +254,8 @@ export const AcceptFromTriage = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
     await userEvent.click(await c.findByRole('button', { name: 'Send test message' }))
-    await userEvent.click(await c.findByRole('link', { name: /^Open Triage/ }))
+    await c.findByText(/^Arrived as/)
+    navigate(`/team/${triageTeam(getState().channels.email, getState().teams).id}/triage`)
     const list = await c.findByRole('list', { name: 'Triage' })
     const row = within(list).getAllByRole('listitem')[0]
     await expect(row).toHaveTextContent('Soạn thư chào mừng khách hàng mới')
@@ -614,7 +616,11 @@ export const NewInitiativeNameRequired = {
     const name = dialog.getByRole('textbox', { name: /Name/ })
     await expect(name).toBeRequired()
     await userEvent.click(dialog.getByRole('button', { name: 'Create initiative' }))
-    await expect(await dialog.findByText('Enter a name for the initiative.')).toBeVisible()
+    const alert = await dialog.findByRole('alert')
+    await expect(alert).toHaveTextContent('Enter a name for the initiative.')
+    await expect(name).toHaveAccessibleDescription('Enter a name for the initiative.')
+    await expect(name).toBeInvalid()
+    await waitFor(() => expect(alert).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
