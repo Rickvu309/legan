@@ -78,14 +78,34 @@ test('snoozed work leaves the list until it needs the person or its time comes',
   assert.deepEqual(ids(workList({ sessions, now: NOW }).loose).sort(), ['ended', 'past'])
 })
 
-test('a done child keeps its open parent above it, faded, in Done', () => {
+test('a done child of an open parent stays under it, and Done gets no copy of the parent', () => {
   const sessions = [asking('parent'), finished('child', { parent: 'parent', doneAt: LATER }), asking('open', { parent: 'parent' })]
   const list = workList({ sessions })
   assert.deepEqual(ids(list.loose), ['parent'])
-  assert.deepEqual(ids(list.loose[0].children), ['open'])
-  assert.equal(list.done[0].id, 'parent')
-  assert.equal(list.done[0].faded, true)
-  assert.deepEqual(ids(list.done[0].children), ['child'])
+  assert.deepEqual(ids(list.loose[0].children).sort(), ['child', 'open'])
+  assert.deepEqual(list.done, [])
+})
+
+test('a done child follows its parent into a project group, the running fold, or down a chain', () => {
+  const sessions = [
+    asking('p', { project: 'q1' }), finished('p1', { parent: 'p', doneAt: LATER }), finished('p2', { parent: 'p1', doneAt: LATER }),
+    running('r'), finished('r1', { parent: 'r', doneAt: LATER }),
+  ]
+  const list = workList({ projects, sessions, collapseRunning: true })
+  assert.deepEqual(ids(list.groups[0].items), ['p'])
+  assert.deepEqual(ids(list.groups[0].items[0].children), ['p1'])
+  assert.deepEqual(ids(list.groups[0].items[0].children[0].children), ['p2'])
+  assert.deepEqual(ids(list.running), ['r'])
+  assert.deepEqual(ids(list.running[0].children), ['r1'])
+  assert.deepEqual(list.done, [])
+})
+
+test('a done child whose parent is done, or not listed, still goes to Done', () => {
+  const sessions = [finished('d', { doneAt: LATER }), finished('d1', { parent: 'd', doneAt: LATER }), asking('hidden', { snooze: at(60) }), finished('h1', { parent: 'hidden', doneAt: LATER })]
+  const list = workList({ sessions, now: NOW })
+  assert.deepEqual(ids(list.done).sort(), ['d', 'hidden'])
+  assert.equal(list.done.find(i => i.id === 'hidden').faded, true)
+  assert.deepEqual(ids(list.done.find(i => i.id === 'd').children), ['d1'])
 })
 
 test('archived work, and done work past the auto-archive time, show only in the archive', () => {
@@ -259,9 +279,9 @@ test('a stopped run marks its row stopped, not done', () => {
 
 test('a fold counts its chats and subthreads, not the faded parents shown for context', () => {
   const sessions = [
-    prompted('a', 9), finished('a1', { parent: 'a', doneAt: LATER }), finished('b', { doneAt: LATER }), finished('b1', { parent: 'b', doneAt: LATER }),
+    prompted('a', 9, { snooze: at(60) }), finished('a1', { parent: 'a', doneAt: LATER }), finished('b', { doneAt: LATER }), finished('b1', { parent: 'b', doneAt: LATER }),
   ]
-  const list = workList({ sessions })
+  const list = workList({ sessions, now: NOW })
   assert.equal(chatCount(list.done), 3)
   assert.equal(list.done.some(i => i.faded), true)
   assert.equal(chatCount([]), 0)
