@@ -20,9 +20,9 @@
   --weight-normal: 450;
   --weight-medium: 500;
   --weight-semibold: 600;
-  --type-title: var(--weight-semibold) var(--text-2xl)/1.333333 var(--font-sans);
+  --type-title: var(--weight-semibold) var(--text-2xl)/calc(32 / 24) var(--font-sans);
   --type-reading: var(--weight-normal) var(--text-lg)/var(--leading-relaxed) var(--font-sans);
-  --type-section: var(--weight-semibold) var(--text-lg)/1.533333 var(--font-sans);
+  --type-section: var(--weight-semibold) var(--text-lg)/calc(23 / 15) var(--font-sans);
   --type-editor-heading: var(--weight-semibold) var(--text-editor-heading)/28px var(--font-sans);
   --type-caption: var(--weight-normal) var(--text-xs)/1.4 var(--font-sans);
   --optical-title: "opsz" 32;
