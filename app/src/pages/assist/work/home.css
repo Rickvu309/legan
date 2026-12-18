@@ -52,7 +52,10 @@
 .as-issue-clear.icon-btn { flex: none; color: var(--caption); }
 .as-issue-clear.icon-btn:hover { color: var(--heading); }
 .as-issue-menu .as-issue-name { color: inherit; }
-.as-issue-project { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-issue-project { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-issue-menu .menu-list { container: issue-menu / inline-size; }
+.as-issue-menu .menu-item .trail { flex: 0 100 auto; min-width: 0; max-width: 20%; }
+@container issue-menu (width < 320px) { .as-issue-menu .as-issue-project { display: none; } }
 .as-issue-tip-project { color: var(--muted); }
 .as-hero-composer .composer-left { flex: 1 1 0; }
 @container work-prompt (min-width: 520px) {
