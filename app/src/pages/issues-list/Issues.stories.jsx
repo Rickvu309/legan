@@ -15,6 +15,27 @@ export default {
 
 export const MyIssues = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues = { ...page('/team/mkt/issues'), name: 'Team issues' }
+export const ChildrenAcrossGroups = {
+  ...page('/team/mkt/issues'),
+  name: 'Team issues, children in other groups',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="MKT-91"]')).not.toBeNull())
+    const rows = [...canvasElement.querySelectorAll('.issue-row[data-id]')]
+    const ids = rows.map(row => row.dataset.id)
+    await expect(ids.length).toBe(new Set(ids).size)
+    const issues = getState().issues
+    const parentOf = id => issues.find(i => i.id === issues.find(x => x.id === id)?.parent)
+    for (const list of canvasElement.querySelectorAll('[role="list"]')) {
+      const inList = new Set([...list.querySelectorAll('.issue-row[data-id]')].map(row => row.dataset.id))
+      for (const id of inList) {
+        const parent = parentOf(id)
+        if (!parent || inList.has(parent.id)) continue
+        const prefix = list.querySelector(`.issue-row[data-id="${id}"] .issue-parent`)
+        await expect(prefix).toHaveTextContent(parent.title)
+      }
+    }
+  },
+}
 export const MarketingBoard = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 

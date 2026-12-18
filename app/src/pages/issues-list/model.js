@@ -358,22 +358,15 @@ function idMap(list) {
   return map
 }
 
-export function treeRows(items, { listed, all, nested = 'matching', extra = [] }) {
+export function treeRows(items, { all, nested = 'matching', extra = [] }) {
   const byId = idMap(all)
   const parentTitle = i => (i.parent && byId.get(i.parent)?.title) || undefined
   if (nested === 'hide') return items.map(issue => ({ issue, depth: 0, last: false, parentTitle: parentTitle(issue) }))
-  const own = new Set(items.map(i => i.id))
-  const listedById = idMap(listed)
   const nodes = new Map()
   const order = new Map()
-  items.forEach((issue, n) => {
-    for (let at = issue, seen = 0; at && seen < 20; at = listedById.get(at.parent), seen++) {
-      nodes.set(at.id, at)
-      if (!order.has(at.id) || order.get(at.id) > n) order.set(at.id, n)
-    }
-  })
+  items.forEach((issue, n) => { nodes.set(issue.id, issue); order.set(issue.id, n) })
   if (nested === 'all') {
-    for (const kid of extra) if (kid.parent && own.has(kid.parent) && !nodes.has(kid.id)) {
+    for (const kid of extra) if (kid.parent && nodes.has(kid.parent) && !nodes.has(kid.id)) {
       nodes.set(kid.id, kid)
       order.set(kid.id, order.get(kid.parent) + 0.5)
     }
@@ -387,8 +380,7 @@ export function treeRows(items, { listed, all, nested = 'matching', extra = [] }
   const byOrder = (a, b) => order.get(a.id) - order.get(b.id)
   const rows = []
   const add = (issue, depth, last) => {
-    const faded = !own.has(issue.id) && listedById.has(issue.id)
-    rows.push({ issue, depth, last, faded: faded || undefined, parentTitle: depth === 0 ? parentTitle(issue) : undefined })
+    rows.push({ issue, depth, last, parentTitle: depth === 0 ? parentTitle(issue) : undefined })
     const list = (kids.get(issue.id) || []).sort(byOrder)
     list.forEach((kid, n) => add(kid, depth + 1, n === list.length - 1))
   }
