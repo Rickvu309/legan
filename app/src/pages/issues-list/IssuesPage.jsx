@@ -110,7 +110,14 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const anchorRef = useRef(null)
   const hoverRef = useRef(null)
   const rowEls = useRef({})
-  useEffect(() => { setSel(new Set()); setFocusId(null); anchorRef.current = null }, [scope, tab, view])
+  const viewKey = JSON.stringify([scope, tab, view])
+  const [shownView, setShownView] = useState(viewKey)
+  if (shownView !== viewKey) {
+    setShownView(viewKey)
+    setSel(new Set())
+    setFocusId(null)
+    anchorRef.current = null
+  }
 
   const model = useMemo(() => {
     const visible = []
