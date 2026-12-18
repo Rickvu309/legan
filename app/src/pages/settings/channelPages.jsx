@@ -12,7 +12,7 @@ import { available } from '../../lib/available.js'
 import { ChannelsStatus as RemoteChannelsStatus, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
+const CRUMB = { to: '/settings/connections', label: 'Integrations' }
 
 const brand = kind => ({ icon: <Icon name={CHANNELS[kind].icon} size={24} />, title: CHANNELS[kind].label })
 
@@ -102,7 +102,7 @@ function DemoEmail() {
     ? <><span className="s-live" />Connected<MetaGap />{ch.address}</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Email' }} {...brand('email')} sub={status}>
+    <Page crumbs={CRUMB} {...brand('email')} sub={status}>
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
@@ -192,7 +192,7 @@ function DemoTelegram() {
     : ch.status === 'connecting' ? <><span className="s-live off" />Waiting for code</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Telegram' }} {...brand('telegram')} sub={status}>
+    <Page crumbs={CRUMB} {...brand('telegram')} sub={status}>
       {ch.status === 'not_connected' && (
         <SettingsSection className="s-section">
           <SettingsCard flush>

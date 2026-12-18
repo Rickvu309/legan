@@ -12,7 +12,7 @@ import {
 } from './remoteChannels.js'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
+const CRUMB = { to: '/settings/connections', label: 'Integrations' }
 const WAIT_FOR_START = 4000
 
 let cache = { state: null, failure: null, loading: false, learned: {} }
@@ -190,7 +190,7 @@ export function RemoteEmail() {
   const view = emailView(current.state)
   const sub = !current.state ? null : view.available ? status(true, <>Ready<MetaGap />{view.address}</>) : status(false, 'Not available')
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Email' }} {...brand('email')} sub={sub}>
+    <Page crumbs={CRUMB} {...brand('email')} sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Email" /> : <>
           <SettingsSection className="s-section" title="Requests">
@@ -290,7 +290,7 @@ export function RemoteTelegram() {
     : view.step === 'start' ? status(false, `Waiting for Start in @${view.bot.username}`)
     : status(false, 'Not connected')
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Telegram' }} {...brand('telegram')} sub={sub}>
+    <Page crumbs={CRUMB} {...brand('telegram')} sub={sub}>
       <Body current={current}>
         {!view.available ? <Unavailable label="Telegram" /> : view.step === 'linked' ? <>
           <SettingsSection className="s-section" title="Requests">
