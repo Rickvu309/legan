@@ -1,0 +1,146 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createLive } from './live.js'
+import { liveView } from './liveView.js'
+
+const RUN = 'run_live'
+const at = seq => new Date(Date.UTC(2026, 11, 18, 12, 0, seq)).toISOString()
+const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
+
+function feed() {
+  const all = []
+  const asked = []
+  return {
+    asked,
+    add(...events) {
+      for (const event of events) all.push({ seq: all.length + 1, at: at(all.length + 1), ...event })
+      return { id: RUN, state: 'running', events: all.length }
+    },
+    api: { runs: { events: async (runId, after) => (asked.push([runId, after]), { events: all.filter(e => e.seq > after).slice(0, 2), lastSeq: all.length }) } },
+  }
+}
+
+function tab() {
+  const page = new EventTarget()
+  page.visibilityState = 'visible'
+  page.turn = state => { page.visibilityState = state; page.dispatchEvent(new Event('visibilitychange')) }
+  return page
+}
+
+const prompt = { id: 'req_1', requestId: 'req_1', runId: RUN, at: at(0), type: 'prompt', body: 'Sum the budget.' }
+const session = (state = 'running', activities = [prompt]) => ({ id: 'session_1', runs: [{ id: RUN, state, startedAt: at(0), agent: 'claude' }], activities, plan: null })
+const shown = (live, base = session()) => liveView(base, live.snapshot(RUN)).activities.map(a => [a.id, a.type, a.action?.state ?? null])
+
+test('a live thread shows each stored step and thought as its page lands, keeping what it already showed', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' }), true)
+  await flush()
+  assert.deepEqual(shown(live), [['req_1', 'prompt', null], [`${RUN}:s1`, 'action', 'active']])
+  const first = liveView(session(), live.snapshot(RUN)).activities
+
+  live.observe(RUN, server.add({ type: 'stepDone', id: 's1', ok: true }, { type: 'text', text: 'Reading the brief.' }), true)
+  await flush()
+  const second = liveView(session(), live.snapshot(RUN)).activities
+  assert.deepEqual(second.map(a => a.type), ['prompt', 'action', 'thought'])
+  assert.equal(second[1].action.state, 'done')
+  assert.deepEqual(second.slice(0, 2).map(a => a.id), first.map(a => a.id))
+  assert.equal(second[2].body, 'Reading the brief.')
+})
+
+test('only events the server stored are shown, and a thread with none shows the stored session as it is', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  const stored = session()
+  live.open(RUN)
+  live.observe(RUN, { id: RUN, state: 'running', events: 0 }, true)
+  await flush()
+  assert.deepEqual(server.asked, [])
+  assert.equal(liveView(stored, live.snapshot(RUN)), stored)
+})
+
+test('a stored session that already holds more than the thread pulled wins', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' }), true)
+  await flush()
+  const ahead = session('running', [prompt, { id: `${RUN}:s1`, runId: RUN, at: at(2), type: 'action', action: { tool: 'Read', label: 'Read brief.md', detail: '', state: 'done' } }])
+  assert.equal(liveView(ahead, live.snapshot(RUN)), ahead)
+})
+
+test('a run that has ended shows the stored session, never the pulled events', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'started' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' }), true)
+  await flush()
+  const ended = session('done', [prompt, { id: `${RUN}-end`, runId: RUN, at: at(3), type: 'response', body: 'Done.' }])
+  assert.equal(liveView(ended, live.snapshot(RUN)), ended)
+})
+
+test('two views of one run share one poller, and it stops when the last one closes', async () => {
+  const server = feed()
+  const stopped = []
+  const follow = options => {
+    const follower = { hold() {}, resume() {}, update() {}, stop: () => stopped.push(options.runId) }
+    return follower
+  }
+  const live = createLive({ api: server.api, follow, page: tab() })
+  const closeThread = live.open(RUN)
+  const closePanel = live.open(RUN)
+  assert.equal(live.followers(), 1)
+  closeThread()
+  assert.deepEqual(stopped, [])
+  closePanel()
+  assert.deepEqual(stopped, [RUN])
+  assert.equal(live.followers(), 0)
+})
+
+test('a thread in a background tab stops pulling and catches up when the tab comes back', async () => {
+  const server = feed()
+  const page = tab()
+  const live = createLive({ api: server.api, page })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'started' }), true)
+  await flush()
+  const before = server.asked.length
+  page.turn('hidden')
+  live.observe(RUN, server.add({ type: 'text', text: 'One.' }, { type: 'text', text: 'Two.' }, { type: 'text', text: 'Three.' }), true)
+  await flush()
+  assert.equal(server.asked.length, before)
+  assert.deepEqual(shown(live).map(([, type]) => type), ['prompt'])
+  page.turn('visible')
+  await flush()
+  assert.deepEqual(shown(live).map(([, type]) => type), ['prompt', 'thought', 'thought', 'thought'])
+})
+
+test('while sync is paused a thread adds nothing new, and catches up when sync is back', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'started' }, { type: 'text', text: 'One.' }), true)
+  await flush()
+  const record = server.add({ type: 'text', text: 'Two.' })
+  live.observe(RUN, record, false)
+  await flush()
+  assert.deepEqual(shown(live).map(([, type]) => type), ['prompt', 'thought'])
+  live.observe(RUN, record, true)
+  await flush()
+  assert.deepEqual(shown(live).map(([, type]) => type), ['prompt', 'thought', 'thought'])
+})
+
+test('a closed thread stops pulling and forgets its events', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  const close = live.open(RUN)
+  live.observe(RUN, server.add({ type: 'started' }, { type: 'text', text: 'One.' }), true)
+  await flush()
+  close()
+  const asked = server.asked.length
+  live.observe(RUN, server.add({ type: 'text', text: 'Two.' }), true)
+  await flush()
+  assert.equal(server.asked.length, asked)
+  assert.equal(live.snapshot(RUN).events.length, 0)
+})
