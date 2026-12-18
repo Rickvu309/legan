@@ -145,7 +145,7 @@ click menuitemcheckbox Two columns
 find button Layout: Two columns
 shot e-hand-edit
 click button Save version
-see Saved version
+see Version 2 saved
 click button Ask Legan
 find dialog Ask Legan to build or revise this deck
 fill textbox Request = {stand-in:deck-edit} Add one last slide titled "Next steps" with three short points.
