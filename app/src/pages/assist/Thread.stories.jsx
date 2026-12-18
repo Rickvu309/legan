@@ -136,7 +136,7 @@ function workedChat() {
       { id: 'story-u1', role: 'user', text: 'Which issues are blocking the Q1 launch email?', at: new Date().toISOString() },
       { id: 'story-a1', role: 'agent', worked: 90, text: PARAGRAPH, steps: [{ title: 'Searched your work' }, { title: 'Looked at issues' }] },
       { id: 'story-u2', role: 'user', text: 'And the legal review?', at: new Date().toISOString() },
-      { id: 'story-a2', role: 'agent', worked: 16, text: 'Legal signs off on Thursday.', steps: [{ title: 'Searched your work' }] },
+      { id: 'story-a2', role: 'agent', worked: 16, text: 'Legal signs off on **Thursday**.', steps: [{ title: 'Searched your work' }] },
     ],
   })
   return '/workbench/' + chatId
@@ -164,5 +164,38 @@ export const CopyAcrossMessages = {
     expect(copied).toContain('Legal signs off on Thursday.')
     expect(copied).not.toContain('Worked for')
     expect(copied).not.toContain('Today')
+  },
+}
+
+export const DemoAnswerLandsOnce = {
+  ...page('/workbench', { setup: workedChat }),
+  name: 'Thread: the demo answer lands once, in the node that said Thinking',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    let thread = null
+    await waitFor(() => {
+      thread = doc.querySelector('.as-sess-scroll .as-thread')
+      expect(thread?.querySelectorAll('.as-msg').length).toBe(4)
+    })
+    expect(thread.querySelector('strong')).toHaveTextContent('Thursday')
+    const seen = new Set()
+    const watch = new MutationObserver(() => seen.add(thread.textContent))
+    watch.observe(thread, { subtree: true, childList: true, characterData: true })
+    const field = within(doc.body).getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(field, 'Which issues are blocking the launch?')
+    await userEvent.keyboard('{Enter}')
+    let live = null
+    await waitFor(() => {
+      live = thread.querySelector('.as-msg.agent.live')
+      expect(live).toHaveTextContent('Thinking…')
+    })
+    await waitFor(() => expect(live).not.toHaveClass('live'), { timeout: 2000 })
+    watch.disconnect()
+    expect(live.isConnected).toBe(true)
+    expect(thread.querySelectorAll('.as-msg.agent')[2]).toBe(live)
+    expect(live.querySelector('.as-prose')).not.toBeNull()
+    expect(live.getAnimations({ subtree: true }).filter(a => a.playState === 'running' && a.animationName === 'as-enter')).toHaveLength(0)
+    expect([...seen].some(text => /Searching your work|Looking at issues|Reading/.test(text))).toBe(false)
+    expect(thread.querySelector('.as-caret')).toBeNull()
   },
 }
