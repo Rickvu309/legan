@@ -1,16 +1,18 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, Spinner, Toggle, reduced, toast } from '../../../design-system'
+import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
 import { patch, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
-import { blockText, changeCount, diffBlocks } from './docDiff.js'
-import { historyRow, localVersions } from './historyRows.js'
+import { blockText, changeCount, diffBlocks, restoreEffect } from './docDiff.js'
+import { changedSentence, historyRow, localVersions, restoreSentence } from './historyRows.js'
 import { dayText, timeText } from './calendar.js'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.js'
 import './DocHistory.css'
+
+const NOTHING = []
 
 const dayLabel = date => {
   const short = String(date).replace(/, \d{4}$/, '')
@@ -59,7 +61,7 @@ export function ChangeSteps({ total, at, onGo }) {
   )
 }
 
-function HistoryView({ doc, entries, highlight, setHighlight, pane, bar }) {
+function HistoryView({ doc, entries, highlight, setHighlight, pane, bar, head }) {
   const toggleId = useId()
   const [at, setAt] = useState(0)
   const total = highlight ? changeCount(entries) : 0
@@ -76,6 +78,7 @@ function HistoryView({ doc, entries, highlight, setHighlight, pane, bar }) {
   }
   return (
     <div className="ws-vh-main">
+      {head}
       <div className="ws-vh-doc" ref={pane} tabIndex={-1}>
         <h1 className="ws-vh-title type-title">{doc.title}</h1>
         {bar.state ?? entries.map((entry, i) => {
@@ -132,20 +135,25 @@ export function DocHistory({ doc, readOnly, onClose }) {
     [local, doc.revisions, synced, me])
   const [selected, setSelected] = useState(null)
   const [highlight, setHighlight] = useState(true)
+  const [compare, setCompare] = useState(null)
   const [restoring, setRestoring] = useState(false)
   const pane = useRef(null)
+  const saysId = useId()
   const current = newestApplied(versions)?.n
   const rev = versions.find(v => v.n === selected) || versions[0]
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
   const mine = useBody(doc, rev, local)
   const before = useBody(doc, prev, local)
   const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
-  const ready = mine.status === 'ready' && (!prev || before.status === 'ready')
+  const twoWays = rev && rev.n !== current && prev && prev.n !== current
+  const mode = twoWays ? compare ?? 'current' : rev?.n === current ? 'previous' : 'current'
+  const now = doc.body ?? NOTHING
+  const ready = mine.status === 'ready' && (mode === 'current' || !prev || before.status === 'ready')
   const entries = useMemo(() => {
     if (!ready) return []
-    const list = diffBlocks(prev ? before.body : [], mine.body)
+    const list = diffBlocks(mode === 'current' ? now : prev ? before.body : [], mine.body)
     return highlight ? list : list.filter(e => e.kind !== 'removed')
-  }, [ready, mine.body, before.body, prev, highlight])
+  }, [ready, mode, now, mine.body, before.body, prev, highlight])
   const nameOf = id => people.find(p => p.id === id)?.name
 
   if (!rev) {
@@ -193,8 +201,21 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const restoreButton = !readOnly && <>
     <i />
     <Button kind="primary" size="sm" disabled={rev.n === current || restoring || !ready} onClick={restore}
-      title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
+      aria-describedby={saysId} title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
   </>
+  const says = !ready ? '' : mode === 'current' ? restoreSentence(rev.n, restoreEffect(now, mine.body)) : changedSentence(rev.n, prev?.n)
+  const head = (
+    <div className="ws-vh-top">
+      <p id={saysId} className="ws-vh-says" aria-live="polite">{says}</p>
+      {twoWays
+        ? <div className="ws-vh-compare">
+            <span aria-hidden="true">Compare with</span>
+            <SegmentedControl variant="pills" label="Compare with" value={mode} onChange={setCompare}
+              options={[{ id: 'current', label: 'Current text' }, { id: 'previous', label: `Version ${prev.n}` }]} />
+          </div>
+        : mode === 'current' && <span className="ws-vh-compare">Compared with the current text</span>}
+    </div>
+  )
   const rail = (
     <div className="ws-vh-rail" role="listbox" aria-label="Versions" onKeyDown={moveSelection}>
       {days.map(day => (
@@ -221,7 +242,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
     <HistoryDialog doc={doc} onClose={onClose}>
       <div className="ws-vh-body">
         <HistoryView doc={doc} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
-          bar={{ state, restore: restoreButton }} />
+          head={head} bar={{ state, restore: restoreButton }} />
         {rail}
       </div>
     </HistoryDialog>

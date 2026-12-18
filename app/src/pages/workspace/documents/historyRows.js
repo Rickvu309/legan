@@ -27,3 +27,18 @@ export const historyRow = (v, { me, nameOf }) => ({
   who: authorName(v.author, me, nameOf),
   note: versionNote(v),
 })
+
+const blocks = n => `${n} ${n === 1 ? 'block' : 'blocks'}`
+
+export function restoreSentence(n, { takesOut, bringsBack, rewrites }) {
+  const parts = [
+    takesOut && `takes out ${blocks(takesOut)} you have now`,
+    bringsBack && `brings back ${blocks(bringsBack)}`,
+    rewrites && `rewrites ${blocks(rewrites)}`,
+  ].filter(Boolean)
+  if (!parts.length) return `Version ${n} has the same text as the document now.`
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+  return `Restoring version ${n} ${list}.`
+}
+
+export const changedSentence = (n, previous) => previous ? `What version ${n} changed from version ${previous}.` : `Version ${n} is the first version.`

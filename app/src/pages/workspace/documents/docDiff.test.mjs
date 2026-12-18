@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { changeCount, diffBlocks, diffWords } from './docDiff.js'
+import { changeCount, diffBlocks, diffWords, restoreEffect } from './docDiff.js'
 
 const p = (id, text) => ({ id, type: 'p', text })
 const h = (id, text) => ({ id, type: 'h', text })
@@ -58,4 +58,13 @@ test('a rewrite too long to compare word by word reads as one removed and one ad
     { kind: 'same', text: ' keep end.' },
   ])
   assert.ok(rewrite(10).some(part => part.kind === 'same' && part.text === ' keep '))
+})
+
+test('restoring a version takes out the blocks only the current text has and brings back the ones only that version has', () => {
+  const current = [h('c1', 'Goal'), p('c2', 'Send the launch email.'), p('c3', 'Added by Legan.'), p('c4', 'Added in another tab.')]
+  const chosen = [h('v1', 'Goal'), p('v2', 'Send the email.'), p('v3', 'Old note.')]
+  assert.deepEqual(restoreEffect(current, chosen), { takesOut: 1, bringsBack: 0, rewrites: 2 })
+  assert.deepEqual(restoreEffect([h('a', 'Goal'), p('b', 'One.'), p('c', 'Two.')], [h('x', 'Goal')]), { takesOut: 2, bringsBack: 0, rewrites: 0 })
+  assert.deepEqual(restoreEffect([h('a', 'Goal')], [h('x', 'Goal'), p('y', 'Back.')]), { takesOut: 0, bringsBack: 1, rewrites: 0 })
+  assert.deepEqual(restoreEffect(current, current), { takesOut: 0, bringsBack: 0, rewrites: 0 })
 })

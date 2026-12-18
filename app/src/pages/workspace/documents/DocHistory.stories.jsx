@@ -25,7 +25,7 @@ function addHistory(revisions) {
   update(s => ({
     people: [...s.people, { id: 'long', name: LONG_NAME, initials: 'NC', color: '#68628B', teams: ['mkt'] }],
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: list[0].body, team: 'mkt', visibility: 'Marketing',
+      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]).body, team: 'mkt', visibility: 'Marketing',
       revision: list[0].n, revisions: list, updated: 'Jan 15', group: 'week', touched: Date.now(),
     }, ...s.documents],
   }))
@@ -102,5 +102,108 @@ export const RestoredRow = {
     d = within(await dialog())
     await expect(option(d, 3)).toHaveTextContent('Restored version 1')
     await expect(option(d, 3)).toHaveTextContent('Current')
+  },
+}
+
+const LEGAN_LINE = 'Legan added a summary of the January trial.'
+const TAB_LINE = 'A line typed in another tab.'
+
+function addCompare() {
+  const me = getState().session.me
+  const goal = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const first = [goal, { id: 'c-1', type: 'p', text: 'Send the email.' }]
+  const middle = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
+  const now = [...middle, { id: 'c-3', type: 'p', text: TAB_LINE }]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 3,
+      revisions: [
+        { n: 3, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: now },
+        { n: 2, who: 'legan', date: 'Jan 15, 2027', time: '8:10 PM', body: middle },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: first },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+const marked = kind => [...document.querySelectorAll(`.ws-vh-b.is-${kind}`)].map(el => el.textContent)
+
+export const CompareWithCurrent = {
+  ...page(`/document/${ID}?v=history`, { setup: addCompare }),
+  name: 'Compare with current',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('What version 3 changed from version 2.')).toBeVisible())
+    await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
+    await userEvent.click(option(d, 1))
+    const all = 'Restoring version 1 takes out 2 blocks you have now and rewrites 1 block.'
+    await waitFor(() => expect(d.getByText(all)).toBeVisible())
+    await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
+    await expect(d.getByText('Compared with the current text')).toBeVisible()
+    await expect(marked('removed')).toEqual([LEGAN_LINE, TAB_LINE])
+    await userEvent.click(option(d, 2))
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await expect(d.getByText('Compare with')).toBeVisible()
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 1' }))
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    await expect(marked('added')).toEqual([LEGAN_LINE])
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
+    const says = 'Restoring version 2 takes out 1 block you have now.'
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+    await expect(d.getByRole('button', { name: 'Restore version' })).toHaveAccessibleDescription(says)
+    await expect(marked('removed')).toEqual([TAB_LINE])
+  },
+}
+
+function addTwoWays() {
+  const me = getState().session.me
+  const goal = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const now = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }]
+  const legan = [...now, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
+  const tab = [...legan, { id: 'c-3', type: 'p', text: TAB_LINE }]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 4,
+      revisions: [
+        { n: 4, who: me, date: 'Jan 15, 2027', time: '8:16 PM', reason: 'conflict', applied: false, body: tab },
+        { n: 3, who: 'legan', date: 'Jan 15, 2027', time: '8:12 PM', reason: 'agent_not_applied', applied: false, body: legan },
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:10 PM', body: now },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: [goal] },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const CompareTwoWays = {
+  ...page(`/document/${ID}?v=history`, { setup: addTwoWays }),
+  name: 'Compare with current or the version before',
+  play: async () => {
+    const d = within(await dialog())
+    const says = 'Restoring version 4 brings back 2 blocks.'
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await expect(d.getByText('Compare with')).toBeVisible()
+    await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
+    await expect(marked('added')).toEqual([LEGAN_LINE, TAB_LINE])
+    const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
+    await expect(Math.abs(middle(d.getByText(says)) - middle(switcher))).toBeLessThanOrEqual(1)
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 3' }))
+    await waitFor(() => expect(d.getByText('What version 4 changed from version 3.')).toBeVisible())
+    await expect(marked('added')).toEqual([TAB_LINE])
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+  },
+}
+
+export const NotAppliedCompare = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A not-applied version over the current one',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 40 brings back 1 block and rewrites 1 block.')).toBeVisible())
+    await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
+    await expect(d.getByText('Compared with the current text')).toBeVisible()
   },
 }
