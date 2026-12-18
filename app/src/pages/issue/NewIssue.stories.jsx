@@ -165,10 +165,10 @@ export const NewIssueCodeModel = {
   },
 }
 
-const codeTab = async ({ canvasElement }) => {
-  const dialog = await compose(canvasElement)
-  await userEvent.click(dialog.getByRole('tab', { name: 'Code' }))
+const openCode = () => { setTimeout(() => actions.newIssue({ team: 'mkt', mode: 'action' }), 0) }
+const codeTab = async () => {
+  const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
   await dialog.findByRole('textbox', { name: 'What should Legan do?' })
 }
-export const NewIssueCodeTab = { ...page('/team/mkt/issues'), name: 'New issue, Code', play: codeTab }
-export const NewIssueCodeTabDark = { ...page('/team/mkt/issues'), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
+export const NewIssueCodeTab = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code', play: codeTab }
+export const NewIssueCodeTabDark = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
