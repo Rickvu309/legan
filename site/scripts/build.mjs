@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
@@ -30,6 +30,17 @@ const landingInterBytes = existsSync(landingInterPath) ? readFileSync(landingInt
 const landingInterName = `InterVariable.${hashOf(landingInterBytes)}.woff2`
 const landingInterUrl = '/fonts/' + landingInterName
 
+const LANDING_IMAGES = ['canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp']
+const hashedImages = LANDING_IMAGES.map(name => {
+  const bytes = readFileSync(join(src, name))
+  const hashed = name.replace(/\.webp$/, `.${hashOf(bytes)}.webp`)
+  return { name, hashed, bytes }
+})
+const rewriteImages = text => hashedImages.reduce(
+  (acc, { name, hashed }) => acc.replaceAll(`/${name}`, `/${hashed}`),
+  text,
+)
+
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(join(dist, 'fonts'), { recursive: true })
 
@@ -57,7 +68,7 @@ const baseStyles = readFileSync(join(src, 'base.css'), 'utf8')
 const landingStyles = ['landing.css', 'motion.css'].map(name => readFileSync(join(src, name), 'utf8')).join('\n')
 
 const buildCss = (fontUrl, extra = '') =>
-  `${tokens}\n${baseStyles}\n${extra}`
+  rewriteImages(`${tokens}\n${baseStyles}\n${extra}`)
     .replaceAll('{{font}}', fontUrl)
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\n\s*\n/g, '\n')
@@ -69,14 +80,14 @@ const mark = (cls = 'mark') =>
   `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="${vesselRing}"/><path fill="currentColor" d="${vesselBody}"/></svg>`
 
 const fill = (html, { css, fontUrl }) => {
-  const out = html
+  const out = rewriteImages(html
     .replaceAll('{{css}}', css)
     .replaceAll('{{font}}', fontUrl)
     .replaceAll('{{scriptLanding}}', landingScriptUrl)
     .replace(/\{\{icon:(\w+)\}\}/g, (_, name) =>
       icons[name].replace('<svg ', '<svg class="ds-icon" aria-hidden="true" '),
     )
-    .replace(/\{\{mark(?::([\w-]+))?\}\}/g, (_, cls) => mark(cls))
+    .replace(/\{\{mark(?::([\w-]+))?\}\}/g, (_, cls) => mark(cls)))
   const left = out.match(/\{\{[^}]*\}\}/)
   if (left) throw new Error('Unfilled placeholder ' + left[0])
   return out
@@ -98,7 +109,10 @@ for (const page of ['index.html', '404.html']) {
   writeFileSync(join(dist, page), out)
 }
 
-for (const asset of ['robots.txt', 'sitemap.xml', 'og.png', 'canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp']) {
+for (const { hashed, bytes } of hashedImages) {
+  writeFileSync(join(dist, hashed), bytes)
+}
+for (const asset of ['robots.txt', 'sitemap.xml', 'og.png']) {
   copyFileSync(join(src, asset), join(dist, asset))
 }
 
@@ -108,9 +122,13 @@ console.log(`Built the installer for runner ${installer.version}`)
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`
 writeFileSync(join(dist, 'favicon.svg'), favicon)
 
+const immutableFiles = [
+  ...output.map(file => '/' + file.fileName),
+  ...hashedImages.map(image => '/' + image.hashed),
+]
 writeFileSync(join(dist, '_headers'), `/fonts/*
   Cache-Control: public, max-age=31536000, immutable
-${output.map(file => '/' + file.fileName + '\n  Cache-Control: public, max-age=31536000, immutable').join('\n')}
+${immutableFiles.map(path => `${path}\n  Cache-Control: public, max-age=31536000, immutable`).join('\n')}
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -121,5 +139,17 @@ const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)
 for (const page of ['index.html', 'login.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
+
+const primaryFont = readdirSync(appOut).find(name => /^InterVariable-(?!Italic-)[\w-]+\.woff2$/.test(name))
+if (!primaryFont) throw new Error('The app build wrote no primary InterVariable font')
+const fontPreload = `<link rel="preload" href="/assets/app/${primaryFont}" as="font" type="font/woff2" crossorigin>`
+for (const page of ['index.html', 'login.html']) {
+  const file = join(appOut, page)
+  const html = readFileSync(file, 'utf8')
+  if (!html.includes(fontPreload)) writeFileSync(file, html.replace('</head>', `  ${fontPreload}\n</head>`))
+}
+const shellHtml = readFileSync(join(appOut, 'index.html'), 'utf8')
+if (!/<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/app\/[^"']+["']/i.test(shellHtml)) throw new Error('The app shell wrote no module script under /assets/app/')
+if (!/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']\/assets\/app\/[^"']+["']/i.test(shellHtml)) throw new Error('The app shell wrote no stylesheet under /assets/app/')
 
 console.log('Built', dist)

@@ -9,6 +9,7 @@ const LOOKUP_TIMEOUT_MS = 1500
 const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
+const PUBLIC_LANDING = { 'cache-control': 'public, max-age=300, stale-while-revalidate=86400', vary: 'cookie' }
 const PRIVATE_REDIRECT = { 'cache-control': 'private, no-store', vary: 'cookie' }
 const INSTALL_SCRIPTS = new Set(['/install.sh', '/install.ps1'])
 const RUNNER = '/runner'
@@ -79,6 +80,7 @@ function redirect(url, path) {
 }
 
 async function landing(request, env, url) {
+  if (!hasSession(request)) return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PUBLIC_LANDING)
   const session = await lookup(request, env, url)
   if (session?.workspace) return redirect(url, '/' + session.workspace.slug)
   if (session) return redirect(url, '/login')
@@ -90,7 +92,7 @@ async function login(request, env, url) {
   if (session?.workspace) return redirect(url, safeNext(url.searchParams.get('next'), url.origin) ?? '/' + session.workspace.slug)
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  return withHeaders(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' })
+  return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' })
 }
 
 async function oldAppAddress(request, env, url) {
@@ -107,10 +109,56 @@ function withHeaders(response, extra) {
   return new Response(response.body, { status: response.status, headers })
 }
 
+const preloadCache = new Map()
+
+function preloadLinks(html) {
+  const hints = []
+  const seen = new Set()
+  const add = (href, params) => {
+    if (!href || !href.startsWith(APP_ASSETS) || seen.has(href)) return
+    seen.add(href)
+    hints.push(`<${href}>; ${params}`)
+  }
+  for (const tag of html.match(/<script\b[^>]*>/gi) || []) {
+    if (!/\btype\s*=\s*["']?module\b/i.test(tag)) continue
+    const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1]
+    const cors = /\bcrossorigin\b/i.test(tag) ? '; crossorigin' : ''
+    add(src, `rel=modulepreload${cors}`)
+  }
+  for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
+    const rel = tag.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase()
+    const href = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1]
+    const cors = /\bcrossorigin\b/i.test(tag) ? '; crossorigin' : ''
+    if (rel === 'modulepreload') add(href, `rel=modulepreload${cors}`)
+    else if (rel === 'stylesheet') add(href, `rel=preload; as=style${cors}`)
+    else if (rel === 'preload') {
+      const as = tag.match(/\bas\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase()
+      const type = tag.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]
+      if (as) add(href, `rel=preload; as=${as}${type ? `; type="${type}"` : ''}${cors}`)
+    }
+  }
+  return hints.join(', ')
+}
+
+async function withPreloads(response, extra) {
+  const html = await response.text()
+  let link = preloadCache.get(html)
+  if (link === undefined) {
+    link = preloadLinks(html)
+    if (preloadCache.size >= 4) preloadCache.clear()
+    preloadCache.set(html, link)
+  }
+  const headers = new Headers(response.headers)
+  headers.delete('content-length')
+  for (const [name, value] of Object.entries(extra)) headers.set(name, value)
+  if (link) headers.set('link', link)
+  return new Response(html, { status: response.status, headers })
+}
+
 async function shell(env, url) {
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS, url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  return withHeaders(page, { ...APP_HEADERS, 'cache-control': 'no-store' })
+  return withPreloads(page, { ...APP_HEADERS, 'cache-control': 'no-store' })
 }
 
 const notFound = () =>

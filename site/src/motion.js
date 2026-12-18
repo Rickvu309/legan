@@ -130,33 +130,85 @@ for (const section of document.querySelectorAll('.features h2, .editor, .files, 
 const header = document.querySelector('.site-header')
 const links = [...header.querySelectorAll('nav a')]
 const sections = links.map(link => document.querySelector(link.hash))
+const clearBounds = []
+let headerHeight = header.offsetHeight
+let locateFrame = 0
+let measureHeader = false
+
+function invalidateBounds() {
+  for (const resetBounds of clearBounds) resetBounds()
+}
 
 function locate() {
+  locateFrame = 0
+  if (measureHeader) {
+    headerHeight = header.offsetHeight
+    measureHeader = false
+  }
   const bounds = sections.map(section => section.getBoundingClientRect())
   const line = innerHeight * .35
   const selected = bounds.findIndex(rect => rect.top <= line && rect.bottom > line)
-  header.classList.toggle('raised', bounds[0].top <= header.offsetHeight)
+  header.classList.toggle('raised', bounds[0].top <= headerHeight)
   links.forEach((link, index) => {
     if (index === selected && !link.hasAttribute('aria-current')) link.setAttribute('aria-current', 'location')
     else if (index !== selected && link.hasAttribute('aria-current')) link.removeAttribute('aria-current')
   })
 }
+
+function scheduleLocate() {
+  if (locateFrame) return
+  locateFrame = requestAnimationFrame(locate)
+}
+
 locate()
-addEventListener('scroll', locate, { passive: true })
-addEventListener('resize', locate)
+addEventListener('scroll', () => {
+  invalidateBounds()
+  scheduleLocate()
+}, { passive: true })
+addEventListener('resize', () => {
+  measureHeader = true
+  invalidateBounds()
+  scheduleLocate()
+}, { passive: true })
 
 function track(surface, move, reset) {
+  let bounds = null
+  let frame = 0
+  let pointerX = 0
+  let pointerY = 0
+
+  clearBounds.push(() => { bounds = null })
+
+  function apply() {
+    frame = 0
+    if (!mouse.matches || reducedMotion.matches) return
+    if (!bounds) bounds = surface.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return
+    const x = (pointerX - bounds.left) / bounds.width - .5
+    const y = (pointerY - bounds.top) / bounds.height - .5
+    if (!surface.hasAttribute('data-mouse')) surface.setAttribute('data-mouse', '')
+    move(x, y)
+  }
+
   function clear() {
+    if (frame) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+    bounds = null
     surface.removeAttribute('data-mouse')
     reset()
   }
+
+  surface.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'mouse' || !mouse.matches || reducedMotion.matches) return
+    bounds = surface.getBoundingClientRect()
+  })
   surface.addEventListener('pointermove', event => {
     if (event.pointerType !== 'mouse' || !mouse.matches || reducedMotion.matches) return
-    const bounds = surface.getBoundingClientRect()
-    const x = (event.clientX - bounds.left) / bounds.width - .5
-    const y = (event.clientY - bounds.top) / bounds.height - .5
-    if (!surface.hasAttribute('data-mouse')) surface.setAttribute('data-mouse', '')
-    move(x, y)
+    pointerX = event.clientX
+    pointerY = event.clientY
+    if (!frame) frame = requestAnimationFrame(apply)
   })
   surface.addEventListener('pointerleave', clear)
   surface.addEventListener('pointercancel', clear)
