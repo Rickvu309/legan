@@ -28,6 +28,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let stopped = false
   let sending = false
   let source = null
+  let streaming = false
   let streamFailures = 0
   let unsubscribe = null
   let dirty = new Set()
@@ -44,6 +45,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function setStatus(next) {
     if (status === next) return
     status = next
+    store.update({ remote: { status: next } })
     for (const fn of statusListeners) fn(next)
   }
 
@@ -379,7 +381,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const { results } = await res.json()
       batch.forEach((e, i) => settle(e, results[i]))
     }
-    if (status === 'offline') setStatus(source ? 'live' : 'connecting')
+    if (status === 'offline') setStatus(streaming ? 'live' : 'connecting')
     void flush()
   }
 
@@ -460,20 +462,26 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (status !== 'offline') setStatus('connecting')
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
+    streaming = false
     es.addEventListener('change', event => apply(JSON.parse(event.data)))
     es.addEventListener('ready', () => {
+      if (source !== es) return
+      streaming = true
       streamFailures = 0
       if (status !== 'offline') setStatus('live')
     })
     es.addEventListener('resync', () => {
       es.close()
       source = null
+      streaming = false
+      if (status !== 'offline') setStatus('connecting')
       void resync()
     })
     es.onerror = () => {
       if (source !== es) return
       es.close()
       source = null
+      streaming = false
       void reconnect()
     }
   }
@@ -527,6 +535,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   async function start() {
+    store.update({ remote: { status } })
     const cached = await readCache()
     if (cached) {
       fill(cached.records, cached.seq)
@@ -553,6 +562,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       cacheTimer = null
       source?.close()
       source = null
+      streaming = false
       unsubscribe?.()
       setStatus('stopped')
     },
