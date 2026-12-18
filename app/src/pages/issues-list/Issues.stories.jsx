@@ -82,6 +82,20 @@ export const BoardCardProperties = {
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent)).length).toBeGreaterThan(0))
   },
 }
+export const NoOneTabBars = {
+  ...page('/workspace'),
+  name: 'List pages, no one-tab tab bars',
+  play: async ({ canvasElement }) => {
+    for (const path of ['/projects', '/issues', '/team/mkt/projects', '/initiatives', '/team/mkt/issues', '/views']) {
+      canvasElement.querySelector('.collection')?.setAttribute('data-checked', '')
+      navigate(path)
+      await waitFor(() => expect(canvasElement.querySelector('.collection:not([data-checked])')).not.toBeNull())
+      for (const bar of canvasElement.querySelectorAll('[role="tablist"]')) {
+        await expect(within(bar).getAllByRole('tab').length, path).toBeGreaterThan(1)
+      }
+    }
+  },
+}
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
 export const IssueReactions = {
