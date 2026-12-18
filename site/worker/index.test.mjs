@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import * as main from './index.js'
 import { APP_CSP } from './headers.js'
+import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 
 const worker = main.default
 
@@ -263,6 +264,17 @@ test('reserved words, files and odd first segments are never a workspace', async
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
     assert.notEqual(res.headers.get('content-security-policy'), APP_CSP, path)
+  }
+})
+
+test('no reserved word is served as a workspace, so an old address that became reserved stops leading to the app', async () => {
+  for (const word of [...rules.reserved, 'settings', 'inbox']) {
+    for (const path of ['/' + word, '/' + word + '/issues']) {
+      if (word === 'app') continue
+      assets.seen = []
+      await worker.fetch(new Request('https://legan.app' + path), env(''))
+      assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
+    }
   }
 })
 

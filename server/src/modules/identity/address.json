@@ -4,12 +4,18 @@
   "fallback": "your-workspace",
   "shortSuffix": "-workspace",
   "reserved": [
-    "404", "about", "account", "admin", "api", "app", "apps", "assets", "auth", "billing", "blog", "careers",
-    "cdn", "changelog", "community", "contact", "customers", "dashboard", "developers", "docs", "download",
-    "downloads", "email", "enterprise", "favicon", "features", "fonts", "help", "home", "index", "install", "integrations",
-    "invite", "jobs", "join", "legal", "legan", "login", "logout", "mail", "new", "oauth", "press", "pricing",
-    "privacy", "public", "robots", "runner", "security", "signin", "signout", "signup", "sitemap", "static", "status",
-    "support", "terms", "workspace", "workspaces", "www"
+    "404", "about", "abuse", "account", "admin", "agent", "agents", "api", "app", "apps", "archive", "assets", "auth",
+    "automation", "automations", "billing", "blog", "careers", "cdn", "changelog", "community", "contact",
+    "customers", "dashboard", "design", "dev", "developers", "docs", "document", "documents", "download", "downloads",
+    "email", "enterprise", "explore", "export", "favicon", "features", "files", "fonts", "graphql", "help", "home",
+    "hostmaster", "import", "inbox", "index", "initiative", "initiatives", "install", "integrations", "internal",
+    "invitation", "invite", "issue", "issues", "jobs", "join", "labels", "legal", "legan", "library", "login",
+    "logout", "mail", "members", "new", "no-reply", "noreply", "notifications", "oauth", "onboarding", "org", "orgs",
+    "person", "postmaster", "press", "preview", "pricing", "privacy", "project", "projects", "public", "register",
+    "review", "reviews", "roadmap", "robots", "root", "runner", "search", "security", "settings", "signin", "signout",
+    "signup", "sitemap", "sso", "staff", "static", "status", "support", "system", "team", "teams", "templates",
+    "terms", "trash", "user", "users", "view", "views", "webhooks", "webmaster", "welcome", "workbench", "workspace",
+    "workspaces", "www"
   ],
   "vectors": [
     ["Minh Corp", "quan@minhcorp.vn", "minhcorp"],
