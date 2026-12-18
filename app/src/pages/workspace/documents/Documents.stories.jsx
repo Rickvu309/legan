@@ -1,6 +1,10 @@
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../../lib/store.js'
+import { useState } from 'react'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, reset, update, useStore } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
+import { DeckReading } from './DeckReading.jsx'
+import { getDeck, setSlides } from './deckModel.js'
+import { slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
 
 export default {
@@ -157,3 +161,112 @@ export const ServerMadeDeck = {
 }
 export const ServerMadeDeckHistory = { ...page('/document/deck-run-1?v=history', { setup: addServerDocuments }), name: 'A deck the server made, version history' }
 export const DeckVersions = { ...page('/document/market-entry-deck?v=history', { setup: addDeck }), name: 'Deck version history' }
+
+const readingSlides = () => [
+  slideFrom({ layout: 'title', title: 'Opening 40 kiosks in Da Nang', body: 'Harbor Coffee\nBoard meeting, January 2027', notes: 'Thank the board for the extra week.' }, 'rd-1'),
+  slideFrom({
+    layout: 'action', title: 'Kiosks pay back in 14 months, twice as fast as full cafés',
+    body: 'Rent is a third of a café’s\nTwo staff per shift instead of five\nOrders through the app already make up 38% of sales',
+    source: 'Source: Harbor Coffee store accounts, 2026', notes: 'Pause after the payback number. Ask if anyone wants the café comparison.',
+  }, 'rd-2'),
+  slideFrom({ layout: 'section', title: 'The evidence', body: 'Three pilot kiosks ran for six months' }, 'rd-3'),
+  slideFrom({
+    layout: 'chart', title: 'Daily cups grew every month of the pilot', body: 'March passed the break-even line of 1,100 cups a day',
+    chart: { label: 'Cups a day, three kiosks', unit: '', series: [{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }, { label: 'Mar', value: 1240 }, { label: 'Apr E', value: 1380 }] },
+    source: 'Source: point of sale export, January to March 2027',
+  }, 'rd-4'),
+  slideFrom({
+    layout: 'twoColumn', title: 'Leasing beats buying the sites for the first two years',
+    columns: [{ heading: 'Lease', text: 'No upfront cost\nExit after 24 months' }, { heading: 'Buy', text: '9 billion dong upfront\nOwn the best corners' }],
+    source: 'Source: broker quotes, December 2026',
+  }, 'rd-5'),
+  slideFrom({
+    layout: 'table', title: 'The pilot beat plan on every line but staffing',
+    table: { columns: ['Metric', 'Plan', 'Actual'], rows: [['Cups a day', '1,000', '1,240'], ['Margin', '18%', '22%'], ['Staff hours a week', '210', '236']] },
+    source: 'Source: pilot report, March 2027', notes: 'Staffing ran over because of the Tet rush.',
+  }, 'rd-6'),
+]
+
+const column = { maxWidth: 848, margin: '0 auto', padding: '21px 24px 120px' }
+
+function ReadingStory({ editable = true, changed, width, onOpenSlide }) {
+  const [slides, setLocal] = useState(readingSlides)
+  return (
+    <div style={{ ...column, maxWidth: width ?? column.maxWidth }}>
+      <DeckReading slides={slides} onChange={editable ? setLocal : undefined} onOpenSlide={onOpenSlide} changed={changed} />
+    </div>
+  )
+}
+
+function StoreDeckReading() {
+  useState(() => { reset(); addDeck() })
+  const deck = useStore(s => s.documents.find(d => d.id === 'market-entry-deck'))
+  return (
+    <div style={column}>
+      <DeckReading slides={deck.slides} onChange={slides => setSlides(deck.id, slides)} />
+    </div>
+  )
+}
+
+const reading = { parameters: { layout: 'fullscreen' }, args: { onOpenSlide: fn() } }
+
+export const DeckReadingView = {
+  ...reading, name: 'Deck, reading',
+  render: args => <ReadingStory {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('textbox', { name: 'Slide 6 title' })).toHaveValue('The pilot beat plan on every line but staffing')
+    for (const label of ['Title', 'Action title', 'Section', 'Chart', 'Two columns', 'Table']) await expect(c.getByText(label, { selector: '.dr-layout' })).toBeVisible()
+    await expect(c.getByRole('table', { name: 'Cups a day, three kiosks' })).toHaveTextContent('1.240')
+    await userEvent.type(c.getByRole('textbox', { name: 'Slide 2 point 3' }), '{End}{Enter}Delivery covers the evenings')
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 2 point 4' })).toHaveFocus())
+    await expect(c.getByRole('textbox', { name: 'Slide 2 point 4' })).toHaveValue('Delivery covers the evenings')
+    await userEvent.click(c.getByRole('button', { name: 'Open slide 4 in Layout' }))
+    await expect(args.onOpenSlide).toHaveBeenCalledWith('rd-4')
+    await userEvent.click(c.getByRole('button', { name: 'Add slide' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 7 title' })).toHaveFocus())
+  },
+}
+export const DeckReadingReadOnly = {
+  ...reading, name: 'Deck, reading, read-only',
+  render: args => <ReadingStory {...args} editable={false} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('textbox')).toBeNull()
+    await expect(c.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(readingSlides().map((s, i) => `Slide ${i + 1}: ${s.title}`))
+    await expect(c.queryByRole('button', { name: 'Add slide' })).toBeNull()
+    await expect(c.getByRole('note', { name: 'Slide 2 speaker notes' })).toHaveTextContent('Pause after the payback number.')
+    await expect(c.queryByRole('note', { name: 'Slide 3 speaker notes' })).toBeNull()
+    await expect(c.getByRole('columnheader', { name: 'Actual' })).toBeVisible()
+  },
+}
+export const DeckReadingChanged = {
+  ...reading, name: 'Deck, reading, changed slides',
+  render: args => <ReadingStory {...args} editable={false} changed={new Set(['rd-2', 'rd-4'])} />,
+  play: async ({ canvasElement }) => {
+    await expect([...canvasElement.querySelectorAll('[data-changed]')].map(el => el.dataset.slide)).toEqual(['rd-2', 'rd-4'])
+  },
+}
+export const DeckReadingNarrow = {
+  ...reading, name: 'Deck, reading, narrow',
+  render: args => <ReadingStory {...args} width={360} />,
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector('.dr')
+    await expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth)
+  },
+}
+export const DeckReadingEdit = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, reading, edit a title',
+  render: () => <StoreDeckReading />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const title = c.getByRole('textbox', { name: 'Slide 2 title' })
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Buying a chain is three years faster{Enter}')
+    await expect(title).toHaveValue('Buying a chain is three years faster')
+    await expect(getDeck('market-entry-deck').slides[1].title).toBe('Buying a chain is three years faster')
+    await userEvent.type(c.getByRole('textbox', { name: 'Slide 2 speaker notes' }), 'Lead with the time saved')
+    await expect(getDeck('market-entry-deck').slides[1].notes).toBe('Lead with the time saved')
+    await expect(getDeck('market-entry-deck').slides).toHaveLength(5)
+  },
+}
