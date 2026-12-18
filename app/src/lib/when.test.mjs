@@ -24,6 +24,8 @@ test('the short form is the clock time today, then Yesterday, then the date', ()
   assert.equal(whenText(at(2026, 11, 16, 23, 59), { now, short: true }), 'Dec 16')
   assert.equal(whenText(at(2025, 11, 31, 0, 1), { now, short: true }), 'Dec 31, 2025')
   assert.equal(whenText('2h', { short: true }), '2h')
+  assert.equal(whenText(at(2026, 11, 19, 8, 0), { now }), 'Tomorrow, 8:00 AM')
+  assert.equal(whenText(at(2026, 11, 19, 8, 0), { now, short: true }), 'Tomorrow')
 })
 
 test('old text still reads as it was written', () => {

@@ -11,6 +11,7 @@ function dayPart(at, now) {
   const days = Math.round((startOf(now) - startOf(at)) / 86400000)
   if (days === 0) return 'Today'
   if (days === 1) return 'Yesterday'
+  if (days === -1) return 'Tomorrow'
   return `${MON[at.getMonth()]} ${at.getDate()}` + (at.getFullYear() === now.getFullYear() ? '' : `, ${at.getFullYear()}`)
 }
 const clock = at => `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`

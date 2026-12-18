@@ -8,6 +8,7 @@ const EXAMPLES = {
   'open <path>': ['open /login', { verb: 'open', path: '/login' }],
   'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
   reload: ['reload', { verb: 'reload' }],
+  'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
   'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],

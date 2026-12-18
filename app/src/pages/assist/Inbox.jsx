@@ -11,8 +11,8 @@ import { passesFilters } from './match.js'
 import { sessionName } from './workList.js'
 import { SessionPage } from './work/SessionPage.jsx'
 import { whenText } from '../../lib/when.js'
+import { SNOOZES, isSnoozed, nextWake, wakeTime } from '../../lib/inbox.js'
 
-const SNOOZES = ['Later today', 'Tomorrow', 'Next week']
 const KINDS = [
   { id: 'mention', label: 'Mentions' },
   { id: 'assigned', label: 'Assignments' },
@@ -53,10 +53,12 @@ export function Inbox({ params }) {
   const issueOf = n => issueById.get(n.issue)
   const sessionOf = n => (n.session && !n.issue ? sessions.find(x => x.id === n.session) : undefined)
 
+  const now = useWakeClock(inbox)
+  const sleeping = n => isSnoozed(n, now)
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
   const groups = useMemo(() => {
     const issueFor = n => issueById.get(n.issue)
-    let list = kept.filter(n => (!n.snoozed || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
+    let list = kept.filter(n => (!isSnoozed(n, now) || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
     list = list.filter(n => { const issue = issueFor(n); return passes(n, issue, issue ? projectById.get(issue.project) : undefined, filters) })
     if (view.order === 'old') list = [...list].reverse()
     if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a)?.priority] ?? 4) - (RANK[issueFor(b)?.priority] ?? 4))
@@ -74,7 +76,7 @@ export function Inbox({ params }) {
       ].filter(g => g.items.length)
     }
     return list.length ? [{ id: 'all', label: null, items: list }] : []
-  }, [kept, issueById, projectById, view, filters, params.id, t])
+  }, [kept, issueById, projectById, view, filters, params.id, t, now])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
   const windowed = visible.length > VirtualList.threshold
   const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id].filter(Boolean), [visible, ctx])
@@ -106,12 +108,13 @@ export function Inbox({ params }) {
     if (n === selected) go(next)
     toast('Archived', { action: 'Undo', onAction: () => { updateInbox(l => l.map(x => x.id === n.id ? { ...x, archived: false } : x)); navigate('/inbox/' + n.id, { replace: true }) } })
   }
-  const snooze = (label, n = selected) => {
+  const snooze = (choice, n = selected) => {
     if (!n) return
     const next = n === selected ? after() : selected
-    updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: label } : x))
+    const until = wakeTime(choice)
+    updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: until, read: false } : x))
     if (n === selected && !view.showSnoozed) go(next)
-    toast('Snoozed until ' + label.toLowerCase(), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: null } : x)) })
+    toast('Snoozed until ' + whenText(until), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: n.snoozed ?? null, read: n.read } : x)) })
   }
   const toggleRead = (n = selected) => { if (n) updateInbox(l => l.map(x => x.id === n.id ? { ...x, read: !x.read } : x)) }
   const setView = changes => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
@@ -131,7 +134,7 @@ export function Inbox({ params }) {
   const rowMenu = n => [
     { id: 'read', label: t(n.read ? 'Mark as unread' : 'Mark as read'), icon: 'check', shortcut: 'U', onSelect: () => toggleRead(n) },
     { id: 'archive', label: t('Archive'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(n) },
-    n.snoozed
+    sleeping(n)
       ? { id: 'unsnooze', label: t('Remove snooze'), icon: 'clock', onSelect: () => unSnooze(n) }
       : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(n) },
     { separator: true },
@@ -231,7 +234,7 @@ export function Inbox({ params }) {
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
               <VirtualList className="in-rows" items={g.items} itemKey={noteKey} windowed={windowed} activeKey={selected?.id} keep={keepRows}
-                renderItem={(n, i, position) => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} position={position} n={n} issue={issueOf(n)} session={sessionOf(n)} selected={n === selected} onClick={() => go(n)}
+                renderItem={(n, i, position) => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} position={position} n={n} asleep={sleeping(n)} issue={issueOf(n)} session={sessionOf(n)} selected={n === selected} onClick={() => go(n)}
                   onContext={e => {
                     e.preventDefault()
                     const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
@@ -261,7 +264,7 @@ export function Inbox({ params }) {
           </div>} />
           {snoozeMenu.open && (
             <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184}
-              items={selected.snoozed ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(selected) }, ...snoozes(selected)] : snoozes(selected)} />
+              items={sleeping(selected) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(selected) }, ...snoozes(selected)] : snoozes(selected)} />
           )}
         </div>
       ) : (
@@ -271,6 +274,17 @@ export function Inbox({ params }) {
       )}
     </>
   )
+}
+
+function useWakeClock(inbox) {
+  const [now, setNow] = useState(() => Date.now())
+  const wake = nextWake(inbox, now)
+  useEffect(() => {
+    if (wake === null) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(2 ** 31 - 1, Math.max(0, wake - Date.now()) + 50))
+    return () => clearTimeout(timer)
+  }, [wake])
+  return now
 }
 
 function ToggleRow({ label, checked, onChange }) {
@@ -286,7 +300,7 @@ const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
 
 const noteKey = n => n.id
 
-function Row({ n, issue, session, selected, onClick, onContext, tabbable, position }) {
+function Row({ n, asleep, issue, session, selected, onClick, onContext, tabbable, position }) {
   const badge = BADGES[n.kind]
   return (
     <div {...position} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
@@ -302,7 +316,7 @@ function Row({ n, issue, session, selected, onClick, onContext, tabbable, positi
       <div className="as-row-main">
         <div className="in-top">
           <div className="as-row-title">{session ? sessionName(session) : <><span className="in-id">{n.issue}</span> {issue?.title}</>}</div>
-          <span className="in-time">{n.snoozed ? <Icon name="clock" /> : whenText(n.at ?? n.time, { short: true })}</span>
+          <span className="in-time">{asleep ? <><Icon name="clock" />{whenText(n.snoozed, { short: true })}</> : whenText(n.at ?? n.time, { short: true })}</span>
         </div>
         <div className="in-bottom">
           <div className="as-row-line">{n.line}</div>
