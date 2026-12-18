@@ -48,7 +48,7 @@ function Split({
   const mainHidden = mode === 'narrow' || mode === 'expanded'
 
   const [motion, setMotion] = useState({ mode, moving: false })
-  if (motion.mode !== mode) setMotion({ mode, moving: ANIMATED.has(motion.mode) && ANIMATED.has(mode) })
+  if (motion.mode !== mode) setMotion({ mode, moving: ANIMATED.has(motion.mode) && ANIMATED.has(mode) && !reducedMotion() })
   useEffect(() => {
     if (!motion.moving) return
     const timer = setTimeout(() => setMotion(current => ({ ...current, moving: false })), MOTION_MS)

@@ -255,13 +255,19 @@ export const DragFollowsPointer = {
 }
 
 export const ReducedMotion = {
-  name: 'Reduced motion closes at once',
+  name: 'Reduced motion expands and closes at once',
   args: { id: 'story-reduced' },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const real = window.matchMedia
     window.matchMedia = query => ({ ...real.call(window, query), matches: query.includes('prefers-reduced-motion') || real.call(window, query).matches })
     try {
+      await userEvent.click(c.getByRole('button', { name: 'Expand' }))
+      await waitFor(() => expect(root(canvasElement).dataset.mode).toBe('expanded'))
+      await expect(root(canvasElement).dataset.moving).toBeUndefined()
+      await userEvent.click(c.getByRole('button', { name: 'Collapse' }))
+      await waitFor(() => expect(root(canvasElement).dataset.mode).toBe('split'))
+      await expect(root(canvasElement).dataset.moving).toBeUndefined()
       await userEvent.click(c.getByRole('button', { name: 'Close' }))
       await expect(pane(canvasElement)).toBeNull()
     } finally {
