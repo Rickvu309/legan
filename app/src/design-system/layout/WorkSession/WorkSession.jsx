@@ -179,12 +179,12 @@ export function WorkSessionTree({ items, activeId }) {
   return <div className="wsess-tree" ref={ref} onFocus={onFocus}>{rows}</div>
 }
 
-export function WorkSessionGroup({ label, hint, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
+export function WorkSessionGroup({ label, hint, flipKey, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
   const [own, setOwn] = useState(defaultOpen)
   const open = controlled ?? own
   const toggle = () => (onToggle ? onToggle(!open) : setOwn(o => !o))
   const head = (
-    <div className="wsess-group-row">
+    <div className="wsess-group-row" data-flip-key={flipKey}>
       <button type="button" className="wsess-group-head" aria-expanded={open} onClick={toggle}>
         <span className="wsess-group-icon"><Icon name={icon} /></span>
         <span className="wsess-group-label">{label}</span>

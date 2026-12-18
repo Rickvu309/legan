@@ -282,7 +282,7 @@ export const GroupsWithTheSameName = {
   render: () => (
     <nav aria-label="Work sessions" style={{ width: 244, padding: '12px', background: 'var(--shell)' }}>
       {SAME_NAME.map(g => (
-        <WorkSessionGroup key={g.id} label={g.label} hint={g.hint}
+        <WorkSessionGroup key={g.id} label={g.label} hint={g.hint} flipKey={'g-' + g.id}
           action={{ icon: 'compose', label: 'New chat in ' + g.label + ', ' + g.hint, onClick: () => {} }}>
           <WorkSessionTree items={g.rows} />
         </WorkSessionGroup>
@@ -299,6 +299,7 @@ export const GroupsWithTheSameName = {
     await expect(hint).toBeVisible()
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
+    await expect(long.closest('.wsess-group-row')).toHaveAttribute('data-flip-key', 'g-long')
   },
 }
 
