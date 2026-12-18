@@ -27,14 +27,15 @@
 .home-details > :is(a, button) { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); max-width: 100%; padding: 0 var(--space-2); border-radius: var(--r-pill); color: inherit; }
 .home-details > :is(a:hover, button:hover, [aria-expanded=true]) { background: var(--hover-control); color: var(--body); }
 .home-details [aria-hidden=true] { display: flex; }
-.home-pin-well { min-height: 275px; margin: var(--space-5) calc(var(--home-pad) / -2) 0; }
 .home-well {
   margin: var(--space-5) calc(var(--home-pad) / -2) 0;
   padding: var(--space-4) calc(var(--home-pad) / 2) var(--space-6);
   border-radius: 18px;
   background: linear-gradient(color-mix(in srgb, var(--shell) 66%, var(--panel)), var(--panel));
 }
-.home-pins-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
+.home-well.empty { padding-bottom: var(--space-4); }
+.home-well.empty .home-pins-head { margin-bottom: 0; }
+.home-pins-head { display: flex; min-height: var(--control-md); align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .home-content :is(.home-pins-head, .home-section) h2 { font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: var(--leading-normal); color: var(--body); }
 .home-pins.doccard-grid { gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .home-pins .doccard { width: 100%; height: 140px; }
@@ -44,7 +45,7 @@
 .home-panel .empty-acts { margin-top: var(--space-4); }
 
 .home-section { margin-top: var(--space-8); margin-inline: calc(-1 * var(--space-2)); }
-.home-section > header, .home-section .home-hint { margin-inline: var(--space-2); }
+.home-section > header, .home-section :is(.home-hint, .empty-inline) { margin-inline: var(--space-2); }
 .home-section > header { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
 .home-section h2 { margin: 0 auto 0 -11px; min-width: 0; }
 .home-section h2 button { min-height: var(--control-md); display: flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1-5) 0 11px; border-radius: var(--r-pill); text-align: left; color: inherit; font: inherit; }

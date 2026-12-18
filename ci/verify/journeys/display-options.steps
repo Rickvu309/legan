@@ -37,15 +37,11 @@ shot search-display
 press Escape
 go /workspace
 drawn
-click button Dismiss
-see-no Pinned documents
-server homeDocumentViews has "pinsDismissed":true
-reload
-drawn
-see-no Pinned documents
-click button Add to workspace home
-find menuitem Show pinned documents
-shot home-restore
+find region Pinned documents
+find region Recently updated
+find region Project updates
+find-no button Dismiss
+shot home-sections
 go /team/ver/issues
 drawn
 click button Create new issue C
