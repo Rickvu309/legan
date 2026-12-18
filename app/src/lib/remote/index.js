@@ -18,6 +18,8 @@ let client = null
 let saver = null
 const saveListeners = new Set()
 const RESTORE_AFTER_MS = 1000
+const START_RETRIES = [1000, 2500]
+const refusedAtStart = status => status === 0 || status >= 500 || status === 408 || status === 429
 const unheard = []
 const hear = event => {
   if (saveListeners.size) for (const fn of saveListeners) fn(event)
@@ -47,22 +49,29 @@ export async function startRemote({
   onSignOutFailed = () => {},
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   const forget = () => {
     forgetDrafts(storage)
     return clearSnapshots(indexedDB).catch(() => {})
   }
-  const asked = fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
+  const askSession = () => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
+  const asked = askSession()
   const askSnapshot = seq => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
   const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
   const snapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
   snapshot.catch(() => {})
-  let res
-  try {
-    res = await asked
-  } catch {
-    return { state: 'unavailable', status: 0 }
+  let res = null
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await (attempt ? askSession() : asked)
+    } catch {
+      res = null
+    }
+    if (!refusedAtStart(res?.status ?? 0) || attempt >= START_RETRIES.length) break
+    await pause(START_RETRIES[attempt])
   }
+  if (!res) return { state: 'unavailable', status: 0 }
   if (res.status === 401) {
     void forget()
     leave(loginAddress(here()))
@@ -164,15 +173,23 @@ export async function startRemote({
     void signOutNow()
   })
 
-  try {
-    if (!(await started.start())) {
-      goToLogin()
-      return { state: 'signed-out' }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (!(await started.start())) {
+        goToLogin()
+        return { state: 'signed-out' }
+      }
+      break
+    } catch (error) {
+      const status = Number.isInteger(error?.status) ? error.status : 0
+      if (refusedAtStart(status) && attempt < START_RETRIES.length) {
+        await pause(START_RETRIES[attempt])
+        continue
+      }
+      started.stop()
+      console.warn('remote.start_failed', { error: String(error) })
+      return { state: 'unavailable', status }
     }
-  } catch (error) {
-    started.stop()
-    console.warn('remote.start_failed', { error: String(error) })
-    return { state: 'unavailable', status: 0 }
   }
   client = started
   saver = createSaver({ client: started, api: api(), emit: hear, storage, account: account.id })

@@ -12,14 +12,16 @@ const response = (status, body = {}) => ({ status, ok: status >= 200 && status <
 
 const LINH = { slug: 'linh-law', name: 'Linh Law' }
 
-function backend({ session = 200, signOut: signOutStatus = 204, workspace = LINH, patch } = {}) {
+function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, workspace = LINH, patch } = {}) {
+  const next = answers => (Array.isArray(answers) ? (answers.length > 1 ? answers.shift() : answers[0]) : answers)
   const calls = []
   const sources = []
   async function fetch(url, init = {}) {
     calls.push({ url, method: init.method || 'GET' })
     if (url.endsWith('/auth/session')) {
-      if (session instanceof Error) throw session
-      return response(session, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace })
+      const answer = next(session)
+      if (answer instanceof Error) throw answer
+      return response(answer, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace })
     }
     if (url.endsWith('/auth/workspace')) {
       calls[calls.length - 1].body = JSON.parse(init.body)
@@ -29,7 +31,11 @@ function backend({ session = 200, signOut: signOutStatus = 204, workspace = LINH
       if (signOutStatus instanceof Error) throw signOutStatus
       return response(signOutStatus)
     }
-    if (url.endsWith('/sync/snapshot')) return response(200, { seq: 0, records: [] })
+    if (url.endsWith('/sync/snapshot')) {
+      const answer = next(snapshot)
+      if (answer instanceof Error) throw answer
+      return response(answer, { seq: 0, records: [] })
+    }
     if (url.endsWith('/sync/mutations')) {
       const { mutations } = JSON.parse(init.body)
       return response(200, { results: mutations.map((m, i) => ({ mutationId: m.mutationId, status: 'applied', seq: i + 1, record: { collection: m.collection, id: m.id, data: m.data, rev: 1, deleted: false } })) })
@@ -87,11 +93,34 @@ test('a backend that answers 503 or cannot be reached is unavailable, with no re
     fresh()
     const server = backend({ session })
     const left = []
-    const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
+    const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), pause: async () => {} })
     assert.equal(result.state, 'unavailable')
+    assert.equal(result.status, session instanceof Error ? 0 : session)
     assert.deepEqual(left, [])
     assert.equal(getState().session.signedIn, false)
   }
+})
+
+test('a server error at start is retried quietly twice before Legan says it is unavailable', async () => {
+  for (const [session, snapshot] of [[[503, 502, 200], 200], [200, [500, 500, 200]], [[new TypeError('Failed to fetch'), 200], 200]]) {
+    fresh()
+    const server = backend({ session, snapshot })
+    const waits = []
+    const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, pause: async ms => void waits.push(ms) })
+    assert.equal(result.state, 'signed-in', JSON.stringify([String(session), snapshot]))
+    assert.ok(waits.length >= 1 && waits.length <= 2)
+    result.client.stop()
+  }
+})
+
+test('a snapshot the server keeps refusing reports its own status, so the page can tell a server problem from no network', async () => {
+  fresh()
+  const server = backend({ snapshot: 503 })
+  const waits = []
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, pause: async ms => void waits.push(ms) })
+  assert.deepEqual(result, { state: 'unavailable', status: 503 })
+  assert.equal(waits.length, 2)
+  assert.equal(server.calls.filter(c => c.url.endsWith('/sync/snapshot')).length, 3)
 })
 
 test('a signed-in account starts from its own empty workspace, never the demo data', async () => {
