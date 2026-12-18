@@ -246,6 +246,7 @@ export const CollapseHoldsPane = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const held = () => within(c.getByRole('complementary', { name: 'Document' })).getByRole('heading', { level: 1, name: 'Spring menu plan' }).closest('[data-split-hold]')
+    await Promise.all(pane(canvasElement).getAnimations().map(a => a.finished))
     const split = held().getBoundingClientRect()
     await userEvent.click(c.getByRole('button', { name: 'Expand' }))
     await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
