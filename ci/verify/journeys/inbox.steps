@@ -1,0 +1,50 @@
+sign-in
+go /inbox
+drawn
+see No notifications
+go /workbench
+click button More destinations
+click menuitem ~Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+server computers has Verify computer
+go /workbench
+click textbox Ask Legan…
+type [stand-in:report] Inbox finished check
+press Enter
+url /workbench/
+wait run settled
+server inbox has "outcome":"done"
+go /workbench
+click textbox Ask Legan…
+type [stand-in:ask] Inbox question check
+press Enter
+url /workbench/
+wait run settled
+server inbox has "outcome":"waiting_input"
+go /workbench
+click textbox Ask Legan…
+type Inbox failure check
+press Enter
+url /workbench/
+wait run settled
+server inbox has "outcome":"failed"
+go /inbox
+drawn
+see Legan finished working on this
+see Legan needs your input
+see Legan couldn’t finish
+shot inbox
+server inbox has no "read":true
+click option ~Inbox question check
+url /inbox/
+find textbox Reply
+server inbox has "read":true
+shot opened
+reload
+drawn
+see Legan needs your input
+find textbox Reply
+server inbox has "read":true

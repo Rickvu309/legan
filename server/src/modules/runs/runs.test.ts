@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import { newId, type AccountId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -18,7 +18,7 @@ after(() => Promise.all(closers.map(close => close())))
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
 
-async function setup() {
+async function setup(options: TestPlatformOptions = {}) {
   const settled: OutboxMessage[] = []
   const waiting: RunWaiting[] = []
   let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
@@ -32,7 +32,7 @@ async function setup() {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe])
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], options)
   closers.push(() => platform.close())
   if (!handles) throw new Error('runs did not start')
   const h = handles
@@ -560,4 +560,82 @@ test('latestForIssue names the conversation of a work item whose last run starte
   assert.deepEqual(await s.runs.latestForIssue(accountId, 'ISS-1'), { sessionId: 'ses-new', runId: 'run-c', state: 'waiting_input' })
   assert.deepEqual(await s.runs.latestForIssue(accountId, 'ISS-2'), { sessionId: 'ses-empty', runId: null, state: null })
   assert.equal(await s.runs.latestForIssue(accountId, 'ISS-9'), null)
+})
+
+const inboxChanges = async (s: Setup, accountId: AccountId) => (await s.changes(accountId)).filter(c => c.collection === 'inbox')
+
+test('a run that finishes, fails or asks writes one unread Inbox row for its conversation, and a later run of that conversation brings the row back', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { issueId: 'MKT-1', sessionId: 'ses-inbox' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Năm nào?' }])
+  const asked = await s.record(accountId, 'inbox', 'ses-inbox')
+  assert.deepEqual(asked, { issue: 'MKT-1', session: 'ses-inbox', run: run.id, who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', at: asked?.['at'], read: false, archived: false, snoozed: null })
+  assert.match(String(asked?.['at']), /^\d{4}-\d\d-\d\dT/)
+
+  const [read] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-read', collection: 'inbox', id: 'ses-inbox', op: 'patch', data: { read: true, snoozed: 'Tomorrow' } }])
+  assert.equal(read?.status, 'applied')
+  const answer = await s.runs.answer(accountId, run.id, { text: '2025', requestId: 'ans-inbox' })
+  const [next] = await s.claim(token)
+  if (!next) throw new Error('nothing claimed')
+  await s.report(token, answer.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.' }])
+  const done = await s.record(accountId, 'inbox', 'ses-inbox')
+  assert.deepEqual([done?.['run'], done?.['outcome'], done?.['line'], done?.['read'], done?.['snoozed']], [answer.id, 'done', 'Legan finished working on this', false, null])
+  assert.equal((await inboxChanges(s, accountId)).filter(c => c.origin === 'server:runs').length, 2)
+
+  const chat = await s.start(accountId, { sessionId: 'ses-chat' })
+  const [third] = await s.claim(token)
+  if (!third) throw new Error('nothing claimed')
+  await s.report(token, chat.id, third.leaseToken, [{ seq: 1, type: 'failed', error: 'The agent stopped.' }])
+  const failed = await s.record(accountId, 'inbox', 'ses-chat')
+  assert.deepEqual([failed?.['issue'], failed?.['session'], failed?.['line']], [null, 'ses-chat', 'Legan couldn’t finish'])
+})
+
+test('a stopped run writes no Inbox row, and a switch turned off in Settings › Notifications means no row for that kind', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const stopped = await s.start(accountId, { sessionId: 'ses-stop' })
+  await s.runs.stop(accountId, stopped.id)
+  assert.equal(await s.record(accountId, 'inbox', 'ses-stop'), null)
+
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-set', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { notifications: { draftReady: false, agentInput: true } } } }])
+  const quiet = await s.start(accountId, { sessionId: 'ses-quiet' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, quiet.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Xong.' }])
+  assert.equal((await s.runs.get(accountId, quiet.id))?.state, 'done')
+  assert.equal(await s.record(accountId, 'inbox', 'ses-quiet'), null)
+
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-set-2', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { notifications: { draftReady: true, agentInput: false } } } }])
+  const ask = await s.start(accountId, { sessionId: 'ses-ask' })
+  const [asking] = await s.claim(token)
+  if (!asking) throw new Error('nothing claimed')
+  await s.report(token, ask.id, asking.leaseToken, [{ seq: 1, type: 'question', text: 'Năm nào?' }])
+  assert.equal((await s.runs.get(accountId, ask.id))?.state, 'waiting_input')
+  assert.equal(await s.record(accountId, 'inbox', 'ses-ask'), null)
+  assert.deepEqual(await inboxChanges(s, accountId), [])
+})
+
+test('the runner resending a finished run after a server restart adds no second Inbox row and changes nothing', async () => {
+  const first = await setup()
+  const accountId = newAccount()
+  const { token } = await first.pair(accountId)
+  const run = await first.start(accountId, { issueId: 'MKT-2', sessionId: 'ses-restart' })
+  const [spec] = await first.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const finish = [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.' }]
+  assert.equal((await first.report(token, run.id, spec.leaseToken, finish)).status, 200)
+  await first.records.mutate(accountId, 'browser', [{ mutationId: 'b-read', collection: 'inbox', id: 'ses-restart', op: 'patch', data: { read: true } }])
+  const before = await first.changes(accountId)
+  await first.platform.close()
+
+  const second = await setup({ database: first.platform.database })
+  assert.equal((await second.report(token, run.id, spec.leaseToken, finish)).status, 200)
+  await second.runs.sweep()
+  assert.deepEqual(await second.changes(accountId), before)
+  assert.deepEqual((await second.records.list(accountId, 'inbox')).map(r => [r.id, r.data?.['read']]), [['ses-restart', true]])
 })

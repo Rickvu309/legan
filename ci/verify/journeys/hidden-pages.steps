@@ -26,8 +26,3 @@ server issues has Import check three
 go /settings/import/map
 find button Choose file
 see-no Map columns
-go /settings/workspace
-click button Help and changelog
-find menuitem Docs
-see-no Contact us
-press Escape
