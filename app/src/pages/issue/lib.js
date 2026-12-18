@@ -1,4 +1,4 @@
-import { getState, update, patch, insert, uid } from '../../lib/store.js'
+import { getState, update, patch, insert, uid, useStore } from '../../lib/store.js'
 import { logAudit } from '../../lib/audit.js'
 import { nowIso } from '../../lib/feed.js'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
@@ -16,6 +16,19 @@ export function personName(id) {
   return (s.settings.preferences.names === 'First name' && person?.first) || person?.name || ''
 }
 const issueOf = id => getState().issues.find(i => i.id === id)
+
+function saveDraft(key, text) {
+  update(s => {
+    const drafts = { ...s.composerDrafts }
+    if (text) drafts[key] = text
+    else delete drafts[key]
+    return { composerDrafts: drafts }
+  })
+}
+export function useDraft(key) {
+  const text = useStore(s => s.composerDrafts?.[key] ?? '')
+  return [text, value => saveDraft(key, value)]
+}
 
 export const isSubscribed = (issue, who = me()) => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
 

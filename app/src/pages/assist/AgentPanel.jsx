@@ -7,6 +7,7 @@ import { canAgentRead } from '../../lib/issueFields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
+import { saveDraft } from './drafts.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -140,7 +141,10 @@ function PanelBody({ st }) {
   const del = () => { remove('runs', chat.id); closeAgentPanel(); toast('Chat deleted') }
   const openInWork = e => {
     e.preventDefault()
-    if (!chat) update({ workDraft: { text, ...context } })
+    if (!chat) {
+      update({ workDraft: context })
+      if (text.trim()) saveDraft('work', text)
+    }
     closeAgentPanel()
     navigate(workPath)
   }

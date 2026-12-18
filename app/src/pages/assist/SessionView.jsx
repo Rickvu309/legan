@@ -9,6 +9,7 @@ import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, th
 import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
+import { useDraft } from './drafts.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import './icons.js'
@@ -271,7 +272,7 @@ export async function openSessionFile(session, name) {
 }
 
 export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`session:${session.id}`)
   const me = useStore(s => s.session.me)
   const run = latestRun(session)
   const live = isLive(run)

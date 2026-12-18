@@ -33,6 +33,14 @@ function startForm(state, opts, chosen) {
   return draft ? { ...blank, ...draft, ...Object.fromEntries(Object.keys(chosen).filter(k => k in blank).map(k => [k, blank[k]])) } : blank
 }
 const hasContent = f => !!(f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
+function keepDraft(opened, f, created) {
+  update(s => {
+    const drafts = { ...s.issueDrafts }
+    delete drafts[opened]
+    if (!created && hasContent(f)) drafts[f.team] = f
+    return { issueDrafts: drafts }
+  })
+}
 
 const TABS = [
   { id: 'issue', label: 'Issue', icon: 'isNwIssue' },
@@ -67,15 +75,10 @@ function NewIssue({ opts, chosen, close }) {
     isOpen = true
     return () => {
       isOpen = false
-      const f = form.current
-      update(s => {
-        const drafts = { ...s.issueDrafts }
-        delete drafts[opts.team]
-        if (!created.current && hasContent(f)) drafts[f.team] = f
-        return { issueDrafts: drafts }
-      })
+      keepDraft(opts.team, form.current, created.current)
     }
-  }, [])
+  }, [opts.team])
+  useEffect(() => { keepDraft(opts.team, d, created.current) }, [opts.team, d])
   const [text, setText] = useState('')
   const [pop, setPop] = useState(null)
   const [wide, setWide] = useState(false)
