@@ -33,6 +33,10 @@ import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
+const FOLLOW = available('members')
+  ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
+  : { on: 'Follow', off: 'Unfollow', done: 'Following', undone: 'Unfollowed' }
+
 export function IssuePage({ params, actions: headerActions, as }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
   if (!issue) {
@@ -102,7 +106,7 @@ function IssueView({ issue, headerActions, as }) {
     toast(starred ? 'Removed from favorites' : 'Added to favorites')
   }
   const subscribed = isSubscribed(issue, meId)
-  const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? 'Unsubscribed' : 'Subscribed') }
+  const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? FOLLOW.undone : FOLLOW.done) }
 
   const preview = name => {
     const f = files[name] || fileFromDoc(name, documents, teams, projects)
@@ -281,7 +285,6 @@ function IssueView({ issue, headerActions, as }) {
         {inline && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
         <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
-        <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
         {canUseAgent && canAgentRead(issue) && <AgentButton className="iss-agent" onOpen={() => askAgent()} />}
       </div>
 
@@ -393,7 +396,7 @@ function IssueView({ issue, headerActions, as }) {
       {menu?.kind === 'issue' && (
         <Menu anchor={menu.el} onClose={shut} width={237} items={[
           { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
-          { id: 'brief', label: 'Open brief', icon: 'agentPanel', disabled: !issue.links?.length, onSelect: () => preview(issue.links[0]) },
+          ...(issue.links?.length ? [{ id: 'brief', label: 'Open brief', icon: 'agentPanel', onSelect: () => preview(issue.links[0]) }] : []),
           { separator: true },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
           { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
@@ -404,7 +407,7 @@ function IssueView({ issue, headerActions, as }) {
           ] },
           { separator: true },
           { id: 'fav', label: starred ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: toggleStar },
-          { id: 'subscribe', label: subscribed ? 'Unsubscribe' : 'Subscribe', icon: 'bell', shortcut: '⇧ S', onSelect: toggleSub },
+          { id: 'subscribe', label: subscribed ? FOLLOW.off : FOLLOW.on, icon: 'bell', shortcut: '⇧ S', onSelect: toggleSub },
           { separator: true },
           { id: 'del', label: 'Delete', icon: 'trash', onSelect: deleteIssue },
         ]} />
@@ -465,12 +468,12 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a))
-  const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
+  const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed) : []
 
   return (
     <ActivityTimeline className="iss-activity"
       actions={<>
-        <button className="iss-unsub" onClick={onSub}>{subscribed ? 'Unsubscribe' : 'Subscribe'}</button>
+        <button className="iss-unsub" onClick={onSub}>{subscribed ? FOLLOW.off : FOLLOW.on}</button>
         {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
       </>}
       footer={<>

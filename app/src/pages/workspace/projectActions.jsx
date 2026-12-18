@@ -103,7 +103,7 @@ export function projectRowMenu(p, ctx, { onDate, onDelete }) {
     { id: 'status', label: 'Status', icon: 'wsHexagon', shortcut: 'P then S', submenu: pick.status, submenuWidth: 220 },
     { id: 'priority', label: 'Priority', icon: 'priorityHigh', shortcut: 'P then P', submenu: pick.priority, submenuWidth: 200 },
     { id: 'lead', label: 'Project lead', icon: 'wsLead', shortcut: 'P then A', submenu: pick.lead, submenuWidth: 220, submenuSearch: true },
-    { id: 'members', label: 'Members', icon: 'members', shortcut: 'P then M', submenu: pick.members, submenuWidth: 220, submenuSearch: true },
+    ...(available('members') ? [{ id: 'members', label: 'Members', icon: 'members', shortcut: 'P then M', submenu: pick.members, submenuWidth: 220, submenuSearch: true }] : []),
     { id: 'start', label: 'Start date…', icon: 'wsDateAdd', trail: p.start ? <span className="ws-menu-value">{p.start}</span> : null, onSelect: () => onDate('start') },
     { id: 'target', label: 'Target date…', icon: 'wsDateAdd', trail: p.target ? <span className="ws-menu-value">{p.target}</span> : null, onSelect: () => onDate('target') },
     { id: 'teams', label: 'Teams', icon: 'teams', shortcut: 'P then T', submenu: pick.teams, submenuWidth: 200 },

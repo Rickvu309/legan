@@ -84,10 +84,10 @@ function NewProject({ close, teamId, initiative }) {
             items={[{ id: 'nolead', label: 'No lead', icon: 'person', checked: !f.lead, onSelect: () => set({ lead: null }) }, ...personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))]}>
             {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}{lead?.name || 'Lead'}
           </PickButton>
-          <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
+          {available('members') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
             {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}{members.length ? (members.length === 1 ? people.find(p => p.id === members[0])?.name : `${members.length} members`) : 'Members'}
-          </PickButton>
+          </PickButton>}
           <DateButton label="Start date" className={'ws-pchip' + (f.start ? '' : ' noval')} value={f.start} onChange={v => set({ start: v })}><Icon name="wsDateAdd" />{f.start || 'Start'}</DateButton>
           <DateButton label="Target date" className={'ws-pchip' + (f.target ? '' : ' noval')} value={f.target} onChange={v => set({ target: v })}><Icon name="calendar" />{f.target || 'Target'}</DateButton>
           <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative"
