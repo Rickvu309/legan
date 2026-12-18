@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, recentDeletions, restoreSnapshot } from './documentState.js'
+import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot } from './documentState.js'
 
 const session = { me: 'me' }
 const teams = [
@@ -72,4 +72,17 @@ test('private document recovery respects membership, expiry, relationships and r
   assert.deepEqual(next.projects, s.projects)
   assert.equal(next.documents[1].parent, 'draft')
   assert.equal(restoreSnapshot(next, entry, 2), null)
+})
+
+test('a deleted document entry carries the document id, so it syncs as a record, and a copy read back from the server restores it', () => {
+  const state = { session: { me: 'me', workspace: 'w' }, documents: [{ id: 'd1', title: 'Mine', owner: 'me', body: [] }], projects: [], pins: [], library: [], deletedDocuments: [] }
+  const entry = deleteSnapshot(state, 'd1', 1000)
+  assert.equal(entry.id, 'd1')
+  const fromServer = structuredClone(entry)
+  const deleted = { ...state, documents: [], deletedDocuments: [fromServer] }
+  const restored = restoreSnapshot(deleted, entry, 2000)
+  assert.deepEqual(restored.documents.map(d => d.id), ['d1'])
+  assert.deepEqual(restored.deletedDocuments, [])
+  assert.deepEqual(expiredDeletions(deleted, 1000 + 30 * 86400000).map(e => e.id), ['d1'])
+  assert.deepEqual(expiredDeletions(deleted, 1000 + 29 * 86400000), [])
 })
