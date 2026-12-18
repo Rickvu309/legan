@@ -169,30 +169,32 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   return (
     <Sidebar id="work" label="Work" className="as-work-side" initial={244} min={220} max={420}>
       <div className="side-head as-work-head">
-        {finding ? (
-          <div className="as-find">
-            <Icon name="asSearch14" size={16} />
-            <Input bare autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
-              onBlur={() => { if (!q) setFinding(false) }} onKeyDown={e => { if (e.key === 'Escape') closeFind() }} />
-            {q && <IconButton size="sm" className="as-find-clear" icon="close" label="Clear" onMouseDown={e => e.preventDefault()} onClick={() => setQ('')} />}
-          </div>
-        ) : archived ? (
+        {archived ? (
           <>
             <IconButton icon="arrowLeft" label="Back to Work" onClick={() => setArchived(false)} />
             <span className="side-title as-work-title">Archive</span>
-            <span className="spacer" />
           </>
         ) : (
           <>
             <span className="side-title as-work-title">Work</span>
-            <IconButton ref={more.ref} icon="more" label="Work options" pressed={more.open} onClick={more.toggle} />
-            <span className="spacer" />
-            <IconButton ref={display.ref} icon="display" label="Display options" aria-haspopup="dialog" aria-expanded={display.open}
-              pressed={display.open || custom} onClick={display.toggle} />
+            {!finding && <IconButton ref={more.ref} icon="more" label="Work options" pressed={more.open} onClick={more.toggle} />}
           </>
         )}
-        <IconButton icon="asSearch14" label="Find chat" keys="Mod F" pressed={finding}
-          onMouseDown={e => { if (finding) e.preventDefault() }} onClick={() => (finding ? closeFind() : setFinding(true))} />
+        {!finding && <span className="spacer" />}
+        {!archived && (
+          <IconButton ref={display.ref} icon="display" label="Display options" aria-haspopup="dialog" aria-expanded={display.open}
+            pressed={display.open || custom} onClick={display.toggle} />
+        )}
+        {finding ? (
+          <div className="as-find">
+            <IconButton size="sm" className="as-find-close" icon="asSearch14" label="Close find" keys="Mod F" onMouseDown={e => e.preventDefault()} onClick={closeFind} />
+            <Input bare autoFocus placeholder="Find…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
+              onBlur={() => { if (!q) setFinding(false) }} onKeyDown={e => { if (e.key === 'Escape') closeFind() }} />
+            {q && <IconButton size="sm" className="as-find-clear" icon="close" label="Clear" onMouseDown={e => e.preventDefault()} onClick={() => setQ('')} />}
+          </div>
+        ) : (
+          <IconButton icon="asSearch14" label="Find chat" keys="Mod F" onClick={() => setFinding(true)} />
+        )}
         <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
       </div>
       {display.open && (
