@@ -7,13 +7,13 @@ import { useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
-import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
+import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, followUp, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
-import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
+import { PromptBubble, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
@@ -94,6 +94,7 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
   const last = latestRun(session)
   const live = isLive(last)
   const waiting = useWaiting(session)
+  const computer = useRunComputer(last)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef(null)
@@ -115,7 +116,7 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
             {!run
               ? <RunWork items={[]} live reply={activities[0].reply} onRetry={retry} />
               : live && run === last
-              ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} onStop={() => stopWork(session.id)} />
+              ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} />
               : work.length > 0 && (
                 <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} className={known.current.ended.has(run.id) ? '' : 'ses-new'}>
                   <RunWork items={work} run={run} />
@@ -174,7 +175,21 @@ function Waiting({ waiting, onStop }) {
 
 const REPLY_STATUS = { sending: 'Sending…', sent: 'Sending…', failed: 'Not sent' }
 
-function RunWork({ items, run = null, live = false, fresh = () => '', waiting = null, onStop, reply = null, onRetry }) {
+function useRunComputer(run) {
+  return useStore(s => {
+    if (run?.state !== 'queued') return null
+    const id = s.agentRuns?.find(r => r.id === run.id)?.requestedMachine ?? run.requestedMachine
+    return id ? computersOf(s).list.find(c => c.id === id)?.name ?? null : null
+  })
+}
+
+function runLine(run, now, computer) {
+  if (run.sending) return { text: 'Sending…' }
+  if (run.state === 'queued') return { text: computer ? `Sent to ${computer}` : run.requestId ? 'Sent' : 'Starting…' }
+  return { text: now ? [now.label, now.detail].filter(Boolean).join('  ') : 'Thinking…', moving: true }
+}
+
+function RunWork({ items, run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, onRetry }) {
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
   for (const a of items) {
@@ -185,6 +200,7 @@ function RunWork({ items, run = null, live = false, fresh = () => '', waiting = 
     else parts.push([a])
   }
   const now = active.at(-1)?.action
+  const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer) : null
   return (
     <div className="ses-work">
       {parts.map(p => Array.isArray(p)
@@ -193,13 +209,7 @@ function RunWork({ items, run = null, live = false, fresh = () => '', waiting = 
       {live && waiting && <Waiting waiting={waiting} onStop={onStop} />}
       {live && !waiting && (
         <div className="ses-status">
-          {reply
-            ? <Shimmer key="queued" className={'is-still' + (reply === 'failed' ? ' is-failed' : '')}>{REPLY_STATUS[reply]}</Shimmer>
-            : (
-              <Shimmer key={now ? active.at(-1).id : run.state} className={now ? 'ses-live-tool' : ''}>
-                {run.state === 'queued' ? 'Starting…' : now ? [now.label, now.detail].filter(Boolean).join('  ') : 'Thinking…'}
-              </Shimmer>
-            )}
+          <p role="status" className={line.moving ? 'as-shimmer' + (now ? ' ses-live-tool' : '') : 'ses-line' + (reply === 'failed' ? ' is-failed' : '')}>{line.text}</p>
           {reply === 'failed' && <Button size="sm" variant="ghost" className="ses-retry" onClick={onRetry}>Try again</Button>}
         </div>
       )}
