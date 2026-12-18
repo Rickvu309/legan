@@ -1,6 +1,6 @@
 # Deploying the Legan backend
 
-This runbook is the only source you need to set up, deploy, roll back, back up and restore the Legan backend. Run every command from the repository root of a clean checkout of `rickvu309/legan` unless a step says otherwise. Never paste a secret value into a command line, a file, a PR or a chat. Commands below read secrets from your shell or from stdin.
+This runbook is the only source you need to set up, deploy, roll back, back up and restore the Legan backend. `node ci/ops.mjs status`, `deploy` and `restart` run the deploy steps of section 2; the manual steps stay below them as the fallback. Run every command from the repository root of a clean checkout of `rickvu309/legan` unless a step says otherwise. Never paste a secret value into a command line, a file, a PR or a chat. Commands below read secrets from your shell or from stdin.
 
 ## What runs where
 
@@ -136,6 +136,40 @@ Every line must start with `pass`. Section 5 says what each check means.
 Follow section 4.3 and write the result in the drill log at the end of this file through a PR.
 
 ## 2. Deploy
+
+Deploy with `node ci/ops.mjs`, from a clean checkout of `main`, after `git switch main && git pull --ff-only`. The site address defaults to `https://legan.app`; `--site-url <origin>` points it elsewhere.
+
+```sh
+node ci/ops.mjs status                 # what is live, read-only
+node ci/ops.mjs deploy --dry-run       # the plan and every refusal, changes nothing
+node ci/ops.mjs deploy                 # put origin/main live
+```
+
+`status` needs no credential. It reads `/version.json` and `/api/health` from the site, and uses `git` and `gh`. It prints the commit the site and the backend each run, how many commits each is behind `origin/main`, which of `server/`, `runner/`, `site/` and `app/` those commits touch, any new migration in the backend's range, and the `ci` state of `origin/main`. It exits 0 when nothing needs deploying and 1 when something does.
+
+`deploy` works out what to deploy from the same answers. The site is deployed when the commits since its live one touch `site/`, `app/`, `runner/` or the address rules, when its version answer is missing, or when it was built from a checkout with uncommitted changes. The backend is deployed when they touch `server/`. When nothing needs deploying it says so and exits 0, so a second run right after a successful one does nothing. `--site` or `--backend` limits it to one part.
+
+It refuses, and changes nothing, when:
+
+- the checkout has uncommitted or untracked files, or `HEAD` is not `origin/main`;
+- the newest `ci` run for that commit is not green;
+- the backend release adds a migration and `--backup-taken <dump name>` does not name a dump from the last 24 hours (`node ci/ops.mjs backup db` prints the name, see section 4.2);
+- only the backend is asked for while the runner changed and the Worker does not serve `origin/main` yet;
+- `railway` or wrangler is missing or not signed in (exit 2).
+
+Order: when the runner changed, the Worker goes first and the backend second (see "A release that changes the runner" below). Otherwise the backend goes first, so the new app never calls an endpoint the backend lacks. For the backend it sets `LEGAN_VERSION` with `--skip-deploys`, uploads `server/` with `railway up --detach`, and waits until `/api/health` answers the new full commit. For the site it runs `npm ci` for `app/` and `site/` and the site's `deploy` script, then waits until `/version.json` answers the new commit and the landing page loads, and, when the runner changed, until `/runner/manifest.json` answers the version in `runner/package.json`. Only then does the backend go. It waits instead of sleeping because the first loads after a publish are slow for 15 to 60 seconds. Every Railway call names the project, environment and service, so a different linked project cannot be hit. Each wait gives up after `--wait <seconds>` (600 by default). It ends with the smoke check (section 5), passing the commit each part runs, and prints its last line. The output of each platform command goes to a log file under the system temporary folder, and only its path is printed.
+
+### Restart the backend
+
+```sh
+node ci/ops.mjs restart [--limit <seconds>]
+```
+
+`railway restart` never returns, although the restart happens. This command starts it, watches `/api/health` go away and come back with the same commit, then stops waiting for the CLI and prints the seconds of downtime. It exits 1 when the backend comes back with another commit, or when it has not gone away and come back within the limit (180 seconds by default).
+
+### By hand
+
+These are the steps the commands run. Use them when a command cannot run.
 
 Deploys are manual, from a clean checkout of a `main` whose newest `ci` run is green.
 
