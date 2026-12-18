@@ -230,7 +230,7 @@ const WORST = [
 
 export const MarkdownWorstCase = {
   name: 'Markdown worst case',
-  render: () => <div className="as-prose" style={{ width: 560, padding: 24 }}><Markdown text={WORST} breaks /></div>,
+  render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 560, padding: 24, boxSizing: 'border-box' }}><Markdown text={WORST} breaks /></div>,
   parameters: { layout: 'padded' },
   play: async ({ canvasElement }) => {
     const md = canvasElement.querySelector('.as-md')
@@ -244,6 +244,7 @@ export const MarkdownWorstCase = {
     expect(md.textContent).not.toContain('!Open')
     expect(md.querySelector('img')).toHaveAttribute('alt', 'Open rate chart')
     expect(md.textContent).toContain('notes')
+    expect(getComputedStyle(md.querySelector('a')).textDecorationLine).toBe('underline')
     expect(md.scrollWidth).toBeLessThanOrEqual(md.clientWidth + 1)
   },
 }
