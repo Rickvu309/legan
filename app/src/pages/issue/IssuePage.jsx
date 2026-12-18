@@ -324,11 +324,15 @@ function IssueView({ issue, headerActions, as }) {
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
 
-          {((issue.links || []).length > 0 || (issue.files || []).length > 0 || descUploads.files.length > 0) && (
+          {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
               {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
-              {(issue.files || []).map(f => <FileRow key={f.fileId} file={f} onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" />)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
+            </div>
+          )}
+          {(issue.files || []).length > 0 && (
+            <div className="iss-files" role="list" aria-label="Files">
+              {issue.files.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" /></div>)}
             </div>
           )}
           <div className="iss-desc-tools">

@@ -395,6 +395,15 @@ export const IssueFiles = {
     await waitFor(() => expect(dialog).toBeVisible())
     expect(within(dialog).getByText('Text Legan reads')).toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    const list = screen.getByRole('list', { name: 'Files' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(ISSUE_FILES.length)
+    expect(new Set(rows.map(r => Math.round(r.getBoundingClientRect().width))).size).toBe(1)
+    for (const row of rows) {
+      const sub = row.querySelector('.reslink-sub')
+      const dot = sub.querySelector('.file-row-dot')
+      if (dot) expect(sub.textContent.indexOf(dot.nextSibling?.textContent ?? '')).toBeGreaterThan(0)
+    }
     await userEvent.pointer({ keys: '[MouseRight]', target: await fileRow('broken.docx') })
     const remove = await screen.findByRole('menuitem', { name: 'Remove from work item' })
     await waitFor(() => expect(remove).toBeVisible())
