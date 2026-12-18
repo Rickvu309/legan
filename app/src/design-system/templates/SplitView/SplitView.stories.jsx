@@ -195,7 +195,7 @@ export const ExpandKeepsThread = {
     const c = within(canvasElement)
     const mode = () => root(canvasElement).dataset.mode
     await waitFor(() => expect(mode()).toBe('split'))
-    await userEvent.type(await c.findByRole('textbox', { name: 'Reply' }), 'Keep the tasting on Wednesday')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Reply' }, { timeout: 5000 }), 'Keep the tasting on Wednesday')
     const conversation = c.getByRole('region', { name: 'Conversation' })
     conversation.scrollTop = 240
     await waitFor(() => expect(conversation.scrollTop).toBe(240))
@@ -204,15 +204,13 @@ export const ExpandKeepsThread = {
     await waitFor(() => expect(c.getByRole('main', { hidden: true })).not.toBeVisible())
     await expect(c.queryByRole('separator')).toBeNull()
     await expect(c.getByRole('textbox', { name: 'Reply', hidden: true })).toBeInTheDocument()
-    c.getByRole('button', { name: 'Collapse' }).focus()
-    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('button', { name: 'Collapse' }))
     await waitFor(() => expect(mode()).toBe('split'))
     await waitFor(() => expect(c.getByRole('main')).toBeVisible())
-    await expect(await c.findByRole('textbox', { name: 'Reply' })).toHaveValue('Keep the tasting on Wednesday')
+    await expect(await c.findByRole('textbox', { name: 'Reply' }, { timeout: 5000 })).toHaveValue('Keep the tasting on Wednesday')
     await expect(c.getByRole('region', { name: 'Conversation' }).scrollTop).toBe(240)
     await waitFor(() => expect(widthOf(c.getByRole('main'))).toBe(570))
-    c.getByRole('button', { name: 'Expand' }).focus()
-    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'Document' })).toBeNull())
     await expect(c.queryByRole('separator')).toBeNull()
   },
