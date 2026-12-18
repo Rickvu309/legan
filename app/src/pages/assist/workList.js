@@ -71,8 +71,33 @@ function nest(items, everyone, sort) {
   return top
 }
 
+const dayOf = value => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}/.test(value)) return value || null
+  return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
+export function projectHints(projects, teams = []) {
+  const byName = new Map()
+  for (const p of projects) {
+    const name = p.name.trim().toLowerCase()
+    byName.set(name, [...(byName.get(name) ?? []), p])
+  }
+  const hints = new Map()
+  for (const same of byName.values()) {
+    if (same.length < 2) continue
+    for (const p of same) {
+      const key = teams.find(t => t.id === p.team)?.key ?? p.team?.toUpperCase()
+      const day = same.some(o => o !== p && o.team === p.team) ? dayOf(p.target ?? p.createdAt ?? p.created) : null
+      hints.set(p.id, [key, day].filter(Boolean).join(', ') || null)
+    }
+  }
+  return hints
+}
+
+export const projectLabel = (name, hint) => hint ? name + ', ' + hint : name
+
 export function workList({
-  sessions = [], chats = [], projects = [], issues = [], agentRuns = [], show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], chats = [], projects = [], teams = [], issues = [], agentRuns = [], show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }) {
   const q = query.trim().toLowerCase()
@@ -98,6 +123,8 @@ export function workList({
     if (!group) groups.push(group = { id: project.id, name: project.name, items: [] })
     group.items.push(item)
   }
+  const hints = projectHints(groups.map(g => projects.find(p => p.id === g.id)), teams)
+  for (const group of groups) group.hint = hints.get(group.id) ?? null
   return {
     groups,
     loose,
@@ -139,4 +166,14 @@ export function holdOrder(list, shown) {
     running: rows(list.running),
     done: rows(list.done),
   }
+}
+
+export function visibleIds(list, { closedGroups = [], runningOpen = false, doneOpen = true } = {}) {
+  const ids = []
+  const walk = items => items.forEach(i => { if (!i.faded) ids.push(i.id); walk(i.children) })
+  list.groups.forEach(g => { if (!closedGroups.includes(g.id)) walk(g.items) })
+  walk(list.loose)
+  if (runningOpen) walk(list.running)
+  if (doneOpen) walk(list.done)
+  return ids
 }
