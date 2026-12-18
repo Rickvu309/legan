@@ -611,7 +611,7 @@ export const MarksDifferAtAGlance = {
       running: spinner.firstElementChild.getBoundingClientRect().width + 1.75 * scale(spinner),
       input: markOf(/^Tighten the Q1 launch brief/).getBoundingClientRect().width,
       waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
-      lost: ring.getBoundingClientRect().width + 1.5 * scale(lost),
+      lost: ring.getBoundingClientRect().width + 1.75 * scale(lost),
     }
     await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
     await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
