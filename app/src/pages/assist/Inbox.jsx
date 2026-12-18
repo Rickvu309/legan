@@ -316,9 +316,10 @@ const threadOf = (list, id) => list.find(th => th.events.some(n => n.id === id))
 
 const eventAction = n => {
   if (n.session && !hiddenPath('/workbench')) return { label: 'Open chat', to: '/workbench/' + n.session }
-  const card = n.body?.card
-  if (card?.to && card.title && !hiddenPath(card.to)) return { label: 'Open ' + card.title, to: card.to }
-  return null
+  const to = n.body?.card?.to
+  if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return null
+  if (to.startsWith('/review/')) return { label: 'Open review', to }
+  return n.body.card.title ? { label: 'Open ' + n.body.card.title, to } : null
 }
 
 function Events({ events }) {
