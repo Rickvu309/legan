@@ -128,7 +128,7 @@ export function DocPage({ params, query, documentId }) {
 
   const readOnly = role === 'Can view'
   const shownParent = parent && documentRole(parent, me) ? parent : null
-  const docIcon = deck ? 'dkDeck' : 'docRow'
+  const docIcon = deck ? 'deck' : 'docRow'
   const name = doc?.title?.trim() || 'New document'
   const place = doc ? documentPlace(doc, { projects, teams, workspace })
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }

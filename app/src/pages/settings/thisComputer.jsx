@@ -17,7 +17,7 @@ function Device({ c, kind }) {
   const status = kind === 'preview' ? 'Sample computer for this preview' : 'Online'
   return (
     <SettingsCard className="pc-device">
-      <SettingsRow icon={<Icon name="sComputer" size={16} />} label={c.name}
+      <SettingsRow icon={<Icon name="computer" size={16} />} label={c.name}
         description={<><span className={'s-live' + (kind === 'preview' ? ' off' : '')} />{status}<MetaGap />{c.os}<MetaGap />Legan worker {c.worker}</>} />
     </SettingsCard>
   )

@@ -38,7 +38,7 @@ export function downloadItems(doc, { flush, onFill, onPrint }) {
       { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: onPrint },
     ]
   }
-  return available('localDocuments') ? undefined : [{ id: 'powerpoint', label: 'Download as PowerPoint', icon: 'dkDeck', onSelect: download }]
+  return available('localDocuments') ? undefined : [{ id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }]
 }
 
 export function documentMenuItems(doc, { flush, onFill, onPrint, onHistory }) {

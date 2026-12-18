@@ -80,7 +80,7 @@ const PERSONAL = [
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
   ] },
   { group: 'Code', items: [
-    { id: 'computer', label: COMPUTERS_LABEL, icon: 'sComputer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
+    { id: 'computer', label: COMPUTERS_LABEL, icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
   ] },
   { group: 'Account', items: [
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },

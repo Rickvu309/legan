@@ -32,7 +32,7 @@ export function DocumentTemplateTable() {
       groups={[{ label: 'Document templates', id: 'document', rows: templates, keepEmpty: true }]}
       columns={[
         { key: 'name', label: 'Name', width: 360, render: t => (
-          <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="libTemplate" /><span>{t.name}</span></a>
+          <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
         ) },
         { key: 'standard', label: 'Standard', width: 200, render: t => t.standard || 'House style' },
         { key: 'page', label: 'Page', width: 240, render: pageOf },

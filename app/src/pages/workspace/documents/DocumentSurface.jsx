@@ -417,7 +417,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
           <>
             <div className="ws-doc">
               <div className="ws-doc-col">
-                <span className="ws-doc-icon" aria-hidden="true"><Icon name="dkDeck" size={24} /></span>
+                <span className="ws-doc-icon" aria-hidden="true"><Icon name="deck" size={24} /></span>
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} /></div>
@@ -501,7 +501,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 {pages.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo('/document/' + d.id)} onClick={openLink('/document/' + d.id, onOpenPage)}><Icon name="docRow" />{d.title}</a>)}
               </div>
             )}
-            {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="libTemplate" />{template.name}</span></div>}
+            {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="template" />{template.name}</span></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
               <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onOpenPage={onOpenPage} readOnly={readOnly} />
