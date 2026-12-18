@@ -46,3 +46,56 @@ click button Document options
 click menuitem Show document history
 find listbox Versions
 shot history
+go /documents
+drawn
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+click textbox Title
+type Typed in bursts
+click textbox Text
+type Burst one
+press ArrowRight
+type , burst two
+press ArrowRight
+type , burst three
+server documents has burst three
+see-no were kept as version
+click textbox Text
+press ArrowRight
+type , then reloaded
+reload
+drawn
+server documents has then reloaded
+see-no were kept as version
+click button Document options
+click menuitem Show document history
+find listbox Versions
+see-no Not applied
+shot typed-history
+go /documents
+drawn
+click button New document
+click menuitem ~New deck
+click menuitem Blank
+url /document/
+drawn
+click textbox Slide title
+type Deck burst one
+press ArrowRight
+type , deck burst two
+press ArrowRight
+type , deck burst three
+server documents has deck burst three
+see-no were kept as version
+click textbox Subtitle
+type Deck reloaded
+reload
+drawn
+server documents has Deck reloaded
+see-no were kept as version
+click button Version history
+find listbox Versions
+see-no Not applied
+shot deck-history

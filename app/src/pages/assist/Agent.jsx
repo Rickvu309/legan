@@ -11,12 +11,13 @@ export function Agent() {
   const settings = available('agentAccess') ? stored : { ...stored, enabled: true, sources: 'Linked only' }
   const linked = settings.sources === 'Linked only'
   const draftsOnly = settings.sendThrough === 'Drafts only'
+  const mail = available('reviews')
   const permissions = [
     { icon: 'docRow', title: linked ? 'Read linked items' : 'Read linked items and team files',
-      text: linked ? 'Only the issues, files and threads you link.' : 'Includes files from selected teams.', value: settings.enabled ? 'Allowed' : 'Paused' },
-    available('reviews') && { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
+      text: !linked ? 'Includes files from selected teams.' : mail ? 'Only the issues, files and threads you link.' : 'Only the issues, projects, documents and files you link.', value: settings.enabled ? 'Allowed' : 'Paused' },
+    mail && { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
       value: draftsOnly ? 'Drafts only' : 'Approval required' },
-    { icon: 'shield', title: 'Delete messages', text: 'Legan cannot delete mail.', value: 'Blocked' },
+    mail && { icon: 'shield', title: 'Delete messages', text: 'Legan cannot delete mail.', value: 'Blocked' },
   ].filter(Boolean)
   const connection = useStore(s => s.connections?.find(c => c.id === 'gmail'))
   const gmail = connection?.status
@@ -41,7 +42,7 @@ export function Agent() {
       )}
       <div className="as-profile">
         <div className="as-profile-head"><span className="as-profile-mark"><LeganLogo size={48} /></span><h1>Legan</h1></div>
-        <p className="as-profile-desc">{settings.enabled ? 'Prepares emails, summaries and project updates from files you choose.' : 'Legan is paused.'}</p>
+        <p className="as-profile-desc">{!settings.enabled ? 'Legan is paused.' : mail ? 'Prepares emails, summaries and project updates from files you choose.' : 'Answers questions and writes documents from the work you link.'}</p>
         <h2>Permissions</h2>
         <div className="as-perms">
           {permissions.map(p => {

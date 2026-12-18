@@ -58,7 +58,7 @@ export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation =>
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
 
-export type RunOutcome = 'done' | 'failed' | 'waiting_input'
+export type RunOutcome = 'done' | 'failed' | 'waiting_input' | 'working' | 'stopped'
 
 export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string }
 
@@ -66,10 +66,22 @@ const NOTICES: Record<RunOutcome, { line: string; setting: string }> = {
   done: { line: 'Legan finished working on this', setting: 'draftReady' },
   failed: { line: 'Legan couldn’t finish', setting: 'agentInput' },
   waiting_input: { line: 'Legan needs your input', setting: 'agentInput' },
+  working: { line: 'Legan is working on this', setting: '' },
+  stopped: { line: 'You stopped Legan', setting: '' },
 }
+
+export const noticeRewrites = (outcome: RunOutcome): boolean => NOTICES[outcome].setting === ''
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation => ({
+  mutationId: write.mutationId,
+  collection: INBOX_COLLECTION,
+  id: write.id,
+  op: 'patch',
+  data: { run: write.notice.run, outcome: write.notice.outcome, line: NOTICES[write.notice.outcome].line, read: true },
+})
 
 export const noticeWanted = (settings: Record<string, unknown> | null, outcome: RunOutcome): boolean =>
   objectOf(objectOf(settings?.['value'])?.['notifications'])?.[NOTICES[outcome].setting] !== false

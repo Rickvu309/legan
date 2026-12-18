@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createClient } from './client.js'
+import { createSaver } from './documents.js'
 import { changes, project } from './records.js'
 
 function fakeServer({ strict = { documents: ['body'] } } = {}) {
@@ -392,7 +393,7 @@ test('a conflict reaches the hook with the server record and the losing content,
   assert.deepEqual(two.client.unresolvedConflicts(), [])
 })
 
-test('body and slides edits are held for the save route, never sent by sync, and other fields still sync', async () => {
+test('body and slides edits are held for the save route, never sent by sync, and other fields of that document wait until the content is released', async () => {
   const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
   const tab = open(server)
   await tab.client.start()
@@ -406,23 +407,28 @@ test('body and slides edits are held for the save route, never sent by sync, and
   await settled(tab.client)
   const sent = server.calls.mutations.flat().filter(m => m.collection === 'documents' && m.id === 'd')
   assert.ok(sent.every(m => !('body' in m.data) || m.op === 'put' && m.baseRev === 0), 'no body patch went through sync')
-  assert.equal(server.records.get('documents/d').data.title, 'Plan 2')
+  assert.equal(server.records.get('documents/d').data.title, 'Plan', 'the title waits while the body is held')
+  assert.deepEqual(tab.client.parked('documents', 'd'), { title: 'Plan 2' })
   assert.deepEqual(server.records.get('documents/d').data.body, ['v1'])
   assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd').body, ['mine'], 'the store keeps showing the edit')
+  assert.equal(tab.store.getState().documents.find(d => d.id === 'd').title, 'Plan 2', 'the store shows the waiting title')
   assert.deepEqual(heard, ['documents/d'])
   assert.deepEqual(tab.client.held('documents', 'd').fields, { body: ['mine'] })
-  assert.equal(tab.client.held('documents', 'd').baseRev, 2)
+  assert.deepEqual(tab.client.held('documents', 'd').base, { body: ['v1'] })
+  assert.equal(tab.client.held('documents', 'd').baseRev, 1)
 
   server.mutate([{ mutationId: 'other-1', op: 'patch', collection: 'documents', id: 'd', data: { pinned: true } }])
   await waitFor(() => tab.store.getState().documents.find(d => d.id === 'd').pinned === true)
-  assert.equal(tab.client.held('documents', 'd').baseRev, 3, 'a change elsewhere to other fields moves the base')
+  assert.equal(tab.client.held('documents', 'd').baseRev, 2, 'a change elsewhere to other fields moves the base')
   assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd').body, ['mine'])
 
-  server.mutate([{ mutationId: 'save-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { body: ['mine'] } }])
-  await tab.client.reached('documents', 'd', 4)
-  assert.equal(tab.client.held('documents', 'd').baseRev, 3, 'a content change elsewhere keeps the base, so a save from it is a conflict')
-  tab.client.release('documents', 'd', { body: ['mine'] }, 4)
+  server.mutate([{ mutationId: 'save-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['mine'] } }])
+  await tab.client.reached('documents', 'd', 3)
+  assert.equal(tab.client.held('documents', 'd').baseRev, 2, 'a content change elsewhere keeps the base, so a save from it is a conflict')
+  tab.client.release('documents', 'd', { body: ['mine'] }, 3)
   assert.equal(tab.client.held('documents', 'd'), null)
+  await settled(tab.client)
+  assert.equal(server.records.get('documents/d').data.title, 'Plan 2', 'the waiting title is sent once the content is released')
   assert.equal(tab.client.revOf('documents', 'd'), 4)
 
   tab.store.update(s => ({ documents: s.documents.map(d => d.id === 'k' ? { ...d, slides: ['s2'] } : d) }))
@@ -653,4 +659,325 @@ test('Inbox rows the server writes show newest first with the unread count, and 
   assert.equal(sent.some(m => m.id === 'inboxUnread'), false)
   assert.equal(store.getState().inboxUnread, 1)
   client.stop()
+})
+
+function saveRoute(server) {
+  const versions = []
+  const answers = new Map()
+  const saves = []
+  const gate = { hold: null }
+  const save = async (id, input, options = {}) => {
+    saves.push({ id, baseRev: input.baseRev, keepalive: !!options.keepalive, title: input.title })
+    if (gate.hold) await gate.hold
+    if (gate.offline) throw Object.assign(new TypeError('offline'), { code: 'network' })
+    if (answers.has(input.requestId)) return answers.get(input.requestId)
+    const row = server.records.get(`documents/${id}`)
+    const field = 'slides' in input ? 'slides' : 'body'
+    let answer
+    if (input.baseRev !== row.rev) {
+      versions.push({ id, reason: 'conflict', rev: input.baseRev, content: input[field] })
+      answer = { status: 'conflict', rev: row.rev, version: { n: versions.length } }
+    } else {
+      const [done] = server.mutate([{ mutationId: `documents:${input.requestId}`, op: 'patch', collection: 'documents', id, baseRev: row.rev, data: { [field]: input[field], ...(input.title ? { title: input.title } : {}) } }])
+      versions.push({ id, reason: 'saved', rev: done.record.rev, content: input[field] })
+      answer = { status: 'saved', rev: done.record.rev, version: { n: versions.length } }
+    }
+    answers.set(input.requestId, answer)
+    return answer
+  }
+  return { api: { documents: { save } }, versions, saves, gate }
+}
+
+function memoryStorage() {
+  const map = new Map()
+  return { map, getItem: k => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k) }
+}
+
+async function documentTab(server, route, { storage = memoryStorage(), docs } = {}) {
+  const tab = open(server, undefined, { fetch: (url, init) => server.fetch(url, init) })
+  await tab.client.start()
+  if (docs) {
+    tab.store.update(() => ({ documents: docs }))
+    await settled(tab.client)
+  }
+  const events = []
+  const saver = createSaver({ client: tab.client, api: route.api, emit: e => events.push(e), setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
+  const edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  return { ...tab, saver, events, storage, edit }
+}
+
+const realConflicts = route => route.versions.filter(v => v.reason === 'conflict')
+
+test('a document typed in bursts, with its metadata and title changing between them, saves with no conflict', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const tab = await documentTab(server, route, { docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  tab.edit('d', { body: ['one'], touched: 1 })
+  await settled(tab.client)
+  tab.edit('d', { body: ['one', 'two'], touched: 2 })
+  await settled(tab.client)
+  tab.edit('d', { title: 'Plan 2' })
+  await settled(tab.client)
+  tab.edit('d', { body: ['one', 'two', 'three'], touched: 3 })
+  await settled(tab.client)
+  const answer = await tab.saver.save('d')
+  await settled(tab.client)
+  assert.equal(answer.status, 'saved')
+  assert.deepEqual(realConflicts(route), [])
+  assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two', 'three'])
+  assert.equal(server.records.get('documents/d').data.title, 'Plan 2')
+  assert.equal(server.records.get('documents/d').data.touched, 3, 'the waiting metadata is sent after the save')
+  tab.saver.stop()
+  tab.client.stop()
+})
+
+test('a deck edited twice, each edit writing updatedAt, saves with no conflict', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const tab = await documentTab(server, route, { docs: [{ id: 'k', kind: 'deck', title: 'Deck', slides: ['s1'] }] })
+  tab.edit('k', { slides: ['s1', 's2'], updatedAt: 'a' })
+  await settled(tab.client)
+  tab.edit('k', { slides: ['s1', 's2', 's3'], updatedAt: 'b' })
+  await settled(tab.client)
+  assert.equal((await tab.saver.save('k')).status, 'saved')
+  await settled(tab.client)
+  assert.deepEqual(realConflicts(route), [])
+  assert.deepEqual(server.records.get('documents/k').data.slides, ['s1', 's2', 's3'])
+  tab.saver.stop()
+  tab.client.stop()
+})
+
+test('typing while a save is slow keeps the next save on the right base', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const tab = await documentTab(server, route, { docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  tab.edit('d', { body: ['one'], touched: 1 })
+  await settled(tab.client)
+  let open
+  route.gate.hold = new Promise(resolve => { open = resolve })
+  const first = tab.saver.save('d')
+  await tick()
+  tab.edit('d', { body: ['one', 'two'], touched: 2 })
+  await settled(tab.client)
+  route.gate.hold = null
+  open()
+  assert.equal((await first).status, 'saved')
+  assert.equal((await tab.saver.save('d')).status, 'saved')
+  await settled(tab.client)
+  assert.deepEqual(realConflicts(route), [])
+  assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two'])
+  tab.saver.stop()
+  tab.client.stop()
+})
+
+test('leaving the page right after typing sends one keepalive save on the server’s own base', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const tab = await documentTab(server, route, { docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  tab.edit('d', { body: ['one'], touched: 1 })
+  await settled(tab.client)
+  tab.edit('d', { title: 'Plan 2' })
+  tab.edit('d', { body: ['one', 'two'] })
+  await tab.saver.hide()
+  assert.deepEqual(route.saves.map(s => [s.keepalive, s.baseRev, s.title]), [[true, 1, 'Plan 2']], 'the metadata patch waited, so the base is the rev the server holds')
+  assert.deepEqual(realConflicts(route), [])
+  assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two'])
+  assert.equal(server.records.get('documents/d').data.title, 'Plan 2', 'the waiting title rides with the save')
+  tab.saver.stop()
+  tab.client.stop()
+})
+
+test('leaving while a change to that document is still unanswered keeps the text in the browser, and the next load saves it', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const storage = memoryStorage()
+  const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  const fetch = server.fetch
+  let lost = null
+  server.fetch = async (url, init) => {
+    if (url.endsWith('/sync/mutations')) return new Promise(() => { lost = init })
+    return fetch(url, init)
+  }
+  tab.edit('d', { pinned: true })
+  await tick()
+  tab.edit('d', { body: ['typed'] })
+  await tab.saver.hide()
+  assert.ok(lost, 'the pin is in flight when the page goes')
+  assert.deepEqual(route.saves, [], 'no save races the unanswered change')
+  assert.equal([...storage.map.keys()].length, 1)
+  tab.saver.stop()
+  tab.client.stop()
+  server.fetch = fetch
+
+  const next = await documentTab(server, route, { storage })
+  const restored = await next.saver.restore()
+  assert.deepEqual(restored, ['d'])
+  assert.deepEqual(next.events.map(e => e.status), ['restored'])
+  assert.equal((await next.saver.save('d')).status, 'saved')
+  assert.deepEqual(server.records.get('documents/d').data.body, ['typed'])
+  assert.deepEqual(realConflicts(route), [])
+  assert.equal(storage.map.size, 0)
+  next.saver.stop()
+  next.client.stop()
+})
+
+test('leaving while offline keeps the text in the browser; the next load drops it when the server already has it', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const storage = memoryStorage()
+  const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  tab.edit('d', { body: ['typed'] })
+  route.gate.offline = true
+  await tab.saver.hide()
+  assert.equal(storage.map.size, 1, 'a failed keepalive save leaves the copy')
+  route.gate.offline = false
+  tab.saver.stop()
+  tab.client.stop()
+
+  const next = await documentTab(server, route, { storage })
+  assert.deepEqual(await next.saver.restore(), ['d'])
+  assert.equal((await next.saver.save('d')).status, 'saved')
+  next.saver.stop()
+  next.client.stop()
+
+  storage.setItem('legan.drafts.documents.acct_1', JSON.stringify({ d: { requestId: 'old', baseRev: 1, content: { body: ['typed'] }, base: 'x', at: 1 } }))
+  const third = await documentTab(server, route, { storage })
+  assert.deepEqual(await third.saver.restore(), [])
+  assert.deepEqual(third.events, [])
+  assert.equal(storage.map.size, 0)
+  third.saver.stop()
+  third.client.stop()
+})
+
+test('a real conflict is still caught: content saved elsewhere never moves the base, and a copy left behind never goes back over newer content', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const storage = memoryStorage()
+  const mine = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: ['v1'] }] })
+  const theirs = await documentTab(server, route, { storage: memoryStorage() })
+  mine.edit('d', { body: ['mine'] })
+  theirs.edit('d', { body: ['theirs'] })
+  assert.equal((await theirs.saver.save('d')).status, 'saved')
+  await settled(mine.client)
+  assert.equal(mine.client.held('documents', 'd').baseRev, 1, 'the base did not follow their content')
+  const answer = await mine.saver.save('d')
+  assert.equal(answer.status, 'conflict')
+  assert.deepEqual(mine.events.map(e => e.status), ['conflict'], 'the person is told')
+  assert.deepEqual(realConflicts(route).map(v => v.content), [['mine']], 'their edit is kept as a conflict version')
+  assert.deepEqual(server.records.get('documents/d').data.body, ['theirs'])
+  mine.saver.stop()
+  mine.client.stop()
+
+  storage.setItem('legan.drafts.documents.acct_1', JSON.stringify({ d: { requestId: 'left-1', baseRev: 1, content: { body: ['left behind'] }, base: 'stale', at: 1 } }))
+  const next = await documentTab(server, route, { storage })
+  await next.saver.restore()
+  assert.deepEqual(server.records.get('documents/d').data.body, ['theirs'], 'nothing was put back over newer content')
+  assert.equal(next.client.held('documents', 'd'), null)
+  assert.deepEqual(next.events.map(e => e.status), ['conflict'])
+  assert.deepEqual(realConflicts(route).at(-1).content, ['left behind'], 'the copy is kept as a conflict version')
+  next.saver.stop()
+  next.client.stop()
+  theirs.saver.stop()
+  theirs.client.stop()
+})
+
+test('leaving while the last save is answered but not yet seen on the stream sends the new text on the answered rev', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const tab = await documentTab(server, route, { docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  for (const source of server.sources) source.follow = () => {}
+  tab.edit('d', { body: ['one'], touched: 1 })
+  await settled(tab.client)
+  const first = tab.saver.save('d')
+  await waitFor(() => route.versions.length === 1)
+  await tick()
+  tab.edit('d', { body: ['one', 'two'] })
+  void tab.saver.hide()
+  await waitFor(() => route.versions.length === 2)
+  assert.deepEqual(route.saves.map(s => [s.keepalive, s.baseRev]), [[false, 1], [true, 2]])
+  assert.deepEqual(realConflicts(route), [])
+  assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two'])
+  tab.saver.stop()
+  tab.client.stop()
+  void first
+})
+
+test('leaving while the last save is unanswered keeps newer text in the browser, and the next load puts it back on the saved content', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const storage = memoryStorage()
+  const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  tab.edit('d', { body: ['one'] })
+  await settled(tab.client)
+  let open
+  route.gate.hold = new Promise(resolve => { open = resolve })
+  const first = tab.saver.save('d')
+  await tick()
+  tab.edit('d', { body: ['one', 'two'] })
+  await tab.saver.hide()
+  assert.equal(route.saves.length, 1, 'no second save races the unanswered one')
+  route.gate.hold = null
+  open()
+  await first
+  tab.saver.stop()
+  tab.client.stop()
+  assert.deepEqual(server.records.get('documents/d').data.body, ['one'])
+
+  const next = await documentTab(server, route, { storage })
+  assert.deepEqual(await next.saver.restore(), ['d'])
+  assert.equal((await next.saver.save('d')).status, 'saved')
+  assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two'])
+  assert.deepEqual(realConflicts(route), [])
+  next.saver.stop()
+  next.client.stop()
+})
+
+test('a copy kept when the tab was only hidden is cleared by the next save, so it never comes back as a conflict', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const storage = memoryStorage()
+  const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: [] }] })
+  tab.edit('d', { body: ['one'] })
+  route.gate.offline = true
+  await tab.saver.hide()
+  route.gate.offline = false
+  assert.equal(storage.map.size, 1)
+  tab.edit('d', { body: ['one', 'two'] })
+  assert.equal((await tab.saver.save('d')).status, 'saved')
+  assert.equal(storage.map.size, 0)
+  tab.saver.stop()
+  tab.client.stop()
+
+  const next = await documentTab(server, route, { storage })
+  assert.deepEqual(await next.saver.restore(), [])
+  assert.deepEqual(realConflicts(route), [])
+  next.saver.stop()
+  next.client.stop()
+})
+
+test('a copy left after another tab changed the content comes back as a conflict, never over their content', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const route = saveRoute(server)
+  const storage = memoryStorage()
+  const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: ['v1'] }] })
+  tab.edit('d', { body: ['mine'], touched: 1 })
+  await settled(tab.client)
+  const row = server.records.get('documents/d')
+  server.mutate([{ mutationId: 'documents:other', op: 'patch', collection: 'documents', id: 'd', baseRev: row.rev, data: { body: ['theirs'] } }])
+  await settled(tab.client)
+  assert.deepEqual(tab.client.held('documents', 'd').base, { body: ['v1'] }, 'the copy remembers the content it started from')
+  route.gate.offline = true
+  await tab.saver.hide()
+  route.gate.offline = false
+  tab.saver.stop()
+  tab.client.stop()
+
+  const next = await documentTab(server, route, { storage })
+  await next.saver.restore()
+  assert.deepEqual(server.records.get('documents/d').data.body, ['theirs'])
+  assert.equal(next.client.held('documents', 'd'), null)
+  assert.deepEqual(next.events.map(e => e.status), ['conflict'])
+  assert.deepEqual(realConflicts(route).map(v => v.content), [['mine']])
+  next.saver.stop()
+  next.client.stop()
 })
