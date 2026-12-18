@@ -281,7 +281,7 @@ export const IssueNotFound = {
 export const IssueNotFoundDark = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
 
 const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
-const withWorkDocs = () => update(s => ({ documents: [
+const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }], documents: [
   { ...WORK_DOCS, id: 'summary-report', title: 'Summary report', project: 'q1-launch', issue: null },
   { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'MKT-87' },
   { ...WORK_DOCS, id: 'webinar-plan', title: 'Webinar plan', project: 'q1-webinar', issue: null },
