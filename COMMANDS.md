@@ -15,6 +15,7 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/dev.mjs up [--fresh] [--account <address>]` | Starts this worktree's own Legan for the inner loop: Postgres kept in `.legan/pg`, the server restarting on change, mail in `.legan/mail.jsonl`, the site Worker, and Vite with hot reload behind it, on free ports. `--account` writes a session to `.legan/cookie` for `curl -b`. A second `up` prints the same URLs | Every agent changing `server/`, `site/` or the app |
 | `node ci/dev.mjs down` | Stops what `up` started in this worktree, keeps the data, and fails if a port or a process is left | Every agent, when done |
 | `node ci/dev.mjs status` | Says whether this worktree's stack is up, with its URLs | Every agent |
+| `node ci/dev.mjs new migration <module> <name>` | Writes the next `NNN_<name>.sql` of a server module, numbered after every migration merged on `origin/main`, and names the `owns_tables` list to update | Every agent adding a table or column |
 | `node ci/verify.mjs stack up` | Starts a whole local Legan from an empty data folder: Postgres, the server, the built app behind the site Worker, mail and Telegram stand-ins. Prints the run id once a person could sign in | Every agent proving a change |
 | `node ci/verify.mjs stack down <run>` | Stops what that run started and keeps its evidence folder | Every agent, after every run |
 | `node ci/verify.mjs stack list` | Lists this checkout's runs and whether they are up | Every agent |
