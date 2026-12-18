@@ -26,7 +26,7 @@ import { Board } from './Board.jsx'
 import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.jsx'
 
 const EMPTY = []
-const rowKey = row => row.faded ? row.issue.id + ':context' : row.issue.id
+const rowKey = row => row.issue.id
 const REVIEW_FIELDS = ['prepared', 'review']
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
@@ -127,8 +127,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const model = useMemo(() => {
     const visible = []
     function rowsFor(items, hidden) {
-      const rows = treeRows(items, { listed, all: issues, nested, extra: unlisted })
-      if (!hidden) for (const row of rows) if (!row.faded) visible.push(row.issue)
+      const rows = treeRows(items, { all: issues, nested, extra: unlisted })
+      if (!hidden) for (const row of rows) visible.push(row.issue)
       return rows
     }
     const sections = groups.map(g => {
@@ -143,7 +143,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
     })
     return { sections, visible }
-  }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, listed, issues, nested, unlisted, ctx])
+  }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
@@ -413,16 +413,16 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const keepRows = useMemo(() => menuRow ? [menuRow] : EMPTY, [menuRow])
   const renderList = ({ rows, g }) => rows.length > 0 && (
     <VirtualList role="list" aria-label={g.label || 'Issues'} items={rows} itemKey={rowKey} windowed={windowed} activeKey={focusId} keep={keepRows}
-      renderItem={({ issue, depth, last, faded, parentTitle }, index, position) => (
-        <IssueListRow key={faded ? issue.id + ':context' : issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
+      renderItem={({ issue, depth, last, parentTitle }, index, position) => (
+        <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} parentTitle={parentTitle} props={prefs.props}
           setSize={position['aria-setsize']} posInSet={position['aria-posinset']}
           note={notes?.get(issue.id)?.note}
-          menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
+          menuOpen={menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
           labelById={labelById} project={projectById.get(issue.project)} kids={kidsOf(issue.id)}
           onClick={rowEvents.click} onCheck={rowEvents.check} onProp={rowEvents.prop} onContext={rowEvents.context}
           onHover={rowEvents.hover}
-          rowRef={faded ? undefined : rowRefFor(issue.id)} />
+          rowRef={rowRefFor(issue.id)} />
       )} />
   )
   const renderSection = section => {
