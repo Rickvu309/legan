@@ -156,7 +156,7 @@ export function Appearance() {
       <SettingsSection title="Interface and theme">
         <SettingsCard>
           <SettingsRow label="App sidebar" description="Customize sidebar item visibility and ordering"
-            control={<Button kind="ghost" size="lg" onClick={openCustomize}>Customize</Button>} />
+            control={<Button onClick={openCustomize}>Customize</Button>} />
           <SettingsRow label="Use pointer cursors" description="Change the cursor to a pointer when hovering over any interactive elements"
             control={<Toggle checked={!!pointerCursors} onChange={v => setIn('preferences', { pointerCursors: v })} label="Use pointer cursors" />} />
         </SettingsCard>
