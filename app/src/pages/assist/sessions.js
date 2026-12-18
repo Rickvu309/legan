@@ -215,7 +215,8 @@ function followUpRemote(session, text) {
   const s = getState()
   const ranOn = run && s.agentRuns?.find(r => r.id === run.id)?.machine
   const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
-  if ((!text && !session.issue && !session.document) || computer?.status !== 'online') return false
+  if (!text && !session.issue && !session.document) return false
+  if (computer?.status !== 'online') return canStartWork()
   queue(session.id, {
     requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId: session.document ?? null,
     projectId: session.project ?? null, message: text || null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
