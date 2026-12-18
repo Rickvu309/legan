@@ -1,0 +1,11 @@
+.file-row-menu { display: contents; }
+.file-view-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-6) var(--space-5); min-height: 0; overflow: auto; }
+.file-view-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
+.file-view-meta span { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; overflow-wrap: anywhere; }
+.file-view-note { margin: 0; font-size: var(--text-sm); color: var(--body); }
+.file-view-h { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.file-view-text { max-height: 320px; overflow: auto; padding: var(--space-3) var(--space-4); border-radius: var(--r-item); background: var(--group-surface); font-size: var(--text-sm); line-height: 20px; color: var(--body); overflow-wrap: anywhere; }
+.file-view-text p { margin: 0 0 var(--space-2); }
+.file-view-none { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.file-view-count { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.file-view-spacer { flex: 1; }
