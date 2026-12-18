@@ -63,6 +63,7 @@
 .wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent); }
 .wsess-spinner { display: block; overflow: visible; color: var(--muted); }
 .wsess-spinner circle { fill: currentColor; opacity: .35; animation: wsess-wave 1.2s ease-in-out infinite; animation-delay: calc(var(--wave) * 120ms - 1.2s); }
+.wsess-spinner.is-static circle { animation: none; opacity: calc(1 - var(--wave) * .12); }
 @keyframes wsess-wave { 0%, 100% { opacity: .3; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .wsess-spinner circle { animation: none; opacity: calc(1 - var(--wave) * .12); }
