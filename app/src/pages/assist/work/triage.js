@@ -24,6 +24,12 @@ export function patchItem(id, changes) {
 
 export const markDone = (id, done = true) => patchItem(id, done ? { doneAt: now(), snooze: null } : { doneAt: null })
 
+export function markDoneWithUndo(id) {
+  const snoozed = itemOf(getState(), id)?.snooze ?? null
+  markDone(id)
+  toast('Marked as done', { action: 'Undo', onAction: () => patchItem(id, { doneAt: null, snooze: snoozed }) })
+}
+
 export function snooze(id, until, label) {
   patchItem(id, { snooze: until })
   toast(label ?? 'Snoozed', { action: 'Undo', onAction: () => patchItem(id, { snooze: null }) })

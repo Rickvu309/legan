@@ -8,7 +8,7 @@ import { RenameChat } from '../AgentPanel.jsx'
 import { runAgain, stopWork } from '../sessions.js'
 import { itemFor, projectHints } from '../workList.js'
 import {
-  archive, itemOf, kindOf, markDone, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
+  archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
 
 export const openRename = id => {
@@ -51,7 +51,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
     !header && snoozeItem({ ...item, live }),
     !header && (item.done
       ? { id: 'notdone', label: 'Mark as not done', icon: 'check', onSelect: () => markDone(item.id, false) }
-      : { id: 'done', label: 'Mark as done', icon: 'check', onSelect: () => markDone(item.id) }),
+      : { id: 'done', label: 'Mark as done', icon: 'check', onSelect: () => markDoneWithUndo(item.id) }),
     item.unread
       ? { id: 'read', label: 'Mark as read', icon: 'checkCircle', onSelect: () => markUnread(item.id, false) }
       : { id: 'unread', label: 'Mark as unread', icon: 'asUnreadOnly', onSelect: () => markUnread(item.id) },

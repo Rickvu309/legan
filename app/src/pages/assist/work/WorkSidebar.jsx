@@ -12,7 +12,7 @@ import { COMPUTER_LINK, markSeen } from '../sessions.js'
 import { holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
-import { markCompletedIssuesDone, markDone, snooze, unarchive } from './triage.js'
+import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.js'
 import { WorkPreview } from './WorkPreview.jsx'
 import './sidebar.css'
 
@@ -41,7 +41,7 @@ function rowAction(item, archived) {
   if (archived) return { icon: 'asArchive', label: 'Unarchive', onClick: () => unarchive(item.id) }
   if (item.done) return { icon: 'checkCircle', label: 'Mark as not done', onClick: () => markDone(item.id, false) }
   if (item.live) return { icon: 'clock', label: 'Snooze until it needs you', onClick: () => snooze(item.id, 'attention', 'Snoozed until it needs you') }
-  return { icon: 'check', label: 'Mark as done', onClick: () => markDone(item.id) }
+  return { icon: 'check', label: 'Mark as done', onClick: () => markDoneWithUndo(item.id) }
 }
 
 function useSteadyOrder(list) {
@@ -79,7 +79,7 @@ function useRowKeys(list, selectedId, folds) {
   }, [selectedId])
 }
 
-const holds = (items, id) => items.some(function has(i) { return i.id === id || i.children.some(has) })
+const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.id === id) || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
@@ -114,9 +114,12 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const tipOpen = useDelayedPending(fresh.live > 0, TIP_WAIT)
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
-  useEffect(() => { if (inDone) setView({ doneOpen: true }) }, [inDone])
+  const placed = inDone || inRunning || holds(list.loose, selectedId) || list.groups.some(g => holds(g.items, selectedId))
+  const [visit, setVisit] = useState({ id: selectedId, done: placed ? inDone : null })
+  if (visit.id !== selectedId || (visit.done == null && placed)) setVisit({ id: selectedId, done: placed ? inDone : null })
+  const doneShown = doneOpen || (visit.done && inDone)
   useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
-  useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen })
+  useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen: doneShown })
   const closeFind = () => { setFinding(false); setQ('') }
   const row = i => ({
     ...i,
@@ -224,7 +227,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         <WorkSessionFold label="Running" open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
       )}
       {list.done.length > 0 && (
-        <WorkSessionFold label="Done" open={doneOpen} onToggle={() => setView({ doneOpen: !doneOpen })}
+        <WorkSessionFold label="Done" open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
           size={view.doneSize ?? DONE_SIZE} onResize={px => setView({ doneSize: px })}>
           {tree(list.done)}
         </WorkSessionFold>

@@ -1,4 +1,6 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../lib/store.js'
+import { navigate } from '../../lib/router.js'
 import { startWork } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -24,3 +26,38 @@ export const WorkSession = {
 export const AgentProfile = { ...page('/agent'), name: 'Agent profile' }
 export const Automations = page('/automations')
 export const AutomationDetail = { ...page('/automation/weekly-launch-digest'), name: 'Automation detail' }
+
+const sidebar = async canvasElement => within(await within(canvasElement).findByRole('navigation', { name: 'Chats' }))
+const doneHead = canvasElement => within(within(canvasElement).getByRole('region', { name: 'Done' })).getByRole('button', { name: 'Done' })
+
+export const WorkMarkDoneUndo = {
+  ...page('/workbench/email'),
+  name: 'Work, Mark as done offers Undo',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const row = (await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).closest('.wsess-item')
+    await userEvent.hover(row)
+    await userEvent.click(within(row).getByRole('button', { name: 'Mark as done' }))
+    await waitFor(() => expect(getState().runs.find(r => r.id === 'run-q1-check').doneAt).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Marked as done')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(getState().runs.find(r => r.id === 'run-q1-check').doneAt).toBeNull())
+    await expect(await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).toBeVisible()
+  },
+}
+
+export const WorkDoneVisit = {
+  ...page('/workbench/nda', { setup: () => update(s => ({ workView: { ...s.workView, doneOpen: false } })) }),
+  name: 'Work, a done chat opens Done for that visit only',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'true'))
+    navigate('/workbench/run-q1-check')
+    await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false'))
+    navigate('/workbench/nda')
+    await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'true'))
+    navigate('/workbench/email')
+    await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false'))
+    await expect(getState().workView.doneOpen).toBe(false)
+  },
+}
