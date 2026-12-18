@@ -9,6 +9,7 @@ const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
 const DOCS_PAGE = 'app/.storybook/PartDocs.jsx'
 const APP_ENTRIES = ['app/index.html', 'app/login.html']
+export const PRODUCT_ALIASES = { 'app/src/pagePacks.js': 'app/src/pagePacks.lazy.js' }
 const CODE = /\.(m?js|jsx)$/
 const RESOLVE_EXTENSIONS = ['', '.js', '.jsx', '.mjs', '.json', '/index.js', '/index.jsx']
 export const RUNS_EVERY_STORY = [
@@ -21,6 +22,7 @@ export const RUNS_EVERY_STORY = [
 export const INERT = [/\.test\.(m?js|jsx)$/, /\.md$/, /(^|\/)pack(_todo)?\.yml$/]
 export const VIRTUAL = {
   'virtual:legan-themes': ['app/src/design-system/tokens/tokens.css'],
+  'virtual:legan-page-routes': ['app/src/pages/*/index.jsx', 'app/src/pages/*/feature.json'],
   'virtual:legan-parts': [
     'app/src/design-system/**/*.@(js|jsx)', 'app/.storybook/examples/*.jsx', 'app/.storybook/preview.jsx',
     'app/src/pages/**/*.stories.@(js|jsx)', 'app/src/pages/**/feature.json', 'app/src/auth/**/*.stories.@(js|jsx)',
@@ -207,6 +209,14 @@ export function buildGraph(root) {
   const docsPage = files.has(DOCS_PAGE) ? reach(DOCS_PAGE) : new Set()
   for (const p of everyStory) docsPage.delete(p)
   const appReach = new Set(APP_ENTRIES.filter(p => files.has(p)).flatMap(entry => [...closure(entry, false)]))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [from, to] of Object.entries(PRODUCT_ALIASES)) {
+      if (!appReach.has(from) || appReach.has(to) || !files.has(to)) continue
+      for (const p of closure(to, false)) appReach.add(p)
+      grew = true
+    }
+  }
   const reached = new Set([...everyStory, ...docsPage, ...appReach, ...[...storyReach.values()].flatMap(r => [...r])])
   const unresolved = [...reached].flatMap(p => modules.get(p)?.unresolved ?? [])
   return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs }
