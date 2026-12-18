@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkLayers, inspectModule, localPath, partDirectories } from './atomic-design.mjs'
-import { declarationProblems, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
+import { declarationProblems, pruneTodo, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
 
 const rootArg = process.argv.indexOf('--root')
 const APP = rootArg > 0 ? resolve(process.argv[rootArg + 1]) : fileURLToPath(new URL('..', import.meta.url))
@@ -377,7 +377,7 @@ const motionFindings = (() => {
     const bodies = new Map()
     for (const [name, entries] of [...defined].sort((a, b) => a[0].localeCompare(b[0]))) {
       for (const e of entries) {
-        if (!used.has(name) && !new RegExp(`['"\`][^'"\`\\n]*(?<![\\w-])${name.replace(/[-]/g, '\\-')}(?![\\w-])`).test(jsText)) add('css/no-unused-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is never played by a CSS animation or a JS animate; remove it`)
+        if (!used.has(name) && !new RegExp(`['"\`][^'"\`\\n]*(?<![\\w-])${name.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}(?![\\w-])`).test(jsText)) add('css/no-unused-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is never played by a CSS animation or a JS animate; remove it`)
         const key = e.parts.sort().join('')
         if (bodies.has(key) && bodies.get(key) !== name) add('css/no-duplicate-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is the same motion as @keyframes ${bodies.get(key)}; play that one`)
         else if (!bodies.has(key)) bodies.set(key, name)
@@ -391,12 +391,12 @@ const motionFindings = (() => {
         const args = callArgs(code, m.index + m[0].length - 1)
         const named = [...args.matchAll(/\b(duration|delay)\s*:\s*\d/g)].map(x => x[1])
         const positional = /^(?:\.animate)/.test(m[0]) ? [] : splitTop(args).slice(1).filter(a => /^\d+(?:\.\d+)?$/.test(a))
-        if (named.length || positional.length) add('js/motion-token-only', f, lineAt(code, m.index), lineText(code, m.index), `${m[0].replace('(', '')} is given ${[...named.map(n => `${n}: <number>`), ...positional].join(' and ')}; read the duration from the motion tokens in design-system/foundations/motion.js`)
+        if (named.length || positional.length) add('js/motion-token-only', f, lineAt(code, m.index), `${m[0]}${[...args.matchAll(/\b(?:duration|delay)\s*:\s*[\d.]+/g)].map(x => x[0]).concat(positional).join(', ')})`, `${m[0].replace('(', '')} is given ${[...named.map(n => `${n}: <number>`), ...positional].join(' and ')}; read the duration from the motion tokens in design-system/foundations/motion.js`)
       }
       for (const m of code.matchAll(/function\s+(?:useExit|exitGhost|useFlip)\s*\(([^)]*)\)/g)) {
-        if (/\b(?:duration|delay)\s*=\s*\d/.test(m[1])) add('js/motion-token-only', f, lineAt(code, m.index), lineText(code, m.index), `${lineText(code, m.index).slice(0, 80)} defaults a duration to a number; default it to a motion token`)
+        if (/\b(?:duration|delay)\s*=\s*\d/.test(m[1])) add('js/motion-token-only', f, lineAt(code, m.index), `${m[0].replace(/\(.*$/s, '')}(${m[1].match(/\b(?:duration|delay)\s*=\s*[\d.]+/g).join(', ')})`, `${lineText(code, m.index).slice(0, 80)} defaults a duration to a number; default it to a motion token`)
       }
-      for (const m of code.matchAll(/cubic-bezier\(/g)) add('js/motion-token-only', f, lineAt(code, m.index), lineText(code, m.index), 'writes a cubic-bezier curve in JS; read the easing from design-system/foundations/motion.js')
+      for (const m of code.matchAll(/cubic-bezier\([^)]*\)/g)) add('js/motion-token-only', f, lineAt(code, m.index), m[0], 'writes a cubic-bezier curve in JS; read the easing from design-system/foundations/motion.js')
       if (SCROLL_OWNED.includes(f)) {
         const own = code.search(/\b(?:function\s+useFollow|const\s+useFollow\s*=)/)
         const ownBody = own < 0 ? '' : objectAt(code, own)
@@ -406,7 +406,7 @@ const motionFindings = (() => {
           add('js/thread-scroll-owner', f, lineAt(code, m.index), lineText(code, m.index), `${m[0].replace(/\s*=$/, ' =')} scrolls the thread outside useFollow; let useFollow own the thread's scroll`)
         }
       }
-      for (const m of code.matchAll(/\bkeys=(?:\{\s*\[?\s*)?(['"`])Ctrl[ +]/g)) add('js/keys-use-mod', f, lineAt(code, m.index), lineText(code, m.index), 'keys spells Ctrl, which is wrong on a Mac; write Mod and let Kbd show ⌘ or Ctrl')
+      for (const m of code.matchAll(/\bkeys=(?:\{\s*\[?\s*)?(['"`])Ctrl[ +][^'"`\n]*\1/g)) add('js/keys-use-mod', f, lineAt(code, m.index), m[0], 'keys spells Ctrl, which is wrong on a Mac; write Mod and let Kbd show ⌘ or Ctrl')
       if (under(f, join(pagesDir, 'assist')) && f.endsWith('.jsx')) {
         for (const m of code.matchAll(/<[A-Za-z][\w.]*\b/g)) {
           let depth = 0, j = m.index + 1
@@ -421,6 +421,7 @@ const motionFindings = (() => {
 })()
 
 const motionTodo = readTodo(APP)
+const motionStale = []
 const MOTION_RULES = {
   'css/motion-token-only': 'A transition or animation reads its duration and curve from the motion tokens (--duration-*, --speed-*, --ease-*). Infinite loops and @keyframes bodies are exempt.',
   'css/motion-explicit-easing': 'Every transition names its timing function as a var(--ease-…) token. Without one it runs ease.',
@@ -442,7 +443,7 @@ for (const [id, why] of Object.entries(MOTION_RULES)) rule(id, 'error', `${why} 
   const mine = motionFindings().filter(f => f.rule === id)
   const { fresh, stale } = settleTodo(mine, motionTodo.filter(line => line.startsWith(`${id} | `)))
   for (const f of fresh) report(f.at, f.line, f.message)
-  for (const line of stale) report(join(APP, TODO_FILE), motionTodo.indexOf(line) + 1, `fixed but still listed; remove this line from ${TODO_FILE}: ${line.slice(id.length + 3)}`)
+  motionStale.push(...stale)
 })
 
 const RESERVED = {
@@ -578,7 +579,7 @@ rule('stories/overlay-visible-waits', 'error', 'a play test waits for overlay co
 })
 
 const args = process.argv.slice(2)
-const strict = args.includes('--strict'), json = args.includes('--json')
+const strict = args.includes('--strict'), json = args.includes('--json'), prune = args.includes('--prune')
 const only = args.flatMap((a, i) => a === '--rule' ? [args[i + 1]] : a.startsWith('--rule=') ? [a.slice(7)] : [])
 if (args.includes('--list')) {
   for (const r of RULES) console.log(`${r.id.padEnd(32)} ${r.severity.padEnd(7)} ${r.why}`)
@@ -614,9 +615,14 @@ EXCEPTIONS.forEach((e, i) => {
 findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule))
 const errors = findings.filter(f => f.severity === 'error'), warnings = findings.filter(f => f.severity === 'warning')
 const ran = RULES.filter(r => !only.length || only.includes(r.id))
+const listedLeft = prune && motionStale.length ? pruneTodo(APP, motionStale) : null
 if (json) {
-  console.log(JSON.stringify({ rules: ran.map(r => r.id), errors: errors.length, warnings: warnings.length, findings }, null, 2))
+  console.log(JSON.stringify({ rules: ran.map(r => r.id), errors: errors.length, warnings: warnings.length, findings, motionStale, pruned: listedLeft === null ? 0 : motionStale.length }, null, 2))
 } else {
+  for (const line of motionStale) console.log(`${TODO_FILE}  ${prune ? 'pruned ' : 'stale  '}  ${line}`)
+  if (motionStale.length) console.log(prune
+    ? `\n${motionStale.length} fixed motion hit(s) removed from ${TODO_FILE}; ${listedLeft} still listed. Commit the shorter list.`
+    : `\n${motionStale.length} motion hit(s) in ${TODO_FILE} are fixed but still listed. This does not fail. Remove them with: npm --prefix app run check:harness -- --prune`)
   for (const f of findings) console.log(`${f.file}${f.line ? ':' + f.line : ''}  ${f.severity === 'error' ? 'error  ' : 'warning'}  ${f.rule}  ${f.message}`)
   const byRule = {}
   for (const f of findings) byRule[f.rule] = (byRule[f.rule] || 0) + 1

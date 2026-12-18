@@ -11,6 +11,15 @@ const APP = fileURLToPath(new URL('..', import.meta.url))
 const easings = readEasings(readFileSync(join(APP, 'src', 'design-system', 'tokens', 'tokens.css'), 'utf8'))
 const rulesOf = input => declarationProblems({ easings, ...input }).map(p => p.rule)
 
+const GONE = 'css/motion-token-only | src/pages/gone.css | .gone { transition: opacity .2s }'
+const harness = (root, ...flags) => {
+  try {
+    return { code: 0, out: execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, ...flags], { encoding: 'utf8' }) }
+  } catch (error) {
+    return { code: error.status, out: error.stdout }
+  }
+}
+
 const CEILING = {
   'css/enter-needs-exit': 3,
   'css/entrance-on-arrival': 5,
@@ -70,13 +79,13 @@ test('the list is sorted, one entry per line, and can only shrink', () => {
   for (const [rule, ceiling] of Object.entries(CEILING)) assert.ok((counts[rule] ?? 0) <= ceiling, `${rule} has ${counts[rule]} listed hits, more than the ${ceiling} it started with; fix the new hit instead of listing it`)
 })
 
-test('every motion rule fails on a planted line and passes its good twin, and a fixed hit still listed fails', () => {
+test('every motion rule fails on a planted line that is not listed, and passes its good twin', () => {
   const root = mkdtempSync(join(tmpdir(), 'legan-motion-'))
   try {
     cpSync(join(APP, 'src'), join(root, 'src'), { recursive: true })
     mkdirSync(join(root, 'scripts'))
     cpSync(join(APP, TODO_FILE), join(root, TODO_FILE))
-    appendFileSync(join(root, TODO_FILE), 'css/motion-token-only | src/pages/gone.css | .gone { transition: opacity .2s }\n')
+    appendFileSync(join(root, TODO_FILE), `${GONE}\n`)
     writeFileSync(join(root, 'src', 'pages', 'planted-motion.css'), [
       '.pm-a { transition: opacity .2s var(--ease-out) }',
       '.pm-b { transition: opacity var(--duration-base) }',
@@ -144,8 +153,30 @@ test('every motion rule fails on a planted line and passes its good twin, and a 
     for (const want of expected) assert.ok(found.includes(want), `${want} not reported; got ${found.filter(f => f.includes('planted') || f.includes('Planted') || f.includes('chat.jsx')).join(', ')}`)
     const planted = found.filter(f => /planted-motion\.css|PlantedMotion\.jsx|planted-bar|planted-card/.test(f) || f.startsWith('src/pages/assist/chat.jsx'))
     assert.deepEqual(planted.filter(f => !expected.includes(f)), [], 'the good twins pass')
-    const stale = findings.find(f => f.file === TODO_FILE && f.rule === 'css/motion-token-only')
-    assert.match(stale?.message ?? '', /fixed but still listed; remove this line from scripts\/motion-todo\.txt: src\/pages\/gone\.css \| \.gone/)
+    assert.equal(findings.filter(f => f.file === TODO_FILE).length, 0, 'a stale entry is never a finding')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a fixed hit still listed passes with a notice, and --prune removes it from the list', () => {
+  const root = mkdtempSync(join(tmpdir(), 'legan-motion-stale-'))
+  try {
+    cpSync(join(APP, 'src'), join(root, 'src'), { recursive: true })
+    mkdirSync(join(root, 'scripts'))
+    const listed = readFileSync(join(APP, TODO_FILE), 'utf8')
+    writeFileSync(join(root, TODO_FILE), [...listed.split('\n').filter(Boolean), GONE].sort().join('\n') + '\n')
+    const notice = harness(root)
+    assert.equal(notice.code, 0, notice.out)
+    assert.match(notice.out, /scripts\/motion-todo\.txt {2}stale {4}css\/motion-token-only \| src\/pages\/gone\.css/)
+    assert.match(notice.out, /1 motion hit\(s\) in scripts\/motion-todo\.txt are fixed but still listed\. This does not fail\. Remove them with: npm --prefix app run check:harness -- --prune/)
+    const json = JSON.parse(harness(root, '--json').out)
+    assert.deepEqual(json.motionStale, [GONE])
+    const pruned = harness(root, '--prune')
+    assert.equal(pruned.code, 0, pruned.out)
+    assert.match(pruned.out, /1 fixed motion hit\(s\) removed from scripts\/motion-todo\.txt/)
+    assert.equal(readFileSync(join(root, TODO_FILE), 'utf8'), listed)
+    assert.doesNotMatch(harness(root).out, /stale/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
