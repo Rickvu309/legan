@@ -204,6 +204,8 @@ export function holdOrder(list, shown) {
   }
 }
 
+export const chatCount = items => items.reduce((n, i) => n + (i.faded ? 0 : 1) + chatCount(i.children), 0)
+
 export function visibleIds(list, { closedGroups = [], runningOpen = false, doneOpen = true } = {}) {
   const ids = []
   const walk = items => items.forEach(i => { if (!i.faded) ids.push(i.id); walk(i.children) })
