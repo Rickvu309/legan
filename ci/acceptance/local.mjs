@@ -21,15 +21,17 @@ export function freePort() {
   })
 }
 
-export async function startPostgres(work) {
+export async function startPostgres(work, { persistent = false } = {}) {
   const require = createRequire(join(serverDir, 'package.json'))
   const { default: EmbeddedPostgres } = await import(require.resolve('embedded-postgres'))
   const port = await freePort()
-  const pg = new EmbeddedPostgres({ databaseDir: join(work, 'pg'), port, user: 'legan', password: 'legan', persistent: false, onLog: () => {}, onError: () => {} })
-  await pg.initialise()
+  const databaseDir = join(work, 'pg')
+  const pg = new EmbeddedPostgres({ databaseDir, port, user: 'legan', password: 'legan', persistent, onLog: () => {}, onError: () => {} })
+  const fresh = !persistent || !existsSync(join(databaseDir, 'PG_VERSION'))
+  if (fresh) await pg.initialise()
   await pg.start()
-  await pg.createDatabase('legan')
-  return { url: `postgres://legan:legan@127.0.0.1:${port}/legan`, stop: () => pg.stop() }
+  if (fresh) await pg.createDatabase('legan')
+  return { url: `postgres://legan:legan@127.0.0.1:${port}/legan`, port, stop: () => pg.stop() }
 }
 
 export async function startTelegram() {
@@ -95,7 +97,7 @@ export const SECRETS = {
   botName: 'LeganAcceptanceBot',
 }
 
-export function serverProcess({ work, databaseUrl, port, origin, telegramUrl }) {
+export function serverProcess({ work, databaseUrl, port, origin, telegramUrl, watch = false, secrets = SECRETS }) {
   const mailLog = join(work, 'mail.jsonl')
   const filesDir = join(work, 'files')
   mkdirSync(filesDir, { recursive: true })
@@ -111,8 +113,8 @@ export function serverProcess({ work, databaseUrl, port, origin, telegramUrl }) 
     LOG_LEVEL: 'info',
     RESEND_API_KEY: 're_acceptance_local',
     MAIL_FROM: 'Legan <sign-in@legan.app>',
-    CHANNELS_EMAIL_SECRET: SECRETS.email,
-    CHANNELS_TOKEN_KEY: SECRETS.tokenKey,
+    CHANNELS_EMAIL_SECRET: secrets.email,
+    CHANNELS_TOKEN_KEY: secrets.tokenKey,
     TASK_EMAIL_DOMAIN: 'in.legan.app',
     TASK_EMAIL_FROM: 'Legan <task@in.legan.app>',
     LEGAN_VERSION: 'acceptance',
@@ -135,7 +137,8 @@ export function serverProcess({ work, databaseUrl, port, origin, telegramUrl }) 
     url,
     mailLog,
     async start() {
-      child = spawn(process.execPath, ['--import', join(import.meta.dirname, 'capture.mjs'), 'src/main.ts'], { cwd: serverDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const watching = watch ? ['--watch', '--watch-preserve-output'] : []
+      child = spawn(process.execPath, [...watching, '--import', join(import.meta.dirname, 'capture.mjs'), 'src/main.ts'], { cwd: serverDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
       child.stdout.pipe(log, { end: false })
       child.stderr.pipe(log, { end: false })
       await healthy()

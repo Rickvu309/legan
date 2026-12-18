@@ -128,7 +128,7 @@ const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 const installs = [
   order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
-  (order.includes('server') || order.includes('server:static')) && 'server',
+  (order.includes('server') || order.includes('server:static') || order.includes('site')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',
   order.includes('image') && '.railway',
@@ -174,6 +174,7 @@ const STEPS = {
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atRoot('site:check', 'npm --prefix site run check'),
+    atRoot('dev:stack', 'node --test ci/dev/*.test.mjs'),
   ],
   image: [
     atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),

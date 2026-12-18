@@ -101,12 +101,15 @@ Settings (`layout: 'bare'`, `area: 'settings'`)
 
 ## Checking your work
 
-The dev server runs at http://localhost:5173 (do not start another). Open a screen signed in with
-`http://localhost:5173/?in#/issues` (add `&fresh` before the hash for the empty workspace).
-Use your own browser session so you do not disturb other builders:
+Every worktree runs its own app. Start yours with `node ci/dev.mjs up --account you@legan.test`. It starts the real
+server, Postgres and the site Worker for this worktree, with Vite and hot reload behind the Worker, on free ports. Open the
+`open` URL it prints. The `--account` session is in `.legan/cookie`: load it into your browser, or sign in on the page with
+the code from `.legan/mail.jsonl`. Stop it with `node ci/dev.mjs down`; `node ci/dev.mjs status` prints the URLs again.
+For the demo app with no server, run `npx vite --port <a free port>` in `app/` and open `/?in#/issues` on it (add `&fresh`
+before the hash for the empty workspace). Use your own browser session so you do not disturb other builders:
 
     agent-browser --session <yourArea> set viewport 1440 900
-    agent-browser --session <yourArea> open "http://localhost:5173/?in#/projects"
+    agent-browser --session <yourArea> open "<the open URL>"
     agent-browser --session <yourArea> screenshot /tmp/legan-<yourArea>/projects.png
 
 Then Read your screenshot and the reference png side by side and fix differences. Also click through every control.
