@@ -20,6 +20,7 @@ export type VersionSummary = {
   restoredFrom: number | null
   rev: number | null
   applied: boolean
+  why: string | null
   title: string
   bytes: number
   at: string
@@ -37,6 +38,7 @@ export type NewVersion = {
   title: string
   content: VersionContent
   kept?: boolean
+  why?: string | null
 }
 
 type VersionRow = {
@@ -48,6 +50,7 @@ type VersionRow = {
   run_id: string | null
   restored_from: number | null
   doc_rev: string | null
+  why: string | null
   title: string
   bytes: number
   kept: boolean
@@ -56,7 +59,7 @@ type VersionRow = {
   content?: VersionContent
 }
 
-const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, bytes, kept, opened_at, at'
+const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, why, title, bytes, kept, opened_at, at'
 
 const NOT_APPLIED: ReadonlySet<VersionReason> = new Set(['conflict', 'agent_not_applied'])
 
@@ -71,6 +74,7 @@ function summary(row: VersionRow): VersionSummary {
     restoredFrom: row.restored_from,
     rev: row.doc_rev === null ? null : Number(row.doc_rev),
     applied: !NOT_APPLIED.has(row.reason),
+    why: row.why,
     title: row.title,
     bytes: row.bytes,
     at: row.at.toISOString(),
@@ -88,7 +92,7 @@ function canonicalJson(value: unknown): string {
   return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(obj[key])}`).join(',')}}`
 }
 
-const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(content)).digest('hex')
+export const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(content)).digest('hex')
 
 export type Versions = {
   latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date; kept: boolean }) | null>
@@ -116,15 +120,15 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     const content = JSON.stringify(version.content)
     const sha256 = contentHash(version.content)
     const at = now()
-    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256]
+    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256, version.why ?? null]
     const { rows } = n === null
       ? await tx.query<VersionRow & Row>(
-        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256)
-         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14)
+        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256, why)
+         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15)
          returning ${SUMMARY}`, params)
       : await tx.query<VersionRow & Row>(
-        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14
-         where account_id = $1 and document_id = $2 and n = $15
+        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14, why = $15
+         where account_id = $1 and document_id = $2 and n = $16
          returning ${SUMMARY}`, [...params, n])
     const row = rows[0]
     if (!row) throw new Error('A document version was not written.')

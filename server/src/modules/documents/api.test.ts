@@ -357,10 +357,44 @@ test('a result that arrives after someone edited the document is kept as a versi
   const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'] === 'doc-1')
   assert.equal(said?.['text'], '“Báo cáo” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten. It is saved as version 3 in the document’s history: open the history to compare it with the current text and restore it if you want it.')
   assert.equal(said?.['version'], 3)
+  assert.equal(list[0]?.why, '“Báo cáo” was edited while Legan worked, so this version was not applied.')
+  assert.equal(list[1]?.why, null)
 
   const restored = await s.ok<{ rev: number }>(browser, 'POST', '/api/documents/doc-1/versions/3/restore', { requestId: 'take-legan' })
   assert.equal(restored.rev, 3)
   assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
+})
+
+test('a result is applied when only the record changed while Legan worked: a field value, a link, a viewed stamp or the title', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Bản ghi nhớ', body: BODY, template: 'legal-memo', fields: { to: '' } })
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
+  for (const [id, data] of [
+    ['doc-1', { fields: { to: 'Công ty Bình Minh' } }],
+    ['doc-1', { issue: 'MKT-9' }],
+    ['doc-1', { viewed: { [browser.accountId]: '2026-12-18T08:00:00.000Z' } }],
+    ['doc-1', { title: 'Bản ghi nhớ pháp lý' }],
+    ['deck-1', { viewed: { [browser.accountId]: '2026-12-18T08:00:00.000Z' } }],
+  ] as const) {
+    const { run } = await s.ask(browser, id)
+    const spec = await runner.claim()
+    const before = await s.doc(browser.accountId, id)
+    const [touched] = await s.sync(browser, [{ mutationId: `touch-${run.id}`, collection: 'documents', id, op: 'patch', baseRev: before.rev, data }])
+    assert.equal(touched?.status, 'applied')
+    const result: Record<string, string> = id === 'deck-1'
+      ? { 'deck.json': JSON.stringify({ slides: [...SLIDES, { layout: 'section', title: `Phần ${run.id}` }] }) }
+      : { 'report.md': `${await runner.input(spec, 'report.md')}\nĐoạn ${run.id}.\n` }
+    await runner.finish(spec, result)
+    const now = await s.doc(browser.accountId, id)
+    assert.equal(now.data['updatedBy'], 'legan', JSON.stringify(data))
+    for (const [key, value] of Object.entries(data)) assert.deepEqual(now.data[key], value)
+    const [latest] = await s.versions(browser, id)
+    assert.deepEqual([latest?.reason, latest?.run, latest?.applied, latest?.why], ['agent', run.id, true, null])
+  }
+  const body = (await s.doc(browser.accountId, 'doc-1')).data['body'] as Array<{ text: string }>
+  assert.equal(body.filter(b => b.text.startsWith('Đoạn run_')).length, 4)
 })
 
 test('a broken deck.json applies nothing and the work item lists its problems; delivering the result twice changes nothing more', async () => {

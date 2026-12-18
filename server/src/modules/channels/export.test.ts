@@ -107,7 +107,7 @@ test('when the linked document was edited while the agent worked, the reply keep
   assert.ok(second)
   s.platform.mail.sent.length = 0
   const doc = await s.records.get(accountId, 'documents', `doc-${spec.id}`)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${spec.id}`, op: 'patch', baseRev: doc?.rev, data: { title: 'Sửa tay' } }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${spec.id}`, op: 'patch', baseRev: doc?.rev, data: { body: [{ type: 'p', id: 'hand', text: 'Sửa tay.' }] } }])
   await computer.finish(second, 'Bản hai.', [{ path: 'report.md', content: '# Bản hai\n\nĐã thêm tiền cọc.\n' }])
   await drainUntilSent(s)
 
@@ -154,7 +154,7 @@ test('when the report was edited while Legan worked, the reply keeps report.md, 
   await drainUntilSent(s)
   const second = await secondRun(s, accountId, computer)
   const doc = await s.records.get(accountId, 'documents', `doc-${spec.id}`)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${spec.id}`, op: 'patch', baseRev: doc?.rev, data: { title: 'Sửa tay' } }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${spec.id}`, op: 'patch', baseRev: doc?.rev, data: { body: [{ type: 'p', id: 'hand', text: 'Sửa tay.' }] } }])
   await computer.finish(second, 'Bản hai.', [{ path: 'report.md', content: '# Bản hai\n\nĐã thêm tiền cọc.\n' }, { path: 'deck.json', content: DECK }])
   await drainUntilSent(s)
 
