@@ -145,7 +145,8 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const mine = useBody(doc, rev, local)
   const before = useBody(doc, prev, local)
   const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
-  const mode = compare ?? (rev?.n === current ? 'previous' : 'current')
+  const twoWays = rev && rev.n !== current && prev && prev.n !== current
+  const mode = twoWays ? compare ?? 'current' : rev?.n === current ? 'previous' : 'current'
   const now = doc.body ?? NOTHING
   const ready = mine.status === 'ready' && (mode === 'current' || !prev || before.status === 'ready')
   const entries = useMemo(() => {
@@ -206,8 +207,13 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const head = (
     <div className="ws-vh-top">
       <p id={saysId} className="ws-vh-says" aria-live="polite">{says}</p>
-      <SegmentedControl variant="pills" label="Compare with" value={mode} onChange={setCompare}
-        options={[{ id: 'current', label: 'Current text' }, { id: 'previous', label: prev ? `Version ${prev.n}` : 'Previous version', disabled: !prev }]} />
+      {twoWays
+        ? <div className="ws-vh-compare">
+            <span aria-hidden="true">Compare with</span>
+            <SegmentedControl variant="pills" label="Compare with" value={mode} onChange={setCompare}
+              options={[{ id: 'current', label: 'Current text' }, { id: 'previous', label: `Version ${prev.n}` }]} />
+          </div>
+        : mode === 'current' && <span className="ws-vh-compare">Compared with the current text</span>}
     </div>
   )
   const rail = (

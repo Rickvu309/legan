@@ -26,6 +26,8 @@
 .ws-vh-body { flex: 1; min-height: 0; display: flex; margin: 0 17px 17px; border: 1px solid var(--separator); border-radius: var(--r-item); overflow: hidden; }
 .ws-vh-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--raised); }
 .ws-vh-top { flex: none; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 12px 6px 24px; border-bottom: 1px solid var(--separator); }
+.ws-vh-compare { flex: none; display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); line-height: 18px; color: var(--caption); }
+.ws-vh-compare > .segmented { align-self: center; }
 .ws-vh-says { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 18px; color: var(--body); text-wrap: pretty; }
 .ws-vh-doc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 9px 24px 84px; outline: none; }
 .ws-vh-title { margin-bottom: 18px; color: var(--heading); }
