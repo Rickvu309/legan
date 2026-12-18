@@ -48,7 +48,7 @@ export const EmptyHomeSections = {
     await click(button(c, 'Add to workspace home'))
     await expect(screen.queryByRole('menuitem', { name: 'Show pinned documents' })).toBeNull()
     await userEvent.keyboard('{Escape}')
-    await click(button(within(c.getByRole('region', { name: 'Project updates' })), 'New project'))
+    await click(button(within(c.getByRole('region', { name: 'Project updates' })), /^New project/))
     await waitFor(() => expect(screen.getByRole('dialog')).toBeVisible())
   },
 }
