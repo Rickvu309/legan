@@ -1,3 +1,4 @@
+import { available } from '../../lib/available.js'
 import { deckTemplates } from './documents/deckTemplates.js'
 import { docGuidelines, docTemplates } from './documents/documentTemplates.js'
 
@@ -171,5 +172,5 @@ export function fresh(state) {
   const { id, name, initials } = state.workspace
   return { library: [], updates: [], drafts: {}, pins: [], deletedDocuments: [], homeDocumentViews: {}, workspaceSnapshots: {},
     ...templateData(),
-    workspaces: [{ id, name, initials }, ...state.workspaces.filter(w => w.id !== id && w.id === 'personal')] }
+    workspaces: [{ id, name, initials }, ...(available('localWorkspace') ? state.workspaces.filter(w => w.id !== id && w.id === 'personal') : [])] }
 }
