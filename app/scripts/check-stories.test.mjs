@@ -30,7 +30,7 @@ const reordered = fixture(entries.toReversed())
 after(() => { for (const dir of [build, reordered]) rmSync(dir, { recursive: true }) })
 
 const script = new URL('./check-stories.mjs', import.meta.url).pathname
-const check = (args, env) => new Promise(done => execFile(process.execPath, [script, ...args], { env: { ...process.env, ...env } },
+const check = (args, env) => new Promise(done => execFile(process.execPath, [script, ...args], { env: { ...process.env, LEGAN_STORIES: '', ...env } },
   (error, stdout) => done({ status: error ? error.code : 0, ids: stdout.split('\n').filter(Boolean) })))
 const run = (dir, ...args) => check([dir, ...args, '--list'])
 const sizes = [1, 2, 3, 4, 5, 6]
