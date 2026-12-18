@@ -8,7 +8,7 @@ import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, P
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
-  channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  TELEGRAM_RULE, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.js'
 import './channels.css'
 
@@ -296,6 +296,7 @@ export function RemoteTelegram() {
           <SettingsSection className="s-section" title="Requests">
             <SettingsCard flush>
               <SettingsRow label="Bot" description="Send work to this bot in Telegram. Only you can use it."><Val strong>@{view.bot.username}</Val></SettingsRow>
+              <SettingsRow label="Messages" description={TELEGRAM_RULE} />
               <OpenTriage />
             </SettingsCard>
           </SettingsSection>
