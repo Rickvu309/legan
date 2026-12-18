@@ -78,8 +78,19 @@ function useRowKeys(list, selectedId, folds) {
     const row = document.querySelector(ROW + '[aria-current=page]')
     if (!row) return
     if (document.activeElement?.matches(ROW)) row.focus({ preventScroll: true })
-    row.scrollIntoView({ block: 'nearest' })
+    intoView(row.closest('.wsess-item'))
   }, [selectedId])
+}
+
+function intoView(item) {
+  const box = item.closest('.wsess-fold-body, .as-sessions')
+  if (!box) return
+  const style = getComputedStyle(item).transform
+  const shift = style === 'none' ? 0 : new DOMMatrixReadOnly(style).m42
+  const at = item.getBoundingClientRect(), view = box.getBoundingClientRect()
+  const top = at.top - shift, bottom = at.bottom - shift
+  if (top < view.top) box.scrollTop -= view.top - top
+  else if (bottom > view.bottom) box.scrollTop += bottom - view.bottom
 }
 
 const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.id === id) || i.children.some(has) })
