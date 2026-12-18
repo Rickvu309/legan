@@ -657,6 +657,8 @@ export const InsightsNarrow = {
     for (const name of ['Measure', 'Slice', 'Segment']) {
       const pick = within(side).getByRole('button', { name: new RegExp('^' + name + ':') })
       expect(pick.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+      const value = pick.querySelector('.sel-label')
+      expect(value.scrollWidth, name).toBeLessThanOrEqual(value.clientWidth)
     }
     const more = within(side).getByRole('button', { name: 'More' })
     expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
