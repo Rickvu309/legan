@@ -98,7 +98,7 @@ export const RestoredRow = {
     await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
     await userEvent.click(await screen.findByRole('button', { name: 'Document options' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show document history' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
     d = within(await dialog())
     await expect(option(d, 3)).toHaveTextContent('Restored version 1')
     await expect(option(d, 3)).toHaveTextContent('Current')
