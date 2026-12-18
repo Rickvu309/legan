@@ -25,7 +25,8 @@ import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor, byIdI
 
 const EMPTY = []
 const rowKey = row => row.faded ? row.issue.id + ':context' : row.issue.id
-const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
+const REVIEW_FIELDS = ['prepared', 'review']
+const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
 const EMPTY_COPY = {
@@ -258,7 +259,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       const n = applyFilters(base, [{ field, values: [value] }], index).length
       return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
     }
-    return FILTER_FIELDS.map(field => {
+    return FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id)).map(field => {
       if (field.separator) return field
       const checked = filters.find(f => f.field === field.id)?.values || []
       return {
