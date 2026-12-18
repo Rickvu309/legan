@@ -454,7 +454,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const res = usable ? answer.res : await fetch(`${base}/sync/snapshot`, headers ? { credentials: 'same-origin', headers } : { credentials: 'same-origin' })
     if (res.status === 401) return false
     if (res.status === 304 && known > 0) return true
-    if (!res.ok) throw new Error(`snapshot answered ${res.status}`)
+    if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = await res.json()
     fill(snap.records, snap.seq)
     saveCache()
