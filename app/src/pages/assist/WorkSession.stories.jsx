@@ -412,7 +412,7 @@ export const NoticeForTheThreadOnScreenIsRead = {
   ...page('/workbench/brief'),
   name: 'A notice for the thread on screen arrives read',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByText('Tighten the Q1 launch brief')
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
     await asIf({ visible: true, focused: true }, async () => {
       arrive()
       await waitFor(() => expect(noticeRead()).toBe(true))
@@ -424,7 +424,7 @@ export const NoticeWhileAwayIsReadOnReturn = {
   ...page('/workbench/brief'),
   name: 'A notice that arrives while away is read on coming back',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByText('Tighten the Q1 launch brief')
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
     const state = { visible: false, focused: false }
     await asIf(state, async () => {
       arrive()
