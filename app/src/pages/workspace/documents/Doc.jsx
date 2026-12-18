@@ -24,7 +24,7 @@ onDocumentSave(e => {
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
   else if (e.status === 'conflict') {
     update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version.n } }))
-    if (getRoute().path !== '/document/' + e.id) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” was edited elsewhere. Your edits are kept as version ${e.version.n}, not applied.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
+    if (getRoute().path !== '/document/' + e.id) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
   }
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
 })
@@ -194,7 +194,7 @@ export function DocPage({ params, query, documentId }) {
     <div className="ws-kept">
       <Banner tone="pending" actionLabel="Compare with current" dismissLabel="Dismiss note" onDismiss={forgetKept}
         onAction={() => { forgetKept(); navigate(`/document/${id}?v=history&n=${kept}`) }}>
-        This document was edited elsewhere, so your last edits are not in it but are kept as <b>version {kept}</b>.
+        Your last edits weren’t applied because this document changed elsewhere. They’re kept as <b>version {kept}</b>.
       </Banner>
     </div>
   )

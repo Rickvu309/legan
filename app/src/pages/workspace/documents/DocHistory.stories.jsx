@@ -268,7 +268,7 @@ function addKept() {
   }))
 }
 
-const keptNote = c => c.findByText(/was edited elsewhere, so your last edits are not in it/)
+const keptNote = c => c.findByText(/Your last edits weren’t applied because this document changed elsewhere/)
 
 export const OldTabNote = {
   ...page(`/document/${ID}`, { setup: addKept }),
@@ -276,7 +276,10 @@ export const OldTabNote = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const note = await keptNote(c)
-    await expect(note).toHaveTextContent('version 4')
+    await expect(note).toHaveTextContent('They’re kept as version 4.')
+    const left = el => Math.round(el.getBoundingClientRect().left)
+    const title = c.getByRole('textbox', { name: 'Title' })
+    await expect(Math.abs(left(canvasElement.querySelector('.ws-kept .banner-icon')) - left(title))).toBeLessThanOrEqual(1)
     await expect(c.queryByText(OLD_TAB_LINE)).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Compare with current' }))
     const d = within(await dialog())
@@ -286,7 +289,7 @@ export const OldTabNote = {
     await expect(document.querySelector('.ws-vh-b.is-added')).toHaveTextContent(OLD_TAB_LINE)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
-    await expect(c.queryByText(/was edited elsewhere/)).toBeNull()
+    await expect(c.queryByText(/changed elsewhere/)).toBeNull()
   },
 }
 
@@ -297,9 +300,9 @@ export const OldTabNoteDismissed = {
     const c = within(canvasElement)
     await keptNote(c)
     await new Promise(resolve => setTimeout(resolve, 1000))
-    await expect(c.getByText(/was edited elsewhere/)).toBeVisible()
+    await expect(c.getByText(/changed elsewhere/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
-    await waitFor(() => expect(c.queryByText(/was edited elsewhere/)).toBeNull())
+    await waitFor(() => expect(c.queryByText(/changed elsewhere/)).toBeNull())
     await expect(getState().keptEdits).toEqual({})
   },
 }
