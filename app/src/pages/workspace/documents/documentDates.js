@@ -1,25 +1,27 @@
-import { remoteMode } from '../../../lib/mode.js'
+import { available } from '../../../lib/available.js'
 import { dayOf, dv, longDate, nowTime, TODAY_SHORT } from '../common.jsx'
 import { calendarDays, dayGroup, dayText, longDayText, timeText } from './calendar.js'
 
 export const dates = ['Today', 'This month', 'Earlier']
 
-export const todayShort = () => remoteMode() ? dayText(Date.now()) : TODAY_SHORT
-export const todayLong = () => remoteMode() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
-export const timeNow = () => remoteMode() ? timeText(Date.now()) : nowTime()
-export const firstRevision = (who, body, time) => remoteMode() ? {} : { revision: 1, revisions: [{ n: 1, who, date: todayLong(), ...(time ? { time } : {}), body }] }
+const realClock = () => !available('demoCalendar')
+
+export const todayShort = () => realClock() ? dayText(Date.now()) : TODAY_SHORT
+export const todayLong = () => realClock() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
+export const timeNow = () => realClock() ? timeText(Date.now()) : nowTime()
+export const firstRevision = (who, body, time) => available('localDocuments') ? { revision: 1, revisions: [{ n: 1, who, date: todayLong(), ...(time ? { time } : {}), body }] } : {}
 
 const parsed = iso => Date.parse(iso ?? '') || 0
-export const editStamp = doc => doc.touched || (remoteMode() ? parsed(doc.updatedAt) : 0)
-export const createStamp = doc => remoteMode() ? parsed(doc.createdAt) || editStamp(doc) : 0
+export const editStamp = doc => doc.touched || (realClock() ? parsed(doc.updatedAt) : 0)
+export const createStamp = doc => realClock() ? parsed(doc.createdAt) || editStamp(doc) : 0
 
 export function updatedDay(doc) {
-  const at = remoteMode() && editStamp(doc)
+  const at = realClock() && editStamp(doc)
   if (at) return dayText(at)
   return doc.updated ?? (doc.updatedAt ? dayText(new Date(doc.updatedAt)) : '')
 }
 export function editedWhen(doc) {
-  const at = remoteMode() && editStamp(doc)
+  const at = realClock() && editStamp(doc)
   return at ? `${dayText(at)}, ${timeText(at)}` : updatedDay(doc)
 }
 export const daysSince = (day, stamp, now = Date.now()) => stamp ? calendarDays(stamp, now) : dayOf(TODAY_SHORT) - dayOf(day)
@@ -50,5 +52,5 @@ export function ago(day, stamp, now = Date.now()) {
   if (days < 30) return Math.floor(days / 7) + 'w ago'
   return Math.floor(days / 30) + 'mo ago'
 }
-export const daysSinceDate = date => remoteMode() && parsed(date) ? calendarDays(parsed(date), Date.now())
+export const daysSinceDate = date => realClock() && parsed(date) ? calendarDays(parsed(date), Date.now())
   : dayOf(TODAY_SHORT) - dayOf(String(date).replace(/, \d{4}$/, ''))

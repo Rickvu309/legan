@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system'
-import { remoteMode } from '../../../lib/mode.js'
 import { navigate } from '../../../lib/router.js'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.js'
 import { availableTeam } from '../../../lib/teamState.js'
@@ -11,6 +10,7 @@ import { openShareDialog } from './DocShare.jsx'
 import { duplicateDeck, isDeck } from './deckModel.js'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.jsx'
 import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam } from './documentState.js'
+import { available } from '../../../lib/available.js'
 
 registerIcons({
   docMove: '<svg viewBox="0 0 14 14"><path d="M7 1.8v10.4M1.8 7h10.4M5.4 3.4 7 1.8l1.6 1.6M5.4 10.6 7 12.2l1.6-1.6M3.4 5.4 1.8 7l1.6 1.6M10.6 5.4 12.2 7l-1.6 1.6" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
@@ -169,7 +169,7 @@ export function documentActions(doc, { team, page } = {}) {
     : { id: 'pin', label: doc.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => toggleDocumentPin(doc.id) }
   const canPin = !team || (canLinkFromHome(doc) && documentTeam(doc, state.projects) === team.id)
   const addTo = addToItems(doc, { skip: page ? undefined : team ? 'team' : 'documents' })
-  const history = features?.history !== false && (remoteMode() || !!doc.revisions?.length)
+  const history = features?.history !== false && (!available('localDocuments') || !!doc.revisions?.length)
   const items = [
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
     editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },

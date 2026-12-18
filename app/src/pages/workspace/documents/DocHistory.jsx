@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, Spinner, Toggle, toast } from '../../../design-system'
-import { remoteMode } from '../../../lib/mode.js'
+import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
 import { patch, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
@@ -44,7 +44,7 @@ function Block({ entry, highlight, number, change, active }) {
 }
 
 export function DocHistory(props) {
-  return remoteMode() ? <ServerDocHistory {...props} /> : <LocalDocHistory {...props} />
+  return available('localDocuments') ? <LocalDocHistory {...props} /> : <ServerDocHistory {...props} />
 }
 
 function HistoryView({ doc, entries, highlight, setHighlight, pane, bar }) {
