@@ -10,6 +10,7 @@ import { updateInbox } from './runs.js'
 import { passesFilters } from './match.js'
 import { sessionName } from './workList.js'
 import { markSeen } from './sessions.js'
+import { useListNavigation } from './useListNavigation.js'
 import { SessionPage } from './work/SessionPage.jsx'
 import { whenText } from '../../lib/when.js'
 import { SNOOZES, isSnoozed, nextWake, wakeTime } from '../../lib/inbox.js'
@@ -99,10 +100,6 @@ export function Inbox({ params }) {
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = n => navigate(n ? '/inbox/' + n.id : '/inbox', { replace: true })
-  const move = d => {
-    const n = visible[Math.min(visible.length - 1, Math.max(0, index + d))]
-    if (n && n !== selected) go(n)
-  }
   const after = () => visible[index + 1] || visible[index - 1] || null
 
   const archive = (n = selected) => {
@@ -124,8 +121,7 @@ export function Inbox({ params }) {
   const setView = changes => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
   const setFilters = fn => setView(v => ({ filters: fn(v.filters ?? []) }))
 
-  useHotkey('arrowdown|j', () => move(1))
-  useHotkey('arrowup|k', () => move(-1))
+  useListNavigation(() => visible.map(n => n.id), selected?.id ?? null, id => navigate('/inbox/' + id, { replace: true }))
   useHotkey('e', () => archive())
   useHotkey('h', () => selected && snoozeMenu.show())
   useHotkey('u', () => toggleRead())
