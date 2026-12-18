@@ -41,7 +41,7 @@ function Start({ setup, children }) {
   return <div style={{ display: 'flex', gap: 16, padding: 24, background: 'var(--shell)', minHeight: '100dvh', boxSizing: 'border-box' }}>{children}</div>
 }
 
-function Surface({ id, view: first = 'reading', mode }) {
+function Surface({ id, view: first, mode }) {
   const [view, setView] = useState(first)
   const [history, setHistory] = useState(false)
   return (
@@ -88,7 +88,13 @@ export const Deck = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
     await expect(c.getByRole('button', { name: 'Layout: Action title' })).toBeVisible()
-    await expect(c.queryByRole('radiogroup', { name: 'View' })).toBeNull()
+    await expect(c.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 2 title' })).toBeVisible())
+    await expect(c.queryByRole('listbox', { name: 'Slides' })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Open slide 4 in Layout' }))
+    await waitFor(() => expect(c.getByRole('option', { name: /^Slide 4,/ })).toHaveAttribute('aria-selected', 'true'))
+    await expect(c.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true')
   },
 }
 

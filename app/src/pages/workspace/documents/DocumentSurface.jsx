@@ -10,6 +10,7 @@ import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
 import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
+import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.jsx'
 import { canEditDocument, documentLocationChange, documentRole, documentTeam } from './documentState.js'
@@ -45,11 +46,11 @@ export function settleDocument(id) {
 export const canShowHistory = (doc, preferences) => preferences?.history !== false && !isDeck(doc)
   && (available('localDocuments') ? !!doc?.revisions?.length : !!doc)
 
-const DeckOutline = null
-
 const VIEW_LABELS = { reading: 'Reading', layout: 'Layout' }
 
-export const viewsOf = doc => (isDeck(doc) ? (DeckOutline ? ['reading', 'layout'] : ['layout']) : ['reading', 'layout'])
+const VIEWS = ['reading', 'layout']
+
+export const defaultViewOf = doc => (isDeck(doc) ? 'layout' : 'reading')
 
 export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing elsewhere on this page.'
 
@@ -281,7 +282,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked = 'reading', onViewChange, history = false, onHistoryChange, mode = 'edit', onAskLegan, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', onAskLegan, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -290,8 +291,7 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
   const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session.me)) : []))
   const role = doc && documentRole(doc, me)
   const deck = isDeck(doc)
-  const views = viewsOf(doc)
-  const view = views.includes(asked) ? asked : views[0]
+  const view = VIEWS.includes(asked) ? asked : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
   const readOnly = !claim.editing
   const editing = useBodyEditing({ id, doc, newDocument })
@@ -335,9 +335,9 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
 
   const note = claim.elsewhere && <span className="ds-note" role="status"><Icon name="info" />{READ_ONLY_ELSEWHERE}</span>
   const canHistory = canShowHistory(doc, preferences)
-  const viewSwitch = doc && views.length > 1 && (
+  const viewSwitch = doc && (
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
-      options={views.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
+      options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
   )
   const askButton = (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
 
@@ -372,7 +372,7 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
               <div className="ws-doc-col">
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-                <DeckOutline slides={doc.slides} onChange={readOnly ? undefined : slides => setSlides(doc.id, slides)}
+                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => setSlides(doc.id, slides)}
                   onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} />
               </div>
             </div>

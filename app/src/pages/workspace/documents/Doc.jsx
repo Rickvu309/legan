@@ -18,7 +18,7 @@ import { firstRevision, timeNow } from './documentDates.js'
 import { templateOf } from './documentWork.js'
 import { exportTemplated } from './TemplateDoc.jsx'
 import { available } from '../../../lib/available.js'
-import { DocumentSurface, canShowHistory, settleDocument } from './DocumentSurface.jsx'
+import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.jsx'
 
 onDocumentSave(e => {
   if (e.newVersion) return
@@ -62,7 +62,6 @@ export function DocPage({ params, query, documentId }) {
   const surface = useRef(null)
   const more = useRef(null)
   const share = usePopover()
-  const view = query.view === 'layout' ? 'layout' : 'reading'
 
   useEffect(() => {
     if (isNew && newId) navigate('/document/' + newId, { replace: true })
@@ -101,7 +100,7 @@ export function DocPage({ params, query, documentId }) {
     navigate(`/document/${id}?v=history`, { replace: !deck })
   }
   const setHistory = open => navigate(`/document/${id}${open ? '?v=history' : ''}`, { replace: !deck })
-  const setView = v => navigate(`/document/${isNew ? 'new' : id}${v === 'layout' ? '?view=layout' : ''}`, { replace: true })
+  const setView = v => navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
     flush,
     place: changes => ensureAndPatch(changes),
@@ -197,7 +196,7 @@ export function DocPage({ params, query, documentId }) {
   }
 
   return (
-    <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
+    <DocumentSurface ref={surface} id={id} view={query.view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
       onAskLegan={askLegan} onOpenPage={navigate} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
         <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{body}</Panel>
