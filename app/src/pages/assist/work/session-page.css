@@ -1,4 +1,4 @@
-.as-session { min-height: 0; }
+.as-session { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .as-art { container: work-artifact / inline-size; }
 .as-sess { container: work-thread / inline-size; }
 @container work-thread (max-width: 440px) {

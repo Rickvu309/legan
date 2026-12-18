@@ -221,7 +221,7 @@ export const SessionDeckLayout = docStory('Session deck in Layout', { docs: ['do
   await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
   await waitFor(() => expect(p.getByRole('listbox', { name: 'Slides' })).toBeVisible())
   const tabs = p.getAllByRole('tab')
-  await expect(tabs.map(t => t.textContent)).toEqual(['Launch email plan', 'Launch review deck', 'Details'])
+  await expect(tabs.map(t => t.textContent.trim())).toEqual(['Launch email plan', 'Launch review deck', 'Details'])
   tabs[1].focus()
   await userEvent.keyboard('{ArrowLeft}')
   await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
