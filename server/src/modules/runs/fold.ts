@@ -29,6 +29,16 @@ function planOf(value: unknown): PlanItem[] | null {
 export const STOPPED_BODY = 'Stopped before finishing.'
 export const LOST_BODY = 'Legan stopped hearing from this computer. It may have done part of the work.'
 
+const OLD_RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
+
+export const restartedBody = (computer: string | null): string =>
+  `${computer ? `“${computer}”` : 'The computer'} restarted while Legan was working, so this did not finish.`
+
+export function inLeganWords<T extends { type: string } & Record<string, unknown>>(event: T, computer: string | null): T {
+  if (event.type !== 'failed' || (event['reason'] !== 'runner_restarted' && event['error'] !== OLD_RESTARTED)) return event
+  return { ...event, reason: 'runner_restarted', error: restartedBody(computer) }
+}
+
 export type LostContact = { at: string; computer: string | null }
 
 export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[], lost: LostContact | null = null): Folded {

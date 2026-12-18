@@ -5,7 +5,7 @@ import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.t
 import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
-import { foldRun, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
+import { foldRun, inLeganWords, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
 import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
@@ -342,7 +342,7 @@ function spec(row: RunRow, leaseToken: string): RunSpec {
     prompt: row.prompt,
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
-    inputs: row.inputs,
+    inputs: row.inputs.map(({ fileId, path }) => ({ fileId, path })),
   }
 }
 
@@ -582,10 +582,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function withText(accountId: AccountId, inputs: RunFile[]): Promise<RunFile[]> {
     const taken = new Set(inputs.map(f => f.path))
     const added: RunFile[] = []
+    const sent: RunFile[] = []
     for (const input of inputs) {
+      const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
+      const meta = copy ? null : await stored.meta(accountId, input.fileId)
+      const { text: _was, ...file } = input
+      sent.push(meta ? { ...file, text: meta.text.status } : file)
       const path = `${input.path}.txt`
       if (taken.has(path)) continue
-      const meta = await stored.meta(accountId, input.fileId)
       if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
       const text = await stored.text(accountId, input.fileId)
       if (!text || text.status !== 'ok') continue
@@ -594,7 +598,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       taken.add(path)
       added.push({ fileId: ref.id, path })
     }
-    return [...inputs, ...added]
+    return [...sent, ...added]
   }
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
@@ -767,7 +771,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         log.info('runs.report_refused', { state: row.state })
         throw leaseLost()
       }
-      const fresh = events.filter(e => e.seq > row.last_seq)
+      const named = events.some(e => e.type === 'failed') ? await computerName(row) : null
+      const fresh = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(e, named))
       if (fresh.length && fresh[0]?.seq !== row.last_seq + 1) throw new HttpError(422, 'events_gap', `The next event must have seq ${row.last_seq + 1}.`)
       if (FINAL.has(row.state)) {
         if (fresh.length) throw leaseLost()

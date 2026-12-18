@@ -304,6 +304,26 @@ test('a lease expires to lost, comes back on a report from the same lease, and a
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
 })
 
+test('a run its computer’s runner restarted under says which computer restarted, in Legan’s words, from an old runner’s sentence or a bare code', async () => {
+  const s = await setup()
+  const expected = '“Quan laptop” restarted while Legan was working, so this did not finish.'
+  for (const event of [
+    { seq: 1, type: 'failed', reason: 'runner_restarted', error: 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.' },
+    { seq: 1, type: 'failed', error: 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.' },
+    { seq: 1, type: 'failed', reason: 'runner_restarted', error: 'The computer restarted while Legan was working, so this did not finish.' },
+    { seq: 1, type: 'failed', reason: 'runner_restarted' },
+  ]) {
+    const { accountId, token, spec } = await claimedRun(s)
+    assert.equal((await s.report(token, spec.id, spec.leaseToken, [event])).status, 200)
+    const run = await s.runs.get(accountId, spec.id)
+    assert.deepEqual([run?.state, run?.error, run?.reason], ['failed', expected, 'runner_restarted'], JSON.stringify(event))
+    assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.at(-1)?.['error'], expected)
+  }
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'failed', reason: 'agent_crashed', error: 'Claude Code exited.' }])
+  assert.equal((await s.runs.get(accountId, spec.id))?.error, 'Claude Code exited.')
+})
+
 test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
@@ -663,6 +683,44 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const [second] = await s.claim(token, [spec.id])
   assert.equal(second?.id, again.id)
   assert.equal(second?.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId, spec.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId)
+})
+
+test('each run view carries the sources that run was started with, not the conversation’s', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  await s.records.mutate(accountId, 'browser', [
+    { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [] } },
+    { mutationId: 'd2', collection: 'documents', id: 'doc-2', op: 'put', data: { title: 'Bảng giá', body: [] } },
+  ])
+  const first = await s.start(accountId, { sessionId: 'ses-src', sources: ['doc-1', 'MKT-1'] })
+  await s.runs.stop(accountId, first.id)
+  const second = await s.start(accountId, { sessionId: 'ses-src', sources: ['doc-2'] })
+  await s.runs.stop(accountId, second.id)
+  const plain = await s.start(accountId, { sessionId: 'ses-src' })
+  assert.deepEqual([first.sources, second.sources, plain.sources], [['doc-1', 'MKT-1'], ['doc-2'], []])
+  assert.deepEqual((await s.runs.get(accountId, first.id))?.sources, ['doc-1', 'MKT-1'])
+  assert.deepEqual((await s.runs.get(accountId, second.id))?.sources, ['doc-2'])
+})
+
+test('each input records whether Legan could read its text when the run was sent, and the runner gets only file ids and paths', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  const broken = await s.files.put(accountId, { name: 'broken.docx', body: fixture('report.docx').subarray(0, 5000), source: 'upload' })
+  const strange = await s.files.put(accountId, { name: 'old.doc', body: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Uint8Array(504)]), source: 'upload' })
+  const run = await s.start(accountId, { sessionId: 'ses-read', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }, { fileId: broken.id, path: 'inputs/broken.docx' }, { fileId: strange.id, path: 'inputs/old.doc' }] })
+  const expected = [
+    ['inputs/report.docx', (await s.files.meta(accountId, docx.id))?.text.status],
+    ['inputs/broken.docx', (await s.files.meta(accountId, broken.id))?.text.status],
+    ['inputs/old.doc', (await s.files.meta(accountId, strange.id))?.text.status],
+    ['inputs/report.docx.txt', undefined],
+  ]
+  assert.deepEqual(expected.map(([, status]) => status), ['ok', 'failed', 'unsupported', undefined])
+  assert.deepEqual(run.inputs.map(i => [i.path, i.text]), expected)
+  assert.deepEqual((await s.runs.get(accountId, run.id))?.inputs.map(i => [i.path, i.text]), expected)
+  const [spec] = await s.claim(token)
+  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path']))
 })
 
 test('the prompt rules provider learns the run id before the run is saved, and the files it adds reach the agent', async () => {

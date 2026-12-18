@@ -38,6 +38,7 @@ test('a run the runner was working on when it died is reported, never run again'
     const { state: to, effects } = transition(state, { type: 'restarted' })
     assert.equal(to, 'settling')
     assert.deepEqual(effects.at(-1).send.reason, 'runner_restarted')
+    assert.equal(effects.at(-1).send.error, 'The computer restarted while Legan was working, so this did not finish.')
     assert.ok(!effects.includes('start'))
   }
   assert.deepEqual(transition('stopping', { type: 'restarted' }).effects.at(-1), { send: { type: 'stopped' } })
