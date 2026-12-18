@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { addServerDocuments } from '../workspace/documents/storySetups.js'
+import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {
   title: 'Pages/Agent panel',
@@ -536,4 +536,45 @@ export const AgentOnDocumentOpensItsConversation = {
     expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
     await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-report').runs.at(-1).state).toBe('done'), { timeout: 15000 })
   },
+}
+
+const HELD_AT = '2026-12-18T09:40:00.000Z'
+
+const holdingRun = (documentId, title) => update(s => ({
+  agentSessions: [{
+    id: 'ses-hold', issue: null, document: null, documents: [], project: null, title, creator: s.session.me,
+    createdAt: HELD_AT, seenAt: HELD_AT, agent: 'claude', sessionId: 'ses-hold', plan: null, folder: 'work-hold',
+    runs: [{ id: 'run-hold-1', state: 'running', startedAt: HELD_AT, agent: 'claude', model: 'sonnet' }],
+    activities: [{ id: 'run-hold-1-ask', runId: 'run-hold-1', at: HELD_AT, type: 'prompt', body: title + '.' }],
+  }, ...s.agentSessions],
+  agentRuns: [{ id: 'run-hold-1', session: 'ses-hold', state: 'running', agent: 'claude', document: documentId }, ...(s.agentRuns ?? [])],
+}))
+
+async function askWhileHeld(title) {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit anyway' }))
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit anyway' })).toBeNull())
+  const sessions = getState().agentSessions.length
+  const chats = getState().runs.filter(r => r.kind === 'chat').length
+  const root = await openPanel()
+  await waitFor(() => expect(within(root).getByRole('button', { name: title + ', chat history' })).toBeInTheDocument())
+  const box = within(root).getByRole('textbox')
+  expect(box).toHaveAttribute('placeholder', 'Reply to Legan…')
+  await userEvent.type(box, 'Also fix the dates{Enter}')
+  await waitFor(() => expect(within(root).getByText('Legan is still working.')).toBeVisible())
+  expect(getState().agentSessions.length).toBe(sessions)
+  expect(getState().agentSessions.find(x => x.id === 'ses-hold').runs).toHaveLength(1)
+  expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+}
+
+export const AgentOnHeldDeck = {
+  ...page('/documents', { setup: () => { addDeck(); holdingRun('market-entry-deck', 'Tighten the deck'); return '/document/market-entry-deck' } }),
+  name: 'Agent on a deck a run holds, after Edit anyway, opens that run and starts no other',
+  play: () => askWhileHeld('Tighten the deck'),
+}
+
+export const AgentOnHeldTemplatedDocument = {
+  ...page('/documents', { setup: () => { addCongVan(); holdingRun('cong-van-gia-han', 'Fill the letter'); return '/document/cong-van-gia-han' } }),
+  name: 'Agent on a templated document a run holds, after Edit anyway, opens that run and starts no other',
+  play: () => askWhileHeld('Fill the letter'),
 }
