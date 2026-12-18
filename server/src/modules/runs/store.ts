@@ -668,10 +668,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         waiter.cancel()
         return commands
       }
-      let timer: NodeJS.Timeout | undefined
-      await Promise.race([waiter.promise, new Promise<void>(resolve => (timer = setTimeout(resolve, 5000)))])
-      clearTimeout(timer)
-      waiter.cancel()
+      await waiter.promise
+      if (poll.signal.aborted) return []
     }
   }
 

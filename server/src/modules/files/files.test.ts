@@ -326,4 +326,34 @@ describe('reading files', () => {
     assert.deepEqual((await handle.text(account, ref.id))?.lines[0], { text: '# Kế hoạch tuần' })
     assert.equal((await handle.meta(account, ref.id))?.text.status, 'ok')
   })
+
+  test('put extracts text without re-opening the file from object storage', async () => {
+    let opens = 0
+    const spyPlatform = {
+      ...platform,
+      files: {
+        put: platform.files.put,
+        remove: platform.files.remove,
+        open(key: string) {
+          opens++
+          return platform.files.open(key)
+        },
+      },
+    }
+    const identityHandle = identity.start(spyPlatform, () => {
+      throw new Error('identity uses no module')
+    })
+    const spyFiles = files.start(spyPlatform, (module => {
+      if (module !== identity) throw new Error(`files does not use ${module.name}`)
+      return identityHandle
+    }) as Parameters<typeof files.start>[1])
+    const account = newId('acct')
+    const bufRes = await spyFiles.put(account, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+    assert.equal(bufRes.text.status, 'ok')
+    const streamRes = await spyFiles.put(account, { name: 'notes.txt', body: Readable.from([fixture('notes.txt')]), source: 'upload' })
+    assert.equal(streamRes.text.status, 'ok')
+    const imgRes = await spyFiles.put(account, { name: 'photo.png', body: Readable.from([fixture('photo.png')]), source: 'upload' })
+    assert.equal(imgRes.text.status, 'none')
+    assert.equal(opens, 0)
+  })
 })

@@ -80,6 +80,16 @@ function summary(row: VersionRow): VersionSummary {
 export const versionRecordId = (documentId: string, n: number): string =>
   `ver_${createHash('sha256').update(documentId).digest('hex').slice(0, 24)}_${n}`
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  const obj = value as Record<string, unknown>
+  const keys = Object.keys(obj).filter(key => obj[key] !== undefined).toSorted()
+  return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(obj[key])}`).join(',')}}`
+}
+
+const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(content)).digest('hex')
+
 export type Versions = {
   latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date; kept: boolean }) | null>
   add(tx: Tx, accountId: AccountId, documentId: string, version: NewVersion): Promise<VersionSummary>
@@ -104,16 +114,17 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
 
   const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, version: NewVersion) => {
     const content = JSON.stringify(version.content)
+    const sha256 = contentHash(version.content)
     const at = now()
-    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false]
+    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256]
     const { rows } = n === null
       ? await tx.query<VersionRow & Row>(
-        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept)
-         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13)
+        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256)
+         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14)
          returning ${SUMMARY}`, params)
       : await tx.query<VersionRow & Row>(
-        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13
-         where account_id = $1 and document_id = $2 and n = $14
+        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14
+         where account_id = $1 and document_id = $2 and n = $15
          returning ${SUMMARY}`, [...params, n])
     const row = rows[0]
     if (!row) throw new Error('A document version was not written.')
@@ -134,11 +145,18 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     add: (tx, accountId, documentId, version) => write(tx, accountId, documentId, null, version),
     replace: (tx, accountId, documentId, n, version) => write(tx, accountId, documentId, n, version),
     async matches(q, accountId, documentId, n, state) {
-      const { rows } = await q.query<{ n: number } & Row>(
-        'select n from documents_versions where account_id = $1 and document_id = $2 and n = $3 and title = $4 and content = $5::jsonb',
-        [accountId, documentId, n, state.title, JSON.stringify(state.content)],
+      const { rows } = await q.query<{ title: string; content_sha256: string | null } & Row>(
+        'select title, content_sha256 from documents_versions where account_id = $1 and document_id = $2 and n = $3',
+        [accountId, documentId, n],
       )
-      return rows.length > 0
+      const row = rows[0]
+      if (!row || row.title !== state.title) return false
+      if (row.content_sha256 !== null) return row.content_sha256 === contentHash(state.content)
+      const fallback = await q.query<{ n: number } & Row>(
+        'select n from documents_versions where account_id = $1 and document_id = $2 and n = $3 and content = $4::jsonb',
+        [accountId, documentId, n, JSON.stringify(state.content)],
+      )
+      return fallback.rows.length > 0
     },
     async keep(tx, accountId, documentId, n) {
       await tx.query('update documents_versions set kept = true where account_id = $1 and document_id = $2 and n = $3', [accountId, documentId, n])

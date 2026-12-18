@@ -67,7 +67,7 @@ export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothin
 
 export type Store = {
   versions: Versions
-  read(accountId: AccountId, documentId: string): Promise<DocState | null>
+  read(accountId: AccountId, documentId: string, options?: { tx?: Tx }): Promise<DocState | null>
   locked<T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>): Promise<T>
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
@@ -80,7 +80,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
   const { db, clock } = platform
   const versions = createVersions(records, () => clock.now())
 
-  const read = async (accountId: AccountId, documentId: string) => docState(await records.get(accountId, DOCUMENTS_COLLECTION, documentId))
+  const read = async (accountId: AccountId, documentId: string, options?: { tx?: Tx }) =>
+    docState(await records.get(accountId, DOCUMENTS_COLLECTION, documentId, options))
 
   const locked = <T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>) =>
     db.tx(async tx => {
@@ -147,7 +148,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
     return locked(accountId, documentId, async tx => {
       const again = await remembered<SaveResult>(tx, accountId, key)
       if (again) return again
-      const doc = await read(accountId, documentId)
+      const doc = await read(accountId, documentId, { tx })
       if (!doc || doc.kind !== before.kind) throw notFound()
       const title = input.title?.trim() || undefined
       const stale = async (rev: number): Promise<SaveResult> => {
@@ -172,7 +173,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
     return locked(accountId, documentId, async tx => {
       const again = await remembered<RestoreResult>(tx, accountId, key)
       if (again) return again
-      const doc = await read(accountId, documentId)
+      const doc = await read(accountId, documentId, { tx })
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
       const content: VersionContent = doc.kind === 'deck' ? { slides: chosen.slides ?? [] } : { body: chosen.body ?? [] }

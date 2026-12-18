@@ -5,6 +5,7 @@ import { HttpError, type AccountId, type Env, type Platform } from '../../platfo
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
+import { readLatestSeq } from './read.ts'
 import { changeStream, STREAM_HEADERS } from './stream.ts'
 
 const MutationBody = z.object({
@@ -30,11 +31,34 @@ function cursor(value: string | undefined): number {
   return Number(value)
 }
 
+const etagOf = (seq: number) => `W/"${seq}"`
+
+function matchesEtag(header: string | undefined, seq: number): boolean {
+  if (!header) return false
+  const target = `"${seq}"`
+  for (const part of header.split(',')) {
+    const tag = part.trim()
+    if (tag === '*' || tag === target || tag === `W/${target}`) return true
+  }
+  return false
+}
+
 export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, requireAccount: (c: Context<Env>) => Promise<AccountId>) {
   app.get('/sync/snapshot', async c => {
     const accountId = await requireAccount(c)
+    const ifNoneMatch = c.req.header('if-none-match')
+    const afterParam = c.req.query('after')
+    const after = afterParam !== undefined && afterParam !== '' ? cursor(afterParam) : null
+    if (ifNoneMatch || after !== null) {
+      const latestSeq = await readLatestSeq(platform.db, accountId)
+      if ((ifNoneMatch && matchesEtag(ifNoneMatch, latestSeq)) || (after !== null && after === latestSeq)) {
+        return c.body(null, 304, { etag: etagOf(latestSeq), 'cache-control': 'no-store' })
+      }
+    }
+    const snapshot = await ws.snapshot(accountId)
     c.header('cache-control', 'no-store')
-    return c.json(await ws.snapshot(accountId))
+    c.header('etag', etagOf(snapshot.seq))
+    return c.json(snapshot)
   })
 
   app.post(

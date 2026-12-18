@@ -8,27 +8,30 @@ import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 const ISSUES = 'issues'
 
 async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody): Promise<DocumentBody> {
+  const refs = new Map<string, { collection: string; ref: string }>()
+  for (const block of body) {
+    if (block.type === 'issue') refs.set(`${ISSUES}\n${block.ref}`, { collection: ISSUES, ref: block.ref })
+    else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
+  }
   const titles = new Map<string, string>()
-  const titleOf = async (collection: string, ref: string) => {
-    const key = `${collection}\n${ref}`
-    if (!titles.has(key)) {
+  await Promise.all(
+    [...refs.entries()].map(async ([key, { collection, ref }]) => {
       const record = await records.get(accountId, collection, ref)
       const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
       titles.set(key, title)
-    }
-    return titles.get(key) ?? ''
-  }
-  const out: Block[] = []
-  for (const block of body) {
+    }),
+  )
+  return body.map((block): Block => {
     if (block.type === 'issue') {
-      const title = await titleOf(ISSUES, block.ref)
-      out.push({ type: 'p', id: block.id, text: title ? `${block.ref} ${title}` : block.ref })
-    } else if (block.type === 'doc') {
-      const title = await titleOf(DOCUMENTS_COLLECTION, block.ref)
-      out.push({ type: 'p', id: block.id, text: title || block.ref })
-    } else out.push(block)
-  }
-  return out
+      const title = titles.get(`${ISSUES}\n${block.ref}`) ?? ''
+      return { type: 'p', id: block.id, text: title ? `${block.ref} ${title}` : block.ref }
+    }
+    if (block.type === 'doc') {
+      const title = titles.get(`${DOCUMENTS_COLLECTION}\n${block.ref}`) ?? ''
+      return { type: 'p', id: block.id, text: title || block.ref }
+    }
+    return block
+  })
 }
 
 export function createExporter(store: Store, records: WorkspaceHandle, clock: Clock): (accountId: AccountId, documentId: string) => Promise<ExportedFile | null> {
