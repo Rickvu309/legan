@@ -114,7 +114,7 @@ export function HomePage({ team, tab, options, description, details, automations
       filters={documents && filters}
       tools={overview ? <>
         {resources.add}
-        <AgentButton onOpen={() => team ? actions.askLegan?.(`What is happening in ${name}?`, { team: team.id }) : actions.askLegan?.(`Summarize ${name}`, { type: 'workspace' })} />
+        <AgentButton context={team ? { team: team.id } : { type: 'workspace' }} />
       </> : documents && tools}>
       {overview ? (
         <div className="home-content">

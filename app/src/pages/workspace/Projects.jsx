@@ -330,7 +330,7 @@ export function Projects({ team }) {
       <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter' || filters.length > 0} onClick={() => setPop(x => x === 'filter' ? null : 'filter')} />
       <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(x => x === 'display' ? null : 'display')} />
       <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...(health ? HEALTH.map(h => [h.id, projects.filter(p => p.health === h.id).length]) : [])]} note="Open a project to see its updates, milestones and linked issues." />
-      <AgentButton onOpen={() => actions.askLegan?.(team ? `Summarize the ${team.name} projects` : 'Summarize our projects', team ? { team: team.id } : { type: 'workspace' })} />
+      <AgentButton context={team ? { team: team.id } : { type: 'workspace' }} />
     </>
   )
   const overlays = (

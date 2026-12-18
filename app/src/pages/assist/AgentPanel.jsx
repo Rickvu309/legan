@@ -46,12 +46,13 @@ export function openAgentPanel(prompt, context) {
     return true
   }
   if (open && !prompt) return closeAgentPanel()
-  const issue = context?.type || context?.team ? null : contextIssue(context, true)
   const state = getState()
+  const doc = context?.type === 'document' && state.documents.find(d => d.id === context.id)
+  const owner = doc?.issue && state.issues.find(i => i.id === doc.issue)
+  const issue = doc ? (owner && canAgentRead(owner) ? owner.id : null) : context?.type || context?.team ? null : contextIssue(context, true)
   const item = state.issues.find(i => i.id === issue)
   const project = context?.type === 'project' ? context.id : context?.project
   const team = state.projects.find(p => p.id === project)?.team || context?.team || item?.team
-  const doc = context?.type === 'document' && state.documents.find(d => d.id === context.id)
   if (!canAssign(state, team) || (doc && !agentDocument(state, doc))) {
     toast(state.settings.agent.enabled ? 'Legan doesn’t have access here' : 'Legan is paused')
     return

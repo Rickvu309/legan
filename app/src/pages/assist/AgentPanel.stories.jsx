@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {
   title: 'Pages/Agent panel',
@@ -447,3 +448,61 @@ export const AgentPanelHistoryOpen = {
 }
 
 export const AgentPanelHistoryOpenDark = { ...AgentPanelHistoryOpen, name: 'Agent panel history menu, open, dark', globals: { theme: 'dark' } }
+
+const opensEmpty = async (labels) => {
+  const runs = getState().runs.length
+  const root = await openPanel()
+  const box = within(root).getByRole('textbox')
+  await waitFor(() => expect(box).toHaveFocus())
+  expect(box).toHaveValue('')
+  expect(within(root).getByRole('button', { name: 'Chat history: New chat' })).toBeInTheDocument()
+  if (labels.length) await expectSuggestions(labels)
+  else expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+  expect(getState().runs.length).toBe(runs)
+  return root
+}
+
+export const AgentOpensEmptyOnDocument = {
+  ...page('/document/brand-voice'),
+  name: 'Agent opens an empty box on a written document',
+  play: async () => {
+    await opensEmpty(['Make it shorter', 'Check it for mistakes', 'Add a summary at the top'])
+  },
+}
+
+export const AgentOpensEmptyOnProject = {
+  ...page('/project/q1-launch'),
+  name: 'Agent opens an empty box on a project',
+  play: async () => {
+    await opensEmpty(['Where does this project stand?', 'Draft an update to post', 'List the open risks'])
+  },
+}
+
+export const AgentOpensEmptyOnTeam = {
+  ...page('/team/mkt'),
+  name: 'Agent opens an empty box on a team home',
+  play: async () => {
+    await opensEmpty([])
+  },
+}
+
+export const AgentOpensEmptyOnDeck = {
+  ...page('/documents', { setup: () => { addServerDocuments(); return '/document/deck-run-1' } }),
+  name: 'Agent on a deck is the one Agent button and opens the panel',
+  play: async () => {
+    expect(screen.queryByRole('button', { name: 'Ask Legan' })).toBeNull()
+    await opensEmpty(['Make every title an action title', 'Add missing source footnotes', 'One message per slide'])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+
+export const AgentOnDocumentOfWorkItem = {
+  ...page('/document/brand-voice', { setup: () => { update(s => ({ documents: s.documents.map(d => d.id === 'brand-voice' ? { ...d, issue: ISSUE } : d) })); return '/document/brand-voice' } }),
+  name: 'Agent on a document that belongs to a work item links the work to that item',
+  play: async () => {
+    const issues = getState().issues.length
+    await opensEmpty(['Make it shorter', 'Check it for mistakes', 'Add a summary at the top'])
+    expect(getState().agentPanel).toMatchObject({ document: 'brand-voice', issue: ISSUE })
+    expect(getState().issues.length).toBe(issues)
+  },
+}
