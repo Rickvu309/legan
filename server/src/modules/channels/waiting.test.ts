@@ -49,7 +49,7 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   await telegram(s, accountId)
   const update = privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 701)
   await deliver(s, update)
-  assert.deepEqual(texts(s), [`Got it. Saved as work item ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`])
+  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`])
   const waiting = await onlyRun(s, accountId)
   assert.deepEqual([waiting.state, waiting.queuedCause], ['queued', 'no_computer'])
   assert.match(waiting.queuedReason ?? '', /No computer is connected yet/)
@@ -96,7 +96,7 @@ test('a computer that is paired but offline reads differently: turn one on, not 
   await offlineComputer(s, accountId)
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }, 711))
-  assert.deepEqual(texts(s), [`Got it. Saved as work item ISS-1 (Soạn thư mời họp). ${ALL_OFFLINE}`])
+  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Soạn thư mời họp). ${ALL_OFFLINE}`])
   assert.equal((await onlyRun(s, accountId)).queuedCause, 'all_offline')
 
   await sendEmail(s, NEW)
@@ -112,8 +112,8 @@ test('follow-ups on a waiting item are saved with a short receipt on Telegram an
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 721))
   await deliver(s, privateMessage(an, { text: 'Thêm phần chi phí' }, 722))
   await deliver(s, privateMessage(an, { text: 'Và phần doanh thu' }, 723))
-  const receipt = 'Your message is saved on ISS-1 (Làm báo cáo tháng 12), which has not started yet. When its current request is done, reply again and Legan will act on this message.'
-  assert.deepEqual(texts(s), [`Got it. Saved as work item ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`, receipt, receipt])
+  const receipt = 'Your message is saved on ISS-1 (Làm báo cáo tháng 12), which has not started yet. When its current request is done, reply again and Legan will act on this message. To make this a new task instead, send /new and your request.'
+  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${NO_COMPUTER}`, receipt, receipt])
   assert.equal((await s.records.list(accountId, 'agentRuns')).length, 1)
 
   await sendEmail(s, NEW)
@@ -133,7 +133,7 @@ test('a request taken while a computer looked online gets one late message when 
   const computer = await runner(s, accountId)
   await computer.claim()
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
-  assert.deepEqual(texts(s), ['Got it. Legan is working on this as ISS-1 (Làm báo cáo tháng 12).'])
+  assert.deepEqual(texts(s), ['Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12), and Legan is working on it.'])
   s.platform.clock.advance(OFFLINE_AFTER)
   for (let i = 0; i < 6; i++) await s.runs.sweep()
   await drain(s)

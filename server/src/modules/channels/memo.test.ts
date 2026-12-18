@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { z } from 'zod'
 import type { AccountId } from '../../platform/index.ts'
-import { defineChannel, NO_THREAD, type Descriptor, type Outgoing } from './channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Descriptor, type Outgoing } from './channel.ts'
 import { CHANNELS } from './registry.ts'
 import { storeInbound } from './store.ts'
 import { runner, setup, signIn, type Setup } from './testing/support.ts'
@@ -13,18 +13,18 @@ type MemoPayload = { box: number; from: string; name: string | null; text: strin
 type MemoAddress = { box: number }
 type Delivered = { box: number; key: string; outgoing: Outgoing }
 
-const memoBody = z.object({ accountId: z.string(), box: z.number().int().positive(), from: z.string(), name: z.string().nullable(), text: z.string(), id: z.string(), fresh: z.boolean() })
+const memoBody = z.object({ accountId: z.string(), box: z.number().int().positive(), from: z.string(), name: z.string().nullable(), text: z.string(), id: z.string(), fresh: z.boolean(), item: z.string().nullable() })
 
 function memoChannel(delivered: Delivered[]) {
   return defineChannel<MemoPayload, MemoAddress>({
     descriptor: MEMO,
-    adapter: ({ id, platform, kit, latestOpenInChat }) => ({
+    adapter: ({ id, platform, kit, newestInChat }) => ({
       confirmsEveryMessage: true,
       read: async claim => ({
         notes: [],
         message: { channel: id, from: claim.payload.from, name: claim.payload.name, text: claim.payload.text, subject: null, at: claim.receivedAt, attachments: [], thread: { box: claim.payload.box } },
       }),
-      continues: (claim, message) => (claim.kind === 'new' ? Promise.resolve(null) : latestOpenInChat(claim.accountId, id, message.thread.box)),
+      continues: async (claim, message) => (claim.kind === 'new' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.box))),
       columns: a => ({ ...NO_THREAD, chatId: a.box }),
       address: row => ({ box: row.chatId ?? 0 }),
       async send(key, thread, outgoing) {
@@ -39,7 +39,7 @@ function memoChannel(delivered: Delivered[]) {
         app.post(`/channels/${id}/inbound`, async ctx => {
           const body = memoBody.parse(await ctx.req.json())
           const payload: MemoPayload = { box: body.box, from: body.from, name: body.name, text: body.text }
-          const decision = { status: 'accepted' as const, reason: null, accountId: body.accountId as AccountId, kind: body.fresh ? 'new' : 'text', continuesItemId: null }
+          const decision = { status: 'accepted' as const, reason: null, accountId: body.accountId as AccountId, kind: body.fresh ? 'new' : 'text', continuesItemId: body.item }
           const stored = await platform.db.tx(tx => storeInbound(tx, { channel: id, sourceId: body.id, rawFileKey: null, payload, receivedAt: platform.clock.now() }, decision))
           return ctx.json({ stored: stored.stored }, 202)
         })
@@ -48,11 +48,11 @@ function memoChannel(delivered: Delivered[]) {
   })
 }
 
-const sendMemo = (s: Setup, accountId: AccountId, id: string, text: string, fresh: boolean) =>
+const sendMemo = (s: Setup, accountId: AccountId, id: string, text: string, fresh: boolean, item: string | null = null) =>
   s.app.request('/api/channels/memo/inbound', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ accountId, box: 41, from: 'memo:dana', name: 'Dana', text, id, fresh }),
+    body: JSON.stringify({ accountId, box: 41, from: 'memo:dana', name: 'Dana', text, id, fresh, item }),
   })
 
 test('a third channel written as one adapter and one descriptor goes through the real pipeline: item, wording, follow-up and reply', async t => {
@@ -85,7 +85,7 @@ test('a third channel written as one adapter and one descriptor goes through the
   assert.equal(delivered.at(-1)?.outgoing.text, 'Checklist drafted.')
   assert.equal(delivered.at(-1)?.key, `channels:reply:${first.id}`)
 
-  assert.equal((await sendMemo(s, accountId, 'm-2', 'Add the catering line', false)).status, 202)
+  assert.equal((await sendMemo(s, accountId, 'm-2', 'Add the catering line', false, 'ISS-1')).status, 202)
   assert.equal(await s.handle.processNext(), true)
   assert.deepEqual((await s.records.list(accountId, 'issues')).filter(r => !r.deleted).map(r => r.id), ['ISS-1'], 'the follow-up continues the same item')
   const followUp = (await s.records.list(accountId, 'activity')).filter(r => r.data?.['issue'] === 'ISS-1' && r.data['kind'] === 'comment' && r.data['source'])
