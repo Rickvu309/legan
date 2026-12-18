@@ -6,6 +6,7 @@ import './SplitView.css'
 
 const ANIMATED = new Set(['split', 'expanded'])
 const slotWidth = width => `calc(${width}px + var(--panel-gutter))`
+const scrolled = el => [el, ...el.querySelectorAll('*')].filter(node => node.scrollTop > 0).map(node => [node, node.scrollTop])
 
 export function SplitView(props) {
   return <Split key={props.id} {...props} />
@@ -51,7 +52,7 @@ function Split({
         pane: paneRef.current.getBoundingClientRect(),
         main: main.current.getBoundingClientRect(),
         shown: !main.current.hasAttribute('inert'),
-        held: [...paneRef.current.querySelectorAll('[data-split-hold]')].map(el => [el, el.offsetWidth]),
+        held: [...paneRef.current.querySelectorAll('[data-split-hold]')].map(el => [el, el.offsetWidth, scrolled(el)]),
       }
     : null
   const [motion, setMotion] = useState({ mode, from: null })
@@ -86,11 +87,12 @@ function Split({
       moves.push(main.current.animate([{ ...stay, opacity: 1 }, { ...stay, opacity: 0 }], span))
     }
     if (!shown && !mainHidden) moves.push(main.current.animate([{ opacity: 0 }, { opacity: 1 }], span))
-    for (const [el, width] of held) {
+    for (const [el, width, scrolls] of held) {
       if (!pane.contains(el)) continue
       const keep = width - Math.max(0, from.width - to.width) + 'px'
       const hold = { minWidth: keep, maxWidth: keep, marginLeft: 'auto' }
       moves.push(el.animate([hold, hold], { duration: DURATION.medium }))
+      for (const [node, top] of scrolls) node.scrollTop = top
       if (shift < 0) moves.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.fast, delay: DURATION.medium, easing: EASE.out }))
     }
     let live = true
