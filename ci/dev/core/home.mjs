@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { connect } from 'node:net'
 import { join, resolve } from 'node:path'
 import { mailbox } from '../../acceptance/local.mjs'
-import { processesIn } from '../../verify/core/stack-control.mjs'
+import { processesUnder } from '../../verify/core/homes.mjs'
 import { commandOf } from '../../verify/core/runs.mjs'
 
 export const APP = '/assets/app/'
@@ -88,7 +88,7 @@ export async function stop() {
   const state = readState()
   if (!state) return { stopped: false, processes: 0, killed: 0, ports: [], busy: [] }
   const supervisor = owns(state.pid) ? state.pid : null
-  const tree = [...new Set([...descendants([supervisor, ...(state.children ?? []).filter(pid => commandOf(pid).includes(repo))]), ...processesIn(home)])]
+  const tree = [...new Set([...descendants([supervisor, ...(state.children ?? []).filter(pid => commandOf(pid).includes(repo))]), ...processesUnder(home)])]
   if (supervisor) process.kill(supervisor, 'SIGTERM')
   for (let i = 0; i < 120 && tree.some(alive); i++) await sleep(250)
   const left = tree.filter(alive)
