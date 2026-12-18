@@ -21,7 +21,9 @@ const CHROME_PROFILES = ['legan-stories-', 'legan-site-', 'legan-parity-', 'lega
 const LAUNCHERS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'env', 'timeout', 'nohup', 'setsid', 'npm', 'npx', 'node'])
 
 export const CI_ROUTE = [
-  'Get it from CI: run node ci/run.mjs changed for the fast preflight, commit, then:',
+  'Get this one check from CI now, from your commit and before a PR exists:',
+  '  node ci/dev.mjs remote <lane>   such as remote stories --only <story id pattern>, remote server <test file> or remote drive <step>...',
+  'Or land the branch so CI runs every lane: run node ci/run.mjs changed for the fast preflight, commit, then:',
   '  node ci/dev.mjs land --title "type(scope): subject" --body-file <file>   pushes and opens the PR',
   '  node ci/dev.mjs land --status --wait                                    follows CI and prints only the failing lines',
 ]

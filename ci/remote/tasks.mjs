@@ -1,0 +1,135 @@
+export const WORKFLOW = 'remote.yml'
+export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys']
+export const VERIFY_TASKS = ['journey', 'drive']
+export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench']
+export const STORY_TASKS = ['stories', 'a11y', 'parity']
+
+const BROWSER = new Set(['ui', 'stories', 'a11y', 'parity', 'cli', 'site', 'journeys', 'journey', 'drive', 'bench'])
+const INSTALLS = {
+  server: ['server', 'runner'],
+  site: ['site', 'server'],
+  image: ['.railway'],
+  journeys: ['server'],
+  journey: ['server'],
+  drive: ['server'],
+}
+
+const OPTION_KEYS = {
+  stories: ['only', 'shard'],
+  a11y: ['only', 'shard'],
+  parity: ['only', 'shard'],
+  server: ['files'],
+  journey: ['journey'],
+  drive: ['steps'],
+  bench: ['rounds', 'issues'],
+}
+
+export const LIMITS = { only: 200, files: 20, steps: 80, step: 400, rounds: [1, 30], issues: [0, 20000], shards: 12 }
+
+const SERVER_TEST = /^(?:server\/)?(src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.test\.ts)$/
+const CONTROL = /[\u0000-\u001f\u007f]/
+
+export function serverTestPath(path) {
+  const found = String(path).match(SERVER_TEST)
+  if (!found || found[1].split('/').some(part => part === '..' || part === '.')) return null
+  return found[1]
+}
+
+export function storyPattern(pattern) {
+  const text = String(pattern)
+  if (!text || text.length > LIMITS.only || CONTROL.test(text)) return null
+  try {
+    new RegExp(text, 'i')
+  } catch {
+    return null
+  }
+  return text
+}
+
+export function shardOf(text) {
+  const found = String(text).match(/^(\d{1,2})\/(\d{1,2})$/)
+  if (!found) return null
+  const [k, n] = found.slice(1).map(Number)
+  return k >= 1 && k <= n && n <= LIMITS.shards ? `${k}/${n}` : null
+}
+
+const whole = (value, [min, max]) => Number.isInteger(value) && value >= min && value <= max
+
+export function checkTask({ task, options = {}, journeys = [] }) {
+  const problems = []
+  if (!TASKS.includes(task)) return { problems: [`No task ${task}. The tasks are ${TASKS.join(', ')}.`] }
+  if (!options || typeof options !== 'object' || Array.isArray(options)) return { problems: ['The options are not a JSON object.'] }
+  const allowed = OPTION_KEYS[task] ?? []
+  for (const key of Object.keys(options)) if (!allowed.includes(key)) problems.push(`${task} takes no option ${key}${allowed.length ? `; it takes ${allowed.join(', ')}` : ''}.`)
+  const clean = {}
+  if (options.only !== undefined) {
+    clean.only = storyPattern(options.only)
+    if (!clean.only) problems.push(`only must be a regular expression of at most ${LIMITS.only} characters with no control characters.`)
+  }
+  if (options.shard !== undefined) {
+    clean.shard = shardOf(options.shard)
+    if (!clean.shard) problems.push(`shard must be k/n with 1 <= k <= n <= ${LIMITS.shards}.`)
+  }
+  if (options.files !== undefined) {
+    const files = Array.isArray(options.files) ? options.files : null
+    clean.files = files?.map(serverTestPath) ?? []
+    if (!files || !files.length || files.length > LIMITS.files) problems.push(`files must be a list of 1 to ${LIMITS.files} server test files.`)
+    else files.forEach((file, at) => {
+      if (!clean.files[at]) problems.push(`${JSON.stringify(file)} is not a server test file such as src/modules/work/work.test.ts.`)
+    })
+  }
+  if (task === 'journey') {
+    if (!journeys.includes(options.journey)) problems.push(`journey must be one of ${journeys.join(', ')}.`)
+    else clean.journey = options.journey
+  }
+  if (task === 'drive') {
+    const steps = Array.isArray(options.steps) ? options.steps : null
+    if (!steps || !steps.length || steps.length > LIMITS.steps) problems.push(`steps must be a list of 1 to ${LIMITS.steps} drive steps.`)
+    else if (steps.some(step => typeof step !== 'string' || !step.trim() || step.length > LIMITS.step || CONTROL.test(step))) problems.push(`Each step is one line of text of at most ${LIMITS.step} characters.`)
+    else clean.steps = steps
+  }
+  if (task === 'bench') {
+    clean.rounds = options.rounds ?? 5
+    clean.issues = options.issues ?? 2000
+    if (!whole(clean.rounds, LIMITS.rounds)) problems.push(`rounds must be a whole number from ${LIMITS.rounds.join(' to ')}.`)
+    if (!whole(clean.issues, LIMITS.issues)) problems.push(`issues must be a whole number from ${LIMITS.issues.join(' to ')}.`)
+  }
+  return { problems, task, options: clean }
+}
+
+export function planOf({ task, options }) {
+  return {
+    browser: BROWSER.has(task),
+    install: INSTALLS[task] ?? [],
+    label: describeTask({ task, options }),
+  }
+}
+
+export function describeTask({ task, options = {} }) {
+  const parts = [task]
+  if (options.journey) parts.push(options.journey)
+  if (options.only) parts.push(`--only ${options.only}`)
+  if (options.shard) parts.push(`--shard ${options.shard}`)
+  if (options.files) parts.push(...options.files)
+  if (options.steps) parts.push(`${options.steps.length} step${options.steps.length === 1 ? '' : 's'}`)
+  if (task === 'bench') parts.push(`--rounds ${options.rounds} --issues ${options.issues}`)
+  return parts.join(' ')
+}
+
+export function laneArgs({ task, options = {} }) {
+  if (!LANE_TASKS.includes(task)) return null
+  return [
+    'ci/run.mjs', task,
+    ...(options.only ? ['--only', options.only] : []),
+    ...(options.shard ? ['--shard', options.shard] : []),
+    ...(options.files ?? []),
+  ]
+}
+
+export function scratchRef({ branch, task, sha }) {
+  const name = String(branch || `detached-${String(sha).slice(0, 7)}`)
+    .replace(/[^A-Za-z0-9._/-]+/g, '-')
+    .split('/').map(part => part.replace(/^[.-]+|[.-]+$|\.lock$/g, '').replace(/\.\.+/g, '.')).filter(Boolean).join('/')
+  if (!name) throw new Error('This checkout has no branch name to name the scratch ref after.')
+  return `remote/${name}/${task}`
+}

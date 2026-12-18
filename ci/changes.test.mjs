@@ -110,6 +110,10 @@ test('the install and windows lanes run on costly machines, so only the runner a
   assert.match(reason, /ci\/run\.mjs matches the ci row/)
 })
 
+test('the remote workflow runs the static lane, where ci/remote.test.mjs reads it', () => {
+  assertSelects(['.github/workflows/remote.yml'], staticOnly)
+})
+
 test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
   assertSelects(['cli/package.json'], everything)
@@ -159,6 +163,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
     for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     mkdirSync(join(dir, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
     symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
