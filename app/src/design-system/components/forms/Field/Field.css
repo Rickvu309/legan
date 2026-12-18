@@ -1,2 +1,3 @@
 .fld-label { width: fit-content; cursor: pointer; }
 .fld-req { color: var(--error-text); font-size: var(--text-xs); line-height: 1; }
+.fld-msg { min-height: 1lh; }

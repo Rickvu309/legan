@@ -3,7 +3,9 @@ import { Stack, Inline } from '../../primitives/Stack/Stack.jsx'
 import { Text } from '../../primitives/Text/Text.jsx'
 import './Field.css'
 
-export function Field({ label, description, error, required, htmlFor, className = '', children, ...props }) {
+export function Field(all) {
+  const { label, description, error, required, htmlFor, className = '', children, ...props } = all
+  const validates = Object.hasOwn(all, 'error')
   const autoId = useId()
   const child = Children.only(children)
   const id = child.props.id || htmlFor || autoId
@@ -25,9 +27,9 @@ export function Field({ label, description, error, required, htmlFor, className 
         'aria-describedby': describedBy,
         'aria-invalid': error ? true : child.props['aria-invalid'],
       })}
-      {message && (
-        <Text id={messageId} as="p" size="xs" tone={error ? 'error' : 'muted'} role={error ? 'alert' : undefined}>
-          {message}
+      {(message || validates) && (
+        <Text id={messageId} as="p" size="xs" tone={error ? 'error' : 'muted'} role={error ? 'alert' : undefined} className="fld-msg">
+          {message || null}
         </Text>
       )}
     </Stack>
