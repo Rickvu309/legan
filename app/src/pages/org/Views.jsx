@@ -241,3 +241,4 @@ export function ViewPage({ params, query }) {
     </Panel>
   )
 }
+
