@@ -5,13 +5,10 @@ import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
-import { DeckReading } from './DeckReading.jsx'
-import { DocHistory } from './DocHistory.jsx'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
 import { contentOf, headerState, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
-import './DocHistory.css'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
@@ -281,14 +278,6 @@ function SaveVersionDialog({ id, close }) {
 
 export const openSaveVersion = id => openDialog(close => <SaveVersionDialog id={id} close={close} />)
 
-export function DeckHistory({ doc, readOnly, onOpen }) {
-  return (
-    <>
-      <div className="dk-history-under"><DeckReading slides={doc.slides} /></div>
-      <DocHistory doc={doc} readOnly={readOnly} onClose={onOpen} />
-    </>
-  )
-}
 
 export function Presenter({ slides, start = 0, onClose }) {
   const root = useRef(null)

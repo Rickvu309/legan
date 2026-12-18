@@ -12,7 +12,7 @@ import { flushDocument, remote, same } from '../../../lib/remote/index.js'
 import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
-import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
+import { DeckBody, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.jsx'
@@ -457,13 +457,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   )
   const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
 
-  if (deck && showHistory) {
-    return children({
-      bodyClassName: '',
-      toolbar: <>{note}<div className="spacer" />{askButton}</>,
-      body: <DeckHistory key={versionsOf(doc)[0]?.n} doc={doc} readOnly={readOnly} onOpen={() => onHistoryChange?.(false)} />,
-    })
-  }
+  const historyDialog = showHistory && (deck || !available('localDocuments') || !!doc.revisions?.length)
+    && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
   const runLine = lock.busy ? lock.line : <><div className="spacer" />{marks.group}</>
 
@@ -499,6 +494,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             </div>
             {review.dock}
             {presenter}
+            {historyDialog}
           </>
         ),
       })
@@ -516,6 +512,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             </div>
           } />
           {presenter}
+          {historyDialog}
         </>
       ),
     })
@@ -530,9 +527,6 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {!lock.busy && askButton}
     </>
   )
-  const historyDialog = showHistory && !deck && (!available('localDocuments') || !!doc.revisions?.length)
-    && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
-
   if (view === 'layout' && doc) {
     return children({
       toolbar,
