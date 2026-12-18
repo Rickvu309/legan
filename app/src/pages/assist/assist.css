@@ -223,3 +223,8 @@ a.as-perm:hover { background: var(--hover-raised); }
   .as-shimmer { animation: as-reveal 300ms linear; color: var(--caption); background: none; }
 }
 .in-rows { display: flex; flex-direction: column; gap: 4px; }
+.as-md .as-md-img { display: block; max-width: 100%; min-height: 120px; margin: var(--space-2) 0; border-radius: var(--r-item); background: var(--row-highlight); }
+.as-md .as-md-img.loaded { min-height: 0; background: none; }
+.as-md li.as-md-task { list-style: none; display: flex; align-items: baseline; gap: var(--space-1-5); margin-left: calc(-1 * var(--space-5)); flex-wrap: wrap; }
+.as-md li.as-md-task > .checkbox { flex: none; width: 14px; height: 14px; align-self: center; }
+.as-md li.as-md-task > :is(ul, ol) { flex-basis: 100%; }
