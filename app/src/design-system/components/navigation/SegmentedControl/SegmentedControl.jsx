@@ -3,11 +3,11 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { choices } from '../../../hooks/choice.js'
 import './SegmentedControl.css'
 
-export function SegmentedControl({ options, value, onChange, label, variant = 'track', disabled, className = '' }) {
+export function SegmentedControl({ options, value, onChange, label, variant = 'track', fill = false, disabled, className = '' }) {
   const box = useRef(null)
   const [thumb, setThumb] = useState(null)
   const group = choices(options, value, onChange, true)
-  const sliding = variant === 'pills'
+  const sliding = variant === 'pills' || variant === 'inset'
 
   useLayoutEffect(() => {
     const root = box.current
@@ -26,14 +26,14 @@ export function SegmentedControl({ options, value, onChange, label, variant = 't
   }, [value, options.length, sliding])
 
   return (
-    <div ref={box} role="radiogroup" aria-label={label} className={`segmented ${sliding ? 'segmented-pills' : ''} ${className}`}
+    <div ref={box} role="radiogroup" aria-label={label} className={['segmented', sliding && 'segmented-pills', variant === 'inset' && 'segmented-inset', fill && 'segmented-fill', className].filter(Boolean).join(' ')}
       onKeyDown={group.onKeyDown}>
       {thumb && <span aria-hidden="true" className={'segment-thumb' + (thumb.animate ? ' moving' : '')}
         style={{ transform: `translateX(${thumb.x}px)`, width: thumb.width, height: thumb.height }} />}
       {group.options.map(o => (
         <button key={o.id} {...group.propsFor(o)} disabled={disabled || o.disabled} role="radio"
           aria-checked={o.id === value} data-id={o.id} className="segment">
-          {o.icon && <Icon name={o.icon} />}{o.label ?? o.id}
+          {o.icon && <Icon name={o.icon} />}<span className="segment-label">{o.label ?? o.id}</span>
         </button>
       ))}
     </div>
