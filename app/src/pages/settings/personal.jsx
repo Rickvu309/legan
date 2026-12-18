@@ -123,7 +123,7 @@ export function Preferences() {
     <SettingsRow key={k} label={label} description={help} control={<Pick value={p[k]} options={opts(options)} onChange={v => set(k, v)} ariaLabel={label} />} />
   )
   return (
-    <Page title="General">
+    <Page title="Preferences">
       <SettingsSection>
         <SettingsCard>
           {S('home', 'Default home view', Object.keys(HOME_VIEWS).filter(view => !hiddenPath(HOME_VIEWS[view])), 'Select which view to display when launching Legan')}

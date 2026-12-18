@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import './icons.js'
 import './settings.css'
 import { ROWS } from './search.js'
-import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey, usePopover } from '../../design-system'
+import { Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system'
 import { HelpMenu } from '../../shell/HelpMenu.jsx'
 import { actions } from '../../shell/actions.js'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.js'
@@ -41,6 +41,13 @@ export const backToApp = () => navigate(lastApp || '/issues')
 
 const NAV = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
+  { group: 'Account', items: [
+    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources' },
+    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
+    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
+    { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
+    { id: 'computer', label: COMPUTERS_LABEL, icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
+  ] },
   { group: 'Issues', items: [
     { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'issue labels tags colors groups' },
     { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates', words: 'issue draft templates' },
@@ -73,20 +80,6 @@ const NAV = [
   ] },
 ]
 
-const PERSONAL = [
-  { group: 'Preferences', items: [
-    { id: 'preferences', label: 'General', icon: 'sPrefs', to: '/settings/preferences', words: 'default home view display names first day week language time format review sources' },
-    { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
-    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
-  ] },
-  { group: 'Code', items: [
-    { id: 'computer', label: COMPUTERS_LABEL, icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
-  ] },
-  { group: 'Account', items: [
-    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
-  ] },
-]
-const PERSONAL_ITEMS = PERSONAL.flatMap(g => g.items)
 
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 
@@ -94,6 +87,7 @@ function activeNav(section, id) {
   if (!section) return 'overview'
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
+  if (section === 'agents' && id === 'computer') return 'computer'
   if (section === 'connections') return ['gmail', 'email', 'telegram'].includes(id) ? id : 'connections'
   if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
   if (section === 'teams' && id) return 'team-' + id
@@ -103,6 +97,7 @@ function activeNav(section, id) {
 function parentOf(section, id) {
   if (!section) return null
   if (section === 'audit') return '/settings/security'
+  if (section === 'agents' && id === 'computer') return null
   if (id) return '/settings/' + section
   return null
 }
@@ -126,7 +121,7 @@ const filterGroups = (groups, t) => !t ? shownGroups(groups) : shownGroups(group
   }) }))
   .filter(g => g.items.length)
 
-function NavSearch({ value, onChange, onEnter, inModal }) {
+function NavSearch({ value, onChange, onEnter }) {
   const input = useRef(null)
   return (
     <label className="s-search">
@@ -135,7 +130,6 @@ function NavSearch({ value, onChange, onEnter, inModal }) {
         onChange={e => onChange(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Escape') {
-            if (!value && inModal) return
             e.preventDefault(); e.stopPropagation()
             if (value) onChange(''); else input.current.blur()
           } else if (e.key === 'Enter' && onEnter()) { onChange(''); input.current.blur() }
@@ -205,56 +199,20 @@ function SettingsSidebar({ section, id }) {
   )
 }
 
-function PersonalSettings({ path, under }) {
-  const item = PERSONAL_ITEMS.find(i => i.to === path) || PERSONAL_ITEMS[0]
-  const [q, setQ] = useState('')
-  const [drawer, setDrawer] = useState(false)
-  const body = useRef(null)
-  const close = () => navigate(under)
-  const groups = filterGroups(PERSONAL, q.trim().toLowerCase())
-  useEffect(() => { body.current?.scrollTo(0, 0); setDrawer(false) }, [path])
-  return (
-    <Dialog onClose={close} width={1020} label="Settings" className="ps" top="max(16px, calc((100dvh - 632px) / 3))" initialFocus={body}>
-      <div className="ps-bar">
-        <IconButton icon="sidebar" size="sm" label="Show settings navigation" aria-expanded={drawer} onClick={() => setDrawer(v => !v)} />
-        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-        <button type="button" className="ps-up" onClick={() => setDrawer(true)}><Icon name="sBack" />Preferences</button>
-      </div>
-      <div className={'ps-nav' + (drawer ? ' is-open' : '')}>
-        <NavSearch value={q} onChange={setQ} inModal onEnter={() => { const first = groups[0]?.items[0]; if (first) navigate(first.to); return !!first }} />
-        <nav className={'s-nav' + (q ? ' is-search' : '')} aria-label="Personal settings">
-          <NavGroups groups={groups} current={item.id} query={q} onPick={() => setQ('')} />
-        </nav>
-      </div>
-      {drawer && <div className="ps-drawer-scrim" onMouseDown={() => setDrawer(false)} />}
-      <div ref={body} className="ps-body" tabIndex={-1}>
-        <PersonalPage key={item.id} id={item.id} />
-      </div>
-      <IconButton className="ps-close" icon="close" size="sm" label="Close settings" onClick={close} />
-    </Dialog>
-  )
-}
-
-function PersonalPage({ id }) {
-  switch (id) {
-    case 'appearance': return <Appearance />
-    case 'notifications': return <Notifications />
-    case 'computer': return <ComputerSettings />
-    case 'account': return <Account />
-    default: return <Preferences />
-  }
-}
-
 function Body({ section, id, query }) {
   switch (section) {
     case undefined: return <Overview />
+    case 'preferences': return <Preferences />
+    case 'appearance': return <Appearance />
+    case 'notifications': return <Notifications />
+    case 'account': return <Account />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query.type} /> : <Templates />
     case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />
-    case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
+    case 'agents': return id === 'legan' ? <AgentSetup /> : id === 'computer' ? <ComputerSettings /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
     case 'security': return <Security />
@@ -289,11 +247,6 @@ function Settings({ params, query, path }) {
 }
 
 export const routes = [
-  { path: '/settings/preferences', area: 'settings', layout: 'modal', Component: PersonalSettings },
-  { path: '/settings/appearance', area: 'settings', layout: 'modal', Component: PersonalSettings },
-  { path: '/settings/notifications', area: 'settings', layout: 'modal', Component: PersonalSettings },
-  { path: '/settings/agents/computer', area: 'settings', layout: 'modal', Component: PersonalSettings },
-  { path: '/settings/account', area: 'settings', layout: 'modal', Component: PersonalSettings },
   { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section/:id', area: 'settings', layout: 'bare', Component: Settings },

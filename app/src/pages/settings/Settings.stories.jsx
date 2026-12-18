@@ -2,6 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { demoState } from '../../lib/agent/computer.js'
 import { getState, update } from '../../lib/store.js'
+import { getRoute } from '../../lib/router.js'
 
 export default {
   title: 'Pages/Settings',
@@ -10,24 +11,30 @@ export default {
   parameters: pageParameters,
 }
 
-const settingsDialog = async () => {
-  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
-  await waitFor(() => expect(dialog).toBeVisible())
-  return within(dialog)
+const oneSurface = async canvasElement => {
+  const c = within(canvasElement)
+  const nav = within(await c.findByRole('navigation', { name: 'Settings sections' }))
+  await expect(screen.queryByRole('dialog')).toBeNull()
+  await expect(c.getAllByRole('navigation', { name: /settings/i })).toHaveLength(1)
+  await expect(c.getAllByRole('textbox', { name: 'Search settings' })).toHaveLength(1)
+  await expect(c.getAllByRole('link', { name: 'Back to app' })).toHaveLength(1)
+  return { c, nav }
 }
 export const SettingsPersonal = {
   ...page('/settings/preferences'),
   name: 'Personal settings',
   play: async ({ canvasElement }) => {
-    const dialog = await settingsDialog()
-    const nav = within(dialog.getByRole('navigation', { name: 'Personal settings' }))
-    await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
-    await expect(nav.getByText('Code')).toBeVisible()
+    const { c, nav } = await oneSurface(canvasElement)
+    await expect(nav.getByRole('link', { name: 'Preferences' })).toHaveAttribute('aria-current', 'page')
+    await expect(c.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible()
+    const groups = [...canvasElement.querySelectorAll('.s-group')].map(g => g.textContent)
+    await expect(groups[0]).toBe('Account')
+    for (const name of ['Profile', 'Notifications', 'Appearance']) await expect(nav.getByRole('link', { name })).toBeVisible()
     await userEvent.click(nav.getByRole('link', { name: 'Appearance' }))
-    await expect(await dialog.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
-    await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
-    await expect(canvasElement.ownerDocument.location.hash).not.toContain('/settings')
+    await expect(await c.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Members' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Members' })).toBeVisible()
+    await oneSurface(canvasElement)
   },
 }
 export const SettingsAppearance = {
@@ -35,7 +42,8 @@ export const SettingsAppearance = {
   name: 'Appearance',
   play: async ({ canvasElement }) => {
     const root = canvasElement.ownerDocument.documentElement
-    const pointer = (await settingsDialog()).getByRole('switch', { name: 'Use pointer cursors' })
+    const { c } = await oneSurface(canvasElement)
+    const pointer = c.getByRole('switch', { name: 'Use pointer cursors' })
     await expect(root).not.toHaveAttribute('data-pointer-cursors')
     await userEvent.click(pointer)
     await waitFor(() => expect(root).toHaveAttribute('data-pointer-cursors'))
@@ -97,8 +105,8 @@ export const SettingsThisComputer = { ...page('/settings/agents/computer'), name
 export const SettingsComputerCodexSandbox = {
   ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
   name: 'This computer, Codex can’t write files',
-  play: async () => {
-    const c = await settingsDialog()
+  play: async ({ canvasElement }) => {
+    const { c } = await oneSurface(canvasElement)
     await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
     await expect(c.getByText(/bubblewrap isn’t installed/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Use Claude Code instead' }))
@@ -121,8 +129,11 @@ const THINKPAD = {
 export const SettingsComputers = {
   ...page('/settings/agents/computer', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
   name: 'Computers',
-  play: async () => {
-    const c = await settingsDialog()
+  play: async ({ canvasElement }) => {
+    const { c, nav } = await oneSurface(canvasElement)
+    await expect(nav.getByRole('link', { name: /computer/i })).toHaveAttribute('aria-current', 'page')
+    await userEvent.keyboard('{Escape}')
+    await expect(getRoute().path).toBe('/settings/agents/computer')
     await expect(await c.findByRole('heading', { level: 1, name: 'Computers' })).toBeVisible()
     await expect(c.getByText('Default')).toBeVisible()
     await expect(c.getByText(/Codex not signed in/)).toBeVisible()
@@ -134,8 +145,8 @@ export const SettingsComputers = {
 export const SettingsComputersEmpty = {
   ...page('/settings/agents/computer', { setup: () => update({ computers: [] }) }),
   name: 'Computers, none yet',
-  play: async () => {
-    const c = await settingsDialog()
+  play: async ({ canvasElement }) => {
+    const { c } = await oneSurface(canvasElement)
     await expect(await c.findByText('No computers yet')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Add computer' })).toBeVisible()
   },
