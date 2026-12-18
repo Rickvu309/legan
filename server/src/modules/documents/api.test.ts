@@ -445,6 +445,34 @@ test('delivering an applied result twice applies it once', async () => {
   assert.equal((await s.versions(browser, 'doc-1')).length, 2)
 })
 
+test('a document Legan makes gets the visibility a person’s new document would get in the same place', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 'tm-1', collection: 'teams', id: 'mkt', op: 'put', data: { name: 'Marketing', joined: true } },
+    { mutationId: 'tm-2', collection: 'teams', id: 'old', op: 'put', data: { name: 'Old team', joined: true, archived: true } },
+    { mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Quý 1', team: 'mkt' } },
+    { mutationId: 'p-2', collection: 'projects', id: 'prj-2', op: 'put', data: { name: 'Không nhóm' } },
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-30', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
+  ])
+  const made = async (body: Record<string, unknown>) => {
+    const run = await startWork(s, browser, { sessionId: `ses-vis-${Math.random().toString(36).slice(2, 8)}`, title: 'Báo cáo', message: 'Viết báo cáo', ...body })
+    await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo\n\nNội dung.\n' })
+    return (await s.doc(browser.accountId, `doc-${run.id}`)).data
+  }
+  const setAccess = (access: string) => s.sync(browser, [{ mutationId: `set-${access}`, collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { documents: { access } } } } }])
+
+  assert.deepEqual([(await made({}))['visibility'], (await made({}))['draft']], ['Only you', false])
+  assert.equal((await made({ projectId: 'prj-1' }))['visibility'], 'Marketing')
+  assert.equal((await made({ projectId: 'prj-2' }))['visibility'], 'Restricted')
+  assert.equal((await made({ issueId: 'MKT-30' }))['visibility'], 'Marketing')
+  await setAccess('Workspace')
+  assert.equal((await made({}))['visibility'], 'Workspace')
+  await setAccess('Team')
+  assert.deepEqual([(await made({}))['visibility'], (await made({}))['team']], ['Marketing', 'mkt'])
+})
+
 test('a run on a work item with no document that writes report.md or deck.json makes a document linked to the work item', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

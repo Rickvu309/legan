@@ -7,6 +7,7 @@ import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
+import { documentScope } from './visibility.ts'
 import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, type ChosenTemplate } from './templates.ts'
 import { VERSIONS_COLLECTION, contentHash, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
@@ -364,6 +365,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
     const documentId = `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`
+    const team = issue ? issue.team : project?.data && !project.deleted ? (project.data['team'] ?? null) : null
+    const scope = await documentScope(records, accountId, { project: typeof projectId === 'string' ? projectId : null, team: typeof team === 'string' ? team : null })
     return store.locked(accountId, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, made.key)
       if (first) return first
@@ -374,8 +377,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const title = firstTitle(read.content) || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
-        const team = issue ? issue.team : project?.data && !project.deleted ? (project.data['team'] ?? null) : null
-        const place = { issue: issue?.id ?? null, project: projectId, team }
+        const place = { issue: issue?.id ?? null, project: projectId, team, ...scope }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
