@@ -100,6 +100,6 @@ export const SearchFindsWorkChatsWithoutMarks = {
     await expect(row.querySelector('.as-s-kind').textContent).toBe('Chat')
     await expect([...row.querySelectorAll('.as-s-match mark')].map(m => m.textContent)).toEqual(['Hòa', 'Phát'])
     await userEvent.click(row)
-    await waitFor(() => expect(location.pathname).toMatch(/\/workbench\/stock-chat$/))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench/stock-chat'))
   },
 }
