@@ -89,7 +89,7 @@ const STEPS = {
   static: [
     inApp('npm run -s check:tokens'), inApp('npm run -s check:icons'), inApp('npm run -s check:harness'),
     inApp('npm run -s check:boundaries'), inApp('npm run -s lint'),
-    inApp('npm run -s test:contracts'), atRoot('node --test ci/*.test.mjs'),
+    inApp('npm run -s test:contracts'), atRoot('node --test ci/*.test.mjs ci/ops/*.test.mjs'),
   ],
   ui: [inApp('npm run -s check:ui')],
   cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],

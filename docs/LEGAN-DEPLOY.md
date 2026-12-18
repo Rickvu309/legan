@@ -212,48 +212,78 @@ git switch main
 - Railway's database tools page (https://docs.railway.com/ai/agent-database-tools) says "Manual backups and backup schedules require the Pro plan" and "Turning on point-in-time recovery requires the Pro plan".
 - So on **Hobby**, which this workspace is on, plan on no Railway-made backups. Open `postgres`, Backups once to confirm. On **Pro**, turn on Daily and Weekly in that tab for `postgres` and `api-files`, and keep the steps below as the copy that lives off Railway.
 
-The steps below work on every plan. They run scripts from `.railway/` inside the `postgres` container through `railway ssh`, keep dumps on the Postgres volume under `/legan-backups`, and copy them off Railway with `railway volume files download`. CI runs the same scripts against Railway's Postgres 18 image on every change to them.
+The commands below work on every plan. They run scripts from `.railway/` inside the `postgres` container through `railway ssh`, keep dumps on the Postgres volume under `/legan-backups`, copy dumps and files off Railway with `railway volume files download`, and check every copy. CI runs the same scripts against Railway's Postgres 18 image on every change to them. The volume on `postgres` is `postgres-volume`; `railway volume list --json` shows it if that ever changes, and `--db-volume <name>` passes another one.
 
-Find the Postgres volume's name once: `railway volume list --json`. Use the volume attached to `postgres` as `PGVOLUME` below.
+Files stay on the `api-files` volume for v0.1.1. The checked copy below is their backup until storage is redesigned with the knowledge system.
 
 ### 4.2 Back up
+
+```sh
+node ci/ops.mjs backup db
+node ci/ops.mjs backup files
+```
+
+`backup db` runs `.railway/pg-backup.sh` in `postgres`, downloads the new dump to `~/legan-backups/`, and compares its sha256 and size with the line the script printed. It ends with `database dump legan-<UTC time>.dump copied, hash matches` and exits 1 on any difference, keeping the bad copy as `<name>.mismatch`. The volume keeps the newest 7 dumps.
+
+`backup files` reads `id, sha256, size` of every row of `files_files` with a read-only query, then downloads the whole `/files` folder of `api-files` to `~/legan-backups/files-<UTC time>` and hashes every file. It ends with one line of counts:
+
+```text
+files copy files-<UTC time>: 97 rows, 97 matched, 0 missing, 0 wrong, 4 without a row (channels/email)
+```
+
+Files without a row are raw inbound mail kept by the channels module. Their names carry their own hash, and the command checks them against it. It exits 1 when any row has no file with the same hash and size, or a channels file does not match its name. It writes `files-<UTC time>.manifest.json` next to the folder: keys, ids, hashes and sizes, no names and no contents. Check a copy again later, offline, with:
+
+```sh
+node ci/ops.mjs backup check ~/legan-backups/files-<UTC time>
+```
+
+Copies are readable only by you (folders 700, files 600). `--out <folder>` puts them elsewhere and `--json` prints one JSON object. No command prints a file name, a file's contents or a variable's value.
+
+Take a backup before every deploy that adds a migration and before every restore.
+
+#### By hand, if the command cannot run
+
+`--volume` belongs to `railway volume files`, so it comes before `download` or `upload`. The CLI rejects it after them.
 
 ```sh
 railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-backup.sh) | base64 -d | sh"
 ```
 
-It prints one line: `backup /legan-backups/legan-<UTC time>.dump sha256 <hash> bytes <size>`. The volume keeps the newest 7 dumps. Copy the new one off Railway and compare the hash:
+It prints `backup /legan-backups/legan-<UTC time>.dump sha256 <hash> bytes <size>`. Copy the dump and compare the hash by eye:
 
 ```sh
-mkdir -p ~/legan-backups
-railway volume files download /legan-backups/legan-<UTC time>.dump ~/legan-backups/legan-<UTC time>.dump --volume "$PGVOLUME"
+mkdir -p -m 700 ~/legan-backups
+railway volume files --volume postgres-volume download /legan-backups/legan-<UTC time>.dump ~/legan-backups/legan-<UTC time>.dump
 sha256sum ~/legan-backups/legan-<UTC time>.dump
+railway volume files --volume api-files download /files ~/legan-backups/files-$(date -u +%Y%m%dT%H%M%SZ)
 ```
 
-The two hashes must match. Back up the files volume too:
-
-```sh
-railway volume files download /files ~/legan-backups/files-$(date -u +%Y%m%dT%H%M%SZ) --volume api-files
-```
-
-Take a backup before every deploy that adds a migration and before every restore.
+To check the files by hand, list the rows with `railway ssh --service postgres -- "PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -c 'select account_id, id, sha256, size from files_files'"` and compare each with `sha256sum <copy>/<account_id>/<id>`.
 
 ### 4.3 Restore drill
 
-The drill restores a dump into a scratch database next to the live one, compares row counts table by table, and drops the scratch database. It never touches the live database.
-
 ```sh
-railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore-drill.sh) | base64 -d | sh -s -- /legan-backups/legan-<UTC time>.dump"
+node ci/ops.mjs drill
 ```
 
-Leave out the file to drill the newest dump. It prints `drill file ... sha256 <hash>` (the same hash as the backup line and your downloaded copy), a table of `table rows_in_backup rows_live_now`, and ends with `drill ok: ...`. Rows written after the backup make the live count larger; any other difference needs a look. Write the date, the dump name, its hash and the `drill ok` line in the drill log below.
+The database half runs `.railway/pg-restore-drill.sh` for the newest dump on the volume (`--dump legan-<UTC time>.dump` picks another). The script restores it into a scratch database next to the live one, compares row counts table by table, and drops the scratch database. It never touches the live database. The command counts the tables that match the live database, the ones that grew since the dump, and the ones that need a look (fewer rows live, or a table on one side only), compares the dump's hash with your local copy when you have one, and fails unless the script ends with `drill ok`.
+
+The files half copies the newest `~/legan-backups/files-*` into a scratch folder and checks every file against its manifest (`--files <folder>` picks another). It never touches the live files. `--only db` or `--only files` runs one half. It ends with:
+
+```text
+drill ok: database dump legan-<UTC time>.dump restored with 31 tables; files copy files-<UTC time> restored with 101 of 101 files matching
+```
+
+Write the date, the dump name, its hash and that line in the drill log below.
+
+By hand: `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore-drill.sh) | base64 -d | sh -s -- /legan-backups/legan-<UTC time>.dump"`. It prints `drill file ... sha256 <hash>`, a table of `table rows_in_backup rows_live_now`, and ends with `drill ok: ...`.
 
 ### 4.4 Restore the database
 
 This overwrites the live database with the dump. Everything written after the dump is lost.
 
 1. Back up first (4.2), so the restore itself can be undone.
-2. If the dump is only on your computer, put it back on the volume: `railway volume files upload ~/legan-backups/<name>.dump /legan-backups/<name>.dump --volume "$PGVOLUME"`.
+2. If the dump is only on your computer, put it back on the volume: `railway volume files --volume postgres-volume upload ~/legan-backups/<name>.dump /legan-backups/<name>.dump`.
 3. Stop the backend so nothing writes during the restore: `railway down --service api --yes`. `legan.app/api/*` answers 502 or 503 from now on.
 4. Restore. The second argument must be the database name, `railway`, or the script refuses:
 
@@ -265,7 +295,7 @@ This overwrites the live database with the dump. Everything written after the du
 5. Deploy the commit that was running (section 2, after `git switch --detach <commit>`), or a newer one. The pre-deploy step applies any migration the dump is missing.
 6. Run the smoke check.
 
-To restore files: `railway volume files upload ~/legan-backups/files-<time> /files --volume api-files`.
+To restore files: `railway volume files --volume api-files upload ~/legan-backups/files-<time> /files`. Run `node ci/ops.mjs backup check ~/legan-backups/files-<time>` first.
 
 If `railway ssh` cannot run a command (it fails or hangs), open a shell with `railway ssh --service postgres`, paste the script's contents, and run it with `sh`.
 
@@ -297,6 +327,18 @@ node ci/acceptance.mjs --site https://legan.app --cookie-file <file> [--second-c
 
 Live mode needs `claude` signed in on the machine that runs it, and the `__Host-legan_session` cookie of an account signed in at legan.app, in a file readable only by you (the cookie pair, a `Cookie:` header line or the bare value). It pairs this machine as a computer of that account and removes it at the end. It cannot sign inbound email or post Telegram updates (the secrets stay on the backend), restart the deployed server, or read the sign-in and reply mail; those steps are skipped and say so in the record. The second-account step needs `--second-cookie-file` from a different account. It is not a CI lane: the lost-run step waits for the 60-second lease on the real clock, so even the stand-in path takes about 2 minutes.
 
+## 5.2 Clean up throwaway runners
+
+Live checks install runners in throwaway homes, such as `/tmp/legan-live-acc/<name>-home`, with `HOME=<folder>`.
+
+```sh
+node ci/ops.mjs runners list --root /tmp/legan-live-acc
+node ci/ops.mjs runners sweep --root /tmp/legan-live-acc --dry-run
+node ci/ops.mjs runners sweep --root /tmp/legan-live-acc --keep telegram-home
+```
+
+A throwaway home is a folder right under the root that holds `.legan`. `list` shows each one as `live` or `dead`, its size, its pids and its computer's name. A runner counts as live when a process has `<home>/.legan/` in its command line, never by process name alone. `sweep` runs each home's own `.legan/bin/legan uninstall` with `HOME` set to that home, checks the runner stopped, and deletes the home. It asks before touching a live runner unless `--yes`, skips homes named with `--keep` (a name under the root, or a path), skips a home with a login service file, and never looks outside the root. It refuses your home folder or a folder above it as the root. Uninstall asks Legan to forget the computer; the sweep ends with the names of computers it could not confirm were forgotten, and exits 1 until you remove them in Legan, Settings, Computers.
+
 ## 6. Read the logs for one request, run or account
 
 The backend writes one JSON line per event. Every line of a request carries `requestId`, and the response carries it as `x-request-id`. Lines about a run carry `runId`, and lines about an account carry `accountId`.
@@ -317,7 +359,7 @@ Files live on the `api-files` volume today. The architecture's target is R2, and
 1. Create the bucket: `cd site && npx --yes wrangler@4.173.1 r2 bucket create legan-files && cd ..`.
 2. Create its S3 credentials in the Cloudflare dashboard: R2, Manage API tokens, Create API token, permission Object Read & Write, applied to the `legan-files` bucket only. It shows an Access Key ID and a Secret Access Key once. The endpoint is `https://<Cloudflare account id>.r2.cloudflarestorage.com` and the region is `auto`.
 3. Set `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` on `api` with `printf %s "$VALUE" | railway variable set NAME --stdin --service api --skip-deploys`.
-4. Copy the files before the deploy: download them (`railway volume files download /files ./legan-files --volume api-files`), then upload them with the same keys using any S3 client pointed at the R2 endpoint, for example `aws s3 sync ./legan-files s3://legan-files --endpoint-url <endpoint>`. Files uploaded between this copy and the deploy stay on the volume, so copy again right after the deploy.
+4. Copy the files before the deploy: download them (`railway volume files --volume api-files download /files ./legan-files`), then upload them with the same keys using any S3 client pointed at the R2 endpoint, for example `aws s3 sync ./legan-files s3://legan-files --endpoint-url <endpoint>`. Files uploaded between this copy and the deploy stay on the volume, so copy again right after the deploy.
 5. Deploy (section 2) and check that an existing file downloads.
 6. In a PR, remove the volume, `FILES_DIR` and `RAILWAY_RUN_UID` from `.railway/railway.ts`. Apply it with `railway config plan` then `railway config apply --yes --confirm-destructive`. Without a volume Railway overlaps the old and new deployments again, so deploys no longer have the gap from section 2.
 
