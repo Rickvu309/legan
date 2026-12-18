@@ -228,8 +228,9 @@ a.as-perm:hover { background: var(--hover-raised); }
 .as-s-title { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; padding-right: 16px; font-size: 13px; white-space: nowrap; }
 .as-s-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
 .as-s-name mark { background: none; color: inherit; font-weight: 700; }
-.as-s-ctx { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.as-s-ctx .ico { width: 12px; height: 12px; }
+.as-s-ctx { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.as-s-ctx .ico { width: 12px; height: 12px; flex: none; }
+.as-s-ctx-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .as-s-team { display: flex; align-items: center; gap: 8px; flex: none; width: 105px; white-space: nowrap; overflow: hidden; }
 .as-s-team-name { overflow: hidden; text-overflow: ellipsis; }
 .as-s-time { flex: none; width: 44px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
