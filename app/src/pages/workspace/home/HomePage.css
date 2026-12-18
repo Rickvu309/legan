@@ -33,7 +33,7 @@
   border-radius: 18px;
   background: linear-gradient(color-mix(in srgb, var(--shell) 66%, var(--panel)), var(--panel));
 }
-.home-well-empty { padding-bottom: var(--space-4); }
+.home-well-empty { padding-bottom: 0; }
 .home-well-empty .home-pins-head { margin-bottom: 0; }
 .home-pins-head { display: flex; min-height: var(--control-md); align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .home-content :is(.home-pins-head, .home-section) h2 { font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: var(--leading-normal); color: var(--body); }

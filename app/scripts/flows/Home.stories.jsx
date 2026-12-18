@@ -42,6 +42,10 @@ export const EmptyHomeSections = {
       await expect(within(section).getAllByRole('button').filter(b => b.getAttribute('aria-expanded') === null).length).toBeLessThanOrEqual(1)
     }
     await expect(c.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+    await expect(c.getAllByRole('button', { name: /^(Create document|New document)/ }).length).toBe(1)
+    const tops = ['Pinned documents', 'Recently updated', 'Project updates'].map(name => c.getByRole('region', { name }))
+    const gap = (above, below) => below.querySelector('h2').getBoundingClientRect().top - above.querySelector('.empty-inline').getBoundingClientRect().bottom
+    await expect(Math.round(gap(tops[0], tops[1]))).toBe(Math.round(gap(tops[1], tops[2])))
     await expect(c.queryByRole('button', { name: 'Open menu' })).toBeNull()
     await expect(await button(c, 'Add to workspace home')).toBeVisible()
     await expect(await button(c, /Agent/)).toBeVisible()
