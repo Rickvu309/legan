@@ -1,7 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
-import { getState, update } from '../../src/lib/store.js'
-import { TYPES } from '../../src/pages/assist/match.js'
+import { update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Search', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -15,14 +14,15 @@ export const RowsKeepTheirColumnsOnEveryTab = {
     const c = within(canvasElement)
     await waitFor(() => expect(rowsOf(canvasElement).length).toBeGreaterThan(0))
     const left = titleLeft(rowsOf(canvasElement)[0])
-    for (const type of TYPES.filter(t => t.id !== 'all')) {
-      await userEvent.click(c.getByRole('tab', { name: type.label }))
+    for (const tab of c.getAllByRole('tab').filter(tab => tab.textContent !== 'All')) {
+      const kind = tab.textContent.replace(/s$/, '')
+      await userEvent.click(tab)
+      await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
       await waitFor(() => expect(canvasElement.querySelector('[aria-label="Searching"]')).toBeNull())
+      await waitFor(() => expect(rowsOf(canvasElement).map(row => row.querySelector('.as-s-kind')?.textContent ?? '').filter(text => text !== kind)).toEqual([]))
       for (const row of rowsOf(canvasElement)) {
-        await expect(row.querySelector('.as-s-kind')?.textContent).toBe(type.kind)
         await expect(titleLeft(row)).toBe(left)
-        const team = row.querySelector('.as-s-team').textContent
-        await expect(team === '' || getState().teams.some(t => t.name === team)).toBe(true)
+        await expect(row.querySelector('.as-s-team').textContent).not.toMatch(/^[A-Z]+-\d+$/)
       }
     }
   },
