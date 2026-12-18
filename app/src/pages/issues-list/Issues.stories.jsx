@@ -479,5 +479,10 @@ export const InitiativeDescriptionFits = {
     range.selectNodeContents(box)
     const text = range.getBoundingClientRect()
     await expect(box.getBoundingClientRect().bottom - text.bottom).toBeLessThanOrEqual(8)
+    const section = box.closest('section')
+    const before = section.getBoundingClientRect().top - canvasElement.querySelector('.ws-pupdate').getBoundingClientRect().bottom
+    const after = section.nextElementSibling.getBoundingClientRect().top - text.bottom
+    const parts = [...section.querySelectorAll('*')].map(el => [el.className, Math.round(el.getBoundingClientRect().bottom)]).filter(([, b]) => b > text.bottom + 2)
+    await expect(Math.abs(after - before), JSON.stringify({ before, after, parts })).toBeLessThanOrEqual(12)
   },
 }
