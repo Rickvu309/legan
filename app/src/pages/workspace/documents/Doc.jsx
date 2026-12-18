@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActionMenu, Banner, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
+import { ActionMenu, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
 import { getRoute, navigate, onRoute } from '../../../lib/router.js'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -14,6 +14,7 @@ import { onDocumentSave } from '../../../lib/remote/index.js'
 import { refusalText } from './versionHistory.js'
 import { firstRevision, timeNow } from './documentDates.js'
 import { available } from '../../../lib/available.js'
+import { KeptNote } from './KeptNote.jsx'
 import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.jsx'
 import { downloadItems } from './documentMenu.js'
 import { useSurfaceView } from './documentView.js'
@@ -100,7 +101,6 @@ export function DocPage({ params, query, documentId }) {
 
   const deck = isDeck(doc)
   const history = preferences?.history !== false && query.v === 'history' && doc
-  const kept = useStore(s => s.keptEdits?.[id])
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
   const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
   const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
@@ -187,15 +187,7 @@ export function DocPage({ params, query, documentId }) {
     label: initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft'),
   }
 
-  const forgetKept = () => update(s => ({ keptEdits: Object.fromEntries(Object.entries(s.keptEdits ?? {}).filter(([key]) => key !== id)) }))
-  const keptNote = kept && !deck && (
-    <div className="ws-kept">
-      <Banner tone="pending" actionLabel="Compare" dismissLabel="Dismiss note" onDismiss={forgetKept}
-        onAction={() => { forgetKept(); navigate(`/document/${id}?v=history&n=${kept}`) }}>
-        Your last edits weren’t applied because this document changed elsewhere. They’re kept as <b>version {kept}</b>.
-      </Banner>
-    </div>
-  )
+  const keptNote = doc && !deck && <KeptNote doc={doc} onCompare={n => navigate(`/document/${id}?v=history&n=${n}`)} />
 
   return (
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}

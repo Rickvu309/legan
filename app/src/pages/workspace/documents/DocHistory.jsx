@@ -1,9 +1,9 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.js'
 import { navigate, useRoute } from '../../../lib/router.js'
-import { patch, useStore } from '../../../lib/store.js'
+import { patch, update, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
 import { blockText, changeCount, diffBlocks, effectOf } from './docDiff.js'
@@ -158,7 +158,9 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const addressed = route.path === `/document/${doc.id}` && route.query.v === 'history'
   const asked = addressed && /^\d+$/.test(route.query.n ?? '') ? Number(route.query.n) : null
   const [picked, setPicked] = useState(null)
-  const selected = addressed ? asked : picked
+  const wanted = useStore(s => s.historyAsk?.[doc.id]) ?? null
+  useEffect(() => () => update(s => ({ historyAsk: Object.fromEntries(Object.entries(s.historyAsk ?? {}).filter(([key]) => key !== doc.id)) })), [doc.id])
+  const selected = (addressed ? asked : picked) ?? wanted
   const setSelected = n => (addressed ? navigate(`/document/${doc.id}?v=history&n=${n}`, { replace: true }) : setPicked(n))
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState(null)
