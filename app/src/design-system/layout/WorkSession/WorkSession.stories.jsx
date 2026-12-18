@@ -547,10 +547,11 @@ export const StoppingHoldsTheSpinner = {
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const spinner = c.getByRole('img', { name: 'Working' })
+    const spinner = lead(c.getByRole('button', { name: /^Q1 launch email/ }).closest('.wsess-item')).firstChild
+    await expect(spinner).toHaveAttribute('aria-hidden', 'true')
     await expect(spinner.getAnimations({ subtree: true }).some(a => a.playState === 'running')).toBe(true)
     await userEvent.click(c.getByRole('button', { name: 'Stop' }))
-    const held = c.getByRole('img', { name: 'Stopping' })
+    const held = lead(c.getByRole('button', { name: /^Q1 launch email/ }).closest('.wsess-item')).firstChild
     await expect(held).toBe(spinner)
     await expect(held).toHaveClass('is-static')
     await expect(held.getAnimations({ subtree: true })).toEqual([])
@@ -568,10 +569,29 @@ export const RunningAndStopping = {
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const held = c.getByRole('img', { name: 'Stopping' })
+    const markOf = name => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstChild
+    const held = markOf(/^Invoice reminders ?, Stopping/)
     await expect(held).toHaveClass('is-static')
     await expect(held.getAnimations({ subtree: true })).toEqual([])
-    await expect(c.getByRole('img', { name: 'Working' }).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
+    await expect(c.queryAllByRole('img')).toEqual([])
+    await expect(markOf(/^Q1 launch email ?, Working/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
+  },
+}
+
+export const StatusInTheName = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      {['running', 'stopping', 'done', 'stopped', 'lost'].map(status => <WorkSessionItem key={status} title={'Run ' + status} subtitle="Q1 launch" status={status} />)}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const said = { running: 'Working', stopping: 'Stopping', done: 'Done', stopped: 'Stopped', lost: 'Lost contact' }
+    for (const [status, word] of Object.entries(said)) {
+      await expect(c.getByRole('button', { name: new RegExp('^Run ' + status) })).toHaveAccessibleName(new RegExp(', ' + word + '$'))
+    }
+    await expect(c.queryAllByRole('img')).toEqual([])
   },
 }
 
