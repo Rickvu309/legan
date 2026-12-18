@@ -13,22 +13,22 @@ server computers has Verify computer
 go /workbench
 click textbox Message Legan
 type [stand-in:report] Inbox finished check
-press Enter
-url /workbench/
+press Mod+Shift+Enter
+find textbox Ask Legan…
 wait run settled
 server new inbox has "outcome":"done"
 go /workbench
 click textbox Message Legan
 type [stand-in:ask] Inbox question check
-press Enter
-url /workbench/
+press Mod+Shift+Enter
+find textbox Ask Legan…
 wait run settled
 server new inbox has "outcome":"waiting_input"
 go /workbench
 click textbox Message Legan
 type Inbox failure check
-press Enter
-url /workbench/
+press Mod+Shift+Enter
+find textbox Ask Legan…
 wait run settled
 server new inbox has "outcome":"failed"
 go /inbox
@@ -89,3 +89,14 @@ clock +2d
 drawn
 find option ~Unread Legan Inbox failure check
 shot woken
+go /workbench
+click textbox Ask Legan…
+type [stand-in:report] Inbox watched check
+press Enter
+url /workbench/
+wait run settled
+server new inbox has "outcome":"done"
+go /inbox
+drawn
+find option ~Legan [stand-in:report] Inbox watched check
+find-no option ~Unread Legan [stand-in:report] Inbox watched check
