@@ -101,6 +101,13 @@ export const WorkedForOpenStill = {
   ...page('/workbench', { setup: answered }),
   name: 'Worked for open, failed step first, still',
   decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
+  play: async ({ canvasElement }) => {
+    const list = await body(canvasElement).findByRole('list', { name: 'Tool steps' })
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    const box = list.getBoundingClientRect()
+    const cut = [...list.children].map(row => row.getBoundingClientRect()).filter(r => r.top < box.bottom && r.bottom > box.bottom)
+    await expect(cut).toEqual([])
+  },
 }
 
 export const CopyPressed = {
