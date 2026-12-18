@@ -98,11 +98,15 @@ export const ProjectResourceRows = {
     await within(resources).findByRole('button', { name: /^Budget 2027\.xlsx/ })
     const rows = [...resources.querySelectorAll('.reslink')]
     await expect(rows.length).toBeGreaterThanOrEqual(4)
-    await expect(new Set(rows.map(row => row.className.replace(/\s+ws-res-file/, ''))).size).toBe(1)
+    await expect(rows.every(row => row.classList.contains('is-plain'))).toBe(true)
     await expect(new Set(rows.map(row => row.parentElement.closest('.ws-resdocs')))).toEqual(new Set([resources.querySelector('.ws-resdocs')]))
     await expect(resources).not.toHaveTextContent(/Drop files/)
     const error = within(resources).getByText('Can’t use .mov files')
     await expect(error.textContent.length).toBeLessThan(30)
+    const grid = resources.querySelector('.ws-resdocs').getBoundingClientRect()
+    const errorRow = error.closest('.ws-upload').getBoundingClientRect()
+    await expect(Math.abs(errorRow.left - rows[0].getBoundingClientRect().left)).toBeLessThanOrEqual(1)
+    await expect(Math.abs(errorRow.right - grid.right)).toBeLessThanOrEqual(1)
     await userEvent.hover(error)
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/DOCX, PDF/))
   },
