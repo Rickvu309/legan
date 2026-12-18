@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Collapse, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
+import { Button, Collapse, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { answer } from './match.js'
@@ -126,27 +126,55 @@ export function WorkedFor({ seconds, stopped, children, className = '' }) {
   return <Fold className={'as-worked ' + className} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
 }
 
+const TOOLS_SHOWN = 50
+
 export function ToolsFold({ steps, className = '' }) {
   const { text, failed } = toolSummary(steps)
+  const [all, setAll] = useState(false)
+  const list = useRef(null)
+  const showAll = () => {
+    setAll(true)
+    list.current?.focus({ preventScroll: true })
+  }
+  const shown = all ? steps : steps.slice(0, TOOLS_SHOWN)
+  const rest = steps.length - shown.length
   return (
     <Fold className={'as-tools-fold ' + className} head={<>{text}{failed && <span className="as-tools-failed">, {failed}</span>}</>}>
-      <ul className="as-tools" tabIndex={0} aria-label="Tool steps">
-        {steps.map((s, i) => (
-          <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')}>
+      <ul ref={list} className="as-tools scroll-fade" tabIndex={0} aria-label="Tool steps">
+        {shown.map((s, i) => (
+          <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')} title={[s.title, s.detail].filter(Boolean).join('  ')}>
             <span className="as-tool-name">{s.title}</span>
             {s.detail && <code className="as-tool-detail">{s.detail}</code>}
             {s.status === 'error' && <span className="as-tool-state">Failed</span>}
           </li>
         ))}
+        {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest} more`}</Button></li>}
       </ul>
     </Fold>
   )
 }
 
+const COPIED_MS = 1600
+
+function CopyMessage({ text }) {
+  const [status, setStatus] = useState(null)
+  const timer = useRef()
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const copy = async () => {
+    const done = await copyText(text)
+    setStatus(done ? 'Copied' : 'Copy failed')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setStatus(null), COPIED_MS)
+  }
+  return <IconButton icon={status === 'Copied' ? 'check' : 'copy'} label={status ?? 'Copy message'} size="sm" className={status === 'Copied' ? 'done' : ''} onClick={copy} />
+}
+
 export function MsgActions({ items, align = 'start' }) {
   return (
     <div className={'as-msg-acts ' + align}>
-      {items.filter(Boolean).map(a => <IconButton key={a.label} icon={a.icon} label={a.label} size="sm" onClick={a.onClick} />)}
+      {items.filter(Boolean).map(a => a.copy != null
+        ? <CopyMessage key="copy" text={a.copy} />
+        : <IconButton key={a.label} icon={a.icon} label={a.label} size="sm" onClick={a.onClick} />)}
     </div>
   )
 }
@@ -337,7 +365,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
           <div key={m.id} className="as-msg user">
             <PromptBubble text={m.text} files={m.files} connection={m.connection} />
             <MsgActions align="end" items={[
-              { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
+              { copy: m.text },
               onEdit && !(stream && i === messages.length - 1) && { icon: 'edit', label: 'Edit message', onClick: () => onEdit(m) },
             ]} />
           </div>
@@ -351,7 +379,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task, m.cites?.find(c => c.kind === 'issue')?.id)}>Start this task</button>}
             {!m.live && <MsgActions items={[
-              { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
+              { copy: m.text },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
               onReply && { icon: 'reply', label: 'Reply', onClick: () => onReply(m) },
             ]} />}
