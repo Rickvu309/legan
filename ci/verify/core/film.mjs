@@ -303,7 +303,7 @@ export function createFilm({ page, dir }) {
     const count = collected.records.length
     const said = [
       `${count} animation${count === 1 ? '' : 's'} held at 0 and sampled at ${times.join(', ')}ms${step.reduced ? ' with reduced motion' : ''}`,
-      ...summary,
+      ...facts.summary,
     ]
     return { shot: strip, film: `${base}.json`, picked: said.join('; ') }
   }
