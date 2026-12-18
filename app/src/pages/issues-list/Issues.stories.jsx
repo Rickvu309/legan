@@ -559,3 +559,17 @@ export const InitiativeProjectsNarrow = {
     await expect(within(table).getAllByRole('img', { name: 'Health: On track' }).length).toBeGreaterThan(0)
   },
 }
+export const NewInitiativeNameRequired = {
+  ...page('/initiatives'),
+  name: 'New initiative, name marked required',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New initiative' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New initiative' }))
+    const name = dialog.getByRole('textbox', { name: /Name/ })
+    await expect(name).toBeRequired()
+    await userEvent.click(dialog.getByRole('button', { name: 'Create initiative' }))
+    await expect(await dialog.findByText('Enter a name for the initiative.')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
