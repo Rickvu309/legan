@@ -7,6 +7,8 @@ import { addRun, applyEvent, createSession, isLive, latestRun } from '../../../l
 import { stopWork } from '../sessions.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { api } from '../../../lib/remote/index.js'
+import { WorkFiles } from '../workFiles.jsx'
+import '../assist.css'
 import { saveDraft } from '../drafts.js'
 
 export default {
@@ -595,6 +597,38 @@ export const WorkTipOpen = {
     stop()
     startRun('tip-open')
     await waitFor(() => expect(fold).toHaveAttribute('data-open'), { timeout: 5000 })
+  },
+}
+
+const LONG_NAME = 'Quarterly launch plan with every regional appendix, the signed vendor agreements and the final pricing review notes, version 12.pdf'
+const MANY_FILES = [
+  { key: 'a', name: 'launch-notes.md', state: 'uploading', progress: 7 },
+  { key: 'b', name: 'launch-notes.md', state: 'uploading', progress: 42 },
+  { key: 'c', name: LONG_NAME, state: 'uploading', progress: 63 },
+  { key: 'd', name: 'budget.xlsx', state: 'failed', error: 'The upload failed.' },
+  ...Array.from({ length: 16 }, (_, i) => ({ key: `f${i}`, name: `appendix-${i + 1}.pdf`, state: 'ready', text: 'ok' })),
+]
+
+export const WorkHomeManyFiles = {
+  name: 'Work home, many files',
+  render: () => <div className="as-hero-col" style={{ margin: '40px auto' }}><WorkFiles files={MANY_FILES} onRemove={() => {}} /></div>,
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByRole('group', { name: 'Attached files' })
+    await expect(row).toHaveClass('scroll-fade')
+    const chips = [...row.querySelectorAll('.reslink')]
+    await expect(chips).toHaveLength(20)
+    const style = getComputedStyle(row)
+    const contentTop = row.getBoundingClientRect().top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop)
+    await expect(Math.abs(chips[0].getBoundingClientRect().top - contentTop)).toBeLessThanOrEqual(0.5)
+    await expect(Math.abs(chips[0].getBoundingClientRect().width - chips[1].getBoundingClientRect().width)).toBeLessThanOrEqual(0.5)
+    const long = chips[2]
+    await expect(long.querySelector('.reslink-sub').getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
+    await expect(long.querySelector('.reslink-sub')).toHaveTextContent('Uploading 63%')
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--error-text)'
+    row.append(probe)
+    await expect(getComputedStyle(chips[3].querySelector('.reslink-sub')).color).toBe(getComputedStyle(probe).color)
+    probe.remove()
   },
 }
 
