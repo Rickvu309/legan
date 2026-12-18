@@ -1,11 +1,11 @@
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
-export const LANES = [...BROWSER_LANES, 'server', 'site', 'image']
+export const LANES = [...BROWSER_LANES, 'server', 'site', 'image', 'journeys']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
-const appEverything = { lanes: [...BROWSER_LANES, 'site'], stories: 'all' }
+const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
 const everything = { lanes: LANES, stories: 'all' }
 const nothing = { lanes: [], stories: null }
 
@@ -13,13 +13,13 @@ const ROWS = [
   {
     name: 'workspace address',
     match: p => p === 'server/src/modules/identity/address.json' || p === 'server/src/modules/identity/address.ts',
-    selects: { lanes: ['server', 'site', 'image'], stories: null },
+    selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
-  { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image'], stories: null } },
-  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'install', 'windows'], stories: null } },
+  { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
+  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
-  { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site'], stories: null } },
+  { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
   { name: 'app package file', match: p => p === 'app/package.json' || p === 'app/package-lock.json', selects: appEverything },
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
   {
@@ -51,11 +51,11 @@ const ROWS = [
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: appEverything },
   { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: appEverything },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
-  { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: { lanes: [...BROWSER_LANES, 'site'], stories: 'pages' } },
+  { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'pages' } },
   {
     name: 'app',
     match: p => /^app\/src\/(pages|lib)\//.test(p) || p === 'app/src/App.jsx',
-    selects: { lanes: [...APP_BASE_LANES, 'site'], stories: 'pages' },
+    selects: { lanes: [...APP_BASE_LANES, 'site', 'journeys'], stories: 'pages' },
   },
   { name: 'app other', match: p => p.startsWith('app/'), selects: appEverything },
 ]

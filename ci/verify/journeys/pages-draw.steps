@@ -1,0 +1,89 @@
+sign-in
+go /workspace
+drawn
+go /inbox
+drawn
+go /workbench
+drawn
+go /search
+drawn
+go /agent
+drawn
+go /issues
+drawn
+click button Create new issue C
+fill textbox Issue title = Pages draw check
+click button Create issue
+server issues has Pages draw check
+go /issues
+click button Pages draw check
+url /issue/
+drawn
+go /documents
+drawn
+go /documents/recently-deleted
+drawn
+go /initiatives
+drawn
+go /projects
+drawn
+go /views
+drawn
+go /teams
+drawn
+go /members
+drawn
+go /library
+drawn
+go /team/ver
+drawn
+go /team/ver/issues
+drawn
+go /team/ver/projects
+drawn
+go /team/ver/documents
+drawn
+go /team/ver/triage
+drawn
+go /settings
+drawn
+go /settings/workspace
+drawn
+go /settings/members
+drawn
+go /settings/teams
+drawn
+go /settings/labels
+drawn
+go /settings/templates
+drawn
+go /settings/project-statuses
+drawn
+go /settings/project-updates
+drawn
+go /settings/agents
+drawn
+go /settings/agents/computer
+drawn
+go /settings/work
+drawn
+go /settings/initiatives
+drawn
+go /settings/documents
+drawn
+go /settings/connections
+drawn
+go /settings/connections/email
+drawn
+go /settings/connections/telegram
+drawn
+go /settings/import
+drawn
+go /settings/account
+drawn
+go /settings/appearance
+drawn
+go /settings/notifications
+drawn
+go /settings/preferences
+drawn

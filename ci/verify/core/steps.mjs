@@ -27,6 +27,7 @@ export const GRAMMAR = [
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],
   ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none"],
+  ['drawn', 'wait until the main region shows content, and fail on any uncaught error or console error since the page loaded'],
   ['wait run settled', 'wait until the newest run is done, failed, stopped or waiting for an answer'],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
@@ -90,6 +91,10 @@ const PARSERS = {
     return { route: rest }
   },
   reload: () => ({}),
+  drawn: rest => {
+    if (rest) refuse(`"drawn" takes no words; it checks the page that is open`)
+    return {}
+  },
   click: rest => control('click', rest),
   find: rest => control('find', rest),
   fill: rest => {

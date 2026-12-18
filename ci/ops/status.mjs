@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { DEFAULT_SITE } from './release/platform.mjs'
-import { describePart, readState, repositoryRoot } from './release/state.mjs'
+import { describePart, greenAdvice, readState, repositoryRoot } from './release/state.mjs'
 
 export const summary = 'Show the commit the site and the backend run, how far behind origin/main each is, and its ci state. Read-only.'
 const USAGE = 'Usage: node ci/ops.mjs status [--site-url <origin>] [--json]'
@@ -26,12 +26,14 @@ export async function run(argv, io) {
     return 2
   }
   const due = ['site', 'backend'].filter(part => state[part].needs)
+  const green = greenAdvice(root, state)
   if (values.json) {
-    io.out(JSON.stringify({ ...state, due }))
+    io.out(JSON.stringify({ ...state, due, newestGreen: green }))
   } else {
     io.out(`origin/main  ${state.main.slice(0, 7)}, ${state.ci.text}`)
     io.out(`site         ${describePart(state.site)}`)
     io.out(`backend      ${describePart(state.backend)}`)
+    io.out(`newest green ${green.line}`)
     io.out(due.length ? `To deploy: ${due.join(' and ')}. Preview with node ci/ops.mjs deploy --dry-run.` : 'Nothing to deploy: the site and the backend serve everything on origin/main that they run.')
   }
   if (state.ci.setup) return 2

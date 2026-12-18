@@ -38,7 +38,7 @@ test('a dry run prints the plan, Worker first when the runner changed, and chang
   ])
   assert.match(text, /^Dry run: nothing was changed\.$/m)
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
-  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['gh status,conclusion', 'npx whoami', 'railway whoami'])
+  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['gh headSha,status,conclusion', 'gh status,conclusion', 'npx whoami', 'railway whoami'])
   assert.deepEqual(platform.state.controls, [])
   assert.deepEqual(platform.state.writes, [])
   assert.equal(platform.state.backend, repo.first)
@@ -136,10 +136,11 @@ test('it refuses a dirty checkout, a HEAD that is not origin/main, and red ci, a
   })
   await t.test('red ci', async t => {
     const { repo, fakes, deploy } = await setup(t, { tools: { ci: 'failure' } })
+    fakes.set({ runs: { [repo.first]: 'success' } })
     repo.commit({ 'server/src/main.ts': 'export const s = 7\n' })
     const { code, text } = await deploy()
     assert.equal(code, 1)
-    assert.match(text, /^refuse {2}ci is not green for \w{7}: ci failure$/m)
+    assert.match(text, new RegExp(`^refuse {2}ci is not green for \\w{7}: ci failure\\. Newest green is ${repo.first.slice(0, 7)}: git switch --detach ${repo.first} && node ci/ops\\.mjs deploy --commit ${repo.first}$`, 'm'))
     assert.deepEqual(fakes.calls().filter(MUTATING), [])
   })
 })
@@ -194,4 +195,91 @@ test('a backend that never answers the new commit fails after the wait', async t
   const { code, text } = await deploy('--wait', '0.3')
   assert.equal(code, 1)
   assert.match(text, /^failed {2}the backend answers \w{7}: not within 0s$/m)
+})
+
+async function greenBehindTip(t, { green: greenState = 'success' } = {}) {
+  const world = await setup(t)
+  const green = world.repo.commit({ 'app/src/App.jsx': 'export const a = 30\n', 'server/src/main.ts': 'export const s = 30\n' })
+  const tip = world.repo.commit({ 'server/src/main.ts': 'export const s = 31\n' })
+  world.fakes.set({ ci: null, runs: { [world.repo.first]: 'success', [green]: greenState, [tip]: 'in_progress' } })
+  const at = async (sha, ...args) => {
+    world.repo.git('switch', '--quiet', '--detach', sha)
+    const out = collect(world.repo.work, world.fakes.env)
+    const code = await run(['--site-url', world.platform.site, '--poll', '0.02', '--wait', '5', ...args], out.io, { now: () => NOW })
+    return { code, text: out.text() }
+  }
+  return { ...world, green, tip, at }
+}
+
+test('--commit deploys a green commit behind the tip, shows the carry line, and a second run does nothing', async t => {
+  const { platform, fakes, green, at } = await greenBehindTip(t)
+  const { code, text } = await at(green, '--commit', green.slice(0, 10))
+  assert.equal(code, 0, text)
+  assert.match(text, new RegExp(`^commit {7}${green.slice(0, 7)}, ci success$`, 'm'))
+  assert.match(text, /^ok {6}Carried 3 files \(12 KB\) from 0123456; 40 hashed files in this release$/m)
+  assert.match(text, /^Logs are in .+\.$/m)
+  assert.match(text, new RegExp(`^Deployed backend and site at ${green.slice(0, 7)}\\.$`, 'm'))
+  assert.equal(platform.state.backend, green)
+  assert.deepEqual(platform.state.site, { commit: green, dirty: false })
+  const before = fakes.calls().length
+  const again = await at(green, '--commit', green)
+  assert.equal(again.code, 0)
+  assert.match(again.text, new RegExp(`^Nothing to deploy: site and backend already serve ${green.slice(0, 7)}\\.$`, 'm'))
+  assert.deepEqual(fakes.calls().slice(before).filter(MUTATING), [])
+})
+
+test('the tip in progress refuses in one line that names the newest green commit and its command', async t => {
+  const { fakes, green, tip, at } = await greenBehindTip(t)
+  const { code, text } = await at(tip)
+  assert.equal(code, 1)
+  assert.match(text, new RegExp(`^refuse {2}ci is not green for ${tip.slice(0, 7)}: ci in_progress\\. Newest green is ${green.slice(0, 7)}: git switch --detach ${green} && node ci/ops\\.mjs deploy --commit ${green}$`, 'm'))
+  assert.deepEqual(fakes.calls().filter(MUTATING), [])
+})
+
+test('--commit refuses a red or in-progress commit, a checkout elsewhere, and a commit not on main', async t => {
+  await t.test('red', async t => {
+    const { fakes, green, at } = await greenBehindTip(t, { green: 'failure' })
+    const { code, text } = await at(green, '--commit', green)
+    assert.equal(code, 1)
+    assert.match(text, new RegExp(`^refuse {2}ci is not green for ${green.slice(0, 7)}: ci failure\\.`, 'm'))
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+  await t.test('in progress, with HEAD at another commit', async t => {
+    const { fakes, green, tip, at } = await greenBehindTip(t, { green: 'in_progress' })
+    const { code, text } = await at(tip, '--commit', green)
+    assert.equal(code, 1)
+    assert.match(text, /ci in_progress\./)
+    assert.match(text, new RegExp(`^refuse {2}HEAD is not ${green.slice(0, 7)}: run git switch --detach ${green}$`, 'm'))
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+  await t.test('not on main', async t => {
+    const { repo, fakes, at } = await greenBehindTip(t)
+    repo.git('switch', '--quiet', '-c', 'side')
+    writeFileSync(join(repo.work, 'server/src/main.ts'), 'export const side = 1\n')
+    repo.git('commit', '--quiet', '-am', 'side')
+    const side = repo.git('rev-parse', 'HEAD')
+    fakes.set({ runs: { [side]: 'success' } })
+    let { code, text } = await at(side, '--commit', side)
+    assert.equal(code, 1)
+    assert.match(text, new RegExp(`^refuse {2}${side.slice(0, 7)} is not on origin/main$`, 'm'))
+    ;({ code, text } = await at(side, '--commit', 'f'.repeat(40)))
+    assert.equal(code, 1)
+    assert.match(text, /^refuse {2}f{40} is not a commit this checkout knows: run git fetch origin$/m)
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+})
+
+test('--commit never rolls a part back: it refuses when asked for that part, and skips it otherwise', async t => {
+  const { platform, fakes, green, tip, at } = await greenBehindTip(t)
+  platform.state.backend = tip
+  let { code, text } = await at(green, '--commit', green, '--backend')
+  assert.equal(code, 1)
+  assert.match(text, new RegExp(`^refuse {2}the backend already runs ${tip.slice(0, 7)}, newer than ${green.slice(0, 7)}: deploy never rolls back\\. node ci/ops\\.mjs rollback will \\(not built yet\\)`, 'm'))
+  assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  ;({ code, text } = await at(green, '--commit', green))
+  assert.equal(code, 0, text)
+  assert.match(text, new RegExp(`^backend {6}${tip.slice(0, 7)}, newer than ${green.slice(0, 7)}$`, 'm'))
+  assert.equal(fakes.calls().some(c => c.name === 'railway' && c.args[0] !== 'whoami'), false)
+  assert.equal(platform.state.backend, tip)
+  assert.deepEqual(platform.state.site, { commit: green, dirty: false })
 })

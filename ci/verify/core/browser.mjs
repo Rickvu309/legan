@@ -88,7 +88,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
   if (!target) throw new Error('Chrome opened no page')
   const cdp = connect(target.webSocketDebuggerUrl)
   await cdp.opened
-  const log = { calls: [], errors: [], failed: [] }
+  const log = { calls: [], errors: [], failed: [], page: [] }
   const requests = new Map()
   const inflight = new Map()
   cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
@@ -106,10 +106,18 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
   cdp.on('Network.loadingFinished', settle)
   cdp.on('Network.loadingFailed', settle)
   cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
-    log.errors.push((exceptionDetails.exception?.description ?? exceptionDetails.text).split('\n')[0].slice(0, 200))
+    const line = (exceptionDetails.exception?.description ?? exceptionDetails.text).split('\n')[0].slice(0, 200)
+    log.errors.push(line)
+    log.page.push(line)
+  })
+  cdp.on('Page.frameNavigated', ({ frame }) => {
+    if (!frame.parentId) log.page.length = 0
   })
   cdp.on('Runtime.consoleAPICalled', ({ type, args }) => {
-    if (type === 'error') log.errors.push(args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 200))
+    if (type !== 'error') return
+    const line = args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 200)
+    log.errors.push(line)
+    log.page.push(line)
   })
   const downloads = []
   cdp.on('Page.downloadProgress', ({ state, guid }) => {
