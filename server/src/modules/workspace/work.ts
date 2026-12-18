@@ -26,6 +26,7 @@ export type ActivityEntry = {
   replies?: []
   session?: string
   run?: string
+  unsent?: true
   source?: MessageSource
   document?: string
   version?: number

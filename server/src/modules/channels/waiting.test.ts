@@ -124,7 +124,7 @@ test('a computer that is paired but offline reads differently: turn one on, not 
   assert.deepEqual(s.platform.mail.sent.map(m => m.text), [`Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${ALL_OFFLINE}`])
 })
 
-test('follow-ups on a waiting item are saved with a short receipt on Telegram and nothing by email, never the notice again', async t => {
+test('follow-ups on a waiting item are saved with a short receipt on Telegram and by email, never the notice again', async t => {
   const s = await setup(t)
   const accountId = await account(s)
   await telegram(s, accountId)
@@ -142,7 +142,7 @@ test('follow-ups on a waiting item are saved with a short receipt on Telegram an
   await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.equal(s.platform.mail.sent.length, 1)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('.')[0]), ['Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu)', 'Your message is saved on ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu), which has not started yet'])
 })
 
 test('a request taken while a computer looked online gets one late message when that computer turns out to be offline', async t => {

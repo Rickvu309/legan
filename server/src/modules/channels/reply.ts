@@ -173,7 +173,6 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
     } else if (n.busy) {
-      if (!t.confirmsEveryMessage) return
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       text = blocking?.state === 'queued'
         ? `Your message is saved on ${item}, which has not started yet. When its current request is done, reply again and Legan will act on this message.${instead}${notes}`
