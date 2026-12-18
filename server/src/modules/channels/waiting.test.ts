@@ -7,7 +7,7 @@ import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup,
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
-const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, This computer.'
+const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.'
 const ALL_OFFLINE = 'None of your computers is online right now, so it starts by itself as soon as one is back online.'
 const OFFLINE_AFTER = 60_000
 
@@ -69,6 +69,24 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   await computer.finish(spec as never, 'Báo cáo xong.')
   await drain(s)
   assert.deepEqual(texts(s).slice(1), ['Báo cáo xong.'])
+})
+
+test('the waiting message names the menu, Settings, Computers, and links to the workspace’s Computers page on both channels', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  const made = await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })
+  assert.equal(made.status, 201)
+  s.platform.mail.sent.length = 0
+  const add = `${NO_COMPUTER}\n\nAdd a computer: https://legan.test/an-legal/settings/agents/computer`
+  await telegram(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
+  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${add}`])
+  assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.')
+
+  await sendEmail(s, NEW)
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  assert.equal(s.platform.mail.sent.at(-1)?.text, `Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${add}`)
 })
 
 test('email with no computer: one reply in the same thread, and the same email again sends nothing', async t => {

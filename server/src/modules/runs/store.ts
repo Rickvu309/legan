@@ -182,7 +182,7 @@ export function waitingFor(computers: readonly Computer[], agent: Agent, machine
 }
 
 function waitingForAny(computers: readonly Computer[], name: string, ready: (c: Computer) => boolean): Waiting | null {
-  if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.' }
+  if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
   const online = computers.filter(c => c.status === 'online')
   if (!online.length) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
   if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${name} ready. Install it on one, or run this with another agent.` }
