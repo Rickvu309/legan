@@ -423,6 +423,8 @@ export const IssueOneFile = {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
     await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
+  },
+}
 
 const issueRecord = id => getState().issues.find(i => i.id === id)
 const withHaikuRun = () => update(s => ({ agentSessions: [{
