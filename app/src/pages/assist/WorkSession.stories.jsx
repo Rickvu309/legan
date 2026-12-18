@@ -1176,3 +1176,80 @@ export const ToastClearsTheReply = {
     await waitFor(() => expect(message.closest('.toast').getBoundingClientRect().bottom).toBeLessThanOrEqual(foot.getBoundingClientRect().top))
   },
 }
+
+const motionDone = async () => {
+  await waitFor(() => expect(document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)).toHaveLength(0))
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+}
+const paneTabName = p => p.getAllByRole('tab')[0].querySelector('.dp-tab-name')
+const tabFaded = el => getComputedStyle(el).maskImage !== 'none'
+
+export const SessionCardTabNameWhole = docStory('Session card opens the pane with the tab name whole', {}, async ({ canvasElement }) => {
+  update(s => ({ documents: s.documents.map(d => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await waitFor(() => expect(splitMode(canvasElement)).toBe('split'))
+  await motionDone()
+  const name = paneTabName(p)
+  await expect(name.clientWidth).toBeGreaterThanOrEqual(name.scrollWidth)
+  await expect(tabFaded(name)).toBe(false)
+})
+
+export const SessionTabNameSubpixelFit = docStory('Session tab name squeezed by under a pixel is not faded', {}, async ({ canvasElement }) => {
+  update(s => ({ documents: s.documents.map(d => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await motionDone()
+  const name = paneTabName(p)
+  const tab = name.closest('[role=tab]')
+  tab.style.maxWidth = tab.getBoundingClientRect().width - 0.4 + 'px'
+  await motionDone()
+  await expect(tabFaded(name)).toBe(false)
+})
+
+
+export const SessionNarrowTabNameFades = docStory('Session narrow pane fades a tab name that overflows', {}, async ({ canvasElement }) => {
+  update(s => ({ documents: s.documents.map(d => (d.id === 'doc-run-1' ? { ...d, title: LONG_TITLE } : d)) }))
+  const p = await openFromCard(canvasElement, 'Launch email plan')
+  await motionDone()
+  const name = paneTabName(p)
+  await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
+  await waitFor(() => expect(tabFaded(name)).toBe(true))
+  update(s => ({ documents: s.documents.map(d => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
+  await waitFor(() => expect(name).toHaveTextContent('Summary'))
+  await motionDone()
+  await expect(name.clientWidth).toBeGreaterThanOrEqual(name.scrollWidth)
+  await expect(tabFaded(name)).toBe(false)
+}, { narrow: true })
+
+export const SessionTabNameWholeStill = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = docSession()
+      update(s => ({ documents: s.documents.map(d => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
+      return to + '?pane=doc-run-1'
+    },
+  }),
+  name: 'Session pane tab name that fits',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const name = paneTabName(within(await pane()))
+    await motionDone()
+    await expect(tabFaded(name)).toBe(false)
+  },
+}
+
+export const SessionTabNameFadesStill = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = docSession({ docs: ['doc-run-long', 'doc-run-1'], long: true })
+      localStorage.setItem(SPLIT, '5000')
+      return to + '?pane=doc-run-long'
+    },
+  }),
+  name: 'Session narrow pane tab name that overflows',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const p = within(await pane())
+    await motionDone()
+    await waitFor(() => expect(tabFaded(p.getAllByRole('tab').find(t => t.getAttribute('aria-selected') === 'true').querySelector('.dp-tab-name'))).toBe(true))
+  },
+}
