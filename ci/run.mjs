@@ -1,8 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes } from './changes.mjs'
+import { changedSince, mergeBase } from './diff.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -24,16 +25,11 @@ if (extra.length || !MODES.includes(mode)) usage()
 if (shard !== undefined && !(mode.startsWith('stories') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
 
-const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-const list = out => out.split('\0').filter(Boolean)
 let selection, header
 if (mode === 'changed') {
   try {
-    const base = git('merge-base', 'origin/main', 'HEAD').trim()
-    const paths = [...new Set([
-      ...list(git('diff', '--name-only', '--no-renames', '-z', base)),
-      ...list(git('ls-files', '--others', '--exclude-standard', '-z')),
-    ])]
+    const base = mergeBase(root)
+    const paths = [...new Set(changedSince(root, base).map(c => c.path))]
     selection = changes(paths)
     header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`
   } catch (e) {
@@ -85,11 +81,11 @@ if (noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, '
 const inApp = cmd => ({ cmd, cwd: app })
 const atRoot = cmd => ({ cmd, cwd: root })
 const STEPS = {
-  comments: [atRoot('node ci/comments.mjs')],
+  comments: [atRoot('node ci/comments.mjs'), atRoot('node ci/checks.mjs')],
   static: [
     inApp('npm run -s check:tokens'), inApp('npm run -s check:icons'), inApp('npm run -s check:harness'),
     inApp('npm run -s check:boundaries'), inApp('npm run -s lint'),
-    inApp('npm run -s test:contracts'), atRoot('node --test ci/*.test.mjs ci/ops/*.test.mjs'),
+    inApp('npm run -s test:contracts'), atRoot('node --test ci/*.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs'),
   ],
   ui: [inApp('npm run -s check:ui')],
   cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],

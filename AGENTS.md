@@ -20,4 +20,18 @@ Many agents work on Legan at once. Every change lands through a pull request, an
 
 Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of a green `main` to publish Storybook to https://design.legan.app. Run `npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy` from the repository root the same way to publish the landing page, sign-in and the app at https://legan.app/<workspace>. The backend deploys to Railway with the commands in [docs/LEGAN-DEPLOY.md](docs/LEGAN-DEPLOY.md), and only the lead runs them. The demo app and offline HTML exports stay local.
 
+## Checks
+
+These rules fail CI instead of relying on memory. `node ci/run.mjs changed` runs all of them, and each failure says what to do.
+
+| Rule | Check |
+| --- | --- |
+| No comments in any file | `node ci/comments.mjs` |
+| A migration that has merged is never edited, renamed or deleted. A new one sorts after every merged one in its folder | `ci/checks/migrations.mjs`, diffed against the merge base with `origin/main` |
+| A new migration that drops or renames a table or column needs the line `Destructive-migration: <path of the file>` in a commit message on the branch, and the reason in the PR body | `ci/checks/destructive.mjs` |
+| Every variable `server/src/platform/config.ts` reads is in `.railway/railway.ts` and in the variable table of `docs/LEGAN-DEPLOY.md`, and neither names one it does not read | `ci/checks/config.mjs` |
+| Every `node ci/...` command a Markdown file quotes in code names an entry point, mode or command, and flags that exist | `ci/checks/commands.mjs` |
+
+`node ci/checks.mjs` runs the four `ci/checks/` files, in the `comments` job and lane. A new check is a file there that exports `summary`, `fix` and `check({ root, base })`, with its tests next to it.
+
 [LeganDsCli](cli/README.md) is a standalone development tool. Keep it out of the app build and deployment. ts-packwerk enforces pack boundaries; read Packs in the [app guide](app/AGENTS.md).
