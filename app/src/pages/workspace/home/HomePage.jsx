@@ -144,7 +144,7 @@ export function HomePage({ team, tab, options, description, details, automations
           {!recentHidden && (
             <HomeSection title="Recently updated" actions={<>
               {docs.length > 0 && <Button kind="ghost" href={hrefTo(routes.documents)}>View all</Button>}
-              <IconButton icon="plus" label="New document" onClick={create} />
+              {docs.length > 0 && <IconButton icon="plus" label="New document" onClick={create} />}
               {docs.length > 0 && <SectionMenu onHide={() => setHome({ recentHidden: true })} />}
             </>}>
               {docs.length ? <RecentDocuments documents={docs} team={team} />
