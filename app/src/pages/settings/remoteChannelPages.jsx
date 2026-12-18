@@ -8,7 +8,7 @@ import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, P
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
-  TELEGRAM_STEPS, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender,
+  channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.js'
 import './channels.css'
 
@@ -261,16 +261,18 @@ function disconnectBot(bot) {
 }
 
 function Steps({ view }) {
-  const bot = view.bot
+  const [make, connect, start] = telegramSteps(view.bot)
   return (
     <SettingsSection className="s-section" title="Connect your bot">
       <SettingsCard flush>
-        <SettingsRow label="1. Make a bot" description={TELEGRAM_STEPS[0]} />
-        <SettingsRow label="2. Connect it" description={TELEGRAM_STEPS[1]}>
-          {bot ? <span className="ch-actions"><Val strong>@{bot.username}</Val><Val>Connected</Val></span> : <TokenField />}
+        <SettingsRow label={make.label} description={make.description}>
+          {make.done ? <Val>Done</Val> : <Button href={make.href} target="_blank" rel="noreferrer">Open BotFather</Button>}
         </SettingsRow>
-        <SettingsRow label="3. Start the chat" description={TELEGRAM_STEPS[2]}>
-          <Button kind={bot ? 'primary' : 'secondary'} href={view.startUrl ?? undefined} disabled={!view.startUrl} target="_blank" rel="noreferrer">Start in Telegram</Button>
+        <SettingsRow label={connect.label} description={connect.description}>
+          {connect.done ? <Val>Done</Val> : <TokenField />}
+        </SettingsRow>
+        <SettingsRow label={start.label} description={start.description}>
+          <Button kind={view.bot ? 'primary' : 'secondary'} href={view.startUrl ?? undefined} disabled={!view.startUrl} target="_blank" rel="noreferrer">Start in Telegram</Button>
         </SettingsRow>
       </SettingsCard>
     </SettingsSection>
