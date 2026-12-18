@@ -290,7 +290,7 @@ function useRunDocuments(session) {
   }, [docs, versions, session.runs])
 }
 
-const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'dkDeck' } }
+const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
 function turnLine(item) {
   if (item.n == null) return null

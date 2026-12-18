@@ -55,7 +55,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     else if (start + selected.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = start + selected.offsetWidth - strip.clientWidth
   }, [panelId, tab])
   const tabs = [
-    ...docs.map(d => ({ id: d.id, icon: d.kind === 'deck' ? 'dkDeck' : 'docRow', label: <TabName doc={d} /> })),
+    ...docs.map(d => ({ id: d.id, icon: d.kind === 'deck' ? 'deck' : 'docRow', label: <TabName doc={d} /> })),
     { id: DETAILS, icon: 'details', label: 'Details' },
   ]
   const choose = id => {

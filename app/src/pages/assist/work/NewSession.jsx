@@ -175,7 +175,7 @@ export function NewSession({ issue: linked = null }) {
     </Button>
     {models.open && (
       <Menu anchor={models.anchor} onClose={models.close} width={240} label="Model"
-        items={[{ id: 'setup', label: 'Set up an agent…', icon: 'sComputer', onSelect: () => navigate(COMPUTER_LINK) }]} />
+        items={[{ id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: () => navigate(COMPUTER_LINK) }]} />
     )}
   </> : <>
     <Button ref={models.ref} kind="ghost" size="sm" icon="asModel" className="as-model" aria-haspopup="menu" aria-expanded={models.open}

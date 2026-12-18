@@ -374,7 +374,7 @@ export function Documents({ query, path }) {
                 onToggle={() => set({ closed: flip(closed, s.id) })} />}
               <Collapse open={!closed.includes(s.id)}><VirtualList items={s.items} itemKey={docKey} windowed={windowed} activeKey={focusId} keep={rowMenu ? [rowMenu.doc.id] : undefined}
                 renderItem={(d, i) => {
-                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'libTemplate' : 'docRow') : d.kind === 'deck' ? 'dkDeck' : 'docRow'
+                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'template' : 'docRow') : d.kind === 'deck' ? 'deck' : 'docRow'
                 const state = [focusId === d.id && 'focused', selected.has(d.id) && 'selected', rowMenu?.doc.id === d.id && 'menu-open', context.has(d.id) && 'context'].filter(Boolean)
                 return (
                   <div key={d.id} data-doc={d.id} role="row" aria-rowindex={windowed ? firstRow[sectionIndex] + i : undefined} aria-selected={selected.has(d.id)} className={['ws-row', 'skip-offscreen', ...state].join(' ')}
@@ -452,7 +452,7 @@ export function DeletedDocuments() {
           const place = placeOf(entry.doc, state)
           return (
             <li key={entry.doc.id}>
-              <span className="wx-ico"><Icon name={entry.doc.kind === 'deck' ? 'dkDeck' : 'docRow'} size={16} /></span>
+              <span className="wx-ico"><Icon name={entry.doc.kind === 'deck' ? 'deck' : 'docRow'} size={16} /></span>
               <span className="ws-deleted-name" title={entry.doc.title}>{entry.doc.title}</span>
               {place && <span className="ws-deleted-place"><span aria-hidden="true">›</span><Icon name={place.icon} size={16} /><span>{place.label}</span></span>}
               <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry, i)}>Restore</Button>
