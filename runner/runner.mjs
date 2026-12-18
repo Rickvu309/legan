@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet } from './agents.mjs'
-import { changedFiles, inside, sha256, validFolder } from './files.mjs'
+import { changedFiles, inOrder, inside, sha256, validFolder } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -21,7 +21,7 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
-  probeEveryMs = 10 * 60 * 1000, version,
+  probeEveryMs = 10 * 60 * 1000, version, eventDelayMs = 50, eventBurst = 25, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -31,13 +31,26 @@ export function createRunner({
   let finished
   const done = new Promise(ok => { finished = ok })
 
-  const save = () => home.writeState({
-    runs: Object.fromEntries([...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => [r.id, {
-      id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, pending: r.pending,
-      ...(r.pid && { pid: r.pid, command: r.command }),
-    }])),
-    folders: state.folders,
-  })
+  let saveTimer = null
+
+  function save() {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    home.writeState({
+      runs: Object.fromEntries([...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => [r.id, {
+        id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, pending: r.pending,
+        ...(r.pid && { pid: r.pid, command: r.command }),
+      }])),
+      folders: state.folders,
+    })
+    for (const r of runs.values()) r.savedSeq = r.seq
+  }
+
+  function saveSoon() {
+    if (saveTimer || lifetime.signal.aborted) return
+    saveTimer = setTimeout(save, saveDelayMs)
+    saveTimer.unref()
+  }
   const known = folder => (state.folders[folder] ??= { files: {} }).files
 
   function dispatch(run, input) {
@@ -59,7 +72,7 @@ export function createRunner({
       runs.delete(run.id)
     }
     save()
-    void flush(run)
+    send(run)
     return true
   }
 
@@ -71,7 +84,16 @@ export function createRunner({
   function emit(run, event) {
     if (run.state !== 'running') return
     queue(run, event)
-    save()
+    saveSoon()
+    if (!eventDelayMs || run.pending.length >= eventBurst) return send(run)
+    if (run.timer) return
+    run.timer = setTimeout(() => send(run), eventDelayMs)
+    run.timer.unref()
+  }
+
+  function send(run) {
+    clearTimeout(run.timer)
+    run.timer = null
     void flush(run)
   }
 
@@ -82,6 +104,7 @@ export function createRunner({
     try {
       while (run.state !== 'lost' && !lifetime.signal.aborted && (run.pending.length || beat)) {
         const batch = run.pending.slice(0, BATCH)
+        if ((batch.at(-1)?.seq ?? 0) > (run.savedSeq ?? 0)) save()
         let answer
         try {
           answer = await api.events(run.id, run.leaseToken, batch)
@@ -99,7 +122,7 @@ export function createRunner({
         run.sentAt = Date.now()
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
-        save()
+        saveSoon()
         if (answer?.stop) dispatch(run, { type: 'stop' })
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
@@ -166,17 +189,24 @@ export function createRunner({
   async function start(run) {
     try {
       await mkdir(run.cwd, { recursive: true })
+      const targets = new Map()
       for (const input of run.inputs) {
         const target = inside(run.cwd, input?.path)
         if (!target || typeof input.fileId !== 'string') throw new Refused(400, 'bad_input', 'The run names an input file outside its folder.')
-        const bytes = await retrying(run, () => api.input(run.id, input.fileId))
-        if (run.state !== 'preparing') return
+        targets.delete(target)
+        targets.set(target, input.fileId)
+      }
+      const got = await inOrder([...targets], transfers, async ([target, fileId]) => {
+        const bytes = await retrying(run, () => api.input(run.id, fileId))
+        if (run.state !== 'preparing') return null
         await mkdir(dirname(target), { recursive: true })
         await writeFile(target, bytes)
         const name = relative(run.cwd, target).split(sep).join('/')
         known(run.folder)[name] = sha256(bytes)
-        log(`run ${run.id}: got ${name} (${bytes.length} bytes)`)
-      }
+        return { name, size: bytes.length }
+      }, run.work.signal)
+      if (run.state !== 'preparing') return
+      for (const { name, size } of got) log(`run ${run.id}: got ${name} (${size} bytes)`)
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
       if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
@@ -231,14 +261,13 @@ export function createRunner({
   async function upload(run) {
     try {
       const { changed, skipped } = await changedFiles(run.cwd, known(run.folder))
-      const files = []
-      for (const file of changed) {
+      const files = await inOrder(changed, transfers, async file => {
         const { fileId } = await retrying(run, () => api.artifact(run.id, run.leaseToken, file.path, file.bytes))
-        if (run.state !== 'uploading') return
-        run.sent[file.path] = file.sha
-        files.push(fileId)
-        log(`run ${run.id}: sent ${file.path} (${file.bytes.length} bytes)`)
-      }
+        if (run.state === 'uploading') run.sent[file.path] = file.sha
+        return fileId
+      }, run.work.signal)
+      if (run.state !== 'uploading') return
+      for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.bytes.length} bytes)`)
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
       dispatch(run, { type: 'uploaded', event: { ...run.outcome, files } })
     } catch (error) {
@@ -341,8 +370,9 @@ export function createRunner({
     async close() {
       const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')
-      for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
+      for (const run of runs.values()) { clearInterval(run.beat); clearTimeout(run.timer); kill(run) }
       await Promise.all(children.map(c => new Promise(ok => c.once('close', ok))))
+      if (saveTimer) save()
     },
     runs,
   }

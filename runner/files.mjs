@@ -44,3 +44,23 @@ export async function changedFiles(dir, known = {}) {
   await walk(dir, 0)
   return { changed, skipped }
 }
+
+export async function inOrder(items, limit, work, signal) {
+  const results = Array.from({ length: items.length })
+  const failures = []
+  let next = 0
+  async function worker() {
+    while (next < items.length && !failures.length) {
+      if (signal?.aborted) return
+      const index = next++
+      try {
+        results[index] = await work(items[index], index)
+      } catch (error) {
+        failures.push({ index, error })
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker))
+  if (failures.length) throw failures.sort((a, b) => a.index - b.index)[0].error
+  return results
+}
