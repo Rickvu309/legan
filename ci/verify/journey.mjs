@@ -10,12 +10,14 @@ import { run as drive } from './drive.mjs'
 
 export const summary = 'run a named journey from ci/verify/journeys/, or a script that exports default async function (kit)'
 
+const DRIVE_OPTIONS = ['--fresh', '--base [<ref>]', '--base-run <run>', '--timeout <ms>', '--json']
+
 const USAGE = () => `Usage:
-  node ci/verify.mjs journey <run> <journey|file.steps> [drive options]
+  node ci/verify.mjs journey <run> <journey|file.steps> [${DRIVE_OPTIONS.join('] [')}]
   node ci/verify.mjs journey <run> <file.mjs> [--fresh] [--timeout <ms>]
 
 A journey is a steps file. journey <run> sign-in is drive <run> --steps ci/verify/journeys/sign-in.steps, and takes
-every drive option, --base included. Journeys: ${journeyNames().join(', ')}.
+those drive options; drive --help says what each does. Journeys: ${journeyNames().join(', ')}.
 
 When steps cannot say it, write a file that exports default async function (kit). The kit has step(text) for any
 drive step, page (the Chrome driver in ci/verify/core/browser.mjs), api(method, path, body) as the signed-in person,
