@@ -1,19 +1,19 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { Button, Callout, Spinner, toast } from '../../../design-system'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Button, Spinner, Tooltip, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
 import { useStore } from '../../../lib/store.js'
-import { ChangeSteps, HistoryView, restoreLocalBody, scrollToChange } from './DocHistory.jsx'
-import { DeckReading } from './DeckReading.jsx'
+import { ChangeSteps, restoreLocalBody } from './DocHistory.jsx'
 import { restoreVersion } from './deckModel.js'
-import { changeCount } from './runChanges.js'
+import { blockText } from './docDiff.js'
+import { insertedSpans, reviewSteps } from './runChanges.js'
 import { markReviewed, useRunChanges } from './runReview.js'
 import { restoreServerVersion } from './serverVersions.js'
 import { refusalText } from './versionHistory.js'
 import './RunReview.css'
 
 const LABEL = 'Review changes'
-const NONE = []
+const HIGHLIGHT = 'ws-review-ins'
 
 async function restoreBefore(doc, changes, me) {
   const n = changes.span.before.n
@@ -29,75 +29,199 @@ async function restoreBefore(doc, changes, me) {
   restoreLocalBody(doc, changes.beforeContent, me)
 }
 
-function DeckChanges({ doc, entries, lead, state, actions }) {
-  const pane = useRef(null)
-  const [at, setAt] = useState(0)
-  const total = entries ? changeCount(entries) : 0
-  useLayoutEffect(() => {
-    setAt(0)
-    if (entries) scrollToChange(pane.current, 0, true)
-  }, [entries])
-  const go = i => {
-    setAt(i)
-    scrollToChange(pane.current, i)
+const selector = (deck, id) => (deck ? `[data-slide="${CSS.escape(id)}"]` : `[data-block="${CSS.escape(id)}"]`)
+
+function markOf(col, deck, id) {
+  const el = col.querySelector(selector(deck, id))
+  return el && (el.closest('[data-changed]') ?? el)
+}
+
+function placeOf(col, deck, step) {
+  const base = col.getBoundingClientRect()
+  if (step.kind === 'removed') {
+    const anchor = step.anchor && markOf(col, deck, step.anchor.id)
+    const host = anchor ?? col.querySelector(deck ? '.dr' : '.ws-editor')
+    if (!host) return null
+    const r = host.getBoundingClientRect()
+    const gap = deck ? 0 : 4
+    return { top: (step.anchor?.edge === 'end' ? r.bottom + gap : r.top - gap) - base.top, left: r.left - base.left }
   }
+  const el = markOf(col, deck, step.id)
+  if (!el) return null
+  const r = el.getBoundingClientRect()
+  const line = getComputedStyle(el, deck ? '::before' : '::after')
+  const top = parseFloat(line.top) || 0
+  const height = parseFloat(line.height) || r.height - top
+  return { top: r.top - base.top + top, left: r.left - base.left, height }
+}
+
+function insertedRanges(el, parts) {
+  const nodes = []
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n)
+  const at = offset => {
+    for (const node of nodes) {
+      if (offset <= node.length) return [node, offset]
+      offset -= node.length
+    }
+    return null
+  }
+  return insertedSpans(parts).flatMap(([from, to]) => {
+    const start = at(from), end = at(to)
+    if (!start || !end) return []
+    const range = new Range()
+    range.setStart(...start)
+    range.setEnd(...end)
+    return [range]
+  })
+}
+
+const goneText = items => {
+  const text = items.map(item => (item.title ?? blockText(item)).trim()).filter(Boolean).join(' ')
+  const short = text.length > 140 ? text.slice(0, 139).trimEnd() + '…' : text
+  return items.length === 1 ? `Removed: ${short}` : `Removed ${items.length} ${items[0].title !== undefined ? 'slides' : 'blocks'}: ${short}`
+}
+
+function ReviewLayer({ col, deck, steps, at, onGo }) {
+  const [places, setPlaces] = useState([])
+  useLayoutEffect(() => {
+    const el = col.current
+    if (!el) return
+    const measure = () => setPlaces(steps.map(step => placeOf(el, deck, step)))
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [col, deck, steps])
   return (
-    <div className="ws-vh-main">
-      <div className="ws-vh-doc" ref={pane} tabIndex={-1}>
-        <h1 className="ws-vh-title type-title">{doc.title}</h1>
-        {lead}
-        {state ?? <DeckReading slides={[]} review={entries} active={at} />}
-      </div>
-      <div className="ws-vh-bar" role="toolbar" aria-label={LABEL}>
-        <ChangeSteps total={total} at={at} onGo={go} />
-        {actions}
-      </div>
+    <div className="ws-review-layer">
+      {steps.map((step, i) => {
+        const place = places[i]
+        if (!place) return null
+        if (step.kind === 'removed') {
+          return (
+            <Tooltip key={'gone' + i} label={goneText(step.items)} side="right">
+              <Button kind="ghost" size="sm" className="ws-review-gone" data-step={i} data-active={i === at || undefined}
+                style={{ top: place.top, left: place.left }} aria-label={goneText(step.items)} onClick={() => onGo(i)} />
+            </Tooltip>
+          )
+        }
+        return i === at && <span key="active" className="ws-review-active" data-step={i} style={{ top: place.top, left: place.left, height: place.height }} />
+      })}
     </div>
   )
 }
 
-export function RunReview({ doc, n = null, readOnly, onClose }) {
-  const changes = useRunChanges(doc, n)
+const scroller = el => el?.closest('.ds-body, .panel-body')
+const ROOM = 16
+
+function bringAboveBar(target, bar) {
+  const box = scroller(target)
+  if (!box) return
+  const view = box.getBoundingClientRect()
+  const r = target.getBoundingClientRect()
+  const floor = (bar ? bar.getBoundingClientRect().top : view.bottom) - ROOM
+  const shift = r.top < view.top + ROOM || r.height > floor - view.top - ROOM ? r.top - view.top - ROOM
+    : r.bottom > floor ? r.bottom - floor : 0
+  if (shift) box.scrollBy({ top: shift, behavior: reduced() ? 'instant' : 'smooth' })
+}
+
+function firstInView(col, deck, steps) {
+  const view = scroller(col)?.getBoundingClientRect()
+  if (!view) return 0
+  const i = steps.findIndex(step => {
+    const place = placeOf(col, deck, step)
+    return place && place.top + col.getBoundingClientRect().top >= view.top
+  })
+  return Math.max(0, i)
+}
+
+export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
+  const changes = useRunChanges(reviewing ? doc : undefined, reviewing?.n ?? null)
   const me = useStore(s => s.session.me)
-  const pane = useRef(null)
-  const root = useRef(null)
+  const deck = changes.kind === 'deck'
+  const dock = useRef(null)
+  const [at, setAt] = useState(-1)
   const [restoring, setRestoring] = useState(false)
   const { span, entries, failed } = changes
-  useLayoutEffect(() => { root.current?.querySelector('.ws-vh-doc')?.focus({ preventScroll: true }) }, [])
+  const content = deck ? doc?.slides : doc?.body
+  const steps = useMemo(() => (entries ? reviewSteps(entries, new Set((content ?? []).map(item => item.id))) : []), [entries, content])
+  const marked = useMemo(() => new Set(steps.filter(step => step.kind !== 'removed').map(step => step.id)), [steps])
+  const ready = !!reviewing && !!entries
 
-  const done = () => {
+  useLayoutEffect(() => {
+    if (!reviewing) return
+    setAt(-1)
+    dock.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+  }, [reviewing])
+  useLayoutEffect(() => {
+    if (ready && at < 0 && steps.length && col.current) setAt(firstInView(col.current, deck, steps))
+  }, [ready, steps]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const root = col.current
+    if (!ready || deck || !root || typeof Highlight === 'undefined' || !CSS.highlights) return
+    const ranges = steps.filter(step => step.kind === 'changed').flatMap(step => {
+      const el = root.querySelector(selector(false, step.id))
+      return el && el.textContent === blockText(step.entry.block) ? insertedRanges(el, step.entry.parts) : []
+    })
+    CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
+    return () => CSS.highlights.delete(HIGHLIGHT)
+  }, [ready, deck, steps, col])
+
+  if (!reviewing) return { active: false, marked: undefined, editing: () => {} }
+
+  const finish = () => {
     if (span) markReviewed(doc.id, span.after.n)
-    onClose()
+  }
+  const done = () => {
+    finish()
+    onClose(true)
+  }
+  const go = i => {
+    setAt(i)
+    const root = col.current
+    const step = steps[i]
+    const target = step.kind === 'removed' ? root?.querySelector(`.ws-review-gone[data-step="${i}"]`) : root && markOf(root, deck, step.id)
+    if (target) bringAboveBar(target, dock.current)
   }
   const restore = async () => {
     setRestoring(true)
     try {
       await restoreBefore(doc, changes, me)
-      markReviewed(doc.id, span.after.n)
+      finish()
       toast(`Restored version ${span.before.n}`)
-      onClose()
+      onClose(true)
     } catch (error) {
       toast(refusalText(error, 'restore'), { tone: 'error' })
       setRestoring(false)
     }
   }
-  const canRestore = !readOnly && !!span?.current && !!span.before
-  const lead = span?.before && <p className="ws-review-lead">What Legan changed since version {span.before.n}</p>
-  const state = !span || changes.created ? <p className="ws-review-empty">There are no changes to review.</p>
-    : failed ? <Callout tone="error" title="Couldn’t load the changes">{refusalText(failed.error, 'load them')} <Button kind="secondary" size="sm" onClick={failed.retry}>Try again</Button></Callout>
-      : !entries ? <Spinner size="sm" delayed label="Loading the changes" /> : null
-  const actions = (
-    <>
-      <i />
-      {canRestore && <Button size="sm" disabled={restoring || !entries} onClick={restore}>Restore previous version</Button>}
-      <Button kind="primary" size="sm" onClick={done}>Done</Button>
-    </>
-  )
-  return (
-    <div className="ws-review" ref={root}>
-      {changes.kind === 'deck'
-        ? <DeckChanges doc={doc} entries={entries} lead={lead} state={state} actions={actions} />
-        : <HistoryView doc={doc} entries={entries ?? NONE} highlight pane={pane} label={LABEL} lead={lead} focusFirst bar={{ state, restore: actions }} />}
-    </div>
-  )
+  const canRestore = !readOnly && !!span?.current && !!span.before && !!entries
+  const doneButton = <Button kind="primary" size="sm" onClick={done}>Done</Button>
+  const state = !span || changes.created ? <span className="ws-review-state">There are no changes to review.</span>
+    : failed ? <><span className="ws-review-state">Couldn’t load the changes</span><Button size="sm" onClick={failed.retry}>Try again</Button></>
+      : !entries ? <Spinner size="sm" delayed label="Loading the changes" />
+        : !steps.length ? <span className="ws-review-state">There are no changes to review.</span> : null
+  return {
+    active: true,
+    marked,
+    editing: () => {
+      finish()
+      onClose(false)
+    },
+    lead: span?.before && <p className="ws-review-lead"><span className="ds-changes-mark" aria-hidden="true" />What Legan changed since version {span.before.n}</p>,
+    layer: ready && <ReviewLayer col={col} deck={deck} steps={steps} at={at} onGo={go} />,
+    dock: (
+      <div className="ws-review-dock">
+        <div className="ws-vh-bar" role="toolbar" aria-label={LABEL} ref={dock}>
+          {state ?? <>
+            <ChangeSteps total={steps.length} at={Math.max(at, 0)} onGo={go} />
+            <i />
+            {canRestore && <Button size="sm" disabled={restoring} onClick={restore}>Restore previous version</Button>}
+          </>}
+          {doneButton}
+        </div>
+      </div>
+    ),
+  }
 }

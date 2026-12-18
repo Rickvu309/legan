@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { changesText, diffSlides, markedIds, overflowKeys, parseReviewed, reviewedKey, runEntries, runSpan } from './runChanges.js'
+import { changesText, diffSlides, markedIds, overflowKeys, parseReviewed, insertedSpans, reviewSteps, reviewedKey, runEntries, runSpan, stepCount } from './runChanges.js'
 
 const v = (n, extra = {}) => ({ document: 'd1', n, reason: 'edit', rev: n, at: `2026-12-16T09:${String(n).padStart(2, '0')}:00Z`, applied: true, ...extra })
 
@@ -92,4 +92,44 @@ test('past the limit, the oldest reviewed keys go and other keys stay', () => {
   const keys = ['theme', ...Array.from({ length: 6 }, (_, i) => reviewedKey('d' + i))]
   assert.deepEqual(overflowKeys(keys, reviewedKey('d5'), 4), [reviewedKey('d0'), reviewedKey('d1')])
   assert.deepEqual(overflowKeys(keys, reviewedKey('d9'), 10), [])
+})
+
+const block = (id, text) => ({ id, type: 'p', text })
+
+test('removed blocks sit before the next block that is still there, one step per place', () => {
+  const entries = runEntries('document', [block('a', 'Apple pie'), block('b', 'Banana bread'), block('c', 'Cherry tart'), block('d', 'Date loaf')], [block('a', 'Apple pie'), block('d', 'Date loaf'), block('e', 'Elder cordial')])
+  const steps = reviewSteps(entries)
+  assert.deepEqual(steps.map(s => [s.kind, s.id ?? s.anchor.id, s.anchor?.edge]), [['removed', 'd', 'start'], ['added', 'e', undefined]])
+  assert.deepEqual(steps[0].items.map(b => b.id), ['b', 'c'])
+  assert.equal(stepCount(entries), 2)
+})
+
+test('blocks removed at the end sit after the last block', () => {
+  const steps = reviewSteps(runEntries('document', [block('a', 'Apple pie'), block('b', 'Banana bread')], [block('a', 'Apple pie')]))
+  assert.deepEqual(steps.map(s => s.anchor), [{ id: 'a', edge: 'end' }])
+})
+
+test('steps skip blocks that are gone from the page now, and removals move to the next one still there', () => {
+  const entries = runEntries('document', [block('a', 'Apple pie'), block('b', 'Banana bread'), block('c', 'Cherry tart')], [block('a', 'Apple pie is warm'), block('c', 'Cherry tart')])
+  const steps = reviewSteps(entries, new Set(['c']))
+  assert.deepEqual(steps.map(s => [s.kind, s.anchor?.id]), [['removed', 'c']])
+})
+
+test('a removed slide sits after the last slide that is still there', () => {
+  const s = (id, title) => ({ id, layout: 'action', title })
+  const steps = reviewSteps(diffSlides([s('a', 'A'), s('b', 'B')], [s('a', 'A'), s('n', 'N')]))
+  assert.deepEqual(steps.map(x => [x.kind, x.id ?? x.anchor.id, x.anchor?.edge]), [['removed', 'n', 'start'], ['added', 'n', undefined]])
+})
+
+const spansOf = (before, after) => {
+  const [entry] = runEntries('document', [block('a', before)], [block('a', after)])
+  return insertedSpans(entry.parts).map(([start, end]) => after.slice(start, end))
+}
+
+test('a changed number keeps its punctuation out of the highlight', () => {
+  assert.deepEqual(spansOf('Send to 200 people on Jan 14.', 'Send to 248 people on Jan 15.'), ['248', '15'])
+})
+
+test('new punctuation is highlighted with its word', () => {
+  assert.deepEqual(spansOf('Send it on Monday', 'Send it on Tuesday.'), ['Tuesday.'])
 })

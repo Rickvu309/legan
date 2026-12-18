@@ -48,8 +48,8 @@ export function DocHistory(props) {
   return available('localDocuments') ? <LocalDocHistory {...props} /> : <ServerDocHistory {...props} />
 }
 
-export function scrollToChange(root, i, instant = false) {
-  root?.querySelector(`[data-change="${i}"]`)?.scrollIntoView({ block: 'center', behavior: instant || reduced() ? 'instant' : 'smooth' })
+function scrollToChange(root, i) {
+  root?.querySelector(`[data-change="${i}"]`)?.scrollIntoView({ block: 'center', behavior: reduced() ? 'instant' : 'smooth' })
 }
 
 export function ChangeSteps({ total, at, onGo }) {
@@ -62,7 +62,7 @@ export function ChangeSteps({ total, at, onGo }) {
   )
 }
 
-export function HistoryView({ doc, entries, highlight, setHighlight, pane, bar, label = 'History', lead, focusFirst = false }) {
+function HistoryView({ doc, entries, highlight, setHighlight, pane, bar }) {
   const toggleId = useId()
   const [at, setAt] = useState(0)
   const total = highlight ? changeCount(entries) : 0
@@ -72,7 +72,6 @@ export function HistoryView({ doc, entries, highlight, setHighlight, pane, bar, 
     setAt(0)
     if (!pane.current) return
     pane.current.scrollTop = 0
-    if (focusFirst) scrollToChange(pane.current, 0, true)
   }, [entries]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = i => {
     setAt(i)
@@ -82,18 +81,15 @@ export function HistoryView({ doc, entries, highlight, setHighlight, pane, bar, 
     <div className="ws-vh-main">
       <div className="ws-vh-doc" ref={pane} tabIndex={-1}>
         <h1 className="ws-vh-title type-title">{doc.title}</h1>
-        {lead}
         {bar.state ?? entries.map((entry, i) => {
           if (entry.kind !== 'same' && highlight) change++
           return <Block key={entry.kind + i} entry={entry} highlight={highlight} number={numbers[i]}
             change={entry.kind !== 'same' && highlight ? change : undefined} active={entry.kind !== 'same' && change === at} />
         })}
       </div>
-      <div className="ws-vh-bar" role="toolbar" aria-label={label}>
-        {setHighlight && <>
-          <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
-          <label htmlFor={toggleId}>Highlight changes</label>
-        </>}
+      <div className="ws-vh-bar" role="toolbar" aria-label="History">
+        <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
+        <label htmlFor={toggleId}>Highlight changes</label>
         <ChangeSteps total={total} at={at} onGo={go} />
         {bar.restore}
       </div>
