@@ -3,10 +3,10 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { smoke } from '../smoke.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, pageLoads, readLive, runProgram, signedIn, siteConfig, sleep } from './release/platform.mjs'
-import { describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
+import { deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
 
 export const summary = 'Put origin/main live: the site, the backend or both, in the safe order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs deploy [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
+const USAGE = 'Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
 const DUMP = /^legan-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.dump$/
 const BACKUP_FRESH_MS = 24 * 60 * MINUTE
 
@@ -26,7 +26,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     ({ values } = parseArgs({
       args: argv,
       options: {
-        site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' },
+        commit: { type: 'string' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
       },
     }))
@@ -52,20 +52,33 @@ export async function run(argv, io, { now = Date.now } = {}) {
   let config, state
   try {
     config = siteConfig(root)
-    state = await readState({ root, env, site: siteUrl })
+    state = await readState({ root, env, site: siteUrl, commit: values.commit ?? null })
   } catch (error) {
     io.err(`Could not read the release: ${error.stderr?.trim() || error.message}`)
     return 2
   }
-  const sha = state.main
-  io.out(`origin/main  ${sha.slice(0, 7)}, ${state.ci.text}`)
+  if (state.problem) {
+    io.out(`refuse  ${state.problem}`)
+    io.out('Not deployed: 1 check refused.')
+    return 1
+  }
+  const sha = state.target
+  const label = values.commit ? sha.slice(0, 7) : 'origin/main'
+  if (values.commit) io.out(`origin/main  ${state.main.slice(0, 7)}`)
+  io.out(`${values.commit ? 'commit      ' : 'origin/main '} ${sha.slice(0, 7)}, ${state.ci.text}`)
   io.out(`site         ${describePart(state.site)}`)
   io.out(`backend      ${describePart(state.backend)}`)
 
   const asked = values.site || values.backend ? ['site', 'backend'].filter(part => values[part]) : ['site', 'backend']
+  const rollbacks = values.site || values.backend ? asked.filter(part => state[part].newer) : []
+  for (const part of rollbacks) io.out(`refuse  the ${part} already runs ${state[part].commit.slice(0, 7)}, newer than ${sha.slice(0, 7)}: deploy never rolls back. node ci/ops.mjs rollback will (not built yet); until then follow section 3 of docs/LEGAN-DEPLOY.md`)
+  if (rollbacks.length) {
+    io.out(`Not deployed: ${rollbacks.length} check${rollbacks.length === 1 ? '' : 's'} refused.`)
+    return 1
+  }
   const parts = asked.filter(part => state[part].needs)
   if (!parts.length) {
-    io.out(`Nothing to deploy: ${asked.join(' and ')} already serve${asked.length === 1 ? 's' : ''} origin/main.`)
+    io.out(`Nothing to deploy: ${asked.join(' and ')} already serve${asked.length === 1 ? 's' : ''} ${label}${asked.some(part => state[part].newer) ? ' or newer' : ''}.`)
     return 0
   }
   const runnerFile = join(root, 'runner/package.json')
@@ -76,9 +89,9 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const refusals = []
   const setup = []
   if (git('status', '--porcelain')) refusals.push('the checkout has uncommitted or untracked files')
-  if (git('rev-parse', 'HEAD') !== sha) refusals.push(`HEAD is not origin/main ${sha.slice(0, 7)}: run git switch main && git pull --ff-only`)
-  if (state.ci.setup) setup.push(`ci state of origin/main is ${state.ci.text}`)
-  else if (!state.ci.green) refusals.push(`ci is not green for ${sha.slice(0, 7)}: ${state.ci.text}`)
+  if (git('rev-parse', 'HEAD') !== sha) refusals.push(values.commit ? `HEAD is not ${sha.slice(0, 7)}: run git switch --detach ${sha}` : `HEAD is not origin/main ${sha.slice(0, 7)}: run git switch main && git pull --ff-only`)
+  if (state.ci.setup) setup.push(`ci state of ${label} is ${state.ci.text}`)
+  else if (!state.ci.green) refusals.push(`ci is not green for ${sha.slice(0, 7)}: ${state.ci.text}.${state.green && state.green !== sha ? ` Newest green is ${state.green.slice(0, 7)}: ${deployLine(state.green)}` : ''}`)
   if (parts.includes('backend') && !parts.includes('site') && state.site.needs && state.backend.runnerChanged !== false) {
     refusals.push('the runner changed and the Worker does not serve origin/main yet: publish the site first, or run without --backend to do both in order')
   }
@@ -127,6 +140,12 @@ export async function run(argv, io, { now = Date.now } = {}) {
     io.out(`failed  ${command} ${args[0]} ${r.reason ?? `exited ${r.code}`}, its output is in ${log}`)
     return false
   }
+  const carried = log => {
+    const lines = readFileSync(log, 'utf8').split('\n').filter(line => /^(Carried \d+ files|Could not read the live release)/.test(line))
+    for (const line of lines) io.out(`ok      ${line}`)
+    if (!lines.length) io.out(`note    the site deploy printed no Carried line, its output is in ${log}`)
+    return true
+  }
   const waitFor = async (label, ready) => {
     const start = Date.now()
     while (Date.now() - start < waitMs) {
@@ -148,6 +167,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       (await step('app-install', 'npm', ['ci', '--prefix', 'app'], { timeout: 15 * MINUTE })) &&
       (await step('site-install', 'npm', ['ci', '--prefix', 'site'], { timeout: 15 * MINUTE })) &&
       (await step('site-deploy', 'npm', ['--prefix', 'site', 'run', 'deploy'], { timeout: 30 * MINUTE })) &&
+      carried(join(logs, 'site-deploy.log')) &&
       (await waitFor(`the site serves ${sha.slice(0, 7)} and its page loads`, async () => {
         const { site } = await readLive(siteUrl)
         return site.commit === sha && !site.dirty && (await pageLoads(siteUrl))
@@ -166,6 +186,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
   for (const r of results.filter(r => !r.ok)) io.out(`fail    smoke ${r.name}: ${r.detail}`)
   const failed = results.filter(r => !r.ok).length
   io.out(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)
+  io.out(`Logs are in ${logs}.`)
   io.out(failed ? `Deployed ${order.join(' and ')} at ${sha.slice(0, 7)}, but the smoke check failed.` : `Deployed ${order.join(' and ')} at ${sha.slice(0, 7)}.`)
   return failed ? 1 : 0
 }
