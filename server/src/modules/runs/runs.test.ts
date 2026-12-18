@@ -885,6 +885,47 @@ test('a failed run’s Inbox row carries one clean line of why: no stack trace, 
   for (const leak of ['/home', 'someone', 'sk-ant', '\n', ' at readFile', 'cli.js']) assert.ok(!detail.includes(leak), leak)
 })
 
+test('the duration a run publishes is the server’s own, from when a computer took it to when it ended or contact was lost, and the agent’s number is kept apart', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-took' })
+  const lost = await s.start(accountId, { sessionId: 'ses-took-lost' })
+  const sessionRun = async (sessionId: string, id: string) =>
+    ((await s.record(accountId, 'agentSessions', sessionId))?.['runs'] as Array<Record<string, unknown>> | undefined)?.find(r => r['id'] === id)
+  s.platform.clock.advance(5000)
+  const specs = await s.claim(token)
+  const spec = specs.find(r => r.id === run.id)
+  const lostSpec = specs.find(r => r.id === lost.id)
+  if (!spec || !lostSpec) throw new Error('nothing claimed')
+  await s.report(token, lost.id, lostSpec.leaseToken, [{ seq: 1, type: 'started' }])
+  for (let seq = 1; seq <= 8; seq++) {
+    s.platform.clock.advance(1000)
+    await s.report(token, run.id, spec.leaseToken, [{ seq, type: 'text', text: `bước ${seq}` }])
+  }
+  const working = await s.runs.get(accountId, run.id)
+  assert.deepEqual([working?.durationMs, working?.agentDurationMs], [null, null])
+  assert.equal('durationMs' in ((await sessionRun('ses-took', run.id)) ?? {}), false)
+  s.platform.clock.advance(1000)
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 9, type: 'done', text: 'Xong.', durationMs: 10 }])
+  const done = await s.runs.get(accountId, run.id)
+  assert.deepEqual([done?.durationMs, done?.agentDurationMs], [9000, 10])
+  const record = await s.record(accountId, 'agentRuns', run.id)
+  assert.deepEqual([record?.['durationMs'], record?.['agentDurationMs'], record?.['claimedAt'], record?.['endedAt']], [9000, 10, done?.claimedAt, done?.endedAt])
+  const summary = await sessionRun('ses-took', run.id)
+  assert.deepEqual([summary?.['durationMs'], summary?.['agentDurationMs'], summary?.['claimedAt'], summary?.['endedAt']], [9000, 10, done?.claimedAt, done?.endedAt])
+
+  s.platform.clock.advance(60_000)
+  await s.runs.sweep()
+  const gone = await s.runs.get(accountId, lost.id)
+  assert.equal(gone?.state, 'lost')
+  assert.equal(gone?.durationMs, Date.parse(gone?.lostAt ?? '') - Date.parse(gone?.claimedAt ?? ''))
+  assert.equal(gone?.durationMs, 60_000)
+  s.platform.clock.advance(300_000)
+  await s.runs.sweep()
+  assert.equal((await sessionRun('ses-took-lost', lost.id))?.['durationMs'], 60_000)
+})
+
 test('a stopped run writes no Inbox row, and a switch turned off in Settings › Notifications means no row for that kind', async () => {
   const s = await setup()
   const accountId = newAccount()
