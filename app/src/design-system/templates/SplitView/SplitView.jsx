@@ -49,10 +49,22 @@ function Split({
 
   const [motion, setMotion] = useState({ mode, moving: false })
   if (motion.mode !== mode) setMotion({ mode, moving: ANIMATED.has(motion.mode) && ANIMATED.has(mode) && !reducedMotion() })
-  useEffect(() => {
-    if (!motion.moving) return
-    const timer = setTimeout(() => setMotion(current => ({ ...current, moving: false })), MOTION_MS)
-    return () => clearTimeout(timer)
+  useLayoutEffect(() => {
+    const node = main.current
+    if (!motion.moving || !node) return undefined
+    const sliding = () => node.getAnimations().some(a => a.transitionProperty === 'width')
+    const settle = () => setMotion(current => ({ ...current, moving: false }))
+    if (!sliding()) {
+      settle()
+      return undefined
+    }
+    const ended = e => { if (e.target === node && e.propertyName === 'width' && (e.type === 'transitionend' || !sliding())) settle() }
+    node.addEventListener('transitionend', ended)
+    node.addEventListener('transitioncancel', ended)
+    return () => {
+      node.removeEventListener('transitionend', ended)
+      node.removeEventListener('transitioncancel', ended)
+    }
   }, [motion])
   const glide = () => { if (!reducedMotion()) setMotion(current => ({ ...current, moving: true })) }
   useLayoutEffect(() => {
