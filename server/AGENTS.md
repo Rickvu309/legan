@@ -45,6 +45,16 @@ test('...', async () => {
 
 List each earlier module the one under test uses, in order: `testApp([identity, workspace, runs])`. `platform.clock.advance(ms)` moves time. `platform.mail.sent` holds sent mail. `platform.logs` holds parsed log lines. Test a module's behaviour through `index.ts` or HTTP, and never mock a module of our own. A pure file with no database, such as a parser or an exporter, may be tested through that file, so `index.ts` exports only what other modules use.
 
+### Tests that involve time
+
+Tests run on machines that are busy with other work. A test that passes alone must pass when the machine's load average is far above its core count.
+
+- Never assert that code finished within so many milliseconds. To prove that a parser or a check does bounded work, use `assertLinearWork(label, size => () => work, size)` from `platform/testing`. It measures the main thread's CPU time at a size and at 8 times that size and fails when the work grows more than 8^1.5 ≈ 22.6 times. Waiting for a core does not count as CPU time, and the ratio cancels out the machine's speed. Pick sizes that keep the same refusal or result at both sizes, and check that a planted quadratic path makes the test fail.
+- Never sleep for a fixed time and then assert that something happened. Wait for the event itself: a log line, a stream event, a state you poll with a deadline.
+- A fixed sleep may only show that something did not happen, such as no request after a stop.
+- An elapsed-time bound is allowed only to tell a wake-up apart from a long timer the test sets itself, such as a 60-second poll hold. Keep the bound far from both outcomes. When the slow outcome already leaves its own trace, such as a `server.drain_timeout` log line, assert on that trace instead.
+- Use `platform.clock.advance(ms)` for anything the module times with the platform clock.
+
 ## Module boundaries and the check behind each rule
 
 `npm run check` runs every check below, and CI runs it in the `server` lane. A rule with no check is a wish, so add the check when you add a rule.

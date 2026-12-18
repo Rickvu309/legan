@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { assertLinearWork } from '../../platform/testing/index.ts'
 import { deckFromJson, deckFromValue, deckToJson } from './deckJson.ts'
 import { parseDeck, type Deck } from './model.ts'
 import { SAMPLE } from './fixtures.testkit.ts'
@@ -116,15 +117,29 @@ test('wrong shapes and broken JSON are refused, not thrown', () => {
   assert.deepEqual(deckFromJson(undefined as unknown as string), { ok: false, problems: [{ path: [], where: 'deck.json', message: 'deck.json: must be text' }] })
 })
 
-test('hostile deck.json is refused quickly', () => {
-  const started = performance.now()
+test('hostile deck.json is refused with a reason', () => {
   assert.deepEqual(problems('x'.repeat(1_000_001)), ['deck.json: is larger than 1 MB'])
   assert.deepEqual(problems('['.repeat(100_000) + ']'.repeat(100_000)), ['deck.json: nests objects or lists deeper than a deck can'])
   assert.deepEqual(problems(JSON.stringify({ slides: Array.from({ length: 501 }, () => ({ layout: 'title' })) })), ['slides is too long: at most 500 items'])
   assert.deepEqual(problems(JSON.stringify({ slides: [{ layout: 'title', title: 'x'.repeat(100_001) }] })), ['slide 1: title is too long: at most 100000 characters'])
   const many = problems(JSON.stringify({ slides: Array.from({ length: 400 }, () => ({ layout: 'chart' })) }))
   assert.equal(many.length, 20)
-  assert.ok(performance.now() - started < 3000)
+})
+
+const refusing = (make: (size: number) => string, check: (found: string[]) => void) => (size: number) => {
+  const json = make(size)
+  check(problems(json))
+  return () => deckFromJson(json)
+}
+
+const only = (message: string) => (found: string[]) => assert.deepEqual(found, [message])
+
+test('hostile deck.json is refused in work that grows in step with its size', () => {
+  assertLinearWork('oversized', refusing(n => 'x'.repeat(n), only('deck.json: is larger than 1 MB')), 1_000_001)
+  assertLinearWork('deep nesting', refusing(n => '['.repeat(n) + ']'.repeat(n), only('deck.json: nests objects or lists deeper than a deck can')), 10_000)
+  assertLinearWork('too many slides', refusing(n => JSON.stringify({ slides: Array.from({ length: n }, () => ({ layout: 'title' })) }), only('slides is too long: at most 500 items')), 501)
+  assertLinearWork('long title', refusing(n => JSON.stringify({ slides: [{ layout: 'title', title: 'x'.repeat(n) }] }), only('slide 1: title is too long: at most 100000 characters')), 100_001)
+  assertLinearWork('many problems', refusing(n => JSON.stringify({ slides: Array.from({ length: n }, () => ({ layout: 'chart' })) }), found => assert.equal(found.length, 20)), 60)
 })
 
 test('a very long table survives the round trip', () => {

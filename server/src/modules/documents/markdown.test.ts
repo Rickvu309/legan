@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { assertLinearWork } from '../../platform/testing/index.ts'
 import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
 import { parseDocumentBody, type Block, type DocumentBody } from './model.ts'
 
@@ -225,14 +226,20 @@ test('a very long table survives both ways', () => {
 })
 
 function refuse(md: string, message: string) {
-  const started = performance.now()
   const result = markdownToBlocks(md)
-  assert.ok(performance.now() - started < 2000, `took ${performance.now() - started} ms`)
   assert.equal(result.ok, false)
   if (!result.ok) assert.deepEqual(result.problems.map(p => p.message), [message])
 }
 
-test('hostile Markdown is refused with a reason, quickly', () => {
+function refusing(make: (size: number) => string, message: string) {
+  return (size: number) => {
+    const md = make(size)
+    refuse(md, message)
+    return () => markdownToBlocks(md)
+  }
+}
+
+test('hostile Markdown is refused with a reason', () => {
   refuse('a'.repeat(500_001), 'report.md: is larger than 0.5 MB')
   refuse('x\n' + '>'.repeat(10_000) + ' deep', 'report.md: line 2 nests quotes or lists more than 16 levels deep')
   refuse(Array.from({ length: 30 }, (_, i) => '  '.repeat(i) + '- x').join('\n'), 'report.md: line 26 is indented more than 48 spaces')
@@ -244,26 +251,41 @@ test('hostile Markdown is refused with a reason, quickly', () => {
   refuse(Array.from({ length: 20_001 }, (_, i) => `p${i}`).join('\n\n'), 'document is too long: at most 20000 items')
 })
 
-test('large but ordinary Markdown parses in reasonable time', () => {
+test('hostile Markdown is refused before the parser, in work that grows in step with its size', () => {
+  assertLinearWork('oversized', refusing(n => 'a'.repeat(n), 'report.md: is larger than 0.5 MB'), 500_001)
+  assertLinearWork('deep quotes', refusing(n => 'x\n' + '>'.repeat(n) + ' deep', 'report.md: line 2 nests quotes or lists more than 16 levels deep'), 20)
+  assertLinearWork('deep indent', refusing(n => Array.from({ length: n }, (_, i) => '  '.repeat(i % 30) + '- x').join('\n'), 'report.md: line 26 is indented more than 48 spaces'), 30)
+  assertLinearWork('deep lists', refusing(n => '- '.repeat(n) + 'x', 'report.md: line 1 nests quotes or lists more than 16 levels deep'), 40)
+  assertLinearWork('open brackets', refusing(n => '['.repeat(n) + 'a', 'report.md: line 1 opens more than 32 square brackets without closing them'), 40)
+  assertLinearWork('many brackets', refusing(n => '[a]'.repeat(n), 'report.md: line 1 takes a paragraph past 500 square brackets'), 600)
+  assertLinearWork('many delimiters', refusing(n => '_*'.repeat(n), 'report.md: line 1 takes a paragraph past 500 unescaped * _ ~ characters'), 300)
+  assertLinearWork('delimiters after a line', refusing(n => 'a\n' + '**a_'.repeat(n), 'report.md: line 2 takes a paragraph past 500 unescaped * _ ~ characters'), 200)
+})
+
+test('large but ordinary Markdown parses and serialises in work that grows in step with its size', () => {
   const para = 'Đoạn văn **đậm** với *nghiêng*, `mã`, [liên kết](https://legan.app) và [ngoặc] lẻ * sao _ gạch.'
-  const md = Array.from({ length: 4000 }, (_, i) => (i % 10 === 0 ? `## Mục ${i}` : para)).join('\n\n')
-  let started = performance.now()
-  const body = blocks(md)
-  assert.ok(performance.now() - started < 5000, `parse took ${performance.now() - started} ms`)
-  started = performance.now()
-  const back = blocksToMarkdown(body)
-  assert.ok(performance.now() - started < 10000, `serialise took ${performance.now() - started} ms`)
-  assert.deepEqual(strip(blocks(back)), strip(body))
+  const document = (n: number) => Array.from({ length: n }, (_, i) => (i % 10 === 0 ? `## Mục ${i}` : para)).join('\n\n')
+  const parsed = new Map<number, DocumentBody>()
+  assertLinearWork('parse', n => { const text = document(n); return () => parsed.set(n, blocks(text)) }, 250)
+  assertLinearWork('serialise', n => { const body = parsed.get(n) ?? blocks(document(n)); return () => blocksToMarkdown(body) }, 250)
+  const body = parsed.get(2000) ?? assert.fail('the parse growth check reads 2000 paragraphs')
+  assert.deepEqual(strip(blocks(blocksToMarkdown(body))), strip(body))
   const code = '```\n' + '[_*~'.repeat(20_000) + '\n```'
   assert.deepEqual(strip(blocks(code)), [{ type: 'code', text: '[_*~'.repeat(20_000) }])
   const table = '| a | b |\n|---|---|\n' + Array.from({ length: 3000 }, () => '| [x] _y_ | *z* |').join('\n')
   assert.equal(blocks(table).length, 1)
-  const nasty = ['*a '.repeat(600), '_*'.repeat(1_000), '**a_'.repeat(600), '~a'.repeat(1_900), '`'.repeat(1) + 'a``'.repeat(60_000), '<'.repeat(200_000), '[a]'.repeat(1_900), '_*'.repeat(100_000), '![a]('.repeat(30) + 'x']
-  for (const text of nasty) {
-    started = performance.now()
-    markdownToBlocks(text)
-    assert.ok(performance.now() - started < 3000, `${JSON.stringify(text.slice(0, 12))} took ${performance.now() - started} ms`)
-  }
+  assert.ok(markdownToBlocks('![a]('.repeat(30) + 'x').ok)
+  const nasty: [string, (n: number) => string, number][] = [
+    ['stars and words', n => '*a '.repeat(n), 600],
+    ['underscores and stars', n => '_*'.repeat(n), 1_000],
+    ['strong and underscore', n => '**a_'.repeat(n), 600],
+    ['tildes', n => '~a'.repeat(n), 1_900],
+    ['backticks', n => '`' + 'a``'.repeat(n), 7_500],
+    ['angle brackets', n => '<'.repeat(n), 25_000],
+    ['bracket pairs', n => '[a]'.repeat(n), 1_900],
+    ['image openers', n => '![a]('.repeat(n) + 'x', 30],
+  ]
+  for (const [label, make, size] of nasty) assertLinearWork(label, n => { const text = make(n); return () => markdownToBlocks(text) }, size)
 })
 
 test('wrong input types are refused, not thrown', () => {

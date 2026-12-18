@@ -18,6 +18,7 @@ import { createOutbox } from '../outbox.ts'
 
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
+export { assertLinearWork } from './work.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
 
