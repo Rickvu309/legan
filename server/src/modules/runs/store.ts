@@ -30,6 +30,7 @@ export type RunView = {
   machineId: MachineId | null
   requestedMachineId: MachineId | null
   message: string
+  sources: string[]
   inputs: RunFile[]
   queuedReason: string | null
   queuedCause: QueuedCause | null
@@ -204,6 +205,7 @@ function view(row: RunRow): RunView {
     machineId: row.claimed_by,
     requestedMachineId: row.machine_id,
     message: row.message,
+    sources: row.sources ?? [],
     inputs: row.inputs,
     queuedReason: row.state === 'queued' ? row.queued_reason : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
@@ -404,6 +406,7 @@ export type QueueInput = {
   machineId: MachineId | null
   sources: string[]
   inputs: RunFile[]
+  retry: boolean
   previous: RunId | null
 }
 
@@ -613,7 +616,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const latest = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, input.sessionId])
       if (input.previous && latest?.id !== input.previous) throw new HttpError(409, 'run_superseded', 'A newer run has started here since. Answer or run that one instead.')
       if (latest && LIVE.includes(latest.state)) throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
-      const resume = (
+      const resume = input.retry && latest?.state === 'lost' ? null : (
         await tx.query<{ agent_session_id: string }>(
           `select agent_session_id from runs_runs where account_id = $1 and session_id = $2 and agent = $3 and agent_session_id is not null order by n desc limit 1`,
           [accountId, input.sessionId, input.agent],
@@ -625,9 +628,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         document: context.document,
         project: context.project,
         sources: context.sources,
-        files: (resume ? explicit : inputs).map(f => f.path),
+        files: (resume && !input.retry ? explicit : inputs).map(f => f.path),
         message: input.message,
         resuming: resume !== null,
+        retry: input.retry,
         instructions,
       })
       const now = clock.now()
