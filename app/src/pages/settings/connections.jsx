@@ -139,7 +139,7 @@ export function Gmail() {
     : <><span className="s-live off" />Not connected</>
 
   return (
-    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Integrations', current: 'Gmail' }}
+    <Page crumbs={{ to: '/settings/connections', label: 'Integrations' }}
       icon={<Icon name="mail" size={24} />} title="Gmail" sub={status}>
 
       {connected && g.draftRestored && draft && (

@@ -21,7 +21,7 @@ export function useUploads({ onReady } = {}) {
       setFiles(list => [...list, { key, name: file.name, state: 'uploading', progress: 0 }])
       api().files.upload(file, { idempotencyKey: key, signal: controller.signal, onProgress: ({ loaded, total }) => change(key, { progress: (loaded / total) * 100 }) }).then(
         ref => {
-          const ready = { fileId: ref.id, name: ref.name || file.name, text: ref.text?.status ?? 'ok' }
+          const ready = { fileId: ref.id, name: ref.name || file.name, size: ref.size ?? file.size, text: ref.text?.status ?? 'ok', lineCount: ref.text?.lineCount ?? null, truncated: !!ref.text?.truncated }
           if (!onReady) return change(key, { state: 'ready', ...ready })
           drop(key)
           onReady(ready)

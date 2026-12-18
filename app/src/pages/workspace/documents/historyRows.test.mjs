@@ -50,3 +50,4 @@ test('restore says in words what it takes out, brings back and rewrites, and say
   assert.equal(changedSentence(3, 2), 'What version 3 changed from version 2.')
   assert.equal(changedSentence(1), 'Version 1 is the first version.')
 })
+

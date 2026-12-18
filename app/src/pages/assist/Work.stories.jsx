@@ -183,8 +183,10 @@ export const WorkFoldCounts = {
   },
 }
 
+const seenSubjects = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'subjects' ? { ...x, seenAt: x.activities.at(-1).at } : x) }))
+
 export const WorkDoneChildStaysUnderParent = {
-  ...page('/workbench/email'),
+  ...page('/workbench/email', { setup: seenSubjects }),
   name: 'Work, a done child of an open chat stays under it, with no copy in Done',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -234,6 +236,25 @@ export const WorkNoCheckOnBrokenRuns = {
     const fine = (await nav.findByRole('link', { name: /^Q1 launch readiness check/ })).closest('.wsess-item')
     await userEvent.hover(fine)
     await expect(within(fine).getByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+  },
+}
+
+export const WorkEndedRunsShowEndedMarks = {
+  ...page('/workbench/email', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
+  name: 'Work, a failed, lost or interrupted row shows an ended mark, never a dashed or turning one',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const markOf = async title => (await nav.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item').querySelector('.wsess-item-lead').firstElementChild
+    const ended = { 'Rebuild the settings page': 'wsess-dot is-failed', 'Sort the vendor invoices': 'wsess-dot is-failed', 'Check the renewal dates': 'wsess-item-kind' }
+    for (const [title, mark] of Object.entries(ended)) {
+      const shown = await markOf(title)
+      await expect(shown.getAttribute('class').replace(' fade-in', '')).toBe(mark)
+      await expect(shown.getAnimations({ subtree: true })).toEqual([])
+    }
+    await expect(nav.getByRole('link', { name: /^Sort the vendor invoices/ })).toHaveAccessibleName(/Lost contact/)
+    await expect(nav.getByRole('link', { name: /^Rebuild the settings page/ })).toHaveAccessibleName(/Failed/)
+    await expect(canvasElement.querySelector('.wsess-lost')).toBeNull()
+    await expect((await markOf('Check the 248 active recipients')).getAttribute('class')).toMatch(/wsess-spinner/)
   },
 }
 

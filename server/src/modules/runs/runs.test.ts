@@ -723,6 +723,47 @@ test('each input records whether Legan could read its text when the run was sent
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path']))
 })
 
+const shape = (record: Record<string, unknown> | null | undefined) => [record?.['sources'], record?.['inputs']]
+
+test('the synced run record carries the sources and inputs its run view has, through a rerun and an answer', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'd1', collection: 'documents', id: 'doc-sync', op: 'put', data: { title: 'Ghi chú', body: [] } }])
+  const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
+  const first = await s.start(accountId, { sessionId: 'ses-sync', sources: ['doc-sync', 'MKT-1'], inputs: [{ fileId: note.id, path: 'inputs/note.md' }] })
+  const view = async (id: RunId) => {
+    const run = await s.runs.get(accountId, id)
+    return [run?.sources, run?.inputs.map(({ fileId, path, text }) => ({ fileId, path, ...(text && { text }) }))]
+  }
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), [['doc-sync', 'MKT-1'], [{ fileId: note.id, path: 'inputs/note.md', text: 'ok' }]])
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), await view(first.id))
+  const [spec] = await s.claim(token)
+  await s.report(token, first.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000021' }, { seq: 2, type: 'question', text: 'Năm nào?' }])
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), await view(first.id))
+  const answer = await s.runs.answer(accountId, first.id, { text: '2025', requestId: 'sync-answer' })
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', answer.id)), [[], []])
+  await s.runs.stop(accountId, answer.id)
+  const stopped = await s.start(accountId, { sessionId: 'ses-sync-again', sources: ['doc-sync', 'MKT-1'] })
+  await s.runs.stop(accountId, stopped.id)
+  const again = await s.runs.rerun(accountId, stopped.id, { requestId: 'sync-again' })
+  assert.deepEqual((await s.record(accountId, 'agentRuns', again.id))?.['sources'], ['doc-sync', 'MKT-1'])
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', again.id)), await view(again.id))
+})
+
+test('a run with so many inputs that they would crowd its synced record leaves them out of it, and the record still syncs', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
+  const inputs = Array.from({ length: 600 }, (_, i) => ({ fileId: note.id, path: `inputs/${'tài liệu '.repeat(8)}${i}.md` }))
+  const run = await s.start(accountId, { sessionId: 'ses-many', sources: ['MKT-2'], inputs })
+  const record = await s.record(accountId, 'agentRuns', run.id)
+  assert.equal(record?.['state'], 'queued')
+  assert.deepEqual(record?.['sources'], ['MKT-2'])
+  assert.equal('inputs' in (record ?? {}), false)
+  assert.equal((await s.runs.get(accountId, run.id))?.inputs.length, 600)
+})
+
 test('the prompt rules provider learns the run id before the run is saved, and the files it adds reach the agent', async () => {
   const s = await setup()
   const accountId = newAccount()

@@ -73,8 +73,8 @@ export const openFilePreview = props => openDialog(close => <FilePreview {...pro
 
 export function FileRow({ file, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }) {
   const note = fileNote(file)
-  const subtitle = fileSubtitle(file, { used })
-  const shown = note ? <>{formatSize(file.size)} <span className={`reslink-dot is-${note.tone}`} aria-hidden="true" /> {note.text}</> : subtitle
+  const size = file.size != null ? formatSize(file.size) : null
+  const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>} <span className={`reslink-dot is-${note.tone}`} aria-hidden="true" /> {note.text}</> : fileSubtitle(file, { used })
   const canDownload = !!fileHref(file.fileId)
   const menu = [
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),
@@ -85,7 +85,7 @@ export function FileRow({ file, used = false, onOpen, onRemove, items = [], remo
   return (
     <ContextMenu items={menu} width={220} className="file-row-menu">
       <ResourceLink variant={variant} className={('file-row ' + className).trim()} icon={KINDS[file.kind ?? kindOf(file.name)]?.icon || 'file'}
-        title={file.name} subtitle={shown} aria-label={`${file.name}, ${subtitle}`}
+        title={file.name} subtitle={subtitle}
         onClick={onOpen} onRemove={onRemove} />
     </ContextMenu>
   )
