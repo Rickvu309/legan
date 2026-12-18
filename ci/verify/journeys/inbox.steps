@@ -11,21 +11,21 @@ see Claude Code is ready
 click button Done
 server computers has Verify computer
 go /workbench
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:report] Inbox finished check
 press Enter
 url /workbench/
 wait run settled
 server new inbox has "outcome":"done"
 go /workbench
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:ask] Inbox question check
 press Enter
 url /workbench/
 wait run settled
 server new inbox has "outcome":"waiting_input"
 go /workbench
-click textbox Ask Legan…
+click textbox Message Legan
 type Inbox failure check
 press Enter
 url /workbench/
@@ -59,7 +59,7 @@ server inbox has no "outcome":"working"
 see-no Legan is working on this
 shot answered-done
 go /workbench
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:wait] Inbox stop check
 press Enter
 url /workbench/

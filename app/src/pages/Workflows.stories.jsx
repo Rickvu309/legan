@@ -291,7 +291,7 @@ export const ContinueDraftInWork = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
-    const draft = await c.findByRole('textbox', { name: 'Ask Legan about MKT-1…' })
+    const draft = await c.findByRole('textbox', { name: 'Message Legan' })
     await expect(draft).toHaveValue(prompt)
     await expect(c.getByRole('button', { name: 'Issue: MKT-1 Draft the Q1 launch email' })).toBeVisible()
     const sources = within(c.getByRole('group', { name: 'Chat sources' }))

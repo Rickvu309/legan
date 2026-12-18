@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ActionMenu, Button, Composer, Icon, LeganLogo, Menu, Panel, Select, WorkSpinner, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -98,6 +98,7 @@ export function NewSession({ issue: linked = null }) {
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const destinations = useRef(null)
+  const reasonId = useId()
   const reason = sendReason({ busy, waiting, issue, remote, chosen, computers, files: uploads.files })
   const [loadReason] = useState(reason?.text)
   const arrive = reason && reason.text !== loadReason ? 'fade-in' : undefined
@@ -187,7 +188,7 @@ export function NewSession({ issue: linked = null }) {
     <Panel bodyClassName="as-hero" bodyRef={zone}>
       <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
-        <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
+        <Composer className="as-hero-composer" label="Message Legan" aria-describedby={reasonId} rows={1} modes={MODES} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           placeholder={busy ? `Draft a follow-up for ${issue.id}` : existing ? `Continue ${issue.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue.id} (optional)`
                 : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}
@@ -205,7 +206,7 @@ export function NewSession({ issue: linked = null }) {
           </>}
           footerRight={tools} />
         <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips || undefined}</WorkFiles>
-        <div className="as-hero-reason" role="status">
+        <div className="as-hero-reason" id={reasonId} role="status">
           {reason && <>
             <span className={arrive}>{reason.text}</span>
             {reason.action && <Button size="sm" variant="ghost" className={arrive} onClick={onReason}>{REASON_ACTIONS[reason.action]}</Button>}

@@ -10,7 +10,7 @@ shot connected of dialog Add computer
 click button Done
 server computers has Verify computer
 go /workbench
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:report] Write a short report on weekly stock counts
 press Enter
 url /workbench/
