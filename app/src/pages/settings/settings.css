@@ -40,6 +40,7 @@
 .s-meta-gap { color: var(--caption); }
 .s-page .s-meta-gap, .s-restored .s-meta-gap { margin: 0 9px; }
 .s-page:has(> .s-backlink) { padding-top: var(--space-8); }
+.s-page .setlist-page-head.has-icon { padding-inline: var(--space-4); }
 .s-page .setlist-page-desc .s-meta-gap { margin: 0 var(--space-2-5); }
 .s-user + .setlist-section { margin-top: 16px; }
 .s-bigsearch + .setlist-section { margin-top: var(--space-8); }
