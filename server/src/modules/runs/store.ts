@@ -5,7 +5,7 @@ import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.t
 import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
-import { foldRun, withRunActivities, type Activity, type PlanItem, type StoredEvent } from './fold.ts'
+import { foldRun, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import type { Wake } from './wake.ts'
@@ -413,8 +413,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
 
 
+  async function computerName(row: RunRow): Promise<string | null> {
+    if (!row.claimed_by) return null
+    return (await machines.get(row.account_id, row.claimed_by))?.name ?? null
+  }
+
+  async function lostContact(row: RunRow): Promise<LostContact | null> {
+    const at = view(row).lostAt
+    return at ? { at, computer: await computerName(row) } : null
+  }
+
   async function showSession(tx: Tx, row: RunRow, rev: number) {
-    const folded = foldRun(row.id, row.state, iso(row.ended_at), await readEvents(tx, row.id, 0))
+    const folded = foldRun(row.id, row.state, iso(row.ended_at), await readEvents(tx, row.id, 0), await lostContact(row))
     const { rows } = await tx.query<{ activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }>(
       'select activities, runs, plan, agent_session_id from runs_sessions where account_id = $1 and session_id = $2 for update',
       [row.account_id, row.session_id],
