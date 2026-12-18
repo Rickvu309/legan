@@ -5,6 +5,10 @@ const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review'
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)
+const MEANINGFUL = new Set(['prompt', 'response', 'elicitation', 'error'])
+const latest = times => times.reduce((max, t) => after(t, max) ? t : max, null)
+
+const activityAt = s => latest([s.activities.findLast(a => MEANINGFUL.has(a.type))?.at, ...s.runs.map(r => r.endedAt)]) ?? s.createdAt
 
 export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(s.activities.find(a => a.type === 'prompt')?.body) || 'Untitled session'
 
@@ -12,13 +16,12 @@ function sessionItem(s, issues, agentRuns) {
   const run = latestRun(s)
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
-  const last = s.activities.at(-1)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live ? 'running' : MARK[sessionState(s)],
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
-    time: last?.at ?? s.createdAt, createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
+    time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [],
   }
@@ -110,4 +113,30 @@ export function itemFor(state, id) {
   if (session) return sessionItem(session, state.issues, state.agentRuns)
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
+}
+
+function rankOf(list) {
+  const rank = new Map()
+  const walk = items => items.forEach(i => { rank.set(i.id, rank.size); walk(i.children) })
+  list.groups.forEach(g => { rank.set('group:' + g.id, rank.size); walk(g.items) })
+  for (const items of [list.loose, list.running, list.done]) walk(items)
+  return rank
+}
+
+function keep(items, rank, key = i => i.id) {
+  const known = items.filter(i => rank.has(key(i))).sort((a, b) => rank.get(key(a)) - rank.get(key(b)))
+  let next = 0
+  return items.map(i => rank.has(key(i)) ? known[next++] : i)
+}
+
+export function holdOrder(list, shown) {
+  const rank = rankOf(shown)
+  const rows = items => keep(items, rank).map(i => i.children.length ? { ...i, children: rows(i.children) } : i)
+  return {
+    ...list,
+    groups: keep(list.groups, rank, g => 'group:' + g.id).map(g => ({ ...g, items: rows(g.items) })),
+    loose: rows(list.loose),
+    running: rows(list.running),
+    done: rows(list.done),
+  }
 }
