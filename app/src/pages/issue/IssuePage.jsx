@@ -207,7 +207,7 @@ function IssueView({ issue, headerActions, as }) {
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
   const build = !canUseAgent ? (
-    <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="Choose build agent">Build</SplitButton></span></Tooltip>
+    <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="More build actions">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {
     patch('issues', id, { importedPrivate: false })
     toast('Legan can now read ' + id)
