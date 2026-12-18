@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
+import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { useStore, update, insert, uid } from '../../lib/store.js'
-import { IssuesPage } from '../issues-list/IssuesPage.jsx'
+import { useStore, update } from '../../lib/store.js'
+import { IssuesPage, MY_TABS } from '../issues-list/IssuesPage.jsx'
+import { openViewDialog } from '../issues-list/ViewDialog.jsx'
 import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.js'
-import { viewChoices, matchingRows } from './viewRules.js'
+import { matchingRows } from './viewRules.js'
 import { Who, useMe } from './common.jsx'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
-import { stamped, whenSort } from '../../lib/when.js'
+import { whenSort } from '../../lib/when.js'
 import { available } from '../../lib/available.js'
 
 const viewsPath = kind => kind === 'projects' ? '/views?tab=projects' : '/views'
@@ -17,20 +18,19 @@ const viewsPath = kind => kind === 'projects' ? '/views?tab=projects' : '/views'
 export function useViews() {
   const saved = useStore(s => s.savedViews)
   const seeded = useStore(s => s.orgViews)
-  const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
+  const me = useStore(s => s.session.me)
   return useMemo(() => {
-    const choices = new Map([...viewChoices('issues', teams, projects, { saved: true }), ...viewChoices('projects', teams, projects, { saved: true })])
     const normalize = (view, src) => ({
       ...view, src, raw: view, favorite: !!view.favorite,
-      filters: view.spec
-        ? view.spec.map(filter => filterLabel(filter, { people, projects, labels }))
-        : view.rules.map(rule => choices.get(rule) ?? 'Unavailable filter'),
+      filters: view.kind === 'projects'
+        ? view.filters || []
+        : listedView(view, me).spec.map(filter => filterLabel(filter, { people, projects, labels })),
     })
     return [...saved.map(v => normalize(v, 'savedViews')), ...seeded.map(v => normalize(v, 'orgViews'))]
-  }, [saved, seeded, teams, projects, labels, people])
+  }, [saved, seeded, projects, labels, people, me])
 }
 
 const toggleFav = v => {
@@ -70,48 +70,7 @@ const viewColumns = [
 ]
 const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
 
-function NewView({ close, kind }) {
-  const me = useMe()
-  const teams = useStore(s => s.teams)
-  const projects = useStore(s => s.projects)
-  const [name, setName] = useState('')
-  const [type, setType] = useState(kind)
-  const [filters, setFilters] = useState([])
-  const [shared, setShared] = useState('Only me')
-  const options = ['Only me', ...teams.filter(t => t.joined).map(t => t.name), 'Workspace']
-  const create = () => {
-    if (!name.trim()) return
-    const id = uid('view')
-    insert('savedViews', { id, kind: type, name: name.trim(), rules: filters, owner: me.id, shared, updated: stamped('Jan 13'), favorite: false }, true)
-    close()
-    if (type !== kind) navigate(viewsPath(type))
-    toast(`View “${name.trim()}” saved`, { action: 'Open', onAction: () => navigate('/view/' + id) })
-  }
-  return (
-    <FormDialog title="New view" onClose={close} width={500} top={150} submitLabel="Save view" disabled={!name.trim()} onSubmit={create}>
-      <Field label="Name" required>
-        <Input id="view-name" autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="For example, Due this week" />
-      </Field>
-      <div>
-        <Text size="xs" tone="heading" className="olabel">Show</Text>
-        <Tabs label="Show" tabs={[{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]} value={type} onChange={next => { setType(next); setFilters([]) }} />
-      </div>
-      <div>
-        <Text size="xs" tone="heading" className="olabel">Filters</Text>
-        <Inline gap={1.5} wrap>
-          {viewChoices(type, teams, projects).map(([id, label]) => (
-            <Chip as="button" key={id} aria-pressed={filters.includes(id)}
-              onClick={() => setFilters(fs => fs.includes(id) ? fs.filter(x => x !== id) : [...fs, id])}>{label}</Chip>
-          ))}
-        </Inline>
-      </div>
-      {available('members') && <Field label="Shared with">
-        <Select variant="field" style={{ width: 200 }} options={options} value={shared} onChange={setShared} />
-      </Field>}
-    </FormDialog>
-  )
-}
-export const newView = kind => openDialog(c => <NewView close={c} kind={kind || 'issues'} />)
+export const newView = kind => openViewDialog({ kind: kind || 'issues', choose: true })
 
 export function Views({ query }) {
   const views = useViews()
@@ -197,7 +156,7 @@ export function ViewPage({ params, query }) {
       { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate(viewsPath(view.kind)) } },
     ]} />}
   </>
-  if (listView) return <IssuesPage key={view.id} mode={listView.team ? 'team' : view.rules ? 'workspace' : 'my'} params={{ id: listView.team }}
+  if (listView) return <IssuesPage key={view.id} mode={listView.team ? 'team' : MY_TABS.some(t => t.id === listView.tab) ? 'my' : 'workspace'} params={{ id: listView.team }}
     query={query} savedView={listView} viewActions={actions} />
 
   const grouped = view.rules.includes('group:owner')
