@@ -526,6 +526,7 @@ export async function audit(app, targets = [], options = {}) {
         const target = localPath(file, spec, srcDir)
         if (!target || !under(target, dsDir) || target === join(dsDir, 'index.js') || target === join(dsDir, 'index')) return
         if (under(file, join(srcDir, 'styleguide')) && under(target, join(dsDir, 'docs'))) return
+        if (/\.stories\.jsx?$/.test(file) && under(target, join(dsDir, 'testing'))) return
         add(file, line, 'error', 'ds/entry-only-imports', `Deep import '${spec}' bypasses the design system entry.`, `Import from '${relative(dirname(file), dsDir).split(sep).join('/')}'.`)
       }
 

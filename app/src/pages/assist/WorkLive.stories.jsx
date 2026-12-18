@@ -2,6 +2,7 @@ import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.js'
 import { scriptLive } from '../../lib/remote/testing/liveScript.js'
 import { foldEvents } from '../../lib/remote/testing/live.js'
+import { expectNoReplay } from '../../design-system/testing/motion.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {
@@ -35,14 +36,6 @@ function feed() {
 }
 
 let server = null
-
-async function expectNoReplay(el, change) {
-  const before = new Set(el.getAnimations({ subtree: true }))
-  await change()
-  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
-  await expect(el.isConnected, `${el.className} was replaced, so it entered again`).toBe(true)
-  await expect(el.getAnimations({ subtree: true }).filter(a => !before.has(a)).map(a => a.animationName || a.transitionProperty)).toEqual([])
-}
 
 function hostedRun() {
   server = feed()

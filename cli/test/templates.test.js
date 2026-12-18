@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { checkout, fails, json } from './checkout.js'
+import { checkout, fails, json, run } from './checkout.js'
 
 const ALL_TEMPLATES = ['collection', 'issues', 'settings', 'table', 'detail', 'board']
 
@@ -34,4 +34,11 @@ test('all 6 generated templates pass strict checks, audit with score 100 and pac
   writeFileSync(path, "import { Button } from '../../design-system/components/actions/Button/Button.jsx'\n")
   fails(root, /Missing route/, 'check', 'qa-issues')
   fails(root, /deep import/, 'check')
+
+  const helper = "import { expectNoReplay } from '../../design-system/testing/motion.js'\n"
+  writeFileSync(join(pages, 'qa-table', 'Motion.stories.jsx'), helper + "export default { title: 'QA/Motion' }\nexport const Plays = { play: () => expectNoReplay }\n")
+  writeFileSync(join(pages, 'qa-table', 'motion.js'), helper + 'export const plays = expectNoReplay\n')
+  const audit = run(root, 'audit', 'qa-table', '--json')
+  const deep = JSON.parse(audit.stdout).findings.filter(f => f.rule === 'ds/entry-only-imports').map(f => f.file.split('/').pop())
+  assert.deepEqual(deep, ['motion.js'])
 })
