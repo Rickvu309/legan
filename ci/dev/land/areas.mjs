@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { changes } from '../../changes.mjs'
@@ -15,6 +15,8 @@ export function sharedLanes(ours, theirs) {
 
 export const REPOSITORY_CHECKS = ['ci/comments.mjs', 'ci/checks.mjs', 'ci/checks/', 'ci/seams.mjs']
 const EXPORTED = ['app', 'ci', '.agents']
+export const TREE_PREFIX = 'legan-land-tree-'
+export const TREE_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 const under = (path, entries) => entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
 const isApp = path => path.startsWith('app/')
@@ -127,12 +129,33 @@ export const closeCover = ({ test, covers }) => ({
   own: test.replace(/\.test\.mjs$/, '/'),
 })
 
+export function sweepTrees({ folder = tmpdir(), now = Date.now(), maxAge = TREE_MAX_AGE_MS } = {}) {
+  let names = []
+  try {
+    names = readdirSync(folder).filter(name => name.startsWith(TREE_PREFIX))
+  } catch {
+    return 0
+  }
+  let removed = 0
+  for (const name of names) {
+    const at = join(folder, name)
+    try {
+      if (now - statSync(at).mtimeMs <= maxAge) continue
+      rmSync(at, { recursive: true, force: true })
+      removed += 1
+    } catch {
+      continue
+    }
+  }
+  return removed
+}
+
 export function treeReader(root) {
   const folders = []
   let held = { key: null, tree: null }
   const git = (args, input) => spawnSync('git', args, { cwd: root, input, maxBuffer: 2 ** 30 })
   const unpack = tree => {
-    const folder = mkdtempSync(join(tmpdir(), 'legan-land-tree-'))
+    const folder = mkdtempSync(join(tmpdir(), TREE_PREFIX))
     folders.push(folder)
     const names = git(['ls-tree', '--name-only', tree]).stdout.toString().split('\n')
     const wanted = EXPORTED.filter(name => names.includes(name))
