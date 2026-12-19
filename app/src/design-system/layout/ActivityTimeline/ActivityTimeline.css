@@ -8,19 +8,21 @@
 
 .actfeed-event { position: relative; display: flex; align-items: center; gap: var(--space-2-5); min-height: 25px; padding: var(--space-1) var(--space-2-5); }
 .actfeed-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 3px var(--panel); color: var(--muted); }
-.actfeed-text { min-width: 0; }
+.actfeed-text { min-width: 0; overflow-wrap: anywhere; }
 .actfeed-actor { font-weight: var(--weight-medium); color: var(--heading); }
 .actfeed-event .actfeed-actor, .actfeed-event .actfeed-time { color: inherit; }
 .actfeed-event .actfeed-time { margin-inline-start: var(--space-2); }
 .actfeed-time { font-size: var(--text-xs); color: var(--caption); white-space: nowrap; }
 .actfeed-comment { position: relative; padding: var(--space-1) 0; margin-inline: calc(-1 * var(--space-2)); }
 .actfeed-card { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
-.actfeed-card-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.actfeed-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .actfeed-card-head .actfeed-glyph { width: 18px; height: 18px; background: transparent; box-shadow: none; }
 .actfeed-card-head .actfeed-time { font-size: var(--text-sm); }
 .actfeed-card-head :is(.actfeed-actor, .actfeed-action) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actfeed-card-head :is(.actfeed-glyph, .actfeed-time, .actfeed-card-actions) { flex: none; }
 .actfeed-action { color: var(--muted); }
+.actfeed-card-head .actfeed-actor { max-width: calc(100% - 18px - var(--space-2)); }
+.actfeed-card-head .actfeed-action { flex: 1 1 0; max-width: max-content; }
 .actfeed-card-actions { display: flex; align-items: center; gap: var(--space-1); }
 .actfeed-body { font: var(--type-reading); color: var(--body); overflow-wrap: anywhere; }
 .actfeed-body > * { margin: 0; }
