@@ -3,6 +3,7 @@ import { checkingOn, waitingForComputer, waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 import { withRerun } from './rerun.js'
 import { sessionDocumentIds } from './sessionDocuments.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 export const MARK = SESSION_MARK
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
@@ -35,18 +36,18 @@ function sessionItem(s, issues, agentRuns, decks, computers) {
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? waitingForComputer(checking, { short: true }) : statusLine(s, waiting), status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
-    unread: isUnread(s) || !!s.markedUnread, icon: named ? (decks?.has(named) ? 'deck' : 'documents') : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
+    unread: isUnread(s) || !!s.markedUnread, icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [],
   }
 }
 
-function pendingItem(id, { input, at, error, stopping, stoppedAt }) {
+function pendingItem(id, { input, at, error, stopping, stoppedAt }, decks) {
   return {
     id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled session',
     subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : 'Sending…',
-    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error ? 'failed' : 'running', unread: false, icon: input.documentId ? 'documents' : 'server', issue: input.issueId ?? null, issueStatus: null,
+    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error ? 'failed' : 'running', unread: false, icon: input.documentId ? documentMark(decks?.get(input.documentId)) : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at, createdAt: at, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
     project: input.projectId ?? null, parent: null, children: [],
   }
@@ -156,7 +157,7 @@ export function workList({
   const sort = sorter(ordering)
   const all = [
     ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns, decks, computers))),
-    ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p))),
+    ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p, decks))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
   const kept = all.filter(i => archive === archived(i, autoArchive, now))
@@ -197,7 +198,7 @@ export function workList({
 
 export function itemFor(state, id) {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(withRerun(session, state.rerunning?.[id]), state.issues, state.agentRuns, new Set((state.documents ?? []).filter(isDeck).map(d => d.id)))
+  if (session) return sessionItem(withRerun(session, state.rerunning?.[id]), state.issues, state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }

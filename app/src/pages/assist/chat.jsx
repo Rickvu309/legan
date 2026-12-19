@@ -14,8 +14,9 @@ import { QuotedText } from './QuotedText.jsx'
 import { pageLink } from '../../lib/pageLink.js'
 import { available } from '../../lib/available.js'
 import { stateLine } from '../../lib/agent/agentSession.js'
+import { documentMark } from '../../lib/documentMark.js'
 
-const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docRow', deck: 'deck' }
+const CITE_ICON = { issue: 'issues', project: 'project' }
 
 export function copyChatItem(run) {
   if (!run) return null
@@ -49,7 +50,7 @@ export function linkCites(text, cites = []) {
 export function Cite({ c }) {
   return (
     <a className="as-cite" href={hrefTo(c.to)}>
-      <Icon name={CITE_ICON[c.deck ? 'deck' : c.kind] || 'docLink'} />{c.label}
+      <Icon name={c.kind === 'doc' ? documentMark({ kind: c.docKind }) : CITE_ICON[c.kind] || 'docLink'} />{c.label}
     </a>
   )
 }

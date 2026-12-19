@@ -16,6 +16,7 @@ import { dayText, timeText } from './calendar.js'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.js'
 import './DocHistory.css'
+import { documentMark } from '../../../lib/documentMark.js'
 
 const NOTHING = []
 
@@ -138,7 +139,7 @@ function useBody(doc, v, local, kind) {
 function HistoryDialog({ doc, onClose, initialFocus, children }) {
   return (
     <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title} initialFocus={initialFocus}
-      title={<span className="ws-vh-head">History for <Icon name={doc.kind === 'deck' ? 'deck' : 'docRow'} /><b>{doc.title}</b></span>}>
+      title={<span className="ws-vh-head">History for <Icon name={documentMark(doc)} /><b>{doc.title}</b></span>}>
       {children}
     </Dialog>
   )
