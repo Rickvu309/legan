@@ -118,7 +118,10 @@ function editSlide(slide, prompt, scope) {
   }
   if (/chart|biểu đồ/.test(p) && slide.layout === 'action') {
     const lines = slide.body.split('\n').filter(Boolean)
-    const series = lines.map((line, i) => ({ label: short(line).split(' ').slice(0, 3).join(' '), value: Number(line.match(/\d+(?:[.,]\d+)?/)?.[0].replace(',', '.')) || (i + 1) * 10 }))
+    const series = lines.flatMap(line => {
+      const number = line.match(/\d+(?:[.,]\d+)?/)?.[0]
+      return number ? [{ label: short(line).split(' ').slice(0, 3).join(' '), value: Number(number.replace(',', '.')) }] : []
+    })
     return { ...next, layout: 'chart', body: lines[0] || '', chart: { label: 'Giá trị theo từng ý chính', unit: '', series } }
   }
   if (SHARPER[slide.id]) next.title = SHARPER[slide.id]

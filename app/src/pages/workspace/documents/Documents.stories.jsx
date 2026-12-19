@@ -185,6 +185,124 @@ export const DeckLayoutKeepsText = {
     await expect(pointValues(canvasElement)).toContain(RENT)
   },
 }
+const SAMPLE_NUMBER = /(^|\D)(40|55|70)(\D|$)/
+const sampleTexts = el => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const found = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (SAMPLE_NUMBER.test(node.textContent)) found.push(node.textContent)
+  return found
+}
+const addChartSlide = async c => {
+  await userEvent.click(await c.findByRole('button', { name: 'New slide' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: /^Chart/ }))
+  await c.findByRole('button', { name: 'Layout: Chart' })
+}
+export const DeckNewChartHasNoNumbers = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, a new chart has no numbers',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const before = new Set(getDeck('market-entry-deck').slides.map(s => s.id))
+    await addChartSlide(c)
+    await expect(sampleTexts(canvasElement.querySelector('.dk-canvas'))).toEqual([])
+    await expect(canvasElement.querySelectorAll('.dk-canvas .dk-chart-bar')).toHaveLength(0)
+    const added = () => getDeck('market-entry-deck').slides.find(s => !before.has(s.id))
+    await expect(added().chart).toEqual({ label: '', unit: '', series: [] })
+    const data = within(c.getByRole('region', { name: 'Chart data' }))
+    await userEvent.type(data.getByRole('textbox', { name: 'Chart label' }), 'Cups a day')
+    await userEvent.type(data.getByRole('textbox', { name: 'Unit' }), 'cups')
+    await userEvent.click(within(canvasElement.querySelector('.dk-canvas')).getByRole('button', { name: 'Add data' }))
+    await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 1 label' })).toHaveFocus())
+    await userEvent.keyboard('Jan{Tab}{Control>}a{/Control}820{Enter}')
+    await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 2 label' })).toHaveFocus())
+    await userEvent.keyboard('Feb{Tab}{Control>}a{/Control}1.010')
+    await expect(added().chart.series).toEqual([{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }])
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 1 value' })).toHaveFocus())
+    await expect(added().chart.series.map(p => p.label)).toEqual(['Feb', 'Jan'])
+    await expect(canvasElement.querySelectorAll('.dk-canvas .dk-chart-bar')).toHaveLength(2)
+    await userEvent.click(data.getByRole('button', { name: 'Point 1 actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete point' }))
+    await expect(added().chart.series).toEqual([{ label: 'Jan', value: 820 }])
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(added().chart.series.map(p => p.label)).toEqual(['Feb', 'Jan']))
+  },
+}
+const pickSlide = n => async () => {
+  for (let i = 0; i < 200; i++) {
+    const thumb = [...document.querySelectorAll('.dk-thumb[role="option"]')][n - 1]
+    if (thumb) { thumb.click(); return }
+    await new Promise(ok => setTimeout(ok, 25))
+  }
+}
+const STORED_CHART = { label: 'Metric', unit: '', series: [{ label: '2024', value: 40 }, { label: '2025', value: 55 }, { label: '2026', value: 70 }] }
+const storedChartDeck = () => {
+  addDeck()
+  update(s => ({ documents: s.documents.map(d => d.id === 'market-entry-deck' ? { ...d, slides: d.slides.map((sl, i) => i === 3 ? { ...sl, chart: structuredClone(STORED_CHART) } : sl) } : d) }))
+}
+export const DeckStoredChartKeepsNumbers = {
+  ...page('/document/market-entry-deck', { setup: storedChartDeck }), name: 'Deck, a stored chart keeps its numbers',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 4,/ }))
+    await waitFor(() => expect(canvasElement.querySelectorAll('.dk-canvas .dk-chart-bar')).toHaveLength(3))
+    await expect(sampleTexts(canvasElement.querySelector('.dk-canvas'))).toEqual(['40', '55', '70'])
+    await expect(c.getByRole('textbox', { name: 'Point 1 value' })).toHaveValue('40')
+    const title = c.getByRole('textbox', { name: 'Slide title' })
+    await userEvent.type(title, ' in 2026')
+    await expect(getDeck('market-entry-deck').slides[3].chart).toEqual(STORED_CHART)
+  },
+}
+const localeChartsDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  const point = [{ label: 'Q1', value: 1 }]
+  setSlides(deck.id, [
+    deck.slides[0],
+    slideFrom({ layout: 'chart', title: 'Doanh thu quý một', body: '', chart: { label: 'Doanh thu', unit: '', series: point } }, 'story-vi-chart'),
+    slideFrom({ layout: 'chart', title: 'Sales reached 12.5 million in March', body: '', chart: { label: 'Sales', unit: '', series: point } }, 'story-en-chart'),
+    ...deck.slides.slice(1),
+  ])
+}
+const typeValue = async (c, canvasElement, typed, field, bar) => {
+  const input = c.getByRole('textbox', { name: 'Point 1 value' })
+  await userEvent.clear(input)
+  await userEvent.type(input, typed)
+  await userEvent.tab()
+  await expect(input).toHaveValue(field)
+  await expect(canvasElement.querySelector('.dk-canvas .dk-chart-value').textContent).toBe(bar)
+}
+export const DeckChartNumbersReadByLocale = {
+  ...page('/document/market-entry-deck', { setup: localeChartsDeck }), name: 'Deck, a typed chart number shows how it was read',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await typeValue(c, canvasElement, '1.234', '1234', '1.234')
+    await expect(getDeck('market-entry-deck').slides[1].chart.series[0].value).toBe(1234)
+    await typeValue(c, canvasElement, '1,234', '1,234', '1,234')
+    await expect(getDeck('market-entry-deck').slides[1].chart.series[0].value).toBe(1.234)
+    await userEvent.click(c.getByRole('option', { name: /^Slide 3,/ }))
+    await typeValue(c, canvasElement, '1.234', '1.234', '1.234')
+    await expect(getDeck('market-entry-deck').slides[2].chart.series[0].value).toBe(1.234)
+    await typeValue(c, canvasElement, '1,234', '1234', '1,234')
+    await expect(getDeck('market-entry-deck').slides[2].chart.series[0].value).toBe(1234)
+  },
+}
+const newChartDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, [deck.slides[0], slideFrom({ layout: 'chart' }, 'story-new-chart'), ...deck.slides.slice(1)])
+}
+const newChartPage = page('/document/market-entry-deck', { setup: newChartDeck })
+export const DeckNewChartStill = {
+  ...newChartPage, name: 'Deck, a new chart, still',
+  render: (...args) => <>{newChartPage.render(...args)}<Then run={pickSlide(2)} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('region', { name: 'Chart data' })).toBeVisible())
+    await expect(sampleTexts(canvasElement.querySelector('.dk-canvas'))).toEqual([])
+    await expect(within(canvasElement.querySelector('.dk-canvas')).getByRole('button', { name: 'Add data' })).toBeVisible()
+  },
+}
 const switchedDeck = () => {
   oneLineDeck()
   const deck = getDeck('market-entry-deck')
@@ -194,13 +312,7 @@ function Then({ run }) {
   useEffect(() => { void run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }
-const pickSlide2 = async () => {
-  for (let i = 0; i < 200; i++) {
-    const thumb = [...document.querySelectorAll('.dk-thumb[role="option"]')][1]
-    if (thumb) { thumb.click(); return }
-    await new Promise(ok => setTimeout(ok, 25))
-  }
-}
+const pickSlide2 = pickSlide(2)
 const DeckLayoutKeepsTextStillBase = {
   ...page('/document/market-entry-deck', { setup: switchedDeck }), name: 'Deck, a one-line slide moved to two columns',
   play: async ({ canvasElement }) => {
@@ -392,6 +504,20 @@ export const DeckReadingData = {
     await expect(getComputedStyle(head).borderEndStartRadius).toBe('0px')
     const last = c.getByRole('cell', { name: 'Staff hours a week' })
     await expect(getComputedStyle(last).borderEndStartRadius).not.toBe('0px')
+  },
+}
+export const DeckReadingNewChart = {
+  ...reading, name: 'Deck, reading, a new chart, still',
+  render: args => {
+    const added = slideFrom({ layout: 'chart', title: 'Daily cups grew every month of the pilot' }, 'rd-new')
+    return <div style={column}><DeckReading slides={[added]} onChange={() => {}} onOpenSlide={args.onOpenSlide} /></div>
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await expect(sampleTexts(canvasElement)).toEqual([])
+    await expect(c.getByText('Chart with no data yet')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^Add data/ }))
+    await expect(args.onOpenSlide).toHaveBeenCalledWith('rd-new')
   },
 }
 export const DeckReadingNarrow = {
