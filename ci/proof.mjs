@@ -81,8 +81,8 @@ viewport (900 px high, 1440 px wide unless :<width>) and theme (light unless :da
 it is identical or how much differs. Then it puts the pictures on the proof release and prints the Before | After
 table. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
 and writes "No visible change:" with the measured reason when every pair is identical.
-A story is a Storybook story id, shot at rest; :played runs its play first and, if the play stops, shoots the page
-where it stopped and names the stop. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
+A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
+shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
 
 export async function onCi(values, io) {
   let targets
