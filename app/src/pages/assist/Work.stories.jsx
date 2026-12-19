@@ -183,10 +183,8 @@ export const WorkFoldCounts = {
   },
 }
 
-const seenSubjects = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'subjects' ? { ...x, seenAt: x.activities.at(-1).at } : x) }))
-
 export const WorkDoneChildStaysUnderParent = {
-  ...page('/workbench/email', { setup: seenSubjects }),
+  ...page('/workbench/email'),
   name: 'Work, a done child of an open chat stays under it, with no copy in Done',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
