@@ -10,7 +10,7 @@ import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
-import { TEST_GLOBS, selectTests } from './tests.mjs'
+import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { LANE as JOURNEYS } from './journeys-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
@@ -312,7 +312,7 @@ const STEPS = {
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atRoot('site:check', 'npm --prefix site run check'),
     atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
-    testsIn('.', atRoot('dev:stack', 'node --test ci/dev/*.test.mjs')),
+    testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
   ],
   image: [
     atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),
