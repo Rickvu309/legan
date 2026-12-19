@@ -18,6 +18,7 @@ const INSTALLS = {
 }
 
 const OPTION_KEYS = {
+  ui: ['only'],
   stories: ['only', 'shard'],
   a11y: ['only', 'shard'],
   parity: ['only', 'shard'],

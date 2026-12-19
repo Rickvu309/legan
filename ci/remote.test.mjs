@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { BENCH_NOTE, main, readTask, summaryMarkdown } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, siteStepProblems, splitSteps } from './remote/site.mjs'
+import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
 import { TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
 
 const JOURNEYS = ['sign-in', 'pages-draw']
@@ -48,6 +49,13 @@ test('a story task passes the pattern and shard as their own arguments', () => {
   assert.deepEqual(checked.problems, [])
   assert.deepEqual(laneArgs(checked), ['ci/run.mjs', 'stories', '--only', '^components-button--', '--shard', '2/3'])
   assert.equal(describeTask(checked), 'stories --only ^components-button-- --shard 2/3')
+})
+
+test('ui takes a test name pattern and passes it to its lane', () => {
+  const checked = checkTask({ task: 'ui', options: { only: 'a film draws' } })
+  assert.deepEqual(checked.problems, [])
+  assert.deepEqual(laneArgs(checked), ['ci/run.mjs', 'ui', '--only', 'a film draws'])
+  assert.equal(describeTask(checked), 'ui --only a film draws')
 })
 
 test('an option the task does not take is refused and named', () => {
@@ -122,6 +130,21 @@ test('readTask refuses a run whose checkout is not the commit it was asked for',
   assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_SHA: '0'.repeat(40) }, JOURNEYS).problems[0], /The scratch ref moved/)
   assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_SHA: 'HEAD' }, JOURNEYS).problems[0], /not a full commit id/)
   assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_OPTIONS: '{nope' }, JOURNEYS).problems[0], /not JSON/)
+})
+
+test('the workflow runs each copy as its own job that no other copy stops, with its own name and files', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
+  assert.match(workflow, /copies:\n {8}description: [^\n]+\n {8}required: false\n {8}type: string\n {8}default: '\[1\]'/)
+  assert.match(workflow, /strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}copy: \$\{\{ fromJSON\(inputs\.copies \|\| '\[1\]'\) \}\}/)
+  assert.match(workflow, /name: \$\{\{ strategy\.job-total > 1 && format\('remote \{0\} copy \{1\}', inputs\.task, matrix\.copy\)/)
+  assert.match(workflow, /name: \$\{\{ strategy\.job-total > 1 && format\('remote-\{0\}-\{1\}', inputs\.task, matrix\.copy\)/)
+  assert.match(workflow, /group: remote-\$\{\{ github\.ref \}\}-\$\{\{ inputs\.task \}\}/)
+})
+
+test('readTask refuses copies that are not the list 1 to n inside the cap', () => {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  assert.deepEqual(readTask({ REMOTE_TASK: 'site', REMOTE_SHA: head, REMOTE_COPIES: copiesInput(REPEAT_CAP) }, JOURNEYS).problems, [])
+  assert.match(readTask({ REMOTE_TASK: 'site', REMOTE_SHA: head, REMOTE_COPIES: copiesInput(REPEAT_CAP + 1) }, JOURNEYS).problems[0], /REMOTE_COPIES must be the list 1 to n with n at most 50/)
 })
 
 test('plan writes the outputs the workflow reads, and a refusal writes the summary and exits 2', async () => {
