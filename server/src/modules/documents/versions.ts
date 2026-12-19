@@ -20,6 +20,7 @@ export type VersionSummary = {
   restoredFrom: number | null
   rev: number | null
   applied: boolean
+  kept: boolean
   why: string | null
   title: string
   bytes: number
@@ -74,6 +75,7 @@ function summary(row: VersionRow): VersionSummary {
     restoredFrom: row.restored_from,
     rev: row.doc_rev === null ? null : Number(row.doc_rev),
     applied: !NOT_APPLIED.has(row.reason),
+    kept: row.kept,
     why: row.why,
     title: row.title,
     bytes: row.bytes,
@@ -95,11 +97,11 @@ function canonicalJson(value: unknown): string {
 export const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(content)).digest('hex')
 
 export type Versions = {
-  latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date; kept: boolean }) | null>
+  latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date }) | null>
   add(tx: Tx, accountId: AccountId, documentId: string, version: NewVersion): Promise<VersionSummary>
   replace(tx: Tx, accountId: AccountId, documentId: string, n: number, version: NewVersion): Promise<VersionSummary>
   matches(q: Queryable, accountId: AccountId, documentId: string, n: number, state: { title: string; content: VersionContent }): Promise<boolean>
-  keep(tx: Tx, accountId: AccountId, documentId: string, n: number): Promise<void>
+  keep(tx: Tx, accountId: AccountId, documentId: string, n: number): Promise<VersionSummary>
   list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
 }
@@ -144,7 +146,7 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
         `select ${SUMMARY} from documents_versions where account_id = $1 and document_id = $2 ${applied} order by n desc limit 1`,
         [accountId, documentId],
       )
-      return rows[0] ? { ...summary(rows[0]), openedAt: rows[0].opened_at, kept: rows[0].kept } : null
+      return rows[0] ? { ...summary(rows[0]), openedAt: rows[0].opened_at } : null
     },
     add: (tx, accountId, documentId, version) => write(tx, accountId, documentId, null, version),
     replace: (tx, accountId, documentId, n, version) => write(tx, accountId, documentId, n, version),
@@ -163,7 +165,15 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
       return fallback.rows.length > 0
     },
     async keep(tx, accountId, documentId, n) {
-      await tx.query('update documents_versions set kept = true where account_id = $1 and document_id = $2 and n = $3', [accountId, documentId, n])
+      const { rows } = await tx.query<VersionRow & Row>(
+        `update documents_versions set kept = true where account_id = $1 and document_id = $2 and n = $3 returning ${SUMMARY}`,
+        [accountId, documentId, n],
+      )
+      const row = rows[0]
+      if (!row) throw new Error('A document version was not kept.')
+      const kept = summary(row)
+      await mirror(tx, accountId, kept)
+      return kept
     },
     async list(q, accountId, documentId) {
       const { rows } = await q.query<VersionRow & Row>(
