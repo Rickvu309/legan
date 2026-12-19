@@ -324,7 +324,7 @@ export function Projects({ team }) {
     toast(favorite ? 'Removed from favorites' : 'Added to favorites')
   }
   const title = team ? (
-    <Crumbs items={[{ label: <span className="ws-crumb"><Icon name={teamIcon(team) || 'teamClient'} size={16} />{team.name}</span>, to: '/team/' + team.id }, { label: 'Projects' }]}
+    <Crumbs items={[{ label: <span className="ws-crumb"><Icon name={teamIcon(team) || 'teamClient'} size={16} /><span className="ws-crumb-name">{team.name}</span></span>, to: '/team/' + team.id }, { label: 'Projects' }]}
       after={<span className="ws-crumb-acts"><IconButton icon="star" label={favorite ? 'Remove from favorites' : 'Favorite'} pressed={favorite} onClick={toggleTeamFavorite} /></span>} />
   ) : 'Projects'
   const create = { label: 'New project', onClick: newProject }

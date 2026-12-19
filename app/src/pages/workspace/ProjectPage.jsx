@@ -236,8 +236,8 @@ function ProjectBody({ p, tab, compose }) {
 
   const title = (
     <Crumbs items={[
-      { label: <span className="ws-crumb"><Icon name={teamIcon(team) || 'teamClient'} size={16} />{team?.name || 'Projects'}</span>, to: team ? '/team/' + team.id + '/projects' : '/projects' },
-      { label: <span className="ws-crumb"><Icon name="project" size={16} className="ws-pjicon" style={{ color: projectColor(p) }} />{p.name}</span> },
+      { label: <span className="ws-crumb"><Icon name={teamIcon(team) || 'teamClient'} size={16} /><span className="ws-crumb-name">{team?.name || 'Projects'}</span></span>, to: team ? '/team/' + team.id + '/projects' : '/projects' },
+      { label: <span className="ws-crumb"><Icon name="project" size={16} className="ws-pjicon" style={{ color: projectColor(p) }} /><span className="ws-crumb-name">{p.name}</span></span> },
     ]} after={
       <span className="ws-crumb-acts">
         <IconButton icon="star" label={p.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!p.starred} onClick={() => toggleFavorite(p)} />
