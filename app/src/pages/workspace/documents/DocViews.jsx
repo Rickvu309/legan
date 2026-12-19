@@ -231,7 +231,7 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }) {
   return (
     <>
       <div className="dl-probe" ref={probe} aria-hidden="true" />
-      <div className="dl" ref={root} style={{ '--dl-scale': scale }}>
+      <div className="dl" ref={root} role="region" aria-label="Pages" tabIndex={0} style={{ '--dl-scale': scale }}>
         {pages.map((page, n) => (
           <div className="dl-sheet" key={n} style={{ width: width * scale, height: height * scale }}>
             <section className="dl-page" aria-label={`Page ${n + 1} of ${pages.length}`} style={{

@@ -57,3 +57,7 @@ input.dk-slide-colhead { border-radius: 0; }
 .dk-slide-table tbody tr:last-child td { border-bottom: 0; }
 .dk-chart-empty .dk-chart-plot { align-items: center; justify-content: center; }
 .dk-chart-add { scale: calc(1 / var(--slide-scale, 1)); }
+.dk-skel { display: block; width: 60%; height: .6em; margin: .35em 0; border-radius: .3em; background: var(--paper-rule); }
+.dk-skel.dk-skel-title { width: 55%; height: .7em; }
+.dk-skel.dk-skel-short { width: 35%; }
+.dk-slide-table .dk-skel { display: inline-block; width: 70%; margin: 0; vertical-align: middle; }

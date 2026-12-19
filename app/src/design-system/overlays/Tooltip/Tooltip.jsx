@@ -1,6 +1,7 @@
 import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Keys } from '../../components/data-display/Kbd/Kbd.jsx'
+import { hasOpenLayer } from '../layers.js'
 import { focusMovedByKey } from '../modality.js'
 import './Tooltip.css'
 
@@ -25,7 +26,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     const instant = keyboard || Date.now() - tipClosedAt < 400
     timer.current = setTimeout(() => {
       if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
-        setTip({ target, rect: target.getBoundingClientRect(), instant })
+        setTip({ target, rect: target.getBoundingClientRect(), instant, keyboard })
       }
     }, instant ? 0 : 500)
   }
@@ -44,7 +45,11 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     }
     setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h) })
     const key = e => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide() }
+      if (e.key !== 'Escape') return
+      hide()
+      if (!tip.keyboard && hasOpenLayer()) return
+      e.preventDefault()
+      e.stopPropagation()
     }
     const scroll = e => { if (e.target.contains?.(tip.target)) hide() }
     window.addEventListener('keydown', key, true)
