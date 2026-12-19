@@ -1321,6 +1321,27 @@ export const SessionCardAfterRestoreBySomeoneElse = {
   },
 }
 
+const LIVE_ACCOUNT = 'acct_01JFQ7Z8K3M2N4P5R6S7T8V9W0'
+
+export const SessionCardAfterRestoreByAccount = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(LIVE_ACCOUNT); return to } }),
+  name: 'Session card says you restored, from the account id the server records',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    await expect(card).not.toHaveTextContent(/former member/i)
+  },
+}
+
+export const SessionCardAfterRestoreByFormerMember = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
+  name: 'Session card names a former member only for someone who left',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*A former member restored version 1/ })).toBeVisible()
+  },
+}
+
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
