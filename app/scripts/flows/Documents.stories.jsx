@@ -5,6 +5,8 @@ import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Documents', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
+const headFill = button => button.getElementsByTagName('path')[0]?.getAttribute('fill') ?? null
+
 export const PinFromSearch = {
   ...page('/documents'),
   play: async ({ canvasElement }) => {
@@ -195,6 +197,7 @@ export const NoPinsNoCard = {
     }
     first.querySelector('.wx-n a').focus()
     const pin = within(first).getByRole('button', { name: 'Pin' })
+    await expect(headFill(pin)).toBeNull()
     await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('1'))
     const title = first.querySelector('.wx-n a').getBoundingClientRect()
     await expect(pin.getBoundingClientRect().left - title.right).toBeLessThanOrEqual(9)
@@ -208,6 +211,7 @@ export const NoPinsNoCard = {
     await userEvent.unhover(first)
     const unpin = within(first).getByRole('button', { name: 'Unpin' })
     await expect(unpin).toHaveClass('is-pinned')
+    await expect(headFill(unpin)).toBe('currentColor')
     await waitFor(() => expect(getComputedStyle(unpin).opacity).toBe('1'))
     await userEvent.click(unpin)
     await waitFor(() => expect(strip).not.toHaveAttribute('data-open'))
