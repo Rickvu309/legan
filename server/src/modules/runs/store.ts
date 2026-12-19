@@ -168,6 +168,14 @@ function targetOf(computers: readonly Computer[], machineId: MachineId | null): 
   return { machineId: null, moved: true }
 }
 
+function reasonChange(computers: readonly Computer[], row: RunRow) {
+  const target = targetOf(computers, row.machine_id)
+  const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
+  const waiting = waitingFor(computers, row.agent, target.machineId, moved)
+  if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
+  return { target, waiting }
+}
+
 export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
   const name = AGENT_NAMES[agent]
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
@@ -934,14 +942,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     let count = 0
     for (const { account_id: accountId } of rows) {
       const computers = await machines.list(accountId)
+      const queued = await db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued'`, [accountId])
+      const due = queued.rows.filter(row => reasonChange(computers, row)).map(row => row.id)
+      if (!due.length) continue
       count += await db.tx(async tx => {
-        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' for update skip locked`, [accountId])
+        const locked = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and state = 'queued' for update skip locked`, [accountId, due])
         let changed = 0
-        for (const row of queued.rows) {
-          const target = targetOf(computers, row.machine_id)
-          const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
-          const waiting = waitingFor(computers, row.agent, target.machineId, moved)
-          if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) continue
+        for (const row of locked.rows) {
+          const change = reasonChange(computers, row)
+          if (!change) continue
+          const { target, waiting } = change
           if (target.moved) logFor(row).info('runs.moved', { from: row.machine_id })
           row.machine_id = target.machineId
           const started = !row.queued_reason && waiting
@@ -951,6 +961,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           if (started) await announceWaiting(tx, row)
           changed++
         }
+        if (locked.rows.length) await wake.notify(tx, accountId)
         return changed
       })
     }

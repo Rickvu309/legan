@@ -64,3 +64,22 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
   assert.equal(restored.inboxUnread, 1)
   assert.equal(restore({ ...next, ...restored }), null)
 })
+
+test('a new label or project id keeps the words of its name, accents folded', async () => {
+  const { labelId, projectId } = await import('./creation.js')
+  assert.equal(labelId('Đối tác', []), 'doi-tac')
+  assert.equal(projectId('Đối tác', []), 'doi-tac')
+  assert.equal(labelId('UI', []), 'ui')
+  assert.equal(projectId('UI', []), 'ui')
+  assert.equal(labelId('!!!', []), 'label')
+  assert.equal(projectId('!!!', []), 'project')
+  assert.match(labelId('UI', [{ id: 'ui' }]), /^label-[a-z0-9]+$/)
+  assert.match(projectId('UI', [{ id: 'ui' }]), /^project-[a-z0-9]+$/)
+})
+
+test('an id made by the old rule stays as it is and a new one does not take it', async () => {
+  const { projectId } = await import('./creation.js')
+  const old = [{ id: 'i-t-c', name: 'Đối tác' }]
+  assert.equal(projectId('Đối tác', old), 'doi-tac')
+  assert.deepEqual(old, [{ id: 'i-t-c', name: 'Đối tác' }])
+})

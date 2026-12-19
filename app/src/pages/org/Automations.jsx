@@ -5,6 +5,7 @@ import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { automationSources, sourcesLabel, sample, runAutomation, runStatus } from './automationModel.js'
+import { automationId } from './ids.js'
 import { Who, useMe, nowLabel, firstName, useAutoFocus } from './common.jsx'
 
 const FREQ = {
@@ -26,8 +27,6 @@ const TEMPLATES = {
   invoice: { name: 'Overdue invoice reminder', icon: 'mail', desc: 'Drafts a polite reminder when an invoice is overdue.', freq: 'Invoice overdue', flow: ['Invoice overdue', 'Draft for the owner'], team: 'fin', sources: ['label:invoice', 'doc:tpl-invoice'], instructions: 'Draft a polite reminder for the client contact. Mention the invoice number and amount, and keep it to three sentences.' },
   meeting: { name: 'Meeting follow-up', icon: 'orgChat', desc: 'Turns meeting notes into a summary with next steps.', freq: 'Calendar event ends', flow: ['Meeting ends', 'Draft for the host'], team: 'cl', sources: ['issues', 'doc:kickoff-notes'], instructions: 'Turn the meeting notes into a summary with next steps. Name the owner of each step.' },
 }
-
-const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'automation'
 
 function toggleAutomationPause(a, pause) {
   update(s => ({ automations: s.automations.map(x => x.id === a.id ? { ...x, paused: pause } : x) }))
@@ -383,9 +382,7 @@ export function AutomationForm({ query }) {
       toast(source.paused ? 'Rules saved. Automation is paused.' : 'New rules are active')
       navigate('/automation/' + source.id)
     } else {
-      const existing = new Set(state.automations.map(a => a.id))
-      let id = slug(fields.name), n = 2
-      while (existing.has(id)) id = slug(fields.name) + '-' + n++
+      const id = automationId(fields.name, state.automations)
       insert('automations', { id, owner: state.session.me, description: fields.instructions.length > 70 ? fields.instructions.slice(0, 67).trimEnd() + '…' : fields.instructions, runs: 0, lastRun: 'Never', nextRun: f.next, paused: false, rulesSince: null, ...fields })
       update(s => ({ automationRuns: { ...s.automationRuns, [id]: [] } }))
       toast(`Created “${fields.name}”`)
