@@ -246,6 +246,46 @@ test('a held poll wakes when a run is queued, through pg_notify', async () => {
   assert.ok(Date.now() - began < 5000)
 })
 
+test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const desk = await s.pair(accountId, 'Desk')
+  const laptop = await s.pair(accountId, 'Laptop')
+  const removed = await s.pair(accountId, 'Old PC')
+  for (const c of [desk, laptop, removed]) await s.poll(c.token)
+  const run = await s.start(accountId, { sessionId: 'ses-sweep-left' })
+  assert.equal(run.queuedCause, null)
+  const retarget = await s.start(accountId, { sessionId: 'ses-sweep-moved', machineId: removed.machineId })
+  await s.machines.revoke(accountId, removed.machineId)
+
+  const gate = Promise.withResolvers<void>()
+  const accountLocked = Promise.withResolvers<void>()
+  const holder = s.platform.db.tx(async tx => {
+    await s.records.mutate(accountId, 'server:runs', [], { tx })
+    accountLocked.resolve()
+    await gate.promise
+  })
+  await accountLocked.promise
+  const sweeping = s.runs.sweep()
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)
+    if ((rows[0]?.n ?? 0) > 0) break
+    if (Date.now() > deadline) throw new Error('the sweep never reached the account lock')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+
+  setPollHold(s.platform, 4000)
+  const polls = [s.claim(desk.token), s.claim(laptop.token)]
+  await new Promise(resolve => setTimeout(resolve, 500))
+  gate.resolve()
+  await holder
+  assert.equal((await sweeping).reasons, 1)
+
+  const claimed = (await Promise.all(polls)).flat().map(r => r.id)
+  assert.deepEqual(claimed.toSorted(), [run.id, retarget.id].toSorted())
+})
+
 test('events are ordered and idempotent: a resent batch changes nothing and a gap is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
