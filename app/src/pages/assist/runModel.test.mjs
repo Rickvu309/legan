@@ -38,3 +38,10 @@ test('a conversation keeps its own model, then its run, then what was asked', ()
 test('an agent that is not ready falls back to the ready one', () => {
   assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'codex', model: null, from: 'work' })
 })
+
+test('a recorded model id matches its own model, longest name first, as the model names do', () => {
+  const codex = s => runModel({ target, agentIds: both, session: { ...session({ agent: 'codex' }, { agent: 'codex', model: s }) } }).model
+  assert.equal(codex('gpt-5-codex-mini-2025-11'), 'gpt-5-codex-mini')
+  assert.equal(codex('gpt-5-codex-2025-11'), 'gpt-5-codex')
+  assert.equal(runModel({ target, agentIds: both, session: session({ model: 'Claude Haiku' }) }).model, 'haiku')
+})
