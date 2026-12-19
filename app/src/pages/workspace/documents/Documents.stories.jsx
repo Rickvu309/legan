@@ -4,8 +4,10 @@ import { getState, reset, update, useStore } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
+import { SlideView } from './SlideView.jsx'
 import { getDeck, setSlides } from './deckModel.js'
-import { changeLayout, slideFrom } from './deckSlides.js'
+import chartValueVectors from './chartValues.json'
+import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
 
 export default {
@@ -417,6 +419,46 @@ export const DeckSlidesScaleAsOneLayer = {
     await expect(small.closest('.dk-slide').clientWidth).toBeLessThan(large.clientWidth / 3)
   },
 }
+const SMALL_TEXT = slideFrom({ layout: 'title', title: 'Stand-in deck', body: 'Công ty Cổ phần Thương mại Dịch vụ Sông Hồng' }, 'small-text')
+const SMALL_SIZES = [138, 190, 286]
+const smallSlideText = root => [...root.querySelectorAll('.dk-slide')]
+  .filter(frame => frame.firstElementChild.getBoundingClientRect().width / frame.firstElementChild.offsetWidth < 0.9)
+  .flatMap(frame => [...frame.querySelectorAll('textarea, input, *')].filter(el => el.matches('textarea, input') || [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())))
+const expectSpacedText = async root => {
+  const text = smallSlideText(root)
+  await expect(text.length).toBeGreaterThan(0)
+  await expect(text.filter(el => getComputedStyle(el).textRendering !== 'geometricprecision').map(el => el.className || el.tagName)).toEqual([])
+}
+export const DeckSmallSlideText = {
+  name: 'Deck, small slide text keeps its letter spacing',
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <div style={{ position: 'relative', width: 1280, background: 'var(--paper)' }}>
+      <div style={{ width: 1280 }}><SlideView slide={SMALL_TEXT} number={1} label="Full size" /></div>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 24, padding: 16 }}>
+        {SMALL_SIZES.map(w => <div key={w} data-small={w} style={{ width: w }}><SlideView slide={SMALL_TEXT} number={1} label={`${w} pixels wide`} /></div>)}
+        <div data-small="editable" style={{ width: 286 }}><SlideView slide={SMALL_TEXT} number={1} label="Editable, 286 pixels wide" onChange={() => {}} /></div>
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const box of canvasElement.querySelectorAll('[data-small]')) {
+      const layer = box.querySelector('.dk-slide-canvas')
+      await waitFor(() => expect(Math.abs(layer.getBoundingClientRect().width - box.clientWidth)).toBeLessThan(1))
+    }
+    await expect(smallSlideText(canvasElement).filter(el => el.matches('textarea'))).toHaveLength(2)
+    await expectSpacedText(canvasElement)
+  },
+}
+export const DeckStripSlideText = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, the Layout strip keeps letter spacing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const strip = await c.findByRole('listbox', { name: 'Slides' })
+    await waitFor(() => expect(strip.querySelectorAll('.dk-thumb-slide').length).toBeGreaterThan(1))
+    await expectSpacedText(strip)
+  },
+}
 export const DeckDocumentReading = {
   ...page('/document/market-entry-deck?view=reading', { setup: addDeck }), name: 'Deck, reading',
   play: async ({ canvasElement }) => {
@@ -487,6 +529,44 @@ export const ServerMadeDeck = {
 export const ServerMadeDeckHistory = { ...page('/document/deck-run-1?v=history', { setup: addServerDocuments }), name: 'A deck the server made, version history' }
 export const DeckVersions = { ...page('/document/market-entry-deck?v=history', { setup: addDeck }), name: 'Deck version history' }
 
+const revenueChart = () => slideFrom({
+  layout: 'chart', title: 'Revenue grew every month of the first quarter', body: 'March passed 150 million VND',
+  chart: { label: 'Revenue', unit: 'million VND', series: [{ label: 'January', value: 131.2 }, { label: 'February', value: 140 }, { label: 'March', value: 152.5 }] },
+}, 'unit-chart')
+export const DeckChartValueUnit = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, a chart value and its unit, still',
+  render: () => (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, padding: 24 }}>
+      <SlideView slide={revenueChart()} number={1} label="Chart" />
+      <SlideView slide={changeLayout(revenueChart(), 'twoColumn')} number={1} label="Two columns" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const values = [...c.getByRole('img', { name: 'Chart' }).querySelectorAll('.dk-chart-value')].map(v => v.textContent)
+    await expect(values).toEqual([expect.stringMatching(/^131[.,]2\u00a0million VND$/), '140\u00a0million VND', expect.stringMatching(/^152[.,]5\u00a0million VND$/)])
+    await expect(c.getByRole('img', { name: 'Two columns' }).textContent).toContain('January: 131,2\u00a0million VND')
+    await expect(c.getByRole('img', { name: 'Two columns' })).not.toHaveTextContent(/\dmillion/)
+  },
+}
+export const DeckChartValueVectors = {
+  parameters: { layout: 'padded' }, name: 'Deck, every chart value and unit case',
+  render: () => (
+    <table aria-label="Chart value cases">
+      <thead><tr><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Locale</th><th scope="col">Text</th></tr></thead>
+      <tbody>
+        {chartValueVectors.vectors.map((v, i) => (
+          <tr key={i}><td>{v.value}</td><td>{JSON.stringify(v.unit)}</td><td>{v.locale}</td><td data-expected={v.text}>{chartValueText(v.value, v.unit, v.locale)}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  ),
+  play: async ({ canvasElement }) => {
+    const cells = [...canvasElement.querySelectorAll('[data-expected]')]
+    await expect(cells).toHaveLength(chartValueVectors.vectors.length)
+    await expect(cells.filter(cell => cell.textContent !== cell.dataset.expected).map(cell => cell.dataset.expected)).toEqual([])
+  },
+}
 const readingSlides = () => [
   slideFrom({ layout: 'title', title: 'Opening 40 kiosks in Da Nang', body: 'Harbor Coffee\nBoard meeting, January 2027', notes: 'Thank the board for the extra week.' }, 'rd-1'),
   slideFrom({

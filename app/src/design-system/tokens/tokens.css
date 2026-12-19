@@ -274,6 +274,7 @@
   --rail-width: var(--space-12);
   --board-column-width: 342px;
   --board-column-header: 50px;
+  --board-card-inset: 9px;
   --menu-item-height: var(--space-8);
   --command-item-height: 46px;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
@@ -124,6 +125,21 @@ function glide(found, duration) {
   }
 }
 
+function usePageInert(open) {
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const app = document.querySelector('.app')
+    const sheet = matchMedia('(max-width: 480px)')
+    const apply = () => app?.toggleAttribute('inert', sheet.matches)
+    apply()
+    sheet.addEventListener('change', apply)
+    return () => {
+      sheet.removeEventListener('change', apply)
+      app?.removeAttribute('inert')
+    }
+  }, [open])
+}
+
 function usePageRoom(open, instant) {
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -188,6 +204,7 @@ export function AgentPanel({ path }) {
     return () => clearTimeout(timer)
   }, [leaving, motion.instant])
   usePageRoom(!!shown && !leaving && shown.path === path, motion.instant)
+  usePageInert(!!shown && !leaving && shown.path === path)
   if (shown?.path !== path) return null
   return (
     <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
@@ -410,13 +427,11 @@ function PanelBody({ st }) {
   }
   const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = prompt => {
-    setText(prompt)
-    requestAnimationFrame(() => {
-      const field = input.current
-      if (!field) return
-      field.focus({ preventScroll: true })
-      field.setSelectionRange(prompt.length, prompt.length)
-    })
+    flushSync(() => setText(prompt))
+    const field = input.current
+    if (!field) return
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(prompt.length, prompt.length)
   }
   const send = () => {
     const q = text.trim()
@@ -430,7 +445,7 @@ function PanelBody({ st }) {
   }
 
   return (
-    <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
+    <aside id="legan-agent" className="ap" style={{ '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">
         {started || historyItems.length > 1 ? (
           <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}

@@ -32,7 +32,7 @@ const linesOf = text => (text || '').split('\n').map(l => l.trim()).filter(Boole
 const AS_LINES = {
   body: s => linesOf(s.body),
   source: s => linesOf(s.source),
-  chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${p.value}${s.chart.unit || ''}`)].filter(Boolean) : [],
+  chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${chartValues(s)(p.value)}`)].filter(Boolean) : [],
   columns: s => (s.columns ?? []).flatMap(c => [c.heading, ...linesOf(c.text)]).filter(Boolean),
   table: s => s.table ? [s.table.columns, ...s.table.rows].filter(r => r.some(Boolean)).map(r => r.join(' | ')) : [],
 }
@@ -116,7 +116,19 @@ export function numberLocale(slide) {
   return dot > comma ? 'en-US' : 'vi-VN'
 }
 
-export function chartNumbers(slide) {
+const UNIT_BEFORE = /^[$£€¥]$/
+const UNIT_HUGS = /^([%‰°]|[kKMB]$)/
+
+function withUnit(number, unit) {
+  const mark = (unit || '').trim()
+  if (!mark) return number
+  if (UNIT_BEFORE.test(mark)) return number.startsWith('-') ? '-' + mark + number.slice(1) : mark + number
+  return UNIT_HUGS.test(mark) ? number + mark : number + '\u00a0' + mark
+}
+
+export const chartValueText = (value, unit, locale) => withUnit(value.toLocaleString(locale), unit)
+
+export function chartValues(slide) {
   const locale = numberLocale(slide)
-  return value => value.toLocaleString(locale)
+  return value => chartValueText(value, slide.chart?.unit, locale)
 }
