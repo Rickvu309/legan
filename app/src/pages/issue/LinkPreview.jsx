@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { Button, useExit, useLayer, LeganLogo } from '../../design-system'
-export function FilePreview({ file, onClose }) {
+export function LinkPreview({ file, onClose }) {
   const exitRef = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]]], 150)
   useLayer(exitRef, { modal: true, onDismiss: onClose })
 
