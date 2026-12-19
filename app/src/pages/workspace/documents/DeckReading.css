@@ -62,3 +62,4 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-ask { margin-inline-start: auto; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
 .dr-slide:is(:hover, :focus-within) .dr-ask { opacity: 1; transition-duration: var(--speed-highlight-in); }
 @media (hover: none) { .dr-ask { opacity: 1; } }
+.dr-chart-none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2-5) var(--space-3); border: 1px dashed var(--rule); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--muted); }

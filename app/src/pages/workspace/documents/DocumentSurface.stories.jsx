@@ -112,6 +112,87 @@ export const Layout = {
   },
 }
 
+const addAutosavedDeck = () => {
+  addDeck()
+  const me = getState().session.me
+  update(s => ({ documents: s.documents.map(d => {
+    if (d.id !== 'market-entry-deck') return d
+    const slides = d.slides.map((slide, i) => i === 0 ? { ...slide, title: slide.title + ', bản cho hội đồng' } : slide)
+    return { ...d, slides, versions: [{ n: 3, at: '2026-12-16T12:40:00', by: me, note: '', kept: false, slides }, ...d.versions] }
+  }) }))
+}
+
+const REPORT = 'report-autosaved'
+const addAutosavedReport = id => () => {
+  addFieldNotes(id)
+  update(s => ({ documents: s.documents.map(d => {
+    if (d.id !== id) return d
+    const body = d.body.map(b => b.id === 'notes-2' ? { ...b, text: b.text + ' The queue now clears by 8:05.' } : b)
+    return { ...d, body, revision: 2, revisions: [{ n: 2, who: s.session.me, date: 'Jan 16, 2027', time: '12:40 PM', reason: 'saved', kept: false, body }, ...d.revisions] }
+  }) }))
+}
+const reportBar = canvasElement => canvasElement.querySelector('.dk-save-controls').parentElement
+const oneRow = bar => {
+  const tops = [...bar.children].filter(el => el.getClientRects().length).map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2))
+  return Math.max(...tops) - Math.min(...tops)
+}
+
+export const ReportAutosaveSaveVersion = {
+  name: 'Report, an autosave caught every edit, Save version keeps it',
+  render: () => <OnPage id={REPORT} setup={addAutosavedReport(REPORT)} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const save = await c.findByRole('button', { name: 'Save version' })
+    await expect(save).toBeEnabled()
+    await expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent(/^Saved$/)
+    await expect(c.queryByText(/Version \d saved|autosaved/)).toBeNull()
+    await userEvent.click(save)
+    await waitFor(() => expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent('Version 2 saved'))
+    await expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()
+    const revisions = getState().documents.find(d => d.id === REPORT).revisions
+    await expect(revisions.map(r => r.n)).toEqual([2, 1])
+    await expect(revisions[0]).toMatchObject({ n: 2, kept: true })
+  },
+}
+
+export const ReportAutosaveStill = {
+  name: 'Report, an autosave caught every edit',
+  render: () => <OnPage id="report-autosaved-still" setup={addAutosavedReport('report-autosaved-still')} />,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: 'Save version' })).toBeEnabled()
+  },
+}
+
+export const ReportAutosaveAt320 = {
+  name: 'Report bar with Save version at 320px',
+  render: () => <OnPage id="report-autosaved-narrow" setup={addAutosavedReport('report-autosaved-narrow')} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Save version' })
+    await atWidth(canvasElement, 320, async () => {
+      const save = within(canvasElement).getByRole('button', { name: 'Save version' })
+      await expect(save).toBeVisible()
+      await expect(save).toHaveAttribute('title', 'Save version')
+      await expect(canvasElement.querySelector('.dk-save-state')).not.toBeVisible()
+      const bar = reportBar(canvasElement)
+      await expect(oneRow(bar)).toBeLessThanOrEqual(1)
+      await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth)
+      const panel = canvasElement.querySelector('.ws-doc-panel')
+      await expect(save.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right + 0.5)
+    })
+  },
+}
+
+export const DeckAutosavedNarrow = {
+  name: 'Deck, an autosave caught every edit, in a narrow pane',
+  render: () => <Start setup={addAutosavedDeck}><Surface id="market-entry-deck" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeVisible())
+    await expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent('Saved')
+    await expect(canvasElement.querySelector('.dk-save-state')).not.toBeVisible()
+  },
+}
+
 export const Deck = {
   render: () => <Start setup={addDeck}><Surface id="market-entry-deck" /></Start>,
   play: async ({ canvasElement }) => {

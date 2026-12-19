@@ -1,4 +1,5 @@
 import { AGENT_NAME } from '../../lib/agent/agentSession.js'
+import { computersOf } from '../../lib/agent/computer.js'
 
 const LABEL = {
   no_computer: () => 'Waiting for a computer',
@@ -15,4 +16,21 @@ export function waitingOf(run, agentRuns) {
   if (!record || (!record.queuedCause && !record.queuedReason)) return null
   const label = LABEL[record.queuedCause]?.(AGENT_NAME[run.agent] ?? 'the agent') ?? 'Waiting to start'
   return { cause: record.queuedCause ?? null, label, reason: record.queuedReason ?? null }
+}
+
+export function checkingOn(run, agentRuns, computers) {
+  if (run?.state !== 'running') return null
+  const record = agentRuns?.find(r => r.id === run.id)
+  const id = record?.machine ?? record?.requestedMachine ?? run.requestedMachine
+  const own = id && computers?.find(c => c.id === id)
+  if (own) return own.status === 'online' ? null : own.name
+  return computers?.length > 0 && !computers.some(c => c.status === 'online') ? computers.length === 1 ? computers[0].name : 'its computer' : null
+}
+
+let listed = { computers: undefined, computer: undefined, list: [] }
+
+export function computerList(s) {
+  if (s.computers === listed.computers && s.computer === listed.computer) return listed.list
+  listed = { computers: s.computers, computer: s.computer, list: computersOf(s).list }
+  return listed.list
 }

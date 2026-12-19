@@ -23,7 +23,19 @@ export function runDocuments(docs, versions) {
       byRun.set(v.run, list)
     }
   }
+  for (const list of byRun.values()) list.forEach((item, at) => {
+    const restored = restoredOver(item, versions)
+    if (restored) list[at] = { ...item, restored }
+  })
   return byRun
+}
+
+export function restoredOver(item, versions) {
+  if (!item.applied || !Number.isInteger(item.n)) return null
+  const last = (Array.isArray(versions) ? versions : [])
+    .filter(v => v?.document === item.id && v.reason === 'restore' && Number.isInteger(v.n) && v.n > item.n)
+    .reduce((a, b) => (a && a.n > b.n ? a : b), null)
+  return last && Number.isInteger(last.restoredFrom) && last.restoredFrom < item.n ? { from: last.restoredFrom, by: last.by ?? null } : null
 }
 
 const AGENT = 'legan'

@@ -11,7 +11,7 @@ import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
-import { waitingOf } from './waiting.js'
+import { checkingOn, computerList, waitingOf } from './waiting.js'
 import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
@@ -102,6 +102,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const live = isLive(last)
   const waiting = useWaiting(session)
   const computer = useRunComputer(last)
+  const checking = useCheckingOn(last)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef(null)
@@ -156,11 +157,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         return (
           <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}{tried && '.'}</p>}
+            {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
-              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} after={after} />
+              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} checking={run === last ? checking : null} after={after} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} ending={ending} arrived={!ending && !known.current.ended.has(run.id)}>
@@ -284,9 +286,16 @@ function useRunComputer(run) {
   })
 }
 
-function runLine(run, now, computer) {
+export function useCheckingOn(run) {
+  const agentRuns = useStore(s => s.agentRuns)
+  const computers = useStore(computerList)
+  return checkingOn(run, agentRuns, computers)
+}
+
+function runLine(run, now, computer, checking) {
   if (run.sending) return { text: 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
+  if (checking) return { text: `Checking on ${checking}…` }
   if (run.state === 'queued') return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
   return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
@@ -306,7 +315,7 @@ function useStatusExit(live) {
   return { box, status }
 }
 
-function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, reply = null, fold = null, after = [] }) {
+function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [] }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
@@ -318,7 +327,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
     else parts.push([a])
   }
   const now = active.at(-1)?.action
-  const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer) : null
+  const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer, checking) : null
   const shown = stated && line?.state ? null : line
   return (
     <div ref={exit.box} className="ses-work">
@@ -442,11 +451,12 @@ function useRunDocuments(session) {
 
 const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
-const updated = item => item.n != null && item.applied && !item.created
+const updated = item => item.n != null && item.applied && !item.created && !item.restored
 
-function turnLine(item, changes) {
+function turnLine(item, changes, restorer) {
   const kind = KIND[item.kind].label
   if (item.n == null) return [kind, item.did]
+  if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
   if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
@@ -455,7 +465,14 @@ function turnLine(item, changes) {
 export function DocumentTurn({ item, open = false, onOpen }) {
   const kind = KIND[item.kind]
   const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
-  const line = turnLine(item, changes)
+  const restorer = useStore(s => {
+    const by = item.restored?.by
+    if (!item.restored) return null
+    if (by && by === s.session.me) return 'You'
+    if (by === 'legan') return 'Legan'
+    return s.people.find(p => p.id === by)?.name ?? 'A former member'
+  })
+  const line = turnLine(item, changes, restorer)
   const choose = () => {
     if (changes > 0) requestReview(item.id, item.n)
     onOpen(item.id)
@@ -556,7 +573,9 @@ export function SessionState({ session: stored }) {
   const session = withRerun(stored, rerun)
   const state = sessionState(session)
   const waiting = useWaiting(session)
+  const checking = useCheckingOn(latestRun(session))
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>
+  if (checking) return <span className="ses-state" data-state="waiting">is checking on {checking}…</span>
   return <span className="ses-state" data-state={state}>{DOING[state]}</span>
 }
 
