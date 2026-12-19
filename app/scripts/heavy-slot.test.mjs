@@ -129,6 +129,18 @@ test('outside CI a heavy check needs a stated reason, and refuses at once with t
   assert.deepEqual(slots(dir), [])
 })
 
+test('a reason that repeats a test is refused and points at remote --repeat', t => {
+  const dir = slotDir(t)
+  for (const reason of ['repeat a flaky film test that CI cannot loop', 'run the documents story 20 times']) {
+    const run = runNow(envFor(dir, { LEGAN_LOCAL: reason }), 'node ci/verify.mjs drive', process.execPath, '-e', 'console.log("ran")')
+    assert.equal(run.status, NEEDS_REASON)
+    assert.doesNotMatch(run.stdout, /ran/)
+    assert.match(run.stderr, /Not started: "node ci\/verify\.mjs drive" with a reason that repeats a test/)
+    assert.match(run.stderr, /node ci\/dev\.mjs remote <task> --repeat <n>/)
+  }
+  assert.deepEqual(slots(dir), [])
+})
+
 test('each granted local run is logged with its reason, and --log sums them up', t => {
   const dir = slotDir(t)
   const env = envFor(dir, { LEGAN_LOCAL: 'check-ui failed on CI run 42' })
