@@ -17,6 +17,7 @@ export default {
     iconNode: { table: { disable: true } },
     badge: { control: 'text', description: 'Visibility or team: a string or { label, icon }' },
     preview: { control: 'text', description: 'First lines of the document, faded at the bottom' },
+    lines: { control: 'number', table: { type: { summary: 'number' } }, description: 'Clamp the preview to this many lines, ending in an ellipsis, instead of fading it' },
     selected: { control: 'boolean' },
     href: { control: 'text', description: 'Renders a link' },
     onClick: { table: { disable: true } },
@@ -109,5 +110,26 @@ export const Interactive = {
     await userEvent.click(card)
     await expect(card).toHaveAttribute('aria-pressed', 'false')
     await expect(c.getByRole('status')).toHaveTextContent('1 selected')
+  },
+}
+
+const LONG_PREVIEW = 'Q1 launch plan. We send the launch email on Jan 15 to the 248 active recipients, then follow with a webinar a week later. Pricing stays the same for current customers until the renewal date. Support gets the FAQ two days before the send, and sales gets the one-page summary on the same day.'
+const previewOf = card => card.getElementsByClassName('doccard-preview')[0]
+const badges = card => card.getElementsByClassName('doccard-badge').length
+const lineHeight = el => parseFloat(getComputedStyle(el).lineHeight)
+
+export const ClampedPreview = {
+  args: { preview: LONG_PREVIEW, lines: 3, href: '#pricing', onClick: undefined },
+  render: args => <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}><DocumentCard {...args} style={{ height: 'auto' }} /><DocumentCard {...args} lines={undefined} /></div>,
+  play: async ({ canvasElement }) => {
+    const [clamped, faded] = within(canvasElement).getAllByRole('link')
+    const short = previewOf(clamped)
+    await expect(short.classList.contains('text-fade-block')).toBe(false)
+    await expect(getComputedStyle(short).animationName).toBe('none')
+    await expect(getComputedStyle(short).webkitLineClamp).toBe('3')
+    await expect(short.offsetHeight).toBeLessThanOrEqual(Math.ceil(lineHeight(short) * 3) + 1)
+    await expect(short.scrollHeight).toBeGreaterThan(short.clientHeight)
+    await expect(previewOf(faded).classList.contains('text-fade-block')).toBe(true)
+    await expect(badges(clamped)).toBe(0)
   },
 }
