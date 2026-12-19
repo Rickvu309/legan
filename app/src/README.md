@@ -80,11 +80,6 @@ Exceptions to a `check:ui` rule go in `EXCEPTIONS` in `scripts/check-ui.mjs` wit
 
 ## Reference material
 
-- `ref/screens.json`: `titles` (code to name), `flows` (named user flows: ordered screen codes; shows which screen leads to which).
-- `ref/png/<code>.png`: the design at 1440×900.
-- `ref/dump/<code>.txt`: one line per element, coordinates in px from the top left of the 1440×900 frame.
-  - `TEXT x y WxH size/weight color "content"`
-  - `SHAPE x y WxH fill=#hex[@opacity] [stroke=#hex/width]`: rectangles, rows, cards, dividers (radius not included; read it from the png).
-  - `ICON x y WxH <svg…>`: a ready-to-use SVG of each icon at its exact size.
-- `ref/svg/<code>.svg`: the full vector export, when you need something the dump does not have.
-- `../archive/prototypes/prototype.html` (lines 57-99): the old click map, label to destination screen. Use it to know where each control leads.
+- `app/scripts/linear-spec.json`: the reference's measured sizes, gaps, fonts and colours for every screen part, with the classes they apply to in `app/scripts/linear-roles.json`.
+- `docs/LINEAR-GRID-AND-RATIOS.md`: the same values written up, with the grid and ratios behind them.
+- The parity lane (`node ci/dev.mjs remote parity`) holds the app to them and names each part that is off.
