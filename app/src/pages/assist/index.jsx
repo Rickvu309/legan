@@ -12,6 +12,7 @@ import { Search } from './Search.jsx'
 import { AgentPanel, openAgentPanel } from './AgentPanel.jsx'
 import { CommandMenu } from './CommandMenu.jsx'
 import { PickModelChip, modelChoice } from './work/ModelChip.jsx'
+import { BuildSends } from './SentWith.jsx'
 
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
@@ -28,6 +29,7 @@ actions.stopWork = stopWork
 actions.askLegan = openAgentPanel
 actions.ModelChip = PickModelChip
 actions.modelChoice = modelChoice
+actions.BuildSends = BuildSends
 
 export function Host() {
   const [cmd, setCmd] = useState(false)

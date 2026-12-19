@@ -14,6 +14,7 @@ import { blockLines } from '../workspace/documents/documentBlocks.js'
 import { flushOpenEdits } from '../workspace/documents/index.js'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
+export { buildInputs, workSources } from './buildInputs.js'
 import { promptTitle, withQuote } from './quote.js'
 import { available } from '../../lib/available.js'
 

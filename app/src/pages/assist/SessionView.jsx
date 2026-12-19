@@ -156,6 +156,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         return (
           <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}{tried && '.'}</p>}
+            {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
