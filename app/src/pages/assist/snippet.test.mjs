@@ -23,7 +23,7 @@ test('markdown marks leave the words and drop the marks', () => {
     ['![Signed page](https://example.test/p.png)', 'Signed page'],
     ['Run `npm test` first', 'Run npm test first'],
     ['~~Old~~ new price', 'Old new price'],
-    ['| Client | Due |', 'Client · Due'],
+    ['| Client | Due |', 'Client, Due'],
     ['Escaped \\*star\\* stays', 'Escaped *star* stays'],
     ['file_name_here stays whole', 'file_name_here stays whole'],
     ['2 * 3 = 6', '2 * 3 = 6'],
@@ -37,7 +37,7 @@ test('lines that are only marks give nothing', () => {
 
 test('a matched line in a document reads as plain words and keeps the term', () => {
   const lines = ['# Onboarding', '| Step | Owner |', '|---|---|', '| **Billing contact** | Finance |']
-  assert.equal(matchedLine(lines, ['billing', 'contact']), 'Billing contact · Finance')
+  assert.equal(matchedLine(lines, ['billing', 'contact']), 'Billing contact, Finance')
 })
 
 test('a long line is cut before the term and says so', () => {
