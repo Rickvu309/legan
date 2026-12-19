@@ -213,12 +213,13 @@ export const PaneDeckChartLabelEllipsis = {
 
 const ADDED = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: 'Pharmacy count by province\nLicensing time by province\nRent per square metre by province', source: '', notes: '' }
 
-function reviewedDeckSession() {
+function reviewedDeckSession({ retitle = false } = {}) {
   const to = deckSession()
   update(s => ({
     documents: s.documents.map(d => {
       if (d.id !== DECK) return d
-      const after = [...d.slides, ADDED]
+      const kept = retitle ? d.slides.map((slide, i) => (i === 1 ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide)) : d.slides
+      const after = [...kept, ADDED]
       const at = n => `2026-12-16T09:${10 + n}:00`
       return { ...d, slides: after, versions: [{ n: 3, at: at(3), by: 'legan', note: 'Legan added a slide', slides: after }, { n: 2, at: at(2), by: 'legan', note: 'Saved', slides: d.slides }, { n: 1, at: at(1), by: 'legan', note: 'Made the deck', slides: d.slides }] }
     }),
@@ -301,3 +302,30 @@ export const PaneDeckReviewEndAt520 = reviewStory('Pane deck in Review at 520px 
   await paneWidth(520)
   await reviewEndClear('pane at 520px')
 })
+
+export const PaneDeckReviewNextToLastAt420 = {
+  ...page('/workbench', { setup: () => reviewedDeckSession({ retitle: true }) }),
+  name: 'Pane deck Review Next reaches the last change clear of the step bar at 420px',
+  beforeEach: () => {
+    localStorage.removeItem('legan.reviewed.' + DECK)
+    return forgetSplit()
+  },
+  play: async () => {
+    await paneWidth(420)
+    const pane = await screen.findByRole('complementary', { name: 'Document pane' })
+    const bar = await within(pane).findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
+    const next = within(bar).getByRole('button', { name: 'Next change' })
+    await userEvent.click(next)
+    await waitFor(() => expect(bar).toHaveTextContent('2 of 2'))
+    await expect(next, 'Next stops at the last change').toBeDisabled()
+    const slide = part(pane, '.ws-reviewing .dr-slide[data-slide="run-last-slide"]')
+    const box = bar.closest('.ds-body, .panel-body')
+    await waitFor(() => {
+      const below = box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
+      expect(slide.getBoundingClientRect().top, 'the last change is in view after Next at 420px').toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+      expect(bar.getBoundingClientRect().top - slide.getBoundingClientRect().bottom, `the last change clears the step bar by its ${Math.round(below)}px below, after Next at 420px`).toBeGreaterThanOrEqual(below - 0.5)
+    }, { timeout: 3000 })
+    await settled(box)
+  },
+}
