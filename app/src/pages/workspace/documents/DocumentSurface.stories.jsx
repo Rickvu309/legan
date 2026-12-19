@@ -529,12 +529,13 @@ function addColumnsDeck() {
   update(s => ({
     documents: s.documents.map(d => d.id !== DECK ? d : {
       ...d, id: QUIET,
-      slides: d.slides.map((slide, i) => i !== 1 ? slide : { ...slide, layout: 'twoColumn', title: 'Buying a chain beats building one', body: '', source: '', columns: [{ heading: '', text: 'Open in 18 months\nLow licensing risk' }, { heading: '', text: 'Three years to build\nEvery licence from scratch' }] }),
+      slides: d.slides.map((slide, i) => i === 2 ? { ...slide, title: '' } : i !== 1 ? slide : { ...slide, layout: 'twoColumn', title: 'Buying a chain beats building one', body: '', source: '', columns: [{ heading: '', text: 'Open in 18 months\nLow licensing risk' }, { heading: '', text: 'Three years to build\nEvery licence from scratch' }] }),
     }),
   }))
 }
 
 const top = (el, n) => el.querySelectorAll('.dr-slide')[n - 1].getBoundingClientRect().top
+const emptyOutside = (el, n) => [...el.querySelectorAll('.dr-slide')].filter((_, i) => i !== n - 1).flatMap(slide => [...slide.querySelectorAll('[placeholder]')]).filter(f => f.value === '' && shown(f))
 
 export const DeckReadingQuietPrompts = {
   name: 'Deck reading hides empty prompts until a field is focused',
@@ -549,11 +550,38 @@ export const DeckReadingQuietPrompts = {
     const before = [top(canvasElement, 2), top(canvasElement, 3)]
     heading.focus()
     await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)'))
-    await expect(getComputedStyle(other, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
-    await expect(prompts(canvasElement)).toEqual(['Heading'])
+    await expect(getComputedStyle(other, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(prompts(canvasElement)).toEqual(['Heading', 'Heading'])
     await expect([top(canvasElement, 2), top(canvasElement, 3)]).toEqual(before)
     heading.blur()
     await waitFor(() => expect(prompts(canvasElement)).toEqual([]))
+    const elsewhere = emptyOutside(canvasElement, 2)
+    await expect(elsewhere.length).toBeGreaterThan(0)
+    const title = c.getByRole('textbox', { name: 'Slide 2 title' })
+    await expect(title).toHaveValue('Buying a chain beats building one')
+    title.focus()
+    await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)'))
+    await expect(getComputedStyle(other, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
+    for (const field of elsewhere) await expect(getComputedStyle(field, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    await expect([top(canvasElement, 2), top(canvasElement, 3)]).toEqual(before)
+    title.blur()
+    await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).toBe('rgba(0, 0, 0, 0)'))
+    await expect(getComputedStyle(other, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    await expect(prompts(canvasElement)).toEqual([])
+  },
+}
+
+export const DeckReadingSlideFocused = {
+  name: 'Deck reading shows a slide\'s empty prompts while a field in it is focused',
+  render: () => <Start setup={addColumnsDeck}><Surface id={QUIET} view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const title = await c.findByRole('textbox', { name: 'Slide 2 title' })
+    const heading = c.getByRole('textbox', { name: 'Slide 2 column 1 heading' })
+    title.focus()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Heading', 'Heading']))
+    await expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(title).toHaveFocus()
   },
 }
 
