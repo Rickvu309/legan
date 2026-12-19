@@ -114,12 +114,19 @@
   .iss-page .panel-head > .spacer { flex: none; }
   .iss-page .crumb { flex: 1; }
   .iss-page .crumb-item:first-child { flex: 0 1 auto; }
-  .iss-page .crumb-item:nth-child(2) { flex: 1 0 auto; }
+  .iss-page .crumb-item:not(:first-child):not(:has(.iss-crumb-record)) { display: none; }
+  .iss-page .crumb-item:has(.iss-crumb-record) { flex: 1 0 auto; }
+  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child:has(.iss-crumb-team) { flex: none; }
+  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .iss-crumb-team > span:not(.ico) { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
   .iss-crumb-id { margin-right: 0; }
   .iss-page .crumb { gap: var(--space-1); }
   .iss-crumb-title { display: none; }
   .iss-crumb-team { white-space: nowrap; overflow: hidden; }
   .iss-grid { padding-inline: var(--space-4); }
+}
+@container issue-detail (max-width: 300px) {
+  .iss-page .crumb-item:not(:has(.iss-crumb-record)), .iss-page .crumb-item:has(.iss-crumb-record) > .sep { display: none; }
+  .iss-pager-at { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
 }
 .iss-title { display: block; width: 100%; resize: none; overflow: hidden; color: var(--heading); height: 1lh; }
 .iss-title::placeholder { color: var(--caption); }
