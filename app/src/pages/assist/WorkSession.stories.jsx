@@ -1314,6 +1314,95 @@ export const SessionCardsInTheirRun = docStory('Session cards stay in their run 
   }
 })
 
+function savingSession(computer = null) {
+  addServerDocuments()
+  const to = codeSession({ runs: 2, computer })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: true } : r) } : x) }))
+  return to
+}
+
+const saved = ({ document = true } = {}) => update(s => ({
+  ...(document && { documentVersions: [{ id: 'ver_doc-run-1_1', document: 'doc-run-1', kind: 'document', by: 'legan', applied: true, title: 'Launch email plan', bytes: 1200, restoredFrom: null, n: 1, reason: 'agent', run: 'run-story-2', rev: 1, at: ago(27) }] }),
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    ...(document && { document: 'doc-run-1', documents: ['doc-run-1'] }),
+    runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: false } : r),
+  } : x),
+}))
+
+const savingSlot = async canvasElement => {
+  const slot = await within(canvasElement).findByText('Saving…')
+  return slot.closest('.ses-doc')
+}
+
+const savingStory = (name, play) => ({
+  ...page('/workbench', { setup: () => savingSession() + '?pane=details' }),
+  name,
+  beforeEach: forgetSplit,
+  play,
+})
+
+export const SessionResultSaving = savingStory('Session result saving', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  await expect(seg).toHaveTextContent('Use the word Appearance for the section')
+  const answer = within(seg).getByText(/^The section is called/).closest('.ses-response')
+  await expect(slot.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await expect(slot.querySelector('.ses-doc-icon svg')).not.toBeNull()
+  await expect(slot.closest('button')).toBeNull()
+  await expect(within(slot).queryByRole('progressbar')).toBeNull()
+  await expect(slot).not.toHaveTextContent(/%/)
+  await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(1)
+})
+
+export const SessionResultSavedInPlace = savingStory('Session result saved in place', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  const box = el => {
+    const r = el.getBoundingClientRect()
+    const above = el.closest('.ses-doc').previousElementSibling.getBoundingClientRect()
+    const column = seg.querySelector('.ses-work').getBoundingClientRect()
+    return { top: r.top - above.bottom, left: r.left - column.left, width: r.width, height: r.height }
+  }
+  const was = box(slot)
+  const pad = getComputedStyle(slot).padding
+  const icon = box(slot.querySelector('.ses-doc-icon'))
+  saved()
+  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  await expect(within(canvasElement).queryByText('Saving…')).toBeNull()
+  await expect(card.closest('.ses-seg')).toBe(seg)
+  const now = box(card)
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await expect(getComputedStyle(card).padding).toBe(pad)
+  const placed = box(card.querySelector('.ses-doc-icon'))
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(placed[key] - icon[key]) < 1 || `${icon[key]} to ${placed[key]}`]).toEqual([key, true])
+})
+
+export const SessionResultSavingEnds = savingStory('Session result saving ends with no document', async ({ canvasElement }) => {
+  const seg = (await savingSlot(canvasElement)).closest('.ses-seg')
+  saved({ document: false })
+  await waitFor(() => expect(within(canvasElement).queryByText('Saving…')).toBeNull())
+  await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(0)
+  await expect(within(seg).getByText(/^The section is called/)).toBeVisible()
+})
+
+export const SessionResultSavingComputerOffline = {
+  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  name: 'Session result saving, its computer offline',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const slot = await savingSlot(canvasElement)
+    await expect(slot).toBeVisible()
+    await expect(within(await sidebarRow(c, 'Check the 248 active')).getByText(CHECKING)).toBeVisible()
+    await expect(within(thread(canvasElement)).queryByText(/Checking on/)).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Stop responding' })).toBeNull()
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await expect(row).not.toHaveClass('is-waiting')
+    await expect(row).not.toHaveTextContent(CHECKING)
+  },
+}
+
 export const SessionPaneDetailsOnly = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session pane with no document',
