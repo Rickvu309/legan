@@ -185,12 +185,26 @@ export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck we
   const menu = within(await screen.findByRole('menu'))
   const deck = menu.getByRole('menuitemcheckbox', { name: /Launch review deck/ })
   await expect(drawing(deck)).toBe(registered('deck'))
-  await expect(drawing(menu.getByRole('menuitemcheckbox', { name: /Launch email plan/ }))).toBe(registered('docLink'))
+  const report = menu.getByRole('menuitemcheckbox', { name: /Launch email plan/ })
+  await expect(drawing(report)).toBe(registered('docRow'))
   await userEvent.click(deck)
+  await userEvent.click(report)
   await userEvent.keyboard('{Escape}')
   const chip = (await pill.findByText('Launch review deck')).closest('.reslink')
   await expect(drawing(chip)).toBe(registered('deck'))
+  await expect(drawing((await pill.findByText('Launch email plan')).closest('.reslink'))).toBe(registered('docRow'))
 }, () => { followSession()(); return '/workbench/' + ID })
+
+export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a session lists a report and a deck by kind', '/workbench', async ({ canvasElement }) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Session details' }))
+  const sources = within(await screen.findByRole('region', { name: 'Sources' }))
+  await expect(drawing((await sources.findByText('Launch email plan')).closest('.reslink'))).toBe(registered('docRow'))
+  await expect(drawing(sources.getByText('Launch review deck').closest('.reslink'))).toBe(registered('deck'))
+}, () => {
+  followSession()()
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, sources: [DOC, 'deck-run-1'] } : x) }))
+  return '/workbench/' + ID
+})
 
 function MenuOpenStill({ scope, children }) {
   useEffect(() => whenFound(() => document.querySelector(scope + ' [aria-label="Add to chat"]:not([disabled])'), button => button.click()), [scope])
