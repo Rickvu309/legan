@@ -66,10 +66,12 @@ const slideFields = {
 
 type SlideShape = Pick<Slide, 'layout' | 'chart' | 'columns' | 'table'>
 
-function layoutRules(slide: SlideShape, ctx: z.RefinementCtx, at: (string | number)[]) {
+type ChartPoints = 'may be empty' | 'at least one'
+
+function layoutRules(slide: SlideShape, ctx: z.RefinementCtx, at: (string | number)[], points: ChartPoints) {
   if (slide.layout === 'chart') {
     if (!slide.chart) ctx.addIssue({ code: 'custom', path: [...at, 'chart'], message: 'is missing: a chart slide needs a chart' })
-    else if (!slide.chart.series.length) ctx.addIssue({ code: 'custom', path: [...at, 'chart', 'series'], message: 'needs at least one point' })
+    else if (points === 'at least one' && !slide.chart.series.length) ctx.addIssue({ code: 'custom', path: [...at, 'chart', 'series'], message: 'needs at least one point' })
   }
   if (slide.layout === 'twoColumn' && slide.columns?.length !== 2) {
     ctx.addIssue({ code: 'custom', path: [...at, 'columns'], message: `must hold exactly two columns, not ${slide.columns?.length ?? 0}` })
@@ -88,10 +90,10 @@ function layoutRules(slide: SlideShape, ctx: z.RefinementCtx, at: (string | numb
 
 const SlideSchema = z.strictObject({ id, title: text, body: text, notes: text, source: text, ...slideFields })
 
-function deckRules(slides: (SlideShape & { id?: string | undefined })[], ctx: z.RefinementCtx) {
+function deckRules(slides: (SlideShape & { id?: string | undefined })[], ctx: z.RefinementCtx, points: ChartPoints) {
   const seen = new Map<string, number>()
   slides.forEach((s, i) => {
-    layoutRules(s, ctx, ['slides', i])
+    layoutRules(s, ctx, ['slides', i], points)
     if (s.id === undefined) return
     const first = seen.get(s.id)
     if (first !== undefined) ctx.addIssue({ code: 'custom', path: ['slides', i, 'id'], message: `"${s.id}" is already used by slide ${first + 1}` })
@@ -99,7 +101,7 @@ function deckRules(slides: (SlideShape & { id?: string | undefined })[], ctx: z.
   })
 }
 
-const deckShape = z.strictObject({ slides: z.array(SlideSchema).max(LIMITS.slides) }).superRefine((deck, ctx) => deckRules(deck.slides, ctx))
+const deckShape = z.strictObject({ slides: z.array(SlideSchema).max(LIMITS.slides) }).superRefine((deck, ctx) => deckRules(deck.slides, ctx, 'may be empty'))
 
 const deckFileShape = z.strictObject({
   slides: z.array(z.strictObject({
@@ -110,7 +112,7 @@ const deckFileShape = z.strictObject({
     source: text.optional(),
     ...slideFields,
   })).max(LIMITS.slides),
-}).superRefine((deck, ctx) => deckRules(deck.slides, ctx))
+}).superRefine((deck, ctx) => deckRules(deck.slides, ctx, 'at least one'))
 
 export const DocumentBodySchema: z.ZodType<DocumentBody> = documentBody
 export const DeckSchema: z.ZodType<Deck> = deckShape

@@ -156,3 +156,11 @@ test('a stored deck is checked by the same rules', () => {
   assert.equal(result.ok, false)
   if (!result.ok) assert.deepEqual(result.problems.map(p => p.message), ['slide 2: body must be a string', 'slide 2: notes must be a string', 'slide 2: source must be a string'])
 })
+
+test('a saved deck may hold a chart with no data, but deck.json from Legan may not', () => {
+  const slide = { id: 'c', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: '', unit: '', series: [] } } as const
+  assert.deepEqual(parseDeck({ slides: [slide] }), { ok: true, value: { slides: [slide] } })
+  const written = deckFromJson(JSON.stringify({ slides: [slide] }))
+  assert.equal(written.ok, false)
+  if (!written.ok) assert.deepEqual(written.problems.map(p => p.message), ['slide 1: chart series needs at least one point'])
+})

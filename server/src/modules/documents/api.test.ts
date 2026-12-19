@@ -1191,4 +1191,13 @@ test('Save version on an autosave that already holds every edit keeps that versi
   assert.deepEqual([nowKept?.data?.['n'], nowKept?.data?.['reason'], nowKept?.data?.['kept']], [2, 'saved', true])
   assert.deepEqual((await s.versions(browser, 'doc-m')).map(v => [v.n, v.kept]), [[2, true], [1, false]])
   assert.equal((await s.doc(browser.accountId, 'doc-m')).rev, 2)
+
+test('a person can save a chart that has no data yet, and the deck keeps it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'deck-empty', { kind: 'deck', title: 'Slide', slides: SLIDES })
+  const empty = { id: 's2', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: '', unit: '', series: [] } }
+  const saved = await s.save(browser, 'deck-empty', { requestId: 'empty-chart', baseRev: 1, slides: [...SLIDES, empty] })
+  assert.equal(saved.status, 'saved')
+  assert.deepEqual((await s.doc(browser.accountId, 'deck-empty')).data['slides'], [...SLIDES, empty])
 })
