@@ -22,7 +22,7 @@ check  checks the body with the same faults() the pr-body CI job runs, against t
        and the title (--title, or the first commit's subject, which land uses) with ci/title.mjs. It names each
        fault with its fix. Exit 0 passes, 1 a fault, 2 a setup problem.
 
-Then land it: node ci/dev.mjs land --body-file ${DEFAULT_FILE}`
+Then land it: node ci/dev.mjs land --no-wait, which reads ${DEFAULT_FILE}, then node ci/dev.mjs land --follow in the background.`
 
 const root = resolve(import.meta.dirname, '../..')
 const shown = (cwd, path) => (relative(cwd, path).startsWith('..') ? path : relative(cwd, path))
@@ -152,7 +152,7 @@ export async function run(argv, io) {
     io.out([
       `wrote   ${shown(io.cwd, out)}, ${paths.length} changed file${paths.length === 1 ? '' : 's'}, ${paths.filter(seen).length} a person sees`,
       title ? `title   ${title}${problems.length ? `: ${problems.join(' ')}` : ' (passes ci/title.mjs)'}` : 'title   none yet: land takes the first commit subject, or --title "type(scope): subject"',
-      'next    replace every TODO line, then node ci/dev.mjs body check, then node ci/dev.mjs land --body-file ' + shown(io.cwd, out),
+      `next    replace every TODO line, then node ci/dev.mjs body check, then node ci/dev.mjs land --no-wait${values.out ? ` --body-file ${shown(io.cwd, out)}` : ''}`,
     ].join('\n'))
     return 0
   }
@@ -172,6 +172,6 @@ export async function run(argv, io) {
     io.out(`${all.length} fault${all.length === 1 ? '' : 's'} in ${shown(io.cwd, target)}. Nothing was sent anywhere.`)
     return 1
   }
-  io.out(`${shown(io.cwd, target)} passes the pr-body check${title ? ` and the title "${title}" passes ci/title.mjs` : ''}. Land it: node ci/dev.mjs land --body-file ${shown(io.cwd, target)}`)
+  io.out(`${shown(io.cwd, target)} passes the pr-body check${title ? ` and the title "${title}" passes ci/title.mjs` : ''}. Land it: node ci/dev.mjs land --no-wait${file ? ` --body-file ${shown(io.cwd, target)}` : ''}, then node ci/dev.mjs land --follow in the background.`)
   return 0
 }
