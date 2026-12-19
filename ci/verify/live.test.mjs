@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
+import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
+import { checkAccount, filesHolding, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUG } from './live.mjs'
+
+const TOKEN = 'Ab3_dEf9-ghIJklMNop0qrsTUvwxYZ12345678abcde'
+const WORKFLOW = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'live.yml'), 'utf8')
+
+const ioOf = (env = {}) => {
+  const lines = []
+  return { lines, io: { out: line => lines.push(String(line)), err: line => lines.push(String(line)), env, cwd: mkdtempSync(join(tmpdir(), 'live-test-')) } }
+}
+
+const fakeApi = answers => {
+  const calls = []
+  let session = ''
+  return {
+    calls,
+    site: 'https://legan.test',
+    session: () => session,
+    json: async (method, path, body) => {
+      calls.push(`${method} ${path}`)
+      const answer = answers[`${method} ${path}`]
+      const value = typeof answer === 'function' ? answer(body) : answer
+      if (value?.session !== undefined) session = value.session
+      return value ?? { status: 404, data: null }
+    },
+  }
+}
+
+const own = { status: 200, data: { account: { id: 'acct_1', email: 'ci@legan.test' }, workspace: { slug: WORKSPACE_SLUG, name: WORKSPACE_NAME } } }
+
+test('the secret is read as the bare value or the cookie pair, and a wrong one is refused without echoing it', () => {
+  assert.equal(sessionFromEnv(undefined), null)
+  assert.equal(sessionFromEnv('  \n'), null)
+  assert.equal(sessionFromEnv(TOKEN), TOKEN)
+  assert.equal(sessionFromEnv(`__Host-legan_session=${TOKEN}\n`), TOKEN)
+  assert.equal(sessionFromEnv(`Cookie: a=b; __Host-legan_session=${TOKEN}`), TOKEN)
+  assert.throws(() => sessionFromEnv('not-a-session-value'), error => !error.message.includes('not-a-session-value'))
+})
+
+test('a check without the secret skips with a clear message, exits 0 and writes the verdict', async () => {
+  const { lines, io } = ioOf()
+  const summaryFile = join(io.cwd, 'step-summary.md')
+  io.env.GITHUB_STEP_SUMMARY = summaryFile
+  assert.equal(await run(['check', '--out', 'out'], io), 0)
+  assert.match(lines.at(-1), new RegExp(`skipped\\. skipped: ${SECRET} is not set`))
+  const record = JSON.parse(readFileSync(join(io.cwd, 'out', 'summary.json'), 'utf8'))
+  assert.equal(record.verdict, 'skipped')
+  assert.equal(record.code, 0)
+  assert.match(readFileSync(summaryFile, 'utf8'), /### live site: skipped/)
+})
+
+test('a malformed secret is refused with exit 2 and never printed', async () => {
+  const { lines, io } = ioOf({ [SECRET]: 'leaked-looking-value' })
+  assert.equal(await run(['check', '--out', 'out'], io), 2)
+  assert.ok(!lines.join('\n').includes('leaked-looking-value'))
+  assert.ok(!readFileSync(join(io.cwd, 'out', 'summary.json'), 'utf8').includes('leaked-looking-value'))
+})
+
+test('only a session of the workspace Legan CI check at /legancicheck is driven', async () => {
+  assert.deepEqual(await checkAccount(fakeApi({ 'GET /auth/session': own })), { ok: true, slug: WORKSPACE_SLUG })
+  const expired = await checkAccount(fakeApi({ 'GET /auth/session': { status: 401, data: null } }))
+  assert.equal(expired.code, 1)
+  assert.match(expired.line, /expired.*live mint/)
+  const person = await checkAccount(fakeApi({ 'GET /auth/session': { status: 200, data: { account: { id: 'acct_2', email: 'someone@example.com' }, workspace: { slug: 'acme', name: 'Acme' } } } }))
+  assert.equal(person.code, 2)
+  assert.ok(!person.line.includes('acme') && !person.line.includes('someone'))
+  const renamed = await checkAccount(fakeApi({ 'GET /auth/session': { status: 200, data: { account: { id: 'acct_3' }, workspace: { slug: WORKSPACE_SLUG, name: 'Other' } } } }))
+  assert.equal(renamed.code, 2)
+  assert.equal((await checkAccount(fakeApi({ 'GET /auth/session': { status: 200, data: { account: { id: 'acct_4' }, workspace: null } } }))).code, 2)
+})
+
+test('the evidence scan finds the session in any file, text or binary, at any depth', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'live-scan-'))
+  mkdirSync(join(dir, 'before'))
+  writeFileSync(join(dir, 'steps.json'), '[]')
+  writeFileSync(join(dir, 'before', 'shot.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(TOKEN)]))
+  assert.deepEqual(filesHolding(dir, TOKEN), [join(dir, 'before', 'shot.png')])
+  assert.deepEqual(filesHolding(join(dir, 'missing'), TOKEN), [])
+})
+
+test('mint creates the workspace, checks its address and saves the session with mode 600', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'live-mint-')), 'session')
+  let workspace = null
+  const api = fakeApi({
+    'POST /auth/start': { status: 204, data: null },
+    'POST /auth/verify': body => body.code === '123456' ? { status: 200, data: { account: { id: 'acct_1' }, workspace: null }, session: TOKEN } : { status: 400, data: null },
+    'POST /auth/workspace': body => {
+      workspace = { slug: WORKSPACE_SLUG, name: body.name }
+      return { status: 201, data: { workspace } }
+    },
+    'GET /auth/session': () => ({ status: 200, data: { account: { id: 'acct_1' }, workspace } }),
+  })
+  const asked = []
+  assert.deepEqual(await mint({ site: 'https://legan.test', email: 'ci@legan.test', file, ask: async question => (asked.push(question), ' 123456 '), api }), { slug: WORKSPACE_SLUG })
+  assert.equal(workspace.name, WORKSPACE_NAME)
+  assert.equal(readFileSync(file, 'utf8'), `__Host-legan_session=${TOKEN}\n`)
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.ok(!asked.join('').includes(TOKEN))
+})
+
+test('mint signs out and saves nothing when the address comes out as anything but /legancicheck', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'live-mint-')), 'session')
+  const api = fakeApi({
+    'POST /auth/start': { status: 204, data: null },
+    'POST /auth/verify': { status: 200, data: { account: { id: 'acct_1' }, workspace: null }, session: TOKEN },
+    'POST /auth/workspace': { status: 409, data: { error: { code: 'slug_taken' } } },
+    'POST /auth/sign-out': { status: 204, data: null, session: '' },
+  })
+  await assert.rejects(mint({ site: 'https://legan.test', email: 'ci@legan.test', file, ask: async () => '123456', api }), /slug_taken.*signed out/)
+  assert.ok(api.calls.includes('POST /auth/sign-out'))
+  assert.throws(() => statSync(file))
+  const other = fakeApi({
+    'POST /auth/start': { status: 204, data: null },
+    'POST /auth/verify': { status: 200, data: { account: { id: 'acct_1' }, workspace: { slug: 'acme', name: 'Acme' } }, session: TOKEN },
+    'GET /auth/session': { status: 200, data: { account: { id: 'acct_1' }, workspace: { slug: 'acme', name: 'Acme' } } },
+    'POST /auth/sign-out': { status: 204, data: null, session: '' },
+  })
+  await assert.rejects(mint({ site: 'https://legan.test', email: 'ci@legan.test', file, ask: async () => '123456', api: other }), /not saved/)
+  assert.ok(!other.calls.includes('POST /auth/workspace'))
+  assert.throws(() => statSync(file))
+})
+
+test('mint takes https, or http only on localhost', () => {
+  assert.equal(siteOf('https://legan.app/x'), 'https://legan.app')
+  assert.equal(siteOf('http://localhost:5173'), 'http://localhost:5173')
+  assert.throws(() => siteOf('http://legan.app'), /https/)
+  assert.throws(() => siteOf('nope'), /not a URL/)
+})
+
+test('the live steps read pages and add and delete one plain issue, and nothing more', () => {
+  const steps = parseSteps(readSteps(STEPS))
+  const verbs = new Set(steps.map(step => step.verb))
+  const banned = [...LOCAL_ONLY.filter(verb => verb !== 'sign-in'), 'connect-computer', 'stop-computer', 'start-computer', 'agent-started', 'wait', 'upload', 'downloads', 'see-download', 'open', 'offline', 'clock']
+  for (const verb of banned) assert.ok(!verbs.has(verb), `${verb} must not be in the live steps`)
+  assert.equal(steps[0].said, 'sign-in')
+  assert.ok(steps.every(step => step.verb !== 'sign-in' || !step.email))
+  const lines = readSteps(STEPS)
+  assert.deepEqual(lines.filter(line => line.startsWith('fill ')), ['fill textbox Issue title = Live check item'])
+  assert.deepEqual(lines.filter(line => /^click (?:button|menuitem) /.test(line)), ['click button Create new issue C', 'click button Create issue', 'click button Live check item', 'click button Issue options', 'click menuitem Delete'])
+  assert.equal(lines.at(-1), 'server new issues has no Live check item')
+})
+
+test('the workflow runs only on a manual dispatch, and only the main site job sees the secret', () => {
+  const on = WORKFLOW.slice(WORKFLOW.indexOf('\non:'), WORKFLOW.indexOf('\npermissions:'))
+  assert.deepEqual(on.split('\n').filter(line => /^ {2}\S/.test(line)), ['  workflow_dispatch:'])
+  assert.ok(!/pull_request|push:|schedule:|workflow_run|repository_dispatch/.test(WORKFLOW))
+  assert.match(WORKFLOW, /\npermissions:\n {2}contents: read\n/)
+  assert.equal(WORKFLOW.match(/secrets\./g).length, 1)
+  const site = WORKFLOW.slice(WORKFLOW.indexOf('\n  site:'), WORKFLOW.indexOf('\n  stack:'))
+  const stack = WORKFLOW.slice(WORKFLOW.indexOf('\n  stack:'))
+  assert.match(site, /secrets\.LEGAN_LIVE_SESSION/)
+  assert.match(site, /environment: live-check/)
+  assert.match(site, /if: inputs\.target == 'site' && github\.ref == 'refs\/heads\/main' && github\.repository == 'Rickvu309\/legan'/)
+  assert.ok(!/secrets|environment/.test(stack))
+  assert.equal(WORKFLOW.match(/persist-credentials: false/g).length, 2)
+  for (const job of [site, stack]) {
+    const paths = job.slice(job.indexOf('path: |')).split('\n').slice(1).map(line => line.trim()).filter(line => line.startsWith('live-out'))
+    assert.deepEqual(paths, ['live-out/summary.json', 'live-out/evidence'])
+  }
+  assert.ok(!/https?:\/\/(?!legan\.app)/.test(WORKFLOW.replace(/description: .*/g, '')))
+})
+
+test('the step summary names the verdict and the failing lines', () => {
+  const text = summaryMarkdown({ verdict: 'failed', target: 'site', line: 'A step failed.', failing: ['FAIL drawn'], passed: 3, total: 4 })
+  assert.match(text, /### live site: failed\n\nA step failed\.\n\n3 of 4 steps passed\.\n\n```\nFAIL drawn\n```/)
+})
+
+test('the launcher reads the verdict from summary.json and keeps a skip from reading as a pass', () => {
+  const record = { target: 'site' }
+  assert.equal(verdictOf({ status: 'in_progress' }, record).done, false)
+  assert.equal(verdictOf({ status: 'completed', conclusion: 'success' }, { ...record, summary: { verdict: 'passed', line: 'ok' } }).code, 0)
+  assert.equal(verdictOf({ status: 'completed', conclusion: 'success' }, { ...record, summary: { verdict: 'skipped', line: 'no secret' } }).code, 2)
+  assert.equal(verdictOf({ status: 'completed', conclusion: 'failure' }, { ...record, summary: { verdict: 'refused', line: 'other workspace' } }).code, 2)
+  assert.equal(verdictOf({ status: 'completed', conclusion: 'failure' }, { ...record, summary: { verdict: 'failed', line: 'step' } }).code, 1)
+  assert.equal(verdictOf({ status: 'completed', conclusion: 'success' }, record).code, 1)
+  assert.equal(verdictOf({ status: 'completed', conclusion: 'skipped' }, record).code, 2)
+  assert.equal(findRun([{ display_title: 'live site l-1234' }, { display_title: 'live site l-9999' }], 'l-9999').display_title, 'live site l-9999')
+})
+
+test('the launcher runs the site check only from main', async () => {
+  assert.deepEqual(targetOf({}), { target: 'site', ref: 'main' })
+  assert.deepEqual(targetOf({ stack: true, ref: 'minhquanvu3902/x' }), { target: 'stack', ref: 'minhquanvu3902/x' })
+  assert.throws(() => targetOf({ ref: 'my-branch' }), /--ref goes with --stack/)
+  const { lines, io } = ioOf()
+  assert.equal(await liveDev(['--ref', 'x'], io), 2)
+  assert.match(lines.join('\n'), /only from main/)
+})
