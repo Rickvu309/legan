@@ -122,9 +122,22 @@ test('outside CI a heavy check needs a stated reason, and refuses at once with t
     assert.equal(run.status, NEEDS_REASON)
     assert.doesNotMatch(run.stdout, /ran/)
     assert.match(run.stderr, /Not started: "npm run test:stories" is a heavy check, and heavy checks run on CI/)
+    assert.match(run.stderr, /node ci\/dev\.mjs remote drive --site https:\/\/design\.legan\.app <step>\.\.\.   design audit pictures/)
     assert.match(run.stderr, /node ci\/dev\.mjs land --title "type\(scope\): subject" --body-file <file>/)
     assert.match(run.stderr, /node ci\/dev\.mjs land --status --wait/)
     assert.match(run.stderr, /LEGAN_LOCAL="<why it must run here, 12 characters or more>" <the same command>/)
+  }
+  assert.deepEqual(slots(dir), [])
+})
+
+test('a reason that repeats a test is refused and points at remote --repeat', t => {
+  const dir = slotDir(t)
+  for (const reason of ['repeat a flaky film test that CI cannot loop', 'run the documents story 20 times']) {
+    const run = runNow(envFor(dir, { LEGAN_LOCAL: reason }), 'node ci/verify.mjs drive', process.execPath, '-e', 'console.log("ran")')
+    assert.equal(run.status, NEEDS_REASON)
+    assert.doesNotMatch(run.stdout, /ran/)
+    assert.match(run.stderr, /Not started: "node ci\/verify\.mjs drive" with a reason that repeats a test/)
+    assert.match(run.stderr, /node ci\/dev\.mjs remote <task> --repeat <n>/)
   }
   assert.deepEqual(slots(dir), [])
 })

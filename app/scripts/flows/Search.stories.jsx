@@ -150,3 +150,20 @@ export const TypingShowsRows = {
     await expect(canvasElement.querySelectorAll('.as-s-recent')).toHaveLength(0)
   },
 }
+
+export const TypingAnnouncesTheCount = {
+  ...page('/search'),
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('combobox', { name: 'Search' })
+    const status = canvasElement.querySelector('.as-search [role="status"]')
+    await expect(status).not.toBeNull()
+    await expect(status.getAttribute('aria-live') ?? 'polite').toBe('polite')
+    await expect(status.textContent).toBe('')
+    await userEvent.type(box, 'client')
+    await waitFor(() => expect(status.textContent).toBe(`${rowsOf(canvasElement).length} results`), { timeout: 2000 })
+    await userEvent.type(box, 'zzq')
+    await waitFor(() => expect(status.textContent).toBe('No results for “clientzzq”'), { timeout: 2000 })
+    await userEvent.clear(box)
+    await waitFor(() => expect(status.textContent).toBe(''))
+  },
+}

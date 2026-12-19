@@ -1,17 +1,17 @@
 import { memo, useMemo } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
-import { copyWithToast, Menu, IssueRow, Button, Badge } from '../../design-system'
-import { sessionState, STATE_LABEL } from '../../lib/agent/agentSession.js'
+import { copyWithToast, Menu, IssueRow, Button, WorkSessionMark } from '../../design-system'
+import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.js'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
+export function HiddenByDisplay({ count, onShow }) {
   if (!count) return null
   return (
-    <div className={'il-hidden-note' + (boxed ? ' boxed' : '') + (className ? ' ' + className : '')}>
+    <div className="il-hidden-note">
       <span className="il-hidden-text"><b>{count} {count === 1 ? 'issue' : 'issues'}</b> hidden by display options</span>
       <Button kind="ghost" size="sm" onClick={onShow}>Show options</Button>
     </div>
@@ -83,7 +83,7 @@ function askingIssues(sessions) {
   return ids
 }
 export const useNeedsInput = id => useStore(s => askingIssues(s.agentSessions ?? NO_SESSIONS).has(id))
-export const NeedsInput = () => <Badge tone="pending" className="il-needs-input">{STATE_LABEL.awaitingInput}</Badge>
+export const NeedsInput = () => <span className="il-needs-input"><WorkSessionMark status={SESSION_MARK.awaitingInput} />{STATE_LABEL.awaitingInput}</span>
 
 const NO_KIDS = []
 const kidStats = (issues, id) => {

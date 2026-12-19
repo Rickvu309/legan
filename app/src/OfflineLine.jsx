@@ -34,7 +34,7 @@ export function OfflineLine({ grace = OFFLINE_GRACE_MS }) {
   }, [shown])
   return (
     <>
-      <div className="offline-line type-caption" aria-hidden="true">{OFFLINE_TEXT}</div>
+      <div className="offline-line type-caption" aria-hidden="true"><span className="offline-line-text">{OFFLINE_TEXT}</span></div>
       {createPortal(<div className="sr-only offline-status" role="status" data-offline-status="">{shown ? OFFLINE_TEXT : back ? BACK_ONLINE_TEXT : ''}</div>, document.body)}
     </>
   )

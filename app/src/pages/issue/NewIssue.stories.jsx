@@ -146,3 +146,42 @@ export const NewIssueChipWords = {
     await expect(words.every(Boolean)).toBe(true)
   },
 }
+
+export const NewIssueCodeModel = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Code uses the composer model chip',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.click(dialog.getByRole('tab', { name: 'Code' }))
+    const chip = await dialog.findByRole('button', { name: 'Model: Claude Opus' })
+    expect(chip).toHaveTextContent('Opus')
+    expect(dialog.queryByText(/default/i)).toBeNull()
+    await userEvent.click(chip)
+    const menu = within(await screen.findByRole('menu'))
+    expect(menu.queryByText(/default/i)).toBeNull()
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
+    expect(await dialog.findByRole('button', { name: 'Model: Claude Sonnet' })).toBeInTheDocument()
+    expect(getState().computer.models).toEqual(expect.not.objectContaining({ claude: 'sonnet' }))
+  },
+}
+
+const openCode = () => { setTimeout(() => actions.newIssue({ team: 'mkt', mode: 'action' }), 0) }
+const codeTab = async () => {
+  const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+  await dialog.findByRole('textbox', { name: 'What should Legan do?' })
+}
+export const NewIssueCodeTab = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code', play: codeTab }
+export const NewIssueCodeTabDark = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
+
+export const NewIssueCodeFooterOneStyle = {
+  ...page('/team/mkt/issues', { setup: openCode }),
+  name: 'New issue, Code footer chips share one text style',
+  play: async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    const chips = [dialog.getByRole('button', { name: 'No connection' }), dialog.getByRole('button', { name: /^Model: / }), dialog.getByRole('button', { name: 'Project' })]
+    const text = el => [...el.querySelectorAll('*')].find(n => n.childNodes[0]?.nodeType === 3 && n.textContent.trim()) ?? el
+    const style = el => { const c = getComputedStyle(text(el)); return [c.fontSize, c.fontWeight, c.color].join(' ') }
+    expect(new Set(chips.map(style)).size).toBe(1)
+    expect(new Set(chips.map(el => Math.round(el.getBoundingClientRect().height))).size).toBe(1)
+  },
+}

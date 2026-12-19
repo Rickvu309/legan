@@ -69,6 +69,8 @@ function stepsFor(prompt, reply) {
 export const summaryOf = steps => steps.map(s => s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(', ').replace(/^./, c => c.toUpperCase())
 
 const THINKING_MS = 400
+let answersHeld = false
+export const holdAnswers = held => { answersHeld = held }
 
 export function useConversation(messages, commit, onStatus) {
   const [stream, setStream] = useState(null)
@@ -109,7 +111,7 @@ export function useConversation(messages, commit, onStatus) {
     pending.current = { id, reply, steps: stepsFor(t, reply), started: Date.now() }
     setStream({ id, label: stateLine('active') })
     statusRef.current?.(stateLine('active'), true)
-    timer.current = setTimeout(() => settle(), THINKING_MS)
+    if (!answersHeld) timer.current = setTimeout(() => settle(), THINKING_MS)
   }, [settle])
 
   const stop = useCallback(() => settle(true), [settle])

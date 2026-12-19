@@ -128,7 +128,7 @@ function standIn(marker, prompt) {
     say('Reading report.md.')
     setTimeout(() => {
       const before = existsSync('report.md') ? readFileSync('report.md', 'utf8') : ''
-      write('e1', 'report.md', `${before.trimEnd()}\n\n## Next steps\n\nThis paragraph was written while the person was editing.\n`)
+      write('e1', 'report.md', `${before.trimEnd()}\n\n## Monday checklist\n\nThis paragraph was written while the person was editing.\n`)
       finish('Added a section to report.md.')
     }, Number(process.env.ACCEPTANCE_EDIT_MS || 5000))
     return
@@ -146,7 +146,7 @@ function standIn(marker, prompt) {
   }
   if (marker === 'deck-edit') {
     const deck = JSON.parse(readFileSync('deck.json', 'utf8'))
-    deck.slides.push({ layout: 'action', title: 'Next steps', body: 'Added by the stand-in agent' })
+    deck.slides.push({ layout: 'action', title: 'Monday checklist', body: 'Added by the stand-in agent' })
     write('d2', 'deck.json', JSON.stringify(deck, null, 2))
     finish('Added a slide to deck.json.')
     return

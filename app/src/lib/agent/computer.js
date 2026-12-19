@@ -50,7 +50,7 @@ export const agentOf = (c, id) => c.agents?.[id] ?? { version: null, state: 'unk
 export function modelOf(c, id) {
   const value = c.models?.[id] ?? agentOf(c, id).model
   return AGENTS[id].models.find(m => m.value === value)
-    ?? { value: value ?? 'default', label: value ?? `${AGENTS[id].label} default`, description: 'Used until you pick one' }
+    ?? { value: value ?? 'default', label: value ?? `${AGENTS[id].label} default`, description: 'Used until you pick one.' }
 }
 
 export const AGENT_STATE = {

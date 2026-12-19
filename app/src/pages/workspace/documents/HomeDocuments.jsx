@@ -6,7 +6,7 @@ import { update, useStore } from '../../../lib/store.js'
 import { sortBy } from '../kit/lists.js'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
-import { documentRole, documentTeam } from './documentState.js'
+import { documentIcon, documentRole, documentTeam } from './documentState.js'
 import { LEGAN, ownerIdOf } from './documentPeople.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 import './HomeDocuments.css'
@@ -27,10 +27,10 @@ export function PinnedCard({ doc, me, ...rest }) {
   const readable = documentRole(doc, me)
   const preview = readable && doc.body?.find(block => block.type === 'p' && block.text)?.text
   return (
-    <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon="docRow"
+    <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon={documentIcon(doc)}
       subtitle={readable ? 'Updated ' + updatedDay(doc) : undefined}
       badge={readable ? null : { icon: 'shield', label: 'Restricted' }}
-      preview={preview || undefined} />
+      preview={preview || undefined} lines={3} />
   )
 }
 
@@ -53,7 +53,7 @@ export function RecentDocuments({ documents, team }) {
           const owner = ownerOf(doc, people)
           return (
             <ContextMenu key={doc.id} as="tr" items={() => itemsFor(doc)}>
-              <td><a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}><Icon name="docRow" /><span>{doc.title}</span></a></td>
+              <td><a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}><Icon name={documentIcon(doc)} /><span>{doc.title}</span></a></td>
               <td>{ago(created(doc), createStamp(doc))}</td>
               <td>{ago(updatedDay(doc), editStamp(doc))}</td>
               <td>{owner && <span className="home-author"><span aria-hidden="true"><Avatar person={owner} size={16} /></span><span>{owner.name}</span></span>}</td>
@@ -205,7 +205,7 @@ export function useHomeDocuments(documents, team, active) {
     {
       key: 'name', label: 'Name', sortable: true,
       render: doc => <a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}>
-        <Icon name="docRow" /><span title={doc.title}>{doc.title}</span>
+        <Icon name={documentIcon(doc)} /><span title={doc.title}>{doc.title}</span>
       </a>,
     },
     ...(team ? [{

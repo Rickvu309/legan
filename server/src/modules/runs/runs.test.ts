@@ -1124,3 +1124,69 @@ test('a run keeps the model the person picked as requestedModel, even after the 
   assert.deepEqual([(await record(plain.id))?.['model'], (await record(plain.id))?.['requestedModel']], ['claude-sonnet-5-5', null])
   assert.equal((await s.runs.get(accountId, picked.id))?.requestedModel, 'sonnet')
 })
+
+test('a computer paired to another account cannot claim, read, report on, fetch from or stop a run that is not its account’s', async () => {
+  const s = await setup()
+  const owner = newAccount()
+  const stranger = newAccount()
+  const mine = await s.pair(owner, 'Harbor Roast laptop')
+  const theirs = await s.pair(stranger, 'Other laptop')
+  const report = await s.files.put(owner, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  const run = await s.start(owner, { sessionId: 'ses-guard', inputs: [{ fileId: report.id, path: 'inputs/report.docx' }] })
+
+  assert.deepEqual(await s.poll(theirs.token, [run.id]), [])
+  assert.equal((await s.runs.get(owner, run.id))?.state, 'queued')
+
+  const [spec] = await s.claim(mine.token)
+  if (!spec) throw new Error('the owner’s computer claimed nothing')
+  assert.equal(spec.id, run.id)
+  const copy = spec.inputs.find(i => i.path === 'inputs/report.docx.txt')
+  assert.ok(copy)
+  const before = await s.runs.get(owner, run.id)
+
+  assert.deepEqual(await s.poll(theirs.token, [run.id]), [])
+  for (const path of [`/api/runs/${run.id}`, `/api/runs/${run.id}/events`]) {
+    assert.equal((await s.request('GET', path, { token: theirs.token })).status, 401, path)
+  }
+  for (const [path, body] of [[`/api/runs/${run.id}/stop`, {}], [`/api/runs/${run.id}/answer`, { text: 'yes' }], [`/api/runs/${run.id}/rerun`, {}]] as const) {
+    assert.equal((await s.request('POST', path, { token: theirs.token, body })).status, 401, path)
+  }
+
+  for (const events of [
+    [{ seq: 1, type: 'started' }],
+    [{ seq: 1, type: 'question', text: 'Which client?' }],
+    [{ seq: 1, type: 'done', text: 'Done.', files: [] }],
+    [{ seq: 1, type: 'failed', error: 'stopped' }],
+  ]) {
+    const res = await s.report(theirs.token, run.id, spec.leaseToken, events)
+    assert.equal(res.status, 404, events[0]?.type)
+    assert.equal(await errorCode(res), 'not_found')
+  }
+  const form = new FormData()
+  form.set('leaseToken', spec.leaseToken)
+  form.set('path', 'summary.md')
+  form.set('file', new Blob(['planted']), 'summary.md')
+  const upload = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${theirs.token}` }, body: form })
+  assert.equal(upload.status, 404)
+
+  for (const input of [report.id, copy.fileId]) {
+    assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${input}`, { token: theirs.token })).status, 404, input)
+  }
+  assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${copy.fileId}`, { token: mine.token })).status, 200)
+
+  assert.equal((await s.request('DELETE', `/api/machines/${mine.machineId}`, { token: theirs.token })).status, 401)
+  const me = await s.request('GET', '/api/runner/me', { token: theirs.token })
+  assert.deepEqual(await me.json(), { machineId: theirs.machineId })
+  assert.deepEqual((await s.machines.list(owner)).map(m => m.id), [mine.machineId])
+
+  assert.deepEqual(await s.runs.get(owner, run.id), before)
+  assert.deepEqual((await s.runs.events(owner, run.id))?.events, [])
+  assert.deepEqual(s.waiting, [])
+
+  await s.runs.stop(owner, run.id)
+  assert.deepEqual(await s.poll(theirs.token, [run.id]), [])
+  assert.deepEqual(await s.poll(mine.token, [run.id]), [{ type: 'stop', runId: run.id }])
+  assert.equal((await s.request('DELETE', '/api/runner/me', { token: theirs.token })).status, 204)
+  assert.deepEqual((await s.machines.list(owner)).map(m => m.id), [mine.machineId])
+  assert.equal((await s.report(mine.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
+})

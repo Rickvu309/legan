@@ -194,15 +194,18 @@ export const AgentPanelOpenInWork = {
   },
 }
 
+const PANEL_QUESTION = 'Count the takeaway cups too, or only the cups served at the tables?'
+
 const withSession = state => () => {
   update(s => ({
     agentSessions: [{
       id: 'ses-panel-story', issue: ISSUE, document: null, documents: [], project: null, title: '', creator: s.session.me,
       createdAt: '2026-12-18T09:40:00.000Z', seenAt: '2026-12-18T09:41:00.000Z', agent: 'claude', sessionId: 'ses-panel-story', plan: null, folder: 'work-panel-story',
-      runs: [{ id: 'run-panel-1', state, startedAt: '2026-12-18T09:40:00.000Z', ...(state === 'done' && { endedAt: '2026-12-18T09:41:00.000Z' }), agent: 'claude', model: 'sonnet' }],
+      runs: [{ id: 'run-panel-1', state, startedAt: '2026-12-18T09:40:00.000Z', ...(state !== 'running' && { endedAt: '2026-12-18T09:41:00.000Z' }), agent: 'claude', model: 'sonnet' }],
       activities: [
         { id: 'run-panel-1-ask', runId: 'run-panel-1', at: '2026-12-18T09:40:00.000Z', type: 'prompt', body: 'Count the cups sold at the riverside kiosk last week.' },
         ...(state === 'done' ? [{ id: 'run-panel-1-end', runId: 'run-panel-1', at: '2026-12-18T09:41:00.000Z', type: 'response', body: 'The kiosk sold **1,284 cups** last week.' }] : []),
+        ...(state === 'waiting_input' ? [{ id: 'run-panel-1-end', runId: 'run-panel-1', at: '2026-12-18T09:41:00.000Z', type: 'elicitation', body: PANEL_QUESTION }] : []),
       ],
     }, ...s.agentSessions],
   }))
@@ -233,6 +236,20 @@ export const AgentPanelDoneSession = {
     expect(screen.getByRole('complementary', { name: 'Agent' })).toBeInTheDocument()
   },
 }
+
+export const AgentPanelQuestionReply = {
+  ...page(PATH, { setup: () => { withSession('waiting_input')(); return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })() } }),
+  name: 'Agent panel, question card Reply',
+  play: async () => {
+    const root = await panel()
+    const card = (await within(root).findByText(PANEL_QUESTION)).closest('.callout')
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
+    await waitFor(() => expect(root.querySelector('.ap-foot textarea')).toHaveFocus())
+    await waitFor(() => expect(within(within(root).getByRole('group', { name: 'Asking about' })).getByText(/^Count the takeaway cups/)).toBeVisible())
+  },
+}
+
+export const AgentPanelQuestionReplyDark = { ...AgentPanelQuestionReply, name: 'Agent panel, question card Reply, dark', globals: { theme: 'dark' }, play: async () => { await panel() } }
 
 export const AgentPanelDraftOptions = {
   ...page(PATH),

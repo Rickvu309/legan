@@ -259,13 +259,15 @@ function startRemote({ issue, ask, project, document, agent, model, sources, fil
   return id
 }
 
+const answered = id => updateInbox(list => list.map(n => (n.session === id && !n.read && n.outcome === 'waiting_input' ? { ...n, read: true } : n)))
+
 function followUpRemote(session, text, documentId = session.document ?? null, quote = null) {
   const run = latestRun(session)
   if (isLive(run) || replyInFlight(session, getState().pendingReplies?.[session.id])) return false
   const runs = hostedRuns()
   if (run?.state === 'waiting_input' && text) {
     const requestId = newRequestId()
-    sendReply(session.id, { requestId, text, quote }, afterSave([documentId, ...(session.sources ?? [])], () => runs.answer(run.id, { requestId, text: withQuote(quote, text) })))
+    sendReply(session.id, { requestId, text, quote }, afterSave([documentId, ...(session.sources ?? [])], () => runs.answer(run.id, { requestId, text: withQuote(quote, text) }).then(answer => { answered(session.id); return answer })))
     return true
   }
   const s = getState()
@@ -337,7 +339,7 @@ export function runAgain(id) {
   if (getState().pendingWork?.[id]?.error) return retryStart(id)
   const session = sessionById(getState(), id)
   const run = latestRun(session)
-  if (!run || isLive(run)) return
+  if (!run || isLive(run) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, null)
   rerunning(id, { from: run.id, at: now() })
   return send(id, afterSave([session.document, ...(session.sources ?? [])], () => runs.rerun(run.id, { requestId: newRequestId() })), error => { rerunning(id, null); refuse(id, failure(error)); return false })

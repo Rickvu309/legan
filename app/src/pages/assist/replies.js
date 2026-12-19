@@ -11,6 +11,15 @@ export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had 
 
 const calls = new Map()
 
+const replyBoxes = new Map()
+
+export function holdReplyBox(id, box) {
+  replyBoxes.set(id, box)
+  return () => { if (replyBoxes.get(id) === box) replyBoxes.delete(id) }
+}
+
+export const focusReply = id => replyBoxes.get(id)?.current?.querySelector('textarea')?.focus()
+
 const setReply = (id, fn) => update(s => {
   const next = { ...s.pendingReplies }
   const value = fn(next[id])

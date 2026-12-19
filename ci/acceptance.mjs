@@ -627,7 +627,7 @@ async function main() {
 
     await step('d2', 'Ask Legan to edit the report', { needs: ['a2', 'd1'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       const session = `ses-acc-doc-${randomBytes(3).toString('hex')}`
-      const run = await A.api.documents.ask(S.doc, { requestId: newRequestId(), sessionId: session, message: ask('edit-report', 'Add a short section titled "Next steps" at the end with three bullet points that follow from the report.'), agent: 'claude', model: options.model, machineId: S.machineId })
+      const run = await A.api.documents.ask(S.doc, { requestId: newRequestId(), sessionId: session, message: ask('edit-report', 'Add a short section titled "Monday checklist" at the end with three bullet points that follow from the report.'), agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       const done = await finishRun(A, ctx, run.id, realMs)
       const finalId = done.run.id
@@ -650,7 +650,7 @@ async function main() {
         writeFileSync(join(outDir, name), content.body.map(b => (b.rows ? b.rows.map(r => r.join(' | ')).join('\n') : `${b.type === 'h' ? '#'.repeat(b.level ?? 2) + ' ' : b.type === 'li' ? '- ' : ''}${b.text ?? ''}`)).join('\n\n') + '\n')
       }
       ctx.check('the person’s earlier edit (the 7:00 opening time) is still in the document after the agent’s edit', kept)
-      ctx.check('the document now has the requested section', !real || /next steps/i.test(text))
+      ctx.check('the document now has the requested section', !real || /monday checklist/i.test(text))
       S.docRev = doc.rev
     })
 
@@ -769,7 +769,7 @@ async function main() {
 
     await step('e4', 'Ask Legan to edit the deck', { needs: ['a2', 'e3'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       const session = `ses-acc-deckedit-${randomBytes(3).toString('hex')}`
-      const run = await A.api.documents.ask(S.deck, { requestId: newRequestId(), sessionId: session, message: ask('deck-edit', 'Add one last slide titled "Next steps" with three short points in its body.'), agent: 'claude', model: options.model, machineId: S.machineId })
+      const run = await A.api.documents.ask(S.deck, { requestId: newRequestId(), sessionId: session, message: ask('deck-edit', 'Add one last slide titled "Monday checklist" with three short points in its body.'), agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       const done = await finishRun(A, ctx, run.id, realMs)
       const finalId = done.run.id
@@ -783,7 +783,7 @@ async function main() {
       const deck = await A.record('documents', S.deck)
       ctx.fact('slides now', deck.data.slides.map(s => s.layout))
       ctx.check('the person’s title edit survived', deck.data.slides.some(s => s.title.includes('(edited)')))
-      ctx.check('a “Next steps” slide was added', !real || deck.data.slides.some(s => /next steps/i.test(s.title)))
+      ctx.check('a “Monday checklist” slide was added', !real || deck.data.slides.some(s => /monday checklist/i.test(s.title)))
     })
 
     await step('e5', 'Save a version of the deck', { needs: ['e3'] }, async ctx => {

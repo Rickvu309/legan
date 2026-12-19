@@ -3,21 +3,21 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { after, test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import JSZip from 'jszip'
 import { type AccountId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
-import { files } from '../files/index.ts'
+import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import type { SaveResult } from './store.ts'
-import type { DocumentVersion, VersionSummary } from './versions.ts'
+import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
 
 const closers: Array<() => Promise<void>> = []
-after(() => Promise.all(closers.map(close => close())))
+afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
 
@@ -28,12 +28,12 @@ const TAB_B = [...BODY, p('b4', 'Tab B viết khác.')]
 const SLIDES = [{ id: 's1', layout: 'title', title: 'Kế hoạch quý 1', body: 'Nội bộ', notes: '', source: '' }]
 
 async function setup() {
-  let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle } | undefined
+  let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
-      h = { records: use(workspace), runs: use(runs), machines: use(machines), documents: use(documents) }
+      h = { records: use(workspace), runs: use(runs), machines: use(machines), documents: use(documents), files: use(files) }
       return {}
     },
   }
@@ -737,6 +737,38 @@ const startWork = (s: Awaited<ReturnType<typeof setup>>, browser: TestSignIn, bo
 const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get(accountId, 'agentSessions', id))?.data ?? {}
 const liveDocuments = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId) => (await s.records.list(accountId, 'documents')).filter(r => !r.deleted).map(r => r.id).toSorted()
 
+const shape = (inputs: ReadonlyArray<{ path: string; document?: string }>) => inputs.map(i => ({ path: i.path, document: i.document }))
+
+test('each input that copies a document names that document on the run view and the synced run; a real file names none', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const first = await startWork(s, browser, { sessionId: 'ses-inputs', title: 'Thị trường', message: 'Viết báo cáo thị trường' })
+  await runner.finish(await runner.claim(), { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n' })
+  const report = `doc-${first.id}`
+  const slides = await startWork(s, browser, { sessionId: 'ses-inputs', documentId: report, message: 'Làm slide từ báo cáo này' })
+  await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
+  const deck = `deck-${slides.id}`
+  const notes = await s.files.put(browser.accountId, { name: 'ghi chú.txt', body: new TextEncoder().encode('Giá thuê quý 2.'), source: 'upload' })
+
+  const follow = await startWork(s, browser, { sessionId: 'ses-inputs', message: 'Thêm slide cảm ơn', files: [{ fileId: notes.id }] })
+  const spec = await runner.claim()
+  const expected = [
+    { path: 'inputs/ghi chú.txt', document: undefined },
+    { path: 'deck.json', document: deck },
+    { path: 'reference/Thị trường văn phòng.md', document: report },
+  ]
+  assert.deepEqual(spec.inputs.map(i => i.path), expected.map(i => i.path))
+  assert.ok(spec.inputs.every(i => !('document' in i)))
+  const { run } = await s.ok<{ run: RunView }>(browser, 'GET', `/api/runs/${follow.id}`)
+  assert.equal(run.documentId, null)
+  assert.deepEqual(shape(run.inputs), expected)
+  assert.ok(!('document' in (run.inputs.find(i => i.path === 'inputs/ghi chú.txt') ?? {})))
+  const synced = (await s.records.get(browser.accountId, 'agentRuns', follow.id))?.data ?? {}
+  assert.deepEqual(shape(synced['inputs'] as Array<{ path: string; document?: string }>), expected)
+  assert.deepEqual(synced['inputs'], run.inputs)
+})
+
 test('a request in Work that names a template makes a templated document; none named, an unknown id or a broken template.json makes a plain one', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -1121,4 +1153,78 @@ test('a run whose results are never confirmed stops saying it is saving after fi
   s.platform.clock.advance(2000)
   for (let i = 0; i < 5; i++) await s.runs.sweep()
   assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, false)
+})
+
+const keptShape = (v: { n?: unknown; reason?: unknown; kept?: unknown }) => [v.n, v.reason, v.kept]
+
+test('every version summary says whether someone chose to keep it, in the save result, the list and the synced record', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-k', { title: 'Báo cáo', body: BODY })
+  const synced = async (n: number) => (await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-k', n)))?.data ?? {}
+
+  const auto = await s.save(browser, 'doc-k', { requestId: 'k-auto', baseRev: 1, body: TAB_A })
+  s.platform.clock.advance(60_000)
+  const chosen = await s.save(browser, 'doc-k', { requestId: 'k-click', baseRev: 2, body: TAB_B, newVersion: true })
+  assert.deepEqual(keptShape(auto.version), [2, 'saved', false])
+  assert.deepEqual(keptShape(chosen.version), [3, 'saved', true])
+  const listed = await s.versions(browser, 'doc-k')
+  assert.deepEqual(listed.map(keptShape), [[3, 'saved', true], [2, 'saved', false], [1, 'saved', false]])
+  assert.deepEqual(keptShape(await s.version(browser, 'doc-k', 3)), [3, 'saved', true])
+  assert.deepEqual(keptShape(await synced(2)), [2, 'saved', false])
+  assert.deepEqual(keptShape(await synced(3)), [3, 'saved', true])
+})
+
+test('Save version on an autosave that already holds every edit keeps that version and the synced record says so at once', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-m', { title: 'Báo cáo', body: BODY })
+  const auto = await s.save(browser, 'doc-m', { requestId: 'm-auto', baseRev: 1, body: TAB_A })
+  assert.deepEqual([auto.version.n, auto.version.kept], [2, false])
+  const unkept = await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-m', 2))
+  assert.equal(unkept?.data?.['kept'], false)
+
+  s.platform.clock.advance(60_000)
+  const chosen = await s.save(browser, 'doc-m', { requestId: 'm-click', baseRev: 2, body: TAB_A, newVersion: true })
+  assert.deepEqual([chosen.status, chosen.rev, chosen.version.n, chosen.version.reason, chosen.version.kept], ['saved', 2, 2, 'saved', true])
+  const nowKept = await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-m', 2))
+  assert.deepEqual([nowKept?.data?.['n'], nowKept?.data?.['reason'], nowKept?.data?.['kept']], [2, 'saved', true])
+  assert.deepEqual((await s.versions(browser, 'doc-m')).map(v => [v.n, v.kept]), [[2, true], [1, false]])
+  assert.equal((await s.doc(browser.accountId, 'doc-m')).rev, 2)
+})
+
+test('a person can save a chart that has no data yet, and the deck keeps it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'deck-empty', { kind: 'deck', title: 'Slide', slides: SLIDES })
+  const empty = { id: 's2', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: '', unit: '', series: [] } }
+  const saved = await s.save(browser, 'deck-empty', { requestId: 'empty-chart', baseRev: 1, slides: [...SLIDES, empty] })
+  assert.equal(saved.status, 'saved')
+  assert.deepEqual((await s.doc(browser.accountId, 'deck-empty')).data['slides'], [...SLIDES, empty])
+})
+
+test('Legan can edit a deck that holds a person’s empty chart, but cannot hand back a new or changed empty chart', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const empty = { id: 's2', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } }
+  await s.newDocument(browser, 'deck-empty', { kind: 'deck', title: 'Kế hoạch', body: [], slides: [...SLIDES, empty] })
+
+  await s.ask(browser, 'deck-empty')
+  const kept = await runner.claim()
+  const given = JSON.parse(await runner.input(kept, 'deck.json')) as { slides: unknown[] }
+  await runner.finish(kept, { 'deck.json': JSON.stringify({ slides: [...given.slides, { layout: 'section', title: 'Phần mới' }] }) })
+  const now = await s.doc(browser.accountId, 'deck-empty')
+  assert.equal(now.data['updatedBy'], 'legan')
+  assert.deepEqual((now.data['slides'] as Array<{ id: string }>).slice(0, 2), [...SLIDES, empty])
+
+  for (const slides of [
+    [...SLIDES, empty, { layout: 'chart', title: 'Mới', chart: { label: 'x', unit: '', series: [] } }],
+    [...SLIDES, { ...empty, chart: { label: 'Lợi nhuận', unit: 'tỷ', series: [] } }],
+  ]) {
+    const rev = (await s.doc(browser.accountId, 'deck-empty')).rev
+    await s.ask(browser, 'deck-empty')
+    await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides }) })
+    assert.equal((await s.doc(browser.accountId, 'deck-empty')).rev, rev)
+  }
 })

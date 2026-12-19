@@ -3,15 +3,16 @@ import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
 } from '../../design-system'
 import { hrefTo, navigate } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
+import { getState, useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
+import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
-import { REPLY_REASON, discardReply, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
+import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
@@ -36,7 +37,9 @@ export function useWaiting(session) {
   return waitingOf(latestRun(session), agentRuns)
 }
 
-export function SessionBadge({ session }) {
+export function SessionBadge({ session: stored }) {
+  const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
+  const session = withRerun(stored, rerun)
   const waiting = useWaiting(session)
   return waiting
     ? <Badge tone="pending" className="ses-badge">{STATE_LABEL.waiting}</Badge>
@@ -49,7 +52,7 @@ export function sessionMenuItems(session) {
   const agent = run && [AGENT_NAME[run.agent], modelName(run.model)].filter(Boolean).join(', ')
   return [
     agent && { header: agent },
-    isLive(run)
+    pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     { id: 'work', label: 'Open in Work', icon: 'asOpenOut', onSelect: () => navigate('/workbench/' + session.id) },
@@ -88,7 +91,7 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }) {
   const session = useLiveSession(stored)
   const reply = usePendingReply(session)
   const segments = withReply(thread(session), reply)
@@ -115,7 +118,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
   const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
-  const asked = rerun && last && rerun.from === last.id && !live ? { id: rerun.from + ':again', state: 'queued', startedAt: rerun.at } : null
+  const asked = pendingRerun(session, rerun)
   const shown = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
@@ -137,7 +140,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
-          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
@@ -313,7 +316,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
   )
 }
 
-function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null }) {
+function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null, onReply }) {
   switch (a.type) {
     case 'prompt': return (
       <div className={'ses-prompt ' + className}>
@@ -348,7 +351,10 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
       : (
         <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
           <p>{a.body}</p>
-          {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
+          <div className="ses-callout-actions">
+            {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
+            {onReply && <Button size="sm" aria-label="Reply to this question" onClick={() => onReply(a)}>Reply</Button>}
+          </div>
         </Callout>
       )
     default: return null
@@ -487,14 +493,18 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   const run = latestRun(session)
   const live = isLive(run)
   const sending = useReplySending(session)
+  const box = useRef(null)
+  useEffect(() => holdReplyBox(session.id, box), [session.id])
   const send = body => {
     followUp(session.id, body ?? text)
   }
   return (
-    <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
-      leading={<Avatar id={me} size={18} />}
-      placeholder={placeholder} disabled={live}
-      footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+    <div ref={box} className="ses-reply-box">
+      <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
+        leading={<Avatar id={me} size={18} />}
+        placeholder={placeholder} disabled={live}
+        footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+    </div>
   )
 }
 
@@ -509,7 +519,9 @@ export function SessionCard({ session, time }) {
   )
 }
 
-export function SessionState({ session }) {
+export function SessionState({ session: stored }) {
+  const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
+  const session = withRerun(stored, rerun)
   const state = sessionState(session)
   const waiting = useWaiting(session)
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>
@@ -520,7 +532,7 @@ export function SessionBody({ session, skipFirstPrompt = false }) {
   return (
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
-      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} />
+      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} onReply={() => focusReply(session.id)} />
       <SessionFiles session={session} />
     </div>
   )

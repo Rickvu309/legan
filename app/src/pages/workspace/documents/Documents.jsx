@@ -10,7 +10,7 @@ import { sortBy } from '../kit/lists.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { actions } from '../../../shell/actions.js'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.jsx'
-import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
+import { activityTime, documentIcon, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
 import { docUrl, useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
 import { useNewDocumentItems } from './NewDocumentMenu.jsx'
@@ -349,7 +349,7 @@ export function Documents({ query, path }) {
                 onToggle={() => set({ closed: flip(closed, s.id) })} />}
               <Collapse open={!closed.includes(s.id)}><VirtualList items={s.items} itemKey={docKey} windowed={windowed} activeKey={focusId} keep={rowMenu ? [rowMenu.doc.id] : undefined}
                 renderItem={(d, i) => {
-                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'template' : 'docRow') : d.kind === 'deck' ? 'deck' : 'docRow'
+                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'template' : 'docRow') : documentIcon(d)
                 const state = [focusId === d.id && 'focused', selected.has(d.id) && 'selected', rowMenu?.doc.id === d.id && 'menu-open', context.has(d.id) && 'context'].filter(Boolean)
                 return (
                   <div key={d.id} data-doc={d.id} role="row" aria-rowindex={windowed ? firstRow[sectionIndex] + i : undefined} aria-selected={selected.has(d.id)} className={['ws-row', 'skip-offscreen', ...state].join(' ')}
@@ -366,7 +366,7 @@ export function Documents({ query, path }) {
                         if (e.metaKey || e.ctrlKey || e.shiftKey) select(e, d.id)
                         else open(d)
                       }}>{d.title}</a>
-                      {pinnable && <IconButton className={'wx-pin' + (d.pinned ? ' is-pinned' : '')} size="sm" icon="pin" label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
+                      {pinnable && <IconButton className={'wx-pin' + (d.pinned ? ' is-pinned' : '')} size="sm" icon={d.pinned ? 'pinned' : 'pin'} label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
                         onClick={e => { e.stopPropagation(); toggleDocumentPin(d.id) }} />}
                     </span>
                     {columns.map(c => cell[c](d))}
@@ -429,7 +429,7 @@ export function DeletedDocuments() {
           const place = placeOf(entry.doc, state)
           return (
             <li key={entry.doc.id}>
-              <span className="wx-ico"><Icon name={entry.doc.kind === 'deck' ? 'deck' : 'docRow'} size={16} /></span>
+              <span className="wx-ico"><Icon name={documentIcon(entry.doc)} size={16} /></span>
               <span className="ws-deleted-name" title={entry.doc.title}>{entry.doc.title}</span>
               {place && <span className="ws-deleted-place"><span aria-hidden="true">›</span><Icon name={place.icon} size={16} /><span>{place.label}</span></span>}
               <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry, i)}>Restore</Button>

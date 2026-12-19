@@ -52,14 +52,16 @@ export const downloadsFor = (target, dir) => (target.run
   ? join(scratchDir(target.run), 'downloads', relative(target.root, dir).split(sep).join('-'))
   : join(tmpdir(), 'legan-verify-downloads', `live-${randomBytes(4).toString('hex')}`))
 
-export async function withDriver(target, { dir, timeout = 8000, note }, use) {
-  const page = await openBrowser()
+export async function withDriver(target, { dir, timeout = 8000, note, open = openBrowser }, use) {
+  const page = await open()
   const { account } = target
+  let driver = null
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    const driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
+    await driver?.restore().catch(() => {})
     if (!target.live && account.session) target.save({ ...account, session: (await page.session(target.site).catch(() => null)) ?? account.session })
     await page.close()
   }
@@ -67,9 +69,9 @@ export async function withDriver(target, { dir, timeout = 8000, note }, use) {
 
 const unique = list => [...new Set(list)]
 
-export async function driveSteps(target, steps, { dir, timeout, note, say = () => {}, base = null }) {
+export async function driveSteps(target, steps, { dir, timeout, note, say = () => {}, base = null, open }) {
   const evidence = await startEvidence(dir, { run: target.run, site: target.site, live: target.live, base, account: target.account })
-  return withDriver(target, { dir, timeout, note }, async ({ page, driver }) => {
+  return withDriver(target, { dir, timeout, note, open }, async ({ page, driver }) => {
     const results = []
     for (const [index, step] of steps.entries()) {
       const started = Date.now()

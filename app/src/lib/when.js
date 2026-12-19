@@ -34,3 +34,13 @@ export function whenSort(value) {
   const day = month < 0 ? 0 : new Date(+m[3] || (month === 11 ? 2026 : 2027), month, +m[2]).getTime()
   return (day + minutes * 60000) / LEGACY_SCALE
 }
+
+export function recentText(value, now = new Date()) {
+  const at = value == null ? NaN : Date.parse(value)
+  const minutes = Math.floor((now - at) / 60000)
+  if (!(minutes >= 0) || minutes >= 24 * 60) return null
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`
+  const hours = Math.floor(minutes / 60)
+  return hours === 1 ? '1 hour ago' : `${hours} hours ago`
+}
