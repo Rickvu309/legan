@@ -101,8 +101,8 @@ export const FIND = 'node ci/dev.mjs find "<anything>"'
 export const LAND = [
   'node ci/dev.mjs body new',
   'node ci/dev.mjs body check',
-  'node ci/dev.mjs land --body-file .legan/pr-body.md',
-  'node ci/dev.mjs land --status --wait',
+  'node ci/dev.mjs land --no-wait',
+  'node ci/dev.mjs land --follow (in the background)',
 ]
 
 export function areaOf(path) {

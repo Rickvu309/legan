@@ -70,6 +70,13 @@ test('a ci brief carries the rule file and the COMMANDS.md rows of the script', 
   assert.match(text, /^- find: `node ci\/dev\.mjs find "<anything>"`$/m)
 })
 
+test('an app brief names the stories next to the files and puts the first in the proof command', () => {
+  const text = brief(root, ['app/src/pages/workspace/documents'])
+  assert.match(text, /^- stories next to these files: `[a-z0-9-]+--[a-z0-9-]+`/m)
+  assert.match(text, /`node ci\/proof\.mjs --ci --story [a-z0-9-]+--[a-z0-9-]+`/)
+  assert.match(text, /`node ci\/dev\.mjs land --no-wait`, `node ci\/dev\.mjs land --follow \(in the background\)`/)
+})
+
 test('a server brief names its module pack, its tables and the server guide', () => {
   const text = brief(root, ['server/src/modules/runs/index.ts'])
   assert.match(text, /server\/src\/modules\/runs\/pack\.yml:/)

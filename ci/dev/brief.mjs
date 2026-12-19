@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { changes } from '../changes.mjs'
 import { changedSince, mergeBase } from '../diff.mjs'
 import { AREAS, FIND, LAND, areaOf } from './brief/areas.mjs'
+import { storyIds } from './body.mjs'
 
 export const summary = 'print what an agent needs to work in an area: its rules, commands in order, CI lanes and pack'
 
@@ -83,6 +84,14 @@ export function commandRows(commands, entry) {
   return commands.split('\n').filter(line => line.startsWith('| `') && line.split('|')[1].includes(`\`${entry}`))
 }
 
+export function filesOf(root, paths) {
+  return paths.flatMap(path => {
+    const full = join(root, path)
+    if (!existsSync(full) || !statSync(full).isDirectory()) return [path]
+    return readdirSync(full).filter(name => statSync(join(full, name)).isFile()).map(name => join(path, name))
+  })
+}
+
 export function brief(root, paths) {
   const areas = [...new Set(paths.map(areaOf).filter(Boolean))]
   const out = []
@@ -99,9 +108,12 @@ export function brief(root, paths) {
   const stages = { find: [], check: [], prove: [] }
   for (const area of areas) for (const stage of Object.keys(stages)) for (const line of area[stage]) if (!stages[stage].includes(line)) stages[stage].push(line)
   stages.find.unshift(FIND)
+  const stories = areas.some(area => area.ui) ? storyIds(root, filesOf(root, paths), 5) : []
+  if (stories.length) stages.prove = stages.prove.map(line => line.replace('<story id>', stories[0]))
   section('Commands, in order', [
     ...Object.entries(stages).filter(([, lines]) => lines.length).map(([stage, lines]) => `- ${stage}: ${lines.map(line => `\`${line}\``).join(', ')}`),
     `- land: ${LAND.map(line => `\`${line}\``).join(', ')}`,
+    ...(stories.length ? [`- stories next to these files: ${stories.map(id => `\`${id}\``).join(', ')}`] : []),
   ])
 
   const picked = changes(paths)
