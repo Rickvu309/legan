@@ -145,6 +145,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
+          ...(run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length ? [<SavingTurn key="doc:saving" />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
@@ -157,6 +158,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         return (
           <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}{tried && '.'}</p>}
+            {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
@@ -393,7 +395,7 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
 }
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
-const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
+const fileSize = bytes => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session) {
   const [files, setFiles] = useState([])
@@ -459,6 +461,15 @@ function turnLine(item, changes, restorer) {
   if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
+}
+
+function SavingTurn() {
+  return (
+    <div className="ses-doc is-saving">
+      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
+      <span className="ses-doc-main"><span className="ses-doc-title">Saving…</span></span>
+    </div>
+  )
 }
 
 export function DocumentTurn({ item, open = false, onOpen }) {

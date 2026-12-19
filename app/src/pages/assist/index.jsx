@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { canStartWork, startWork, stopWork } from './sessions.js'
+import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.js'
 import { actions } from '../../shell/actions.js'
 import { navigate, useRoute } from '../../lib/router.js'
 import { useHotkey } from '../../design-system'
@@ -12,6 +13,7 @@ import { Search } from './Search.jsx'
 import { AgentPanel, openAgentPanel } from './AgentPanel.jsx'
 import { CommandMenu } from './CommandMenu.jsx'
 import { PickModelChip, modelChoice } from './work/ModelChip.jsx'
+import { BuildSends } from './SentWith.jsx'
 
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
@@ -25,9 +27,12 @@ export const routes = [
 actions.startWork = startWork
 actions.canStartWork = canStartWork
 actions.stopWork = stopWork
+actions.canMakeDeckFrom = canMakeDeckFrom
+actions.makeDeckFrom = makeDeckFrom
 actions.askLegan = openAgentPanel
 actions.ModelChip = PickModelChip
 actions.modelChoice = modelChoice
+actions.BuildSends = BuildSends
 
 export function Host() {
   const [cmd, setCmd] = useState(false)

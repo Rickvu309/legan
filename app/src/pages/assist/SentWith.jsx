@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Button, Icon, Menu, usePopover } from '../../design-system'
 import { useStore } from '../../lib/store.js'
+import { navigate } from '../../lib/router.js'
 import { api } from '../../lib/remote/index.js'
 import { agentDocument, agentIssue } from './access.js'
 import { hostedRuns } from './sessions.js'
 import { knownFiles, sentDocuments, sentFiles } from './sentWith.js'
+import { buildSends } from './buildInputs.js'
 
 const UNREAD_NOTE = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file' }
 
@@ -62,7 +64,25 @@ function useSent(session, run) {
   return useMemo(() => (sent ? JSON.parse(sent) : null), [sent])
 }
 
-function FileCount({ files }) {
+const SHOWN_DOCS = 3
+
+function MoreDocs({ docs }) {
+  const pop = usePopover()
+  const label = docs.length === 1 ? '1 more document' : `${docs.length} more documents`
+  return (
+    <>
+      <Button ref={pop.ref} size="sm" variant="ghost" aria-haspopup="menu" aria-expanded={pop.open} aria-label={label} onClick={pop.toggle}>
+        {'+' + docs.length}
+      </Button>
+      {pop.open && (
+        <Menu anchor={pop.anchor} onClose={pop.close} align="end" width={280} label={label}
+          items={docs.map(d => ({ id: d.id, label: d.title, icon: d.deck ? 'deck' : 'docRow', onSelect: () => navigate('/document/' + d.id) }))} />
+      )}
+    </>
+  )
+}
+
+function FileCount({ files, menuLabel }) {
   const pop = usePopover()
   const unread = files.filter(f => f.unread).length
   const label = files.length === 1 ? '1 file' : `${files.length} files`
@@ -73,7 +93,7 @@ function FileCount({ files }) {
         {label}{unread > 0 && <Icon name="alertCircle" />}
       </Button>
       {pop.open && (
-        <Menu anchor={pop.anchor} onClose={pop.close} align="end" width={280} label="Files sent with this run"
+        <Menu anchor={pop.anchor} onClose={pop.close} align="end" width={280} label={menuLabel}
           items={files.map(f => ({
             id: f.fileId,
             label: f.name,
@@ -86,18 +106,40 @@ function FileCount({ files }) {
   )
 }
 
-export function SentWith({ session, run }) {
-  const sent = useSent(session, run)
-  if (!sent) return null
-  return (
-    <div className="ses-prompt-row ses-sent" role="group" aria-label="Sent with">
+function SentRow({ sent, label, menuLabel, lead = false }) {
+  const id = useId()
+  const chips = (
+    <>
       {sent.issue && (
         <Button size="sm" variant="ghost" icon="issues" to={'/issue/' + sent.issue.id} title={sent.issue.title}>{sent.issue.id}</Button>
       )}
-      {sent.docs.map(d => (
+      {sent.docs.slice(0, SHOWN_DOCS).map(d => (
         <Button key={d.id} size="sm" variant="ghost" icon={d.deck ? 'deck' : 'docRow'} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
       ))}
-      {sent.files.length > 0 && <FileCount files={sent.files} />}
+      {sent.docs.length > SHOWN_DOCS && (lead
+        ? <div className="ses-sent-more"><MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} /></div>
+        : <MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} />)}
+      {sent.files.length > 0 && <FileCount files={sent.files} menuLabel={menuLabel} />}
+    </>
+  )
+  if (!lead) return <div className="ses-prompt-row ses-sent" role="group" aria-label={label}>{chips}</div>
+  return (
+    <div className="ses-sent ses-sent-before" role="group" aria-labelledby={id}>
+      <span id={id} className="ses-sent-lead">{label}</span>
+      <div className="ses-sent-chips">{chips}</div>
     </div>
   )
+}
+
+export function SentWith({ session, run }) {
+  const sent = useSent(session, run)
+  if (!sent) return null
+  return <SentRow sent={sent} label="Sent with" menuLabel="Files sent with this run" />
+}
+
+export function BuildSends({ issueId }) {
+  const json = useStore(s => JSON.stringify(buildSends(s, issueId)))
+  const sent = useMemo(() => JSON.parse(json), [json])
+  if (!sent) return null
+  return <SentRow sent={sent} label="Build sends" menuLabel="Files Build sends" lead />
 }
