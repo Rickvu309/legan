@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { layoutLabel, makeSlide } from './deckModel.js'
-import { chartPoints, chartValues, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
+import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
@@ -130,8 +130,15 @@ function ActionText({ slide, set, name, quiet }) {
 function ChartText({ slide, set, name, quiet, onOpen }) {
   const chart = slide.chart
   const points = chartPoints(chart)
-  const max = Math.max(...points.map(p => p.value), 1)
-  const format = chartValues(slide)
+  const top = Math.max(0, ...points.map(p => p.value))
+  const floor = Math.min(0, ...points.map(p => p.value))
+  const split = floor < 0
+  const reach = (split ? Math.max(top, -floor) : top) || 1
+  const bar = value => {
+    const width = (Math.abs(value) / reach) * (split ? 50 : 100)
+    return split ? { width: width + '%', marginLeft: (value < 0 ? 50 - width : 50) + '%' } : { width: width + '%' }
+  }
+  const format = chartValuesShown(slide)
   return (
     <>
       {points.length > 0 && (
@@ -143,8 +150,8 @@ function ChartText({ slide, set, name, quiet, onOpen }) {
                 <tr key={i}>
                   <th scope="row">{p.label}</th>
                   <td className="num">{format(p.value)}</td>
-                  <td className="dr-chart-bar" aria-hidden="true">
-                    <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={{ width: (p.value / max) * 100 + '%' }} />
+                  <td className={'dr-chart-bar' + (split ? ' dr-chart-split' : '')} aria-hidden="true">
+                    <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={bar(p.value)} />
                   </td>
                 </tr>
               ))}

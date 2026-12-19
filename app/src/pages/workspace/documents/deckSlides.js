@@ -131,3 +131,8 @@ export function chartValues(slide) {
   const locale = numberLocale(slide)
   return value => chartValueText(value, slide.chart?.unit, locale)
 }
+
+export function chartValuesShown(slide) {
+  const plain = chartValues(slide)
+  return value => value < 0 ? '\u2212' + plain(-value) : plain(Math.abs(value))
+}

@@ -49,6 +49,7 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-chart .dr-chart-bar { width: 50%; min-width: 72px; vertical-align: middle; }
 .dr-chart-bar span { display: block; height: 8px; min-width: 2px; border-radius: 2px; background: var(--accent); }
 .dr-chart-bar span.estimate { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.dr-chart .dr-chart-split { background: linear-gradient(var(--rule), var(--rule)) 50% 50% / 1px 16px no-repeat; }
 
 .dr-source { margin-top: var(--space-3); font: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }
 
