@@ -18,14 +18,14 @@ export function loginAddress({ pathname = '/', search = '', hash = '' } = {}) {
   return pathname === '/' || pathname === LOGIN ? LOGIN : `${LOGIN}?next=${encodeURIComponent(here)}`
 }
 
-const clean = text =>
+export const slugText = text =>
   String(text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 const fit = base => (base.length < SLUG_MIN ? base + SHORT_SUFFIX : base).slice(0, SLUG_MAX).replace(/-+$/, '')
 
 export function slugFromName(name, email) {
   const domain = (String(email).split('@')[1] ?? '').split('.')[0] ?? ''
-  const base = clean(name) || clean(domain)
+  const base = slugText(name) || slugText(domain)
   return base ? fit(base) : FALLBACK
 }
 
