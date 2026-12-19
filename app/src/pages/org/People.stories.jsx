@@ -1,4 +1,6 @@
+import { expect, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { update } from '../../lib/store.js'
 
 export default {
   title: 'Pages/People and teams',
@@ -15,3 +17,13 @@ export const TeamDocuments = { ...page('/team/mkt/documents'), name: 'Team docum
 export const TeamProjects = { ...page('/team/mkt/projects'), name: 'Team projects' }
 export const TeamAutomations = { ...page('/team/mkt?tab=automations'), name: 'Team automations' }
 export const TeamAutomationsEmpty = { ...page('/team/cl?tab=automations', { fresh: true }), name: 'No team automations' }
+export const TeamOldIdLinkOpens = {
+  ...page('/team/i-t-c', { setup: () => update(s => ({ teams: [...s.teams, { ...s.teams.find(t => t.id === 'mkt'), id: 'i-t-c', key: 'DT', name: 'Đối tác' }] })) }),
+  name: 'Team old id link opens',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const main = await c.findByRole('main')
+    await waitFor(() => expect(within(main).getAllByText('Đối tác')[0]).toBeVisible())
+    await expect(c.queryByText(/not found/i)).toBeNull()
+  },
+}
