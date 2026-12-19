@@ -23,6 +23,7 @@ import { runModel } from './runModel.js'
 import { AGENTS, workTarget } from '../../lib/agent/computer.js'
 import { documentRun } from '../workspace/documents/index.js'
 import { useReplySources } from './replySources.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -297,7 +298,7 @@ function PanelBody({ st }) {
   const [toldHeld, setToldHeld] = useState(false)
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
-    : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: onScreen.kind === 'deck' ? 'deck' : 'docRow' }
+    : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: documentMark(onScreen) }
     : issue ? { id: issue.id, title: issue.id + ' ' + issue.title, icon: 'issues' }
     : pageProject ? { id: pageProject.id, title: pageProject.name, icon: 'project' } : null
   const context = {
