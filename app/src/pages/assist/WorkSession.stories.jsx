@@ -16,6 +16,14 @@ import { openAgentPanel } from './AgentPanel.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
+const leadLine = text => (_, el) => !!el?.classList?.contains('ws-review-lead-text') && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent))
+const leadShown = (shown, range) => {
+  if (range.getBoundingClientRect().width <= shown.getBoundingClientRect().width + 0.5) return 'whole'
+  const style = getComputedStyle(shown)
+  const ends = style.textOverflow === 'ellipsis' && style.overflowX === 'hidden' && style.whiteSpace === 'nowrap' && !/flex|grid/.test(style.display)
+  return ends ? 'ellipsis' : 'cut off'
+}
+
 export default {
   title: 'Pages/Work session',
   id: 'pages',
@@ -1927,7 +1935,7 @@ export const SessionCardOpensChanges = runStory('Session card opens the version�
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
-  await waitFor(() => expect(p.getByText('What Legan changed since version 1')).toBeVisible())
+  await waitFor(() => expect(p.getByText(leadLine('What Legan changed since version 1'))).toBeVisible())
   await userEvent.click(within(bar).getByRole('button', { name: 'Next change' }))
   await waitFor(() => expect(bar).toHaveTextContent('2 of 2'))
   await expect(within(bar).getByRole('button', { name: 'Restore previous version' })).toBeEnabled()
@@ -2117,7 +2125,7 @@ export const SessionCardNotAppliedWhy = keptStory('Session card says why a versi
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent(/1 of \d/))
-  await waitFor(() => expect(p.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+  await waitFor(() => expect(p.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
   const only = await p.findByText('Leave out anyone who unsubscribed in 2026.')
   await expect(only.closest('[data-changed]')).not.toBeNull()
   await expect(within(bar).queryByRole('button', { name: 'Restore previous version' })).toBeNull()
@@ -2127,7 +2135,7 @@ export const SessionKeptReviewHidesSave = keptStory('Session kept version on sho
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Compare with the current text' }))
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
-  await waitFor(() => expect(p.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+  await waitFor(() => expect(p.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
   const title = p.getByRole('textbox', { name: 'Title' })
   const before = title.value
   await expect(title).toHaveAttribute('readonly')
@@ -2159,7 +2167,7 @@ export const DocumentKeptCompareMenuReadOnly = {
   beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
   play: async () => {
     const bar = await screen.findByRole('toolbar', { name: 'Review changes' })
-    await waitFor(() => expect(screen.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
     const during = await docMenuItems()
     await expect(during[0]).toMatch(/^Use Legan’s version/)
     await expect(during.some(label => /Add document page/.test(label))).toBe(false)
@@ -2272,6 +2280,27 @@ const keptBarAt320 = (inner, what) => ({
 export const DocumentKeptBarAt320 = keptBarAt320('pages--document-kept-bar', 'Document page, a kept compare')
 export const DocumentKeptDeckBarAt320 = keptBarAt320('pages--document-kept-deck-bar', 'Deck page, a kept compare')
 
+const keptLeadAt320 = (inner, what) => ({
+  ...inFrame(inner, 320, what + ' lead at 320px'),
+  name: what + ' in a 320px window shows its lead line whole',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, inner, found => !!found.querySelector('.ws-review-lead'))
+    await waitFor(() => {
+      const lead = doc.querySelector('.ws-review-lead')
+      expect(lead.textContent, 'the whole sentence stays for screen readers').toBe('How Legan’s version 2 differs from the current text')
+      const shown = lead.querySelector('.ws-review-lead-text') ?? lead
+      const range = doc.createRange()
+      range.selectNodeContents(shown)
+      const tail = shown.querySelector('.ws-review-lead-more')
+      if (tail) range.setEndBefore(tail)
+      expect(leadShown(shown, range), 'the lead line fits whole or ends in an ellipsis').not.toBe('cut off')
+      expect(lead.querySelector('.ws-review-lead-more')?.getBoundingClientRect().width, 'the narrow lead hides its tail from sight').toBeLessThanOrEqual(1)
+    })
+  },
+})
+export const DocumentKeptLeadAt320 = keptLeadAt320('pages--document-kept-bar', 'Document page, a kept compare')
+export const DocumentKeptDeckLeadAt320 = keptLeadAt320('pages--document-kept-deck-bar', 'Deck page, a kept compare')
+
 export const DocumentKeptSaveLine = {
   ...page('/document/doc-run-1', { setup: () => { docSession(); withKeptVersion(KEPT_WHY); return '/document/doc-run-1' } }),
   name: 'Document page, a kept version Legan did not apply is not called saved',
@@ -2346,7 +2375,7 @@ export const SessionCardNotAppliedMatches = keptStory('Session card kept version
   const bar = await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent('Legan’s version 2 matches the current text.'))
   await expect(bar).not.toHaveTextContent('There are no changes to review.')
-  await expect(within(await pane()).queryByText(/differs from the current text/)).toBeNull()
+  await expect(within(await pane()).queryByText(leadLine(/differs from the current text/))).toBeNull()
 }, true)
 
 const keptReviewStill = (name, same) => ({
