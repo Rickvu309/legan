@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { actions } from '../../shell/actions.js'
+import { api } from '../../lib/remote/index.js'
 import { icons, toast } from '../../design-system'
 import { fileNote, fileSubtitle } from '../../lib/files/files.js'
 
@@ -249,6 +252,58 @@ const keepsPickStill = state => ({
 
 export const BuildModelAfterStop = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run' }
 export const BuildModelAfterStopDark = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run, dark', globals: { theme: 'dark' } }
+
+const pairingCode = async () => ({ code: 'ABCD2345', expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash', windows: "$env:LEGAN_CODE='ABCD2345'; irm https://legan.app/install.ps1 | iex" } })
+function WithPairing({ Story }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const machines = api().machines
+    const before = machines.pairingCode
+    machines.pairingCode = pairingCode
+    setReady(true)
+    return () => { machines.pairingCode = before }
+  }, [])
+  return ready && <Story />
+}
+const withPairing = Story => <WithPairing Story={Story} />
+
+export const BuildModelNoComputer = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  name: 'Build model with no computer opens Add computer',
+  decorators: [withPairing],
+  play: async () => {
+    await screen.findByRole('button', { name: 'Build model: No agent ready' })
+    update({ computers: [{ id: 'mach_bare', name: 'Bare Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: new Date().toISOString(), runnerVersion: '0.2.0', updateAvailable: false, agents: [] }] })
+    const manage = await openMenuOf('Build model: No agent ready')
+    await expect(drawing(manage.getByRole('menuitem', { name: 'Set up a computer…' }))).toBe(registered('arrowRight'))
+    await userEvent.keyboard('{Escape}')
+    update({ computers: [] })
+    const models = await openMenuOf('Build model: No agent ready')
+    const item = models.getByRole('menuitem', { name: 'Set up a computer…' })
+    await expect(drawing(item)).toBe(registered('computerAdd'))
+    await userEvent.click(item)
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(window.location.pathname).not.toMatch(/\/settings\//)
+  },
+}
+
+function AddComputerOpen({ Story }) {
+  useEffect(() => { actions.addComputer?.() }, [])
+  return <Story />
+}
+
+export const BuildModelNoComputerOpened = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  name: 'Build model with no computer, Add computer open over the issue',
+  decorators: [Story => <AddComputerOpen Story={Story} />, withPairing],
+  play: async () => {
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(getRoute().path).toMatch(/^\/issue\//)
+    await expect(screen.getByRole('button', { name: 'Build model: No agent ready', hidden: true })).toBeInTheDocument()
+  },
+}
 
 export const BuildModelWithAgentOpen = {
   ...page('/issue/MKT-1'),
