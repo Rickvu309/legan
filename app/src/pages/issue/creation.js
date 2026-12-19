@@ -13,8 +13,9 @@ export function issueDefaults(state, { path, query }, options = {}) {
   const issue = section === 'issue' && state.issues.find(i => i.id === id)
   const person = section === 'person' && state.people.find(p => p.id === id)
   const preferred = options.team || project?.team || team || issue?.team
+  const solo = state.people.length === 1 && state.people[0].id === state.session.me
   return {
-    assignee: assigned && tab === 'assigned' ? state.session.me : person?.id || null,
+    assignee: assigned && tab === 'assigned' ? state.session.me : person?.id || (solo ? state.session.me : null),
     status: teamIssues && tab === 'active' ? 'todo' : 'backlog',
     ...options,
     project: project?.id || null,
