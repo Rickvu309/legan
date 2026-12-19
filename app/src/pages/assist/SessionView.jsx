@@ -157,6 +157,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         return (
           <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}{tried && '.'}</p>}
+            {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
@@ -393,7 +394,7 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
 }
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
-const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
+const fileSize = bytes => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session) {
   const [files, setFiles] = useState([])

@@ -25,6 +25,32 @@ export const TeamProjectToIssue = {
   },
 }
 
+export const SoloWorkItemsAreAssigned = {
+  ...page('/team/cl/projects', { setup: () => update(s => ({ people: s.people.filter(p => p.id === s.session.me) })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New project' }))
+    const project = within(await screen.findByRole('dialog', { name: 'New project' }))
+    await userEvent.type(project.getByRole('textbox', { name: 'Project name' }), 'Client renewals')
+    await userEvent.click(project.getByRole('button', { name: 'Create project' }))
+    await userEvent.click(await c.findByRole('tab', { name: 'Issues' }))
+    await userEvent.click(await c.findByRole('button', { name: /^Create new issue/ }))
+    const inProject = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await userEvent.type(inProject.getByRole('textbox', { name: 'Issue title' }), 'Renew client contract')
+    await userEvent.click(inProject.getByRole('button', { name: 'Create issue' }))
+    await expect(await c.findByText('Renew client contract')).toBeVisible()
+    navigate('/issues')
+    await c.findByRole('tab', { name: 'Assigned' })
+    await userEvent.keyboard('c')
+    const fromIssues = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await userEvent.type(fromIssues.getByRole('textbox', { name: 'Issue title' }), 'Prepare client agenda')
+    await userEvent.click(fromIssues.getByRole('button', { name: 'Create issue' }))
+    await userEvent.click(c.getByRole('tab', { name: 'Assigned' }))
+    await waitFor(() => expect(c.getByText('Prepare client agenda')).toBeVisible())
+    await waitFor(() => expect(c.getByText('Renew client contract')).toBeVisible())
+  },
+}
+
 export const InitiativeProjects = {
   ...page('/initiatives'),
   play: async ({ canvasElement }) => {

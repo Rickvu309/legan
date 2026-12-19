@@ -16,7 +16,7 @@ test('look takes a role and a name, and no step word changes meaning', () => {
   assert.equal(GRAMMAR.filter(([form]) => form.split(' ')[0] === 'look').length, 1)
   assert.equal(parseStep('shot toolbar of toolbar View').verb, 'shot')
   assert.equal(parseStep('in toolbar View: click button Filter').verb, 'click')
-  assert.throws(() => parseStep('in toolbar View: look button Filter'), /scopes click, find, find-no, fill, value, mark steps, not look/)
+  assert.throws(() => parseStep('in toolbar View: look button Filter'), /scopes click, find, find-no, fill, value, mark, point, arrow steps, not look/)
 })
 
 test('a look step finds the control as other steps do, then only reads the page, and writes inside the drive folder', async () => {

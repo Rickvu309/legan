@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { changedSince, mergeBase } from '../diff.mjs'
-import { faults, repositoryOf, seen } from '../pr-body.mjs'
+import { faults, missing, proofLinks, repositoryOf, seen } from '../pr-body.mjs'
 import { checkTitle } from '../title.mjs'
 
 export const summary = 'write the pull request body skeleton from this branch, or check a body with the code CI runs'
@@ -163,7 +163,8 @@ export async function run(argv, io) {
     return 2
   }
   const repository = repositoryOf(git('remote', 'get-url', 'origin'))
-  const found = explain(faults({ body: readFileSync(target, 'utf8'), paths, repository }), { stories })
+  const body = readFileSync(target, 'utf8')
+  const found = [...explain(faults({ body, paths, repository }), { stories }), ...await missing(proofLinks(body, repository), { fetch: io.fetch })]
   const title = values.title ?? git('log', '--reverse', '--format=%s', 'origin/main..HEAD').split('\n')[0]
   const titled = title ? checkTitle(title).map(problem => `Title "${title}": ${problem} Pass land --title "type(scope): subject".`) : []
   const all = [...found, ...titled]
