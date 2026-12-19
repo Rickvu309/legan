@@ -177,6 +177,52 @@ export const PaneDeckSlideFitsAt420 = {
   play: () => slideFillsStage(420),
 }
 
+const fades = body => {
+  const seen = []
+  const animate = body.animate
+  body.animate = (frames, options) => {
+    seen.push(frames)
+    return animate.call(body, frames, options)
+  }
+  return { seen, stop: () => { body.animate = animate } }
+}
+
+const dragTo = async (pane, wide) => {
+  const key = wide ? '{ArrowLeft}' : '{ArrowRight}'
+  for (let i = 0; i < 80 && (pane.getBoundingClientRect().width >= 520) !== wide; i++) await userEvent.keyboard(key)
+}
+
+export const PaneDeckViewFadesAt520 = {
+  ...page('/workbench', { setup: deckSession }),
+  name: 'Pane deck fades between Reading and Layout when a drag crosses 520px',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await shown(false)
+    const separator = screen.getByRole('separator', { name: 'Resize document pane' })
+    separator.focus()
+    await userEvent.keyboard('{End}')
+    const reading = within(pane).getByRole('radio', { name: 'Reading' })
+    const layout = within(pane).getByRole('radio', { name: 'Layout' })
+    await waitFor(() => expect(reading).toHaveAttribute('aria-checked', 'true'))
+    const spy = fades(part(pane, '.ds-body'))
+    try {
+      await dragTo(pane, true)
+      await waitFor(() => expect(layout, 'past 520px the pane shows Layout').toHaveAttribute('aria-checked', 'true'))
+      await waitFor(() => expect(spy.seen, 'the flip to Layout fades').toHaveLength(1))
+      await expect(spy.seen[0]).toEqual({ opacity: [0, 1] })
+      await dragTo(pane, false)
+      await waitFor(() => expect(reading, 'under 520px the pane shows Reading').toHaveAttribute('aria-checked', 'true'))
+      await waitFor(() => expect(spy.seen, 'the flip back to Reading fades').toHaveLength(2))
+      await userEvent.click(layout)
+      await waitFor(() => expect(layout).toHaveAttribute('aria-checked', 'true'))
+      await new Promise(ok => setTimeout(ok, 200))
+      await expect(spy.seen, 'a view picked by hand switches at once').toHaveLength(2)
+    } finally {
+      spy.stop()
+    }
+  },
+}
+
 export const PaneDeckSlideFitsAt640 = {
   ...page('/workbench', { setup: deckSession }),
   name: 'Pane deck slide fills the pane at 640px',

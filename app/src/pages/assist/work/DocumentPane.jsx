@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, Button, IconButton, Panel, Tabs, Tooltip, WorkSpinner } from '../../../design-system'
+import { ActionMenu, Button, DURATION, EASE, IconButton, Panel, Tabs, Tooltip, WorkSpinner } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.js'
@@ -67,8 +67,29 @@ function TabName({ doc }) {
   )
 }
 
-function PaneDocument({ doc, width, surface, history, onHistory, onAskLegan, onAskAbout }) {
-  const [view, chooseView] = useSurfaceView(doc, { width })
+const FLIP_FADE = { duration: DURATION.base, easing: EASE.out }
+
+function useFlipFade(box, view, pick) {
+  const last = useRef(view)
+  const chosen = useRef(false)
+  useLayoutEffect(() => {
+    if (view === last.current) return
+    last.current = view
+    if (chosen.current) {
+      chosen.current = false
+      return
+    }
+    box.current?.querySelector('.ds-body')?.animate({ opacity: [0, 1] }, FLIP_FADE)
+  }, [box, view])
+  return next => {
+    if (next !== view) chosen.current = true
+    pick(next)
+  }
+}
+
+function PaneDocument({ doc, width, box, surface, history, onHistory, onAskLegan, onAskAbout }) {
+  const [view, pick] = useSurfaceView(doc, { width })
+  const chooseView = useFlipFade(box, view, pick)
   return (
     <DocumentSurface ref={surface} id={doc.id} view={view} onViewChange={chooseView} history={history} onHistoryChange={onHistory}
       ask={false} stopInReply onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} onPrint={() => navigate(`/document/${doc.id}?view=layout&print=1`)} />
@@ -156,7 +177,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     <Panel as="aside" className="as-art dp" aria-label={docs.length ? 'Document pane' : 'Session details'} title={title} actions={actions} bodyClassName="dp-body">
       <div ref={body} role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`} className="dp-panel" data-split-hold>
         {doc
-          ? <PaneDocument key={doc.id} doc={doc} width={width} surface={surface} history={history === doc.id}
+          ? <PaneDocument key={doc.id} doc={doc} width={width} box={body} surface={surface} history={history === doc.id}
             onHistory={open => setHistory(open ? doc.id : null)} onAskLegan={onAskLegan} onAskAbout={onAskAbout} />
           : details}
       </div>
