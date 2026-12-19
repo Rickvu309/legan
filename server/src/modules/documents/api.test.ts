@@ -7,7 +7,7 @@ import { after, test } from 'node:test'
 import JSZip from 'jszip'
 import { type AccountId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
-import { files } from '../files/index.ts'
+import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
@@ -28,12 +28,12 @@ const TAB_B = [...BODY, p('b4', 'Tab B viết khác.')]
 const SLIDES = [{ id: 's1', layout: 'title', title: 'Kế hoạch quý 1', body: 'Nội bộ', notes: '', source: '' }]
 
 async function setup() {
-  let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle } | undefined
+  let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
-      h = { records: use(workspace), runs: use(runs), machines: use(machines), documents: use(documents) }
+      h = { records: use(workspace), runs: use(runs), machines: use(machines), documents: use(documents), files: use(files) }
       return {}
     },
   }
@@ -736,6 +736,38 @@ const startWork = (s: Awaited<ReturnType<typeof setup>>, browser: TestSignIn, bo
   s.ok<{ run: RunView }>(browser, 'POST', '/api/runs', { requestId: `work-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', issueId: null, documentId: null, ...body }).then(r => r.run)
 const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get(accountId, 'agentSessions', id))?.data ?? {}
 const liveDocuments = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId) => (await s.records.list(accountId, 'documents')).filter(r => !r.deleted).map(r => r.id).toSorted()
+
+const shape = (inputs: ReadonlyArray<{ path: string; document?: string }>) => inputs.map(i => ({ path: i.path, document: i.document }))
+
+test('each input that copies a document names that document on the run view and the synced run; a real file names none', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const first = await startWork(s, browser, { sessionId: 'ses-inputs', title: 'Thị trường', message: 'Viết báo cáo thị trường' })
+  await runner.finish(await runner.claim(), { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n' })
+  const report = `doc-${first.id}`
+  const slides = await startWork(s, browser, { sessionId: 'ses-inputs', documentId: report, message: 'Làm slide từ báo cáo này' })
+  await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
+  const deck = `deck-${slides.id}`
+  const notes = await s.files.put(browser.accountId, { name: 'ghi chú.txt', body: new TextEncoder().encode('Giá thuê quý 2.'), source: 'upload' })
+
+  const follow = await startWork(s, browser, { sessionId: 'ses-inputs', message: 'Thêm slide cảm ơn', files: [{ fileId: notes.id }] })
+  const spec = await runner.claim()
+  const expected = [
+    { path: 'inputs/ghi chú.txt', document: undefined },
+    { path: 'deck.json', document: deck },
+    { path: 'reference/Thị trường văn phòng.md', document: report },
+  ]
+  assert.deepEqual(spec.inputs.map(i => i.path), expected.map(i => i.path))
+  assert.ok(spec.inputs.every(i => !('document' in i)))
+  const { run } = await s.ok<{ run: RunView }>(browser, 'GET', `/api/runs/${follow.id}`)
+  assert.equal(run.documentId, null)
+  assert.deepEqual(shape(run.inputs), expected)
+  assert.ok(!('document' in (run.inputs.find(i => i.path === 'inputs/ghi chú.txt') ?? {})))
+  const synced = (await s.records.get(browser.accountId, 'agentRuns', follow.id))?.data ?? {}
+  assert.deepEqual(shape(synced['inputs'] as Array<{ path: string; document?: string }>), expected)
+  assert.deepEqual(synced['inputs'], run.inputs)
+})
 
 test('a request in Work that names a template makes a templated document; none named, an unknown id or a broken template.json makes a plain one', async () => {
   const s = await setup()
