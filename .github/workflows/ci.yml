@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -9,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -29,8 +30,12 @@ jobs:
         with:
           node-version-file: .node-version
       - id: map
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; else mode=all; fi
+          mode=all
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then mode=changed; git update-ref refs/remotes/origin/main "$GROUP_BASE"; fi
           lanes=$(node ci/run.mjs "$mode" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
