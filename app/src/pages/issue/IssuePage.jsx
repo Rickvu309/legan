@@ -1,5 +1,5 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import {
   copyWithToast, Chip, Textarea, STATUSES,
@@ -14,7 +14,7 @@ import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
-import { COMPUTER_LINK, buildInputs, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.js'
+import { COMPUTER_LINK, buildInputs, canStartWork, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -32,7 +32,7 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { FilePreview } from './FilePreview.jsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
+import { documentMark, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
 const FOLLOW = available('members')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
@@ -121,28 +121,36 @@ function IssueView({ issue, headerActions, as }) {
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const computer = useStore(s => s.computer)
   const runTarget = useRunTarget()
-  const lastRun = session ? latestRun(session) : null
-  const picked = issue.build && (!lastRun || (issue.build.at ?? '') > (lastRun.startedAt ?? '')) ? issue.build : null
-  const used = picked ?? (lastRun && { agent: lastRun.agent, model: session.model ?? lastRun.model })
-  const defaultAgent = runTarget.agentIds.includes(computer?.agent) ? computer.agent : runTarget.agentIds[0] ?? computer?.agent ?? 'claude'
-  const buildAgent = runTarget.agentIds.includes(used?.agent) ? used.agent : defaultAgent
-  const buildModel = used?.agent === buildAgent && used.model ? used.model : runTarget.picked(buildAgent)
+  const { agent: buildAgent, model: buildModel } = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
   const pickBuild = (agent, model) => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session) setSessionModel(session.id, model)
   }
   const bodyRef = useRef(null)
   const [narrow, setNarrow] = useState(false)
+  const [room, setRoom] = useState(0)
   useEffect(() => {
     const el = bodyRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 900))
+    const ro = new ResizeObserver(([e]) => {
+      setNarrow(e.contentRect.width < 900)
+      setRoom(Math.round(e.contentRect.width))
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
   const inline = agentOpen || narrow
+  const toolsRef = useRef(null)
+  const [fold, setFold] = useState({ room: 0, level: 0 })
+  const folded = fold.room === room ? fold.level : 0
+  useLayoutEffect(() => {
+    const tools = toolsRef.current
+    const page = tools?.offsetParent
+    if (!tools || !page || folded >= TOOL_FOLDS) return
+    const inset = parseFloat(getComputedStyle(tools).right) || 0
+    if (tools.getBoundingClientRect().left < page.getBoundingClientRect().left + inset) setFold({ room, level: folded + 1 })
+  })
   const drafts = available('reviews') && issue.drafts || []
   const reviewers = available('reviews') && issue.reviewers || []
   const link = pageLink('/issue/' + id)
@@ -246,7 +254,7 @@ function IssueView({ issue, headerActions, as }) {
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
         ]}>{session ? 'Open session' : 'Build'}</SplitButton>
-      <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} />
+      <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} iconOnly={inline && folded >= 2} />
       {!inline && sends}
     </div>
   )
@@ -300,11 +308,15 @@ function IssueView({ issue, headerActions, as }) {
         <IconButton icon="chevronDown" label="Next issue" keys="J" disabled={at >= list.ids.length - 1} onClick={() => step(1)} />
       </div>
     )}{headerActions}</>} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
-      <div className="iss-tools">
+      <div ref={toolsRef} className="iss-tools">
         {inline && build}
-        <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
-        <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
-        {canUseAgent && canAgentRead(issue) && <AgentButton className="iss-agent" onOpen={() => askAgent()} />}
+        {folded < 1 && <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />}
+        {folded < 1 && <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />}
+        {canUseAgent && canAgentRead(issue) && (
+          <Tooltip label={folded >= 3 ? 'Agent' : ''}>
+            <AgentButton className={'iss-agent' + (folded >= 3 ? ' is-icon' : '')} onOpen={() => askAgent()} />
+          </Tooltip>
+        )}
       </div>
 
       <div className="iss-grid">
@@ -333,7 +345,7 @@ function IssueView({ issue, headerActions, as }) {
 
           {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
+              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name={documentMark(documents.find(d => d.title === l))} />{l}</Chip>)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
@@ -476,10 +488,10 @@ function withSessions(feed, sessions) {
   }), feed)
 }
 
-function BuildModel({ runTarget, agent, value, onPick }) {
+function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value || m.short === modelShortName(value)) ?? runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
@@ -495,15 +507,19 @@ function BuildModel({ runTarget, agent, value, onPick }) {
   ]
   return (
     <>
-      <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
-        aria-label={`Build model: ${name}`} onClick={menu.toggle}>
-        <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>
-        <Icon name="chevronDown" className="iss-model-caret" />
-      </Button>
+      <Tooltip label={iconOnly ? `Build model: ${name}` : ''}>
+        <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
+          aria-label={`Build model: ${name}`} onClick={menu.toggle}>
+          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>}
+          {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
+        </Button>
+      </Tooltip>
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="start" width={240} label="Build model" items={items} />}
     </>
   )
 }
+
+const TOOL_FOLDS = 3
 
 const NO_SESSIONS = []
 

@@ -149,6 +149,21 @@ export const DeckWorkItem = {
     await expect(deckChips(canvasElement).queryByRole('link', { name: /Make the launch review deck/ })).toBeNull()
   },
 }
+export const DeckWorkChatStaysPut = {
+  ...page('/documents', { setup: deckFrom(() => [
+    deckThread('ses-deck-second', 'Check the deck numbers', 30, { document: null }),
+    deckThread('ses-deck-first', 'Read the launch deck', 120, { document: null }),
+  ]) }), name: 'Document work, a new message does not move the deck chat chip',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
+    await deckChips(canvasElement).findByRole('link', { name: /Read the launch deck/ })
+    update(s => ({ agentSessions: s.agentSessions.map(t => t.id !== 'ses-deck-first' ? t : { ...t, activities: [...t.activities, { id: 'ses-deck-first-more', at: new Date().toISOString(), type: 'prompt', body: 'One more slide on hiring' }] }) }))
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await expect(deckChips(canvasElement).queryByRole('link', { name: /Check the deck numbers/ })).toBeNull()
+    const chip = await deckChips(canvasElement).findByRole('link', { name: /Read the launch deck/ })
+    await expect(chip).toHaveAttribute('href', expect.stringContaining('/workbench/ses-deck-first'))
+  },
+}
 const LONG_CHAT = 'Make the launch review deck for the regional partners with every quarter of pipeline numbers, the hiring plan, the open risks and the decisions we need from the board'
 const sharesRow = (a, b) => Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 1
 const insideHead = (chip, canvasElement) => {
