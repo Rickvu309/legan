@@ -247,12 +247,13 @@ export function UpdatesTab({ kind, target, record, compose }) {
         )}
         <footer>
           {mode === 'update' && <Button size="sm" className="ws-writewith" icon="agent" onClick={writeWithLegan}>Write with Legan</Button>}
-          <span className="spacer" />
-          {mode === 'update' && draft && <IconButton icon="trash" size="sm" label="Discard draft" onClick={discard} />}
-          {mode === 'update' && <AddLink target={target} kind={kind} links={u.links} onAdd={l => setU({ ...u, links: [...u.links, l] })} />}
-          {mode === 'comment'
-            ? <Button size="sm" onClick={send}>Comment</Button>
-            : <Button size="sm" onClick={post}>Post update</Button>}
+          <span className="ws-cacts">
+            {mode === 'update' && draft && <IconButton icon="trash" size="sm" label="Discard draft" onClick={discard} />}
+            {mode === 'update' && <AddLink target={target} kind={kind} links={u.links} onAdd={l => setU({ ...u, links: [...u.links, l] })} />}
+            {mode === 'comment'
+              ? <Button size="sm" onClick={send}>Comment</Button>
+              : <Button size="sm" onClick={post}>Post update</Button>}
+          </span>
         </footer>
       </section>
       <div className="ws-timeline">{timeline.map(x => <div key={x.key} className="ws-titem">{x.node}</div>)}</div>
