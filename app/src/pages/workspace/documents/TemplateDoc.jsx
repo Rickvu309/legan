@@ -1,5 +1,5 @@
 import { Button, Textarea, openDialog, toast } from '../../../design-system'
-import { enterAddsNoLine, oneLine } from './tableActions.js'
+import { bareEnter, enterAddsNoLine, oneLine } from './oneLineKeys.js'
 import { available } from '../../../lib/available.js'
 import { api, flushDocument, remote } from '../../../lib/remote/index.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -21,7 +21,7 @@ export function TemplateFields({ doc, template, readOnly, flagged }) {
   const fieldId = f => `tf-${doc.id}-${f.id}`
   const enterMoves = next => e => {
     enterAddsNoLine(e)
-    if (!(e.nativeEvent ?? e).defaultPrevented) return
+    if (!bareEnter(e)) return
     if (next) document.getElementById(fieldId(next))?.focus()
     else e.currentTarget.blur()
   }

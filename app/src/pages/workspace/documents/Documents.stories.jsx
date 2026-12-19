@@ -340,6 +340,19 @@ const pressIn = (field, key, mods) => {
   return e.defaultPrevented
 }
 const TEXT_KEYS = [['ArrowLeft', { altKey: true }], ['ArrowRight', { altKey: true }], ['ArrowLeft', { altKey: true, shiftKey: true }], ['ArrowUp', { altKey: true, shiftKey: true }], ['ArrowDown', { altKey: true, shiftKey: true }]]
+export const DeckTableCellShortcutEnter = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, Cmd or Ctrl+Enter in a table cell reaches app shortcuts',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    const cell = c.getByRole('textbox', { name: 'Row 2, Plan' })
+    await userEvent.click(cell)
+    await expect(pressIn(cell, 'Enter', { metaKey: true }), 'Cmd+Enter is left to app shortcuts').toBe(false)
+    await expect(pressIn(cell, 'Enter', { ctrlKey: true }), 'Ctrl+Enter is left to app shortcuts').toBe(false)
+    await expect(pressIn(cell, 'Enter', {}), 'a plain Enter adds no line').toBe(true)
+    await expect(pressIn(cell, 'Enter', { shiftKey: true }), 'Shift+Enter adds no line').toBe(true)
+  },
+}
 export const DeckTableKeysStayWithText = {
   ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, word keys in a table cell edit the text',
   play: async ({ canvasElement }) => {
