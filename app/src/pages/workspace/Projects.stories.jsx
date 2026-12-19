@@ -207,6 +207,48 @@ export const ProjectActivity = {
     await c.findByText('Survey link is in the brief')
   },
 }
+const goneDocumentUpdate = () => update(s => ({ updates: [{ id: 'u-gone', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 14', health: 'On track', style: 'plain',
+  lines: ['Old notes moved into the brief.'], summary: 'Old notes moved into the brief.', links: [{ type: 'doc', id: 'gone-notes' }, { type: 'doc', id: 'q1-brief' }] }, ...s.updates] }))
+export const ProjectUpdateGoneDocument = {
+  ...page('/project/q1-launch?tab=activity', { setup: goneDocumentUpdate }), name: 'Project update link to a deleted document',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const post = (await c.findByText('Old notes moved into the brief.')).closest('.ws-titem')
+    const chips = [...post.querySelectorAll('.ws-lchip')]
+    await expect(chips.map(chip => chip.textContent.trim())).toEqual(['Document not found', 'Q1 launch brief'])
+    await expect(chips[0].querySelector('a')).toBeNull()
+    await expect(getComputedStyle(chips[0].querySelector('.ico path')).stroke).toBe(getComputedStyle(chips[0]).color)
+    await expect(getComputedStyle(chips[1].querySelector('.ico path')).stroke).not.toBe(getComputedStyle(chips[1]).color)
+    await expect(within(post).getByRole('link', { name: 'Q1 launch brief' })).toBeVisible()
+    await userEvent.click(c.getByRole('radio', { name: 'Comment' }))
+    await c.findByRole('textbox', { name: 'Comment' })
+  },
+}
+const goneDocumentDraft = () => update(s => ({ drafts: { ...s.drafts, 'q1-launch': { health: 'On track', by: null, author: 'me', lines: ['Old notes moved into the brief.'], links: [{ type: 'doc', id: 'gone-notes' }, { type: 'doc', id: 'q1-brief' }] } } }))
+export const ProjectUpdateDraftRemovesGoneDocument = {
+  ...page('/project/q1-launch?tab=activity', { setup: goneDocumentDraft }), name: 'Project update draft removes a deleted document link by keyboard',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const composer = within(await c.findByRole('region', { name: 'New update' }))
+    const remove = await composer.findByRole('button', { name: 'Remove Document not found' })
+    await expect(remove).toBeVisible()
+    const brief = composer.getByRole('link', { name: 'Q1 launch brief' })
+    brief.focus()
+    await waitFor(() => expect(document.activeElement, 'focus starts on the next chip').toBe(brief))
+    await userEvent.tab({ shift: true })
+    await expect(document.activeElement, 'Shift+Tab reaches the gone chip remove button').toBe(remove)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(composer.queryByText('Document not found')).toBeNull())
+    await expect(document.activeElement, 'focus moves to the next chip').toBe(composer.getByRole('link', { name: 'Q1 launch brief' }))
+    await userEvent.tab()
+    await expect(document.activeElement, 'Tab reaches the live chip remove button').toBe(composer.getByRole('button', { name: 'Remove Q1 launch brief' }))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(composer.queryByRole('link', { name: 'Q1 launch brief' })).toBeNull())
+    await expect(document.activeElement, 'focus moves to the update field').toBe(composer.getAllByRole('textbox', { name: 'Update line' }).at(-1))
+    await userEvent.click(c.getByRole('radio', { name: 'Comment' }))
+    await c.findByRole('textbox', { name: 'Comment' })
+  },
+}
 export const ProjectIssues = { ...page('/project/q1-launch?tab=issues'), name: 'Project issues' }
 export const NewProject = {
   ...page('/projects'), name: 'New project',
