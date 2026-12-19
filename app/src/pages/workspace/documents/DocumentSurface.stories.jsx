@@ -641,6 +641,42 @@ export const ReviewBarClearOfLastLineInPane = {
   },
 }
 
+async function nextToLastClearOfBar(canvasElement, label) {
+  const bar = await stepBar(within(canvasElement))
+  const step = () => bar.textContent.match(/(\d+) of (\d+)/)
+  await waitFor(() => expect(step(), 'the step count shows').not.toBeNull())
+  const total = Number(step()[2])
+  const next = within(bar).getByRole('button', { name: 'Next change' })
+  for (let n = Number(step()[1]) + 1; n <= total; n++) {
+    await userEvent.click(next)
+    await waitFor(() => expect(bar).toHaveTextContent(`${n} of ${total}`))
+  }
+  await expect(next, 'Next stops at the last change ' + label).toBeDisabled()
+  const box = bar.closest('.ds-body, .panel-body')
+  const target = () => canvasElement.querySelector('.ws-review-gone[data-active]') ?? [...canvasElement.querySelectorAll('.ws-reviewing [data-changed]')].at(-1)
+  await waitFor(() => {
+    const block = target().getBoundingClientRect()
+    const below = box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
+    expect(block.top, `the last change is in view after Next ${label}`).toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+    expect(bar.getBoundingClientRect().top - block.bottom, `the last change clears the step bar by its ${Math.round(below)}px below, after Next ${label}`).toBeGreaterThanOrEqual(below - 0.5)
+  }, { timeout: 3000 })
+  await scrollSettled(box)
+}
+
+export const ReviewNextToLastDeckAt320 = {
+  name: 'Review Next reaches the last change of a deck clear of the step bar at 320px',
+  beforeEach: forget('deck-next-320'),
+  render: () => <OnPage id="deck-next-320" setup={() => { addRunDeck('deck-next-320'); requestReview('deck-next-320', 3) }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => nextToLastClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
+export const ReviewNextToLastReportAt320 = {
+  name: 'Review Next reaches the last change of a long report clear of the step bar at 320px',
+  beforeEach: forget('notes-next-320'),
+  render: () => <OnPage id="notes-next-320" setup={() => { addLongRunNotes('notes-next-320'); requestReview('notes-next-320', 2) }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => nextToLastClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
 export const ReviewBarClearOfDeckEndAt320 = {
   name: 'Review step bar clear of the end of a deck on the page at 320px',
   beforeEach: forget('deck-end-320'),
