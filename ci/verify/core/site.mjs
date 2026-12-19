@@ -28,3 +28,9 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
   })
   return { origin: `http://localhost:${server.address().port}`, port: server.address().port, close }
 }
+
+export function buildFailure(output) {
+  const lines = String(output ?? '').split('\n').map(line => line.trim()).filter(Boolean)
+  const errors = [...new Set(lines.filter(line => /^(?:\w*Error:|error during build|✗|\[plugin )/.test(line)))]
+  return (errors.length ? errors : lines.slice(-3)).join(' / ')
+}

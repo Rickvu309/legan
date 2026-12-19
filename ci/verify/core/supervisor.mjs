@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { adoptSlot, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { agentCalls, agentCommand, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { startLegan } from './legan.mjs'
-import { assetsFrom } from './site.mjs'
+import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
 import { proof } from './stack-control.mjs'
 import { prepareSource } from './source.mjs'
@@ -45,7 +45,7 @@ async function buildSite() {
     if (options.build) {
       say(options.ref ? `building the site and the app from ${options.ref.slice(0, 7)}` : 'building the site and the app from this checkout')
       const built = spawnSync(process.execPath, ['scripts/build.mjs'], { cwd: join(code, 'site'), encoding: 'utf8' })
-      if (built.status !== 0) throw new Error(`site build failed: ${(built.stderr || built.stdout).trim().split('\n').slice(-3).join(' / ')}`)
+      if (built.status !== 0) throw new Error(`site build failed: ${buildFailure(`${built.stdout}\n${built.stderr}`)}`)
     }
     if (!existsSync(join(code, 'site/dist/assets/app/index.html'))) throw new Error('site/dist has no app build; launch without --no-build')
     cpSync(join(code, 'site/dist'), dist, { recursive: true })
