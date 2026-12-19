@@ -1,0 +1,84 @@
+name: live
+
+run-name: live ${{ inputs.target }} ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: site walks https://legan.app as the CI check account; stack walks a fresh local stack the same way, with no secret
+        required: true
+        type: choice
+        options: [site, stack]
+        default: site
+      request:
+        description: The id node ci/dev.mjs live finds the run by
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  PLAYWRIGHT: 1.65.0
+
+jobs:
+  site:
+    name: live site
+    if: inputs.target == 'site' && github.ref == 'refs/heads/main' && github.repository == 'Rickvu309/legan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: live-check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          playwright-version: ${{ env.PLAYWRIGHT }}
+      - env:
+          LEGAN_VERIFY_OUT: ${{ runner.temp }}/verify-out
+          LEGAN_LIVE_SESSION: ${{ secrets.LEGAN_LIVE_SESSION }}
+        run: node ci/verify.mjs live check --out live-out
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: live-site
+          path: |
+            live-out/summary.json
+            live-out/evidence
+          retention-days: 7
+          if-no-files-found: ignore
+
+  stack:
+    name: live stack
+    if: inputs.target == 'stack'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          playwright-version: ${{ env.PLAYWRIGHT }}
+      - run: npm ci --prefix server
+      - env:
+          LEGAN_VERIFY_OUT: ${{ runner.temp }}/verify-out
+        run: node ci/verify.mjs live check --stack --out live-out
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: live-stack
+          path: |
+            live-out/summary.json
+            live-out/evidence
+          retention-days: 7
+          if-no-files-found: ignore
