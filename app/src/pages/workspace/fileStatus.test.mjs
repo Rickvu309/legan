@@ -65,3 +65,8 @@ test('a file row without a size shows only what else is known, never NaN', () =>
   assert.equal(fileSubtitle({ name: 'live-desc.csv', size: 0 }, { used: true }), 'used by Legan')
   assert.equal(fileSubtitle({ name: 'brief.docx', size: 48213 }, { used: true }), '47 KB, used by Legan')
 })
+
+test('a failed read says to open the file and save it again, the same way in the row and the preview', () => {
+  assert.equal(fileNote({ kind: 'docx', text: 'failed' }).text, 'Couldn’t read the text. Open it and save it again as DOCX or PDF')
+  assert.equal(previewText({ kind: 'docx', status: 'failed' }).note, 'Legan couldn’t read the text in this file, so it sees only its name. Open it, save it again as DOCX or PDF, and upload it.')
+})

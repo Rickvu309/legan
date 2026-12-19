@@ -220,6 +220,24 @@ export const DeleteProjectUndo = {
     await c.findByText('Q1 launch')
   },
 }
+const glyphEdge = (node, index) => {
+  const range = document.createRange()
+  range.setStart(node, index)
+  range.setEnd(node, index + 1)
+  return range.getBoundingClientRect()
+}
+const dotGaps = (sub, dot) => {
+  const walker = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT)
+  const texts = []
+  while (walker.nextNode()) if (walker.currentNode.textContent.trim() && !walker.currentNode.parentElement.closest('.file-row-sep')) texts.push(walker.currentNode)
+  const before = texts.filter(node => node.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+  const after = texts.find(node => node.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_PRECEDING)
+  const box = dot.getBoundingClientRect()
+  return {
+    before: box.left - glyphEdge(before, before.textContent.trimEnd().length - 1).right,
+    after: glyphEdge(after, after.textContent.length - after.textContent.trimStart().length).left - box.right,
+  }
+}
 export const ProjectFileStates = {
   ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'Project file states',
   play: async ({ canvasElement }) => {
@@ -249,7 +267,13 @@ export const ProjectFileStates = {
       before.setEndBefore(dot)
       await expect(before.toString().trim()).toMatch(/^[\d.,]+ (B|KB|MB|GB),?$/)
       await expect(dot.getBoundingClientRect().right).toBeLessThan(sub.getBoundingClientRect().right - 40)
+      const gaps = dotGaps(sub, dot)
+      const margin = parseFloat(getComputedStyle(dot).marginRight)
+      await expect(margin).toBeGreaterThan(0)
+      await expect(Math.abs(gaps.before - margin)).toBeLessThanOrEqual(1)
+      await expect(Math.abs(gaps.after - margin)).toBeLessThanOrEqual(1)
     }
+    await expect(broken).toHaveAccessibleName(/Couldn’t read the text\. Open it and save it again as DOCX or PDF/)
     await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
     const d = within(await screen.findByRole('dialog', { name: 'sổ-cái-lớn.txt' }))
     await waitFor(() => expect(d.getByText(/Showing the first 200 of 260 lines/)).toBeVisible())
