@@ -1311,27 +1311,39 @@ export const WorkHomeAddComputerAt390 = chipAt(390)
 export const WorkHomeAddComputerAt420 = chipAt(420)
 
 const probe = (doc, log) => {
-  let last = null
   let frames = 0
   let start = null
   let loadedAt = null
+  let last = null
+  const check = why => {
+    const chip = [...doc.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+    const row = chip?.closest('.composer-modes-row')
+    if (!chip || !row) return
+    const folded = chip.classList.contains('is-folded')
+    const label = chip.querySelector('.as-computer-label')
+    const bad = []
+    if (chip.getBoundingClientRect().right > row.getBoundingClientRect().right + 0.5) bad.push('overRow')
+    const words = [...chip.children].filter(el => !el.matches('.ico, svg') && el.checkVisibility())
+    for (const w of words) if (w.scrollWidth > w.clientWidth) bad.push('cut' + w.scrollWidth + '>' + w.clientWidth)
+    if (!words.length && chip.getBoundingClientRect().width > chip.getBoundingClientRect().height + 1) bad.push('wide' + Math.round(chip.getBoundingClientRect().width))
+    const name = chip.getAttribute('aria-label') ?? chip.textContent
+    if (name !== 'Add computer') bad.push('name=' + name)
+    const r = row.getBoundingClientRect()
+    const c = chip.getBoundingClientRect()
+    const state = (folded ? 'F' : 'U') + (bad.length ? '!' + bad.join(',') : '')
+    if (state !== last) log.push(why + (start === null ? 0 : frames - start) + ':' + state + ' room=' + Math.round(chip.offsetWidth + r.right - c.right) + ' row=' + Math.round(r.left) + '-' + Math.round(r.right) + ' chip=' + Math.round(c.left) + '+' + Math.round(c.width) + ' whole=' + (folded ? '-' : chip.offsetWidth - label.clientWidth + label.scrollWidth) + ' sibs=' + [...row.children].map(el => Math.round(el.getBoundingClientRect().width)).join('/') + (doc.fonts.status === 'loaded' ? '' : '~'))
+    last = state
+  }
+  const mo = new MutationObserver(() => check('m'))
+  mo.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-label'] })
   return new Promise(done => {
     const tick = () => {
-      const chip = [...doc.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
-      const row = chip?.closest('.composer-modes-row')
-      if (chip && row) {
+      const chip = doc.querySelector('.as-computer')
+      if (chip) {
         if (start === null) start = frames
-        const folded = chip.classList.contains('is-folded')
-        const label = chip.querySelector('.as-computer-label')
-        const cut = !folded && label.scrollWidth > label.clientWidth
-        const room = Math.round(chip.offsetWidth + row.getBoundingClientRect().right - chip.getBoundingClientRect().right)
-        const whole = folded ? null : chip.offsetWidth - label.clientWidth + label.scrollWidth
-        const sibs = [...row.children].map(el => Math.round(el.getBoundingClientRect().width)).join('/')
-        const state = (folded ? 'F' : 'U') + (cut ? 'c' : '') + (doc.fonts.status === 'loaded' ? '' : '~')
-        if (state !== last) log.push((frames - start) + ':' + state + ' room=' + room + ' whole=' + whole + ' sibs=' + sibs + ' fonts=' + doc.fonts.status)
-        last = state
+        check('f')
         if (doc.fonts.status === 'loaded' && loadedAt === null) loadedAt = frames - start
-        if (loadedAt !== null && frames - start - loadedAt >= 40) { log.push('loadedAt=' + loadedAt + ' end=' + (frames - start)); return done() }
+        if (loadedAt !== null && frames - start - loadedAt >= 40) { mo.disconnect(); log.push('loadedAt=' + loadedAt + ' end=' + (frames - start)); return done() }
       }
       frames++
       if (frames > 1200) { log.push('never found'); return done() }
@@ -1347,7 +1359,7 @@ export const DiagFold = {
     const frames = [...canvasElement.querySelectorAll('iframe')]
     const out = await Promise.all(frames.map(async frame => {
       const log = []
-      await waitFor(() => expect(frame.contentDocument?.readyState === 'complete' && frame.contentDocument.location.href !== 'about:blank').toBe(true), { timeout: 15000 })
+      await waitFor(() => expect(frame.contentDocument?.location.href.includes('iframe.html') && frame.contentDocument.body).toBeTruthy(), { timeout: 15000 })
       await probe(frame.contentDocument, log)
       const chip = [...frame.contentDocument.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
       const mutations = []
