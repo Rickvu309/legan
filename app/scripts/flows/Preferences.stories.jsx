@@ -108,3 +108,17 @@ export const ProjectHealth = {
     await userEvent.keyboard('{Escape}')
   },
 }
+
+export const NewWorkspaceLandsOnWork = {
+  ...page('/', { fresh: true }),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench'))
+  },
+}
+
+export const SavedHomeStillDecides = {
+  ...page('/'),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/issues'))
+  },
+}

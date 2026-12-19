@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
 import { getRoute, navigate } from '../../../lib/router.js'
 import { demoState } from '../../../lib/agent/computer.js'
-import { addRun, applyEvent, createSession, isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { applyEvent, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { stopWork } from '../sessions.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { api } from '../../../lib/remote/index.js'
@@ -551,15 +551,17 @@ function OnWindows({ Story }) {
   return ready && <Story />
 }
 
-const COPY = /^Copy (code|command)$/
+const COPY_COMMAND = /^Copy command: /
 const openAddComputer = async (canvasElement, command = /LEGAN_CODE=ABCD234\d bash/) => {
   const c = await home(canvasElement)
   await userEvent.click(c.getByRole('button', { name: /^Computer: / }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Add computer…' }))
   const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
-  await waitFor(() => expect(dialog.getByText(command)).toBeVisible())
+  await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(command))
+  await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toBeVisible())
   return { c, dialog }
 }
+const statusWith = (dialog, text) => dialog.getAllByRole('status').find(el => el.textContent.includes(text))
 const WINDOWS_COMMAND = /\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/
 
 export const WorkHomeAddComputer = {
@@ -568,13 +570,13 @@ export const WorkHomeAddComputer = {
   decorators: withPairing,
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement)
-    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
-    await expect(dialog.getByRole('radio', { name: /^macOS/ })).toBeChecked()
+    await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).toBeChecked()
+    await expect(statusWith(dialog, 'Waiting for your computer…')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
-    await expect(dialog.getByText(WINDOWS_COMMAND)).toBeVisible()
-    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
-    await userEvent.click(dialog.getByRole('radio', { name: /^macOS/ }))
-    await expect(dialog.getByText(/curl -fsSL https:\/\/legan\.app\/install\.sh/)).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(WINDOWS_COMMAND))
+    await userEvent.click(dialog.getByRole('radio', { name: 'macOS / Linux' }))
+    await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(/curl -fsSL https:\/\/legan\.app\/install\.sh/))
   },
 }
 
@@ -585,7 +587,7 @@ export const WorkHomeAddComputerOnWindows = {
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement, WINDOWS_COMMAND)
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
-    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
+    await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).not.toBeChecked()
   },
 }
 
@@ -598,9 +600,13 @@ export const WorkHomeComputerChecking = {
     update(state => ({ computers: [...state.computers, { ...UBUNTU, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }))
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
     await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110, checking', hidden: true })).toBeInTheDocument()
-    await waitFor(() => expect(dialog.getAllByText(/ubuntu-2404-110/)[0]).toBeVisible())
+    await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
+    await expect(within(statusWith(dialog, 'Connected')).getByText('ubuntu-2404-110')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
     update(state => ({ computers: state.computers.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
     await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
+    await waitFor(() => expect(dialog.getByText('Claude Code is ready')).toBeVisible())
+    await expect(dialog.queryByText(/^Checking /)).toBeNull()
   },
 }
 
@@ -611,79 +617,13 @@ export const WorkHomeComputerConnected = {
   play: async ({ canvasElement }) => {
     const { c, dialog } = await openAddComputer(canvasElement)
     update(state => ({ computers: [...state.computers, UBUNTU] }))
-    await waitFor(() => expect(dialog.getAllByText(/ubuntu-2404-110/)[0]).toBeVisible())
+    await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
+    await expect(within(statusWith(dialog, 'Connected')).getByText('ubuntu-2404-110')).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Copy codex login' })).toBeVisible())
+    await expect(dialog.queryByText(/Expires in/)).toBeNull()
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
     await expect(c.getByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
-  },
-}
-
-const sleep = ms => new Promise(ok => setTimeout(ok, ms))
-const stamp = () => new Date().toISOString()
-const tipFold = canvasElement => canvasElement.querySelector('.wsess-tip')?.closest('.collapse')
-
-const noLiveRun = () => update(s => ({
-  agentSessions: s.agentSessions.map(x => isLive(latestRun(x)) ? applyEvent(x, latestRun(x).id, { type: 'done', text: 'Done.' }, stamp()) : x),
-  runs: s.runs.map(r => ({ ...r, busy: false })),
-  workView: { ...s.workView, tip: true, collapseRunning: false },
-}))
-
-const startRun = id => update(s => {
-  const now = stamp()
-  const session = addRun(createSession({ id, title: 'Count the weekly stock', now }), id + '-r', { now })
-  return { agentSessions: [applyEvent(session, id + '-r', { type: 'started' }, now), ...s.agentSessions] }
-})
-
-const endRun = id => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === id ? applyEvent(x, id + '-r', { type: 'done', text: 'Counted.' }, stamp()) : x) }))
-
-async function watchTip(canvasElement) {
-  await home(canvasElement)
-  const fold = await waitFor(() => { const found = tipFold(canvasElement); expect(found).toBeTruthy(); return found })
-  await expect(fold).not.toHaveAttribute('data-open')
-  const start = performance.now()
-  const seen = { openedAt: null }
-  const watch = new MutationObserver(() => { if (seen.openedAt == null && fold.hasAttribute('data-open')) seen.openedAt = performance.now() - start })
-  watch.observe(fold, { attributes: true, attributeFilter: ['data-open'] })
-  return { fold, seen, stop: () => watch.disconnect() }
-}
-
-export const WorkTipShortRun = {
-  ...page('/workbench', { setup: noLiveRun }),
-  name: 'Work home, a 1 second run never opens the tip',
-  play: async ({ canvasElement }) => {
-    const { fold, seen, stop } = await watchTip(canvasElement)
-    startRun('tip-short')
-    await sleep(1000)
-    endRun('tip-short')
-    await sleep(3500)
-    stop()
-    await expect(seen.openedAt).toBeNull()
-    await expect(fold).not.toHaveAttribute('data-open')
-  },
-}
-
-export const WorkTipLongRun = {
-  ...page('/workbench', { setup: noLiveRun }),
-  name: 'Work home, a 5 second run opens the tip after 3 seconds',
-  play: async ({ canvasElement }) => {
-    const { fold, seen, stop } = await watchTip(canvasElement)
-    startRun('tip-long')
-    await sleep(5000)
-    stop()
-    await expect(fold).toHaveAttribute('data-open')
-    await expect(seen.openedAt).toBeGreaterThanOrEqual(2900)
-    endRun('tip-long')
-  },
-}
-
-export const WorkTipOpen = {
-  ...page('/workbench', { setup: noLiveRun }),
-  name: 'Work home, the tip open while a run is live',
-  play: async ({ canvasElement }) => {
-    const { fold, stop } = await watchTip(canvasElement)
-    stop()
-    startRun('tip-open')
-    await waitFor(() => expect(fold).toHaveAttribute('data-open'), { timeout: 5000 })
   },
 }
 

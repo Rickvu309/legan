@@ -19,6 +19,8 @@ const KEYS = {
   ArrowDown: { code: 'ArrowDown', keyCode: 40 },
   ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
   ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+  Home: { code: 'Home', keyCode: 36 },
+  End: { code: 'End', keyCode: 35 },
   ContextMenu: { code: 'ContextMenu', keyCode: 93 },
 }
 const MODIFIERS = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8, Mod: process.platform === 'darwin' ? 4 : 2 }

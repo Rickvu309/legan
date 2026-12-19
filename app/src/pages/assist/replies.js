@@ -48,7 +48,8 @@ function attempt(id, requestId, text, quote) {
     },
     error => {
       const reason = offline() || error?.network ? 'offline' : 'problem'
-      setReply(id, p => p?.requestId === requestId ? { ...p, state: 'failed', reason } : p)
+      const note = error?.code === 'document_unsaved' ? error.message : null
+      setReply(id, p => p?.requestId === requestId ? { ...p, state: 'failed', reason, note } : p)
       return false
     },
   )
@@ -93,7 +94,7 @@ export const keyOf = item => item.requestId ?? item.id
 
 export function withReply(segments, reply) {
   if (!reply) return segments
-  const prompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: withQuote(reply.quote, reply.text), reply: reply.state, reason: reply.reason ?? null }
+  const prompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: withQuote(reply.quote, reply.text), reply: reply.state, reason: reply.reason ?? null, note: reply.note ?? null }
   return [...segments, { key: reply.requestId, run: null, activities: [prompt] }]
 }
 

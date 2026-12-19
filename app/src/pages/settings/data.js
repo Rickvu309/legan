@@ -157,7 +157,7 @@ export function fresh(state, info = {}) {
         notifications: { draftReady: true, agentInput: true },
         workspace: { fiscalMonth: 'January', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, region: '' },
       }),
-      preferences: { ...base.settings.preferences, home: 'Team issues' },
+      preferences: { ...base.settings.preferences, home: 'Work' },
       billing: { ...base.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || base.settings.billing.billingEmail },
     },
     people: state.people.map(p => ({ ...p, joined })),

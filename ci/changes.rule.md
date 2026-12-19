@@ -11,7 +11,8 @@
 - A change under `site/`, its own `package.json`, lockfile and Markdown included, runs the site and journeys lanes.
 - `app/package.json` and `app/package-lock.json` run app everything. Nothing in `server/` or `server/Dockerfile` reads `app/`.
 - A `package.json` or `package-lock.json` anywhere else runs everything.
-- `ci/acceptance.mjs`, `ci/acceptance.test.mjs` and files under `ci/acceptance/` run the static lane. Only `node --test ci/*.test.mjs` checks them in CI.
+- `ci/acceptance.mjs` and `ci/acceptance.test.mjs` run the static lane. Only `node --test ci/*.test.mjs` checks them in CI.
+- Files under `ci/acceptance/` run the static and journeys lanes, because the journeys drive the stand-in agent and the local mail and Telegram they hold.
 - `ci/smoke.mjs`, `ci/smoke.test.mjs` and `ci/local-site.mjs` run the static and image lanes. `ci/*.test.mjs` runs in static and `ci/image.mjs` imports the smoke checks in image.
 - Any other change under `ci/`, its Markdown included, runs everything.
 - A change under `app/.storybook/`, its Markdown included, runs app everything.
@@ -60,6 +61,7 @@ The static lane runs the ci and skill tests (`ci/tests.mjs`) only when a changed
 
 - A change to a file some test reaches runs those tests.
 - A change under `ci/` that no ci test reaches runs every ci test, and one under `.agents/` that no skill test reaches runs every skill test. The preflight prints which file did it.
+- A file added or deleted outside `ci/` and `.agents/` (a rename counts as both) runs every test whose code names a folder holding it, such as `ci/stories.test.mjs`, which walks `app/src`. An edit keeps the file set, so it does not. The preflight prints the file.
 - A change anywhere else that no test reaches runs none of them.
 - `node ci/run.mjs changed`, locally and in the CI `changes` job on a pull request, picks the tests. The CI `static` job reads the pick from `LEGAN_CI_TESTS`. `node ci/run.mjs all`, every push to `main`, and `node ci/run.mjs static` run them all.
 

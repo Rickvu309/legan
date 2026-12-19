@@ -21,7 +21,8 @@ export const PinDocuments = {
       await userEvent.click(c.getAllByRole('link', { name: 'My documents' }).at(-1))
       await c.findByRole('link', { name: title })
     }
-    await userEvent.click(c.getByRole('button', { name: 'Choose documents' }))
+    await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit pins' }))
     const picker = within(await screen.findByRole('menu', { name: 'Pinned documents' }))
     await waitFor(() => expect(screen.getByPlaceholderText('Search documents…')).toHaveFocus())
     await expect(picker.getAllByRole('menuitemcheckbox')).toHaveLength(2)
@@ -147,7 +148,7 @@ export const FilterIssues = {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), 'labels{Enter}')
     await expect(await screen.findByRole('menuitemcheckbox', { name: /^Email/ })).toBeChecked()
     await userEvent.keyboard('{Escape}{Escape}')
-    await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
+    await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
     await waitFor(() => expect(email()).toBeInTheDocument())
     await userEvent.click(trigger)
     await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'launch email{Enter}')

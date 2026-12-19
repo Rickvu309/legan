@@ -22,6 +22,7 @@ import { Email, Telegram } from './channelPages.jsx'
 import { FeedingChannels } from './remoteChannelPages.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
 export { ImportWorker as Host } from './importing.jsx'
+export { ComputerList } from './computerList.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
 import { Security, AuditLog } from './security.jsx'
 import { FEATURES, FeaturePage } from './features.jsx'
@@ -225,9 +226,8 @@ function Body({ section, id, query }) {
       if (FEATURES[section]) return <FeaturePage id={section} />
       return (
         <div style={{ height: '100%' }}>
-          <EmptyState title="Page not found" text="This settings page was moved or never existed.">
-            <Button kind="primary" onClick={() => navigate('/settings')}>Back to settings</Button>
-          </EmptyState>
+          <EmptyState title="Page not found" text="This settings page was moved or never existed."
+            action={<Button kind="primary" onClick={() => navigate('/settings')}>Back to settings</Button>} />
         </div>
       )
   }

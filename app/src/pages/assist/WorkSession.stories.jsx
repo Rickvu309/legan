@@ -4,7 +4,7 @@ import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
-import { retryStart } from './sessions.js'
+import { retryStart, runAgain } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { DURATION, toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
@@ -320,6 +320,92 @@ export const SessionRerunRefused = {
     await waitFor(() => expect(t.getByText('This computer can’t take work right now.')).toBeVisible())
   },
 }
+const AGAIN_RUN = 'run-story-3'
+const rerunRun = (at, fields) => update(s => ({
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    runs: [...x.runs.filter(r => r.id !== AGAIN_RUN), { id: AGAIN_RUN, startedAt: at, agent: 'claude', model: 'sonnet', ...fields }],
+    activities: fields.state === 'running' ? [...x.activities.filter(a => a.runId !== AGAIN_RUN), step(AGAIN_RUN, 1, 'Read settings/Preferences.jsx', '', 'active')] : x.activities,
+  } : x),
+}))
+
+export const SessionRerunLineLive = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  name: 'Session ran again, line from the click on',
+  beforeEach: () => {
+    const server = {}
+    scriptRuns({ rerun: () => new Promise(ok => { server.ok = ok }) })
+    SessionRerunLineLive.server = server
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    const t = within(root)
+    const oldEnd = await t.findByText('The settings page could not be built.')
+    await userEvent.click(await t.findByRole('button', { name: 'Try again' }))
+    const line = await waitFor(() => { const el = root.querySelector('.ses-rerun'); expect(el).not.toBeNull(); return el })
+    const text = line.textContent
+    const gap = () => line.getBoundingClientRect().top - oldEnd.getBoundingClientRect().top
+    const where = gap()
+    const holds = async () => {
+      await expect(root.querySelector('.ses-rerun')).toBe(line)
+      await expect(line.isConnected).toBe(true)
+      await expect(line).toHaveTextContent(text)
+      await expect(gap()).toBe(where)
+      await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      await expect(endActions(canvasElement)).toEqual([])
+    }
+    await expect(text).toMatch(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await holds()
+    const at = getState().rerunning?.['story-theme']?.at ?? new Date().toISOString()
+    SessionRerunLineLive.server.ok({ run: { id: AGAIN_RUN, state: 'queued' } })
+    await new Promise(ok => setTimeout(ok, 100))
+    await holds()
+    rerunRun(at, { state: 'queued' })
+    await new Promise(ok => setTimeout(ok, 100))
+    await holds()
+    rerunRun(at, { state: 'queued', claimedAt: at })
+    await new Promise(ok => setTimeout(ok, 100))
+    await holds()
+    rerunRun(at, { state: 'running', claimedAt: at })
+    const first = await t.findByText('Read settings/Preferences.jsx')
+    await holds()
+    await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  },
+}
+
+export const SessionRerunPendingStill = {
+  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true }); runAgain('story-theme'); return to } }),
+  name: 'Session ran again, pending, still',
+  beforeEach: () => {
+    scriptRuns({ rerun: () => new Promise(() => {}) })
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const oldEnd = await t.findByText('The settings page could not be built.')
+    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionRerunPendingStillDark = { ...SessionRerunPendingStill, name: 'Session ran again, pending, still, dark', globals: { theme: 'dark' } }
+
+export const SessionRerunRunningStill = {
+  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true }); const at = new Date().toISOString(); rerunRun(at, { state: 'running', claimedAt: at }); return to } }),
+  name: 'Session ran again, running, still',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    const first = await t.findByText('Read settings/Preferences.jsx')
+    await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionRerunRunningStillDark = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
+
 export const SessionFailed = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session failed',
@@ -1018,7 +1104,7 @@ export const SessionDeckLayout = docStory('Session deck in Layout', { docs: ['do
 
 export const SessionDocumentWorking = docStory('Session document while Legan works', { live: true }, async () => {
   const p = await opened('Launch email plan')
-  await waitFor(() => expect(p.getByText(LEGAN_WORKING)).toBeVisible())
+  await waitFor(() => expect(p.getByTitle(LEGAN_WORKING)).toBeVisible())
   await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
   await expect(p.getByRole('img', { name: 'Legan is working on it' })).toBeVisible()
   await userEvent.click(p.getByRole('button', { name: 'Edit anyway' }))
@@ -1029,12 +1115,23 @@ export const SessionDocumentWorking = docStory('Session document while Legan wor
   await expect(p.getByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
   await userEvent.click(p.getByRole('button', { name: 'Edit anyway' }))
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))
-  await waitFor(() => expect(p.queryByText(LEGAN_WORKING)).toBeNull())
+  await waitFor(() => expect(p.queryByTitle(LEGAN_WORKING)).toBeNull())
   await expect(p.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly')
 }, { query: '?pane=doc-run-1' })
 
 export const SessionDocumentWorkingStill = docStory('Session document while Legan works, still', { live: true }, async () => {
-  await waitFor(async () => expect(within(await pane()).getByText(LEGAN_WORKING)).toBeVisible())
+  await pane()
+  await waitFor(() => expect(document.querySelector('.dp .ds-working')).not.toBeNull())
+  const line = document.querySelector('.dp .ds-working')
+  const text = [...line.querySelectorAll('.ds-working-text > span')].find(el => getComputedStyle(el).visibility !== 'hidden')
+  await expect(text).not.toBeUndefined()
+  await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+  await expect(line.getAttribute('title') ?? text.closest('[title]')?.getAttribute('title')).toBe(LEGAN_WORKING)
+  await expect(within(line).queryByRole('button', { name: 'Stop' })).toBeNull()
+  await expect(within(line).getByRole('button', { name: 'Edit anyway' })).toHaveClass('secondary')
+  const tools = line.parentElement
+  await expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(tools.querySelector('[role=radiogroup]').getBoundingClientRect().bottom)
+  await expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(document.querySelector('.dp .ws-doc-col').firstElementChild.getBoundingClientRect().top)
 }, { query: '?pane=doc-run-1' })
 
 export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async ({ canvasElement }) => {
@@ -1475,3 +1572,152 @@ export const SessionReplyNotSentReload = replyStory('Session reply not sent surv
   await expect(replies.calls[1].text).toBe(REPLY)
   await waitFor(() => expect(within(c.getByText(REPLY, { selector: '.as-bubble' }).closest('.ses-seg')).getByRole('status')).toHaveTextContent('Sending…'))
 })
+
+const SENT_RUN = 'run-demo-brief'
+const RERUN = 'run-story-rerun'
+const SENT_NAMES = ['Q4 revenue.xlsx', 'Board notes.docx', 'Pricing 2027.pdf', 'Customer list.csv', 'Launch plan.md', 'Webinar deck.pptx', 'Ledger 2026.txt', 'Shop hours.txt', 'Contract draft.docx']
+const projectFiles = (bad = null) => SENT_NAMES.map((name, i) => ({ id: 'file_story_' + i, fileId: 'file_story_' + i, name, kind: name.split('.').at(-1), size: 20480, addedAt: 'Jan 12', addedBy: 'ln', usedByLegan: true, text: name === bad ? 'failed' : 'ok' }))
+const COPIES = [
+  { fileId: 'file_story_copy_1', path: 'inputs/Pricing 2027.pdf.txt' },
+  { fileId: 'file_story_copy_2', path: 'inputs/Contract draft.docx.txt' },
+]
+const inputsWith = (text = {}) => [...SENT_NAMES.map((name, i) => ({ fileId: 'file_story_' + i, path: 'inputs/' + name, ...(text[name] !== undefined ? { text: text[name] } : {}) })), ...COPIES]
+const READ = Object.fromEntries(SENT_NAMES.map(name => [name, 'ok']))
+const SENT_INPUTS = inputsWith({ ...READ, 'Board notes.docx': 'failed' })
+const sentRuns = { gets: [] }
+
+const sentWithStory = (name, records, play, { sources = [], files = projectFiles(), rerun = false, decorators, served = {} } = {}) => ({
+  ...page('/workbench', {
+    setup: () => {
+      update(s => ({
+        agentRuns: [...Object.values(records).map(r => ({ session: 'brief', ...r })), ...(s.agentRuns ?? []).filter(r => !records[r.id])],
+        projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, files } : p),
+        agentSessions: s.agentSessions.map(x => x.id !== 'brief' ? x : {
+          ...x,
+          sources,
+          ...(rerun && {
+            runs: [...x.runs.map(r => ({ ...r, state: 'done' })), { id: RERUN, state: 'done', startedAt: ago(5), endedAt: ago(4), agent: 'claude', model: 'sonnet' }],
+            activities: [...x.activities, { id: RERUN + '-ask', runId: RERUN, at: ago(5), type: 'prompt', body: 'Run it again with the same brief.' }],
+          }),
+        }),
+      }))
+      return '/workbench/brief'
+    },
+  }),
+  name,
+  ...(decorators && { decorators }),
+  beforeEach: () => {
+    sentRuns.gets = []
+    scriptRuns({ get: async runId => { sentRuns.gets.push(runId); if (served[runId]) return served[runId]; throw new Error('This run has no record.') } })
+    return () => scriptRuns(null)
+  },
+  play,
+})
+
+const promptOf = (canvasElement, text) => within(canvasElement).getByText(text, { selector: '.as-bubble' }).closest('.ses-prompt')
+const lineUnder = (canvasElement, text) => waitFor(() => within(promptOf(canvasElement, text)).getByRole('group', { name: 'Sent with' }))
+const FIRST = 'Tighten the Q1 launch brief to one page.'
+
+export const SessionSentWith = sentWithStory('Session sent with', { [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
+  const prompt = await waitFor(() => promptOf(canvasElement, FIRST))
+  const line = within(prompt).getByRole('group', { name: 'Sent with' })
+  await expect(within(line).getByRole('link', { name: 'MKT-82' })).toBeVisible()
+  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  const count = within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })
+  await expect(count).toHaveTextContent(/^9 files$/)
+  await userEvent.click(count)
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const items = within(menu).getAllByRole('menuitem')
+  await expect(items).toHaveLength(9)
+  await expect(within(menu).queryByText(/\.pdf\.txt|\.docx\.txt/)).toBeNull()
+  await expect(items.find(i => i.textContent.includes('Board notes.docx'))).toHaveTextContent('Couldn’t read')
+  await expect(items.filter(i => i.textContent.includes('Couldn’t read'))).toHaveLength(1)
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menu', { name: 'Files sent with this run' })).toBeNull())
+  await expect(count).toHaveFocus()
+  await expect(sentRuns.gets).toEqual([])
+})
+
+export const SessionSentWithNothing = sentWithStory('Session sent with nothing', { [SENT_RUN]: { id: SENT_RUN, issue: null, sources: [], inputs: [] } }, async ({ canvasElement }) => {
+  await waitFor(() => expect(within(canvasElement).getByText(FIRST)).toBeVisible())
+  await expect(within(canvasElement).queryByRole('group', { name: 'Sent with' })).toBeNull()
+  await expect(sentRuns.gets).toEqual([])
+})
+
+export const SessionSentWithAnswer = sentWithStory('Session sent with, a run started by an answer', { [SENT_RUN]: { id: SENT_RUN, issue: null, sources: [], inputs: [] } }, async ({ canvasElement }) => {
+  await waitFor(() => expect(within(canvasElement).getByText(FIRST)).toBeVisible())
+  await expect(within(canvasElement).queryByRole('group', { name: 'Sent with' })).toBeNull()
+}, { sources: ['customer-notes'] })
+
+export const SessionSentWithRerun = sentWithStory('Session sent with, a rerun keeps its sources', {
+  [SENT_RUN]: { id: SENT_RUN, issue: null, sources: ['customer-notes'], inputs: [] },
+  [RERUN]: { id: RERUN, issue: null, sources: ['customer-notes'], inputs: [] },
+}, async ({ canvasElement }) => {
+  const line = await lineUnder(canvasElement, 'Run it again with the same brief.')
+  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await expect(within(await lineUnder(canvasElement, FIRST)).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+}, { rerun: true })
+
+const READ_STATES = [
+  { fileId: 'file_story_1', path: 'inputs/Board notes.docx', text: 'failed' },
+  { fileId: 'file_story_x', path: 'inputs/Old ledger.xls', text: 'unsupported' },
+  { fileId: 'file_story_y', path: 'inputs/Shelf photo.jpg', text: 'none' },
+  { fileId: 'file_story_0', path: 'inputs/Q4 revenue.xlsx', text: 'ok' },
+]
+
+export const SessionSentWithReadStates = sentWithStory('Session sent with, what Legan could read', {
+  [SENT_RUN]: { id: SENT_RUN, issue: null, sources: [], inputs: READ_STATES },
+}, async ({ canvasElement }) => {
+  const line = await lineUnder(canvasElement, FIRST)
+  await userEvent.click(within(line).getByRole('button', { name: '4 files, Legan couldn’t read 2' }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  const item = name => within(menu).getAllByRole('menuitem').find(i => i.textContent.includes(name))
+  await expect(item('Board notes.docx')).toHaveTextContent('Couldn’t read')
+  await expect(item('Old ledger.xls')).toHaveTextContent('Can’t read this kind of file')
+  await expect(item('Shelf photo.jpg')).toHaveTextContent('Image')
+  await expect(item('Shelf photo.jpg')).not.toHaveTextContent(/read/i)
+  await expect(item('Q4 revenue.xlsx').textContent.trim()).toBe('Q4 revenue.xlsx')
+})
+
+export const SessionSentWithFetchedInputs = sentWithStory('Session sent with, a record without its files', {
+  [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'] },
+}, async ({ canvasElement }) => {
+  const prompt = await waitFor(() => promptOf(canvasElement, FIRST))
+  const line = within(prompt).getByRole('group', { name: 'Sent with' })
+  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await waitFor(() => expect(within(line).getByRole('button', { name: '4 files, Legan couldn’t read 2' })).toBeVisible())
+  await expect(sentRuns.gets).toEqual([SENT_RUN])
+}, { served: { [SENT_RUN]: { id: SENT_RUN, issueId: 'MKT-82', sources: ['customer-notes'], inputs: READ_STATES } } })
+
+export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run from before runs kept their sources', { [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', inputs: inputsWith() } }, async ({ canvasElement }) => {
+  const line = await lineUnder(canvasElement, FIRST)
+  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await expect(within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })).toBeVisible()
+}, { sources: ['customer-notes'], files: projectFiles('Board notes.docx') })
+
+export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
+  const line = await lineUnder(canvasElement, FIRST)
+  await userEvent.click(within(line).getByRole('button', { name: /^9 files/ }))
+  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
+  await waitFor(() => expect(menu).toBeVisible())
+  await expect(within(menu).getAllByRole('menuitem')).toHaveLength(9)
+})
+
+function OpenSentFiles({ children }) {
+  useEffect(() => {
+    let stop = false
+    const look = () => {
+      if (stop) return
+      const count = document.querySelector('.ses-sent [aria-haspopup="menu"][aria-expanded="false"]')
+      if (count) count.click()
+      else setTimeout(look, 50)
+    }
+    look()
+    return () => { stop = true }
+  }, [])
+  return children
+}
+
+export const SessionSentWithFilesOpenStill = sentWithStory('Session sent with, files open, still', {
+  [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'], inputs: READ_STATES },
+}, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })

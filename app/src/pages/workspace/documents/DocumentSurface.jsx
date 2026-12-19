@@ -1,18 +1,19 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSpinner, confirmDialog, reduced, usePopover } from '../../../design-system'
+import { Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSessionMark, WorkSpinner, confirmDialog, reduced, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { actions } from '../../../shell/actions.js'
-import { latestRun } from '../../../lib/agent/agentSession.js'
+import { STATE_LABEL, latestRun, sessionMark, sessionState } from '../../../lib/agent/agentSession.js'
 import { documentRun } from './documentRun.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { available } from '../../../lib/available.js'
 import { flushDocument, remote, same } from '../../../lib/remote/index.js'
+import { holdEdits } from './openEdits.js'
 import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
-import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
+import { DeckBody, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.jsx'
@@ -20,6 +21,7 @@ import { canEditDocument, documentLocationChange, documentRole, documentTeam } f
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.js'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.js'
 import { templateOf } from './documentWork.js'
+import { threadTitle, workOf } from './documentMadeBy.js'
 import { AskLeganButton, TemplateFields } from './TemplateDoc.jsx'
 import { PickButton } from '../kit/pick.jsx'
 import { editClaims } from './editClaims.js'
@@ -78,9 +80,44 @@ function useLeaving(on) {
   return leaving
 }
 
-function useRunLock(id) {
+const LEGAN_WORKING_SHORT = 'Legan is working'
+
+function WorkingText() {
+  const box = useRef(null)
+  const short = useRef(null)
+  const long = useRef(null)
+  const [fit, setFit] = useState('long')
+  useLayoutEffect(() => {
+    const node = box.current
+    const strip = node?.parentElement
+    if (!strip) return undefined
+    const measure = () => {
+      const style = getComputedStyle(strip)
+      const gap = parseFloat(style.columnGap) || 0
+      const others = [...strip.children].filter(child => child !== node).reduce((sum, child) => sum + child.offsetWidth + gap, 0)
+      const room = strip.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd) - others
+      setFit(long.current.offsetWidth <= room ? 'long' : short.current.offsetWidth <= room ? 'short' : 'none')
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <span ref={box} className="ds-working-text" title={LEGAN_WORKING} data-fit={fit}>
+      <span ref={short} className="ds-working-short" aria-hidden={fit !== 'short' || undefined}>{LEGAN_WORKING_SHORT}</span>
+      <span ref={long} className="ds-working-long" aria-hidden={fit === 'short' || undefined}>{LEGAN_WORKING}</span>
+    </span>
+  )
+}
+
+function useRunLock(id, { stop }) {
   const working = useStore(s => documentRun(s, id))
   const runId = working ? latestRun(working).id : null
+  const session = useRef(null)
+  if (working) session.current = working.id
+  const [atOpen] = useState(runId)
+  const box = useRef(null)
   const [unlocked, setUnlocked] = useState(null)
   const locked = !!runId && unlocked !== runId
   const leaving = useLeaving(locked)
@@ -94,14 +131,14 @@ function useRunLock(id) {
     if (yes) setUnlocked(runId)
   }
   const line = (locked || leaving) && (
-    <div className="ds-working" role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
+    <div ref={box} className={'ds-working' + (runId && runId !== atOpen ? ' fade-in' : '')} role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
       <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
-      <span className="ds-working-text text-fade" title={LEGAN_WORKING}>{LEGAN_WORKING}</span>
-      {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
-      <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
+      <WorkingText />
+      {stop && actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(session.current)}>Stop</Button>}
+      <Button size="sm" onClick={editAnyway}>Edit anyway</Button>
     </div>
   )
-  return { locked, line, busy: locked || leaving }
+  return { locked, line, busy: locked || leaving, box }
 }
 
 function updatedAgo(doc) {
@@ -127,8 +164,43 @@ const ownerItems = doc => getState().people.map(p => ({
   id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id),
 }))
 
-function DocMeta({ doc, readOnly, issue, onHistory, onOpenPage }) {
+function DocWork({ doc, onOpen }) {
+  const sessions = useStore(s => s.agentSessions)
+  const issues = useStore(s => s.issues)
+  const { threads, items } = workOf(doc, sessions, issues)
+  return (
+    <>
+      {items.length > 0 && (
+        <div className="ws-mp-row">
+          <span className="ws-mp-k">{items.length > 1 ? 'Linked issues' : 'Linked issue'}</span>
+          <div className="ws-mp-list">
+            {items.map(issue => (
+              <a key={issue.id} className="ws-mp-v" href={hrefTo('/issue/' + issue.id)} onClick={onOpen('/issue/' + issue.id)}>
+                <StatusIcon status={issue.status} /><b>{issue.id}</b><small className="ws-mp-cut">{issue.title}</small>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+      {threads.length > 0 && (
+        <div className="ws-mp-row">
+          <span className="ws-mp-k">{threads.length > 1 ? 'Threads' : 'Thread'}</span>
+          <div className="ws-mp-list">
+            {threads.map(t => (
+              <a key={t.id} className="ws-mp-v" href={hrefTo('/workbench/' + t.id)} onClick={onOpen('/workbench/' + t.id)}>
+                <WorkSessionMark status={sessionMark(t)} done={!!t.doneAt} icon="server" /><b className="ws-mp-cut">{threadTitle(t, issues)}</b><small>{STATE_LABEL[sessionState(t)]}</small>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function DocMeta({ doc, readOnly, onHistory, onOpenPage }) {
   const pop = usePopover()
+  const open = path => e => { pop.close(); openLink(path, onOpenPage)(e) }
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   useMinuteClock()
@@ -159,19 +231,12 @@ function DocMeta({ doc, readOnly, issue, onHistory, onOpenPage }) {
           <div className="ws-mp-row">
             <span className="ws-mp-k">Last edit by</span>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-            <button type="button" className="ws-mp-v" disabled={!onHistory} onClick={() => { pop.close(); onHistory() }}
-              aria-label={`Last edit by ${editorName}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
-              <Avatar person={editor} size={14} /><b>{editor ? editorName : capital(editorName)}</b><small>{editedAt}</small>
+            <button type="button" className="ws-mp-v" disabled={!onHistory} onClick={() => { pop.close(); onHistory() }}>
+              <span className="sr-only">Last edit by </span><Avatar person={editor} size={14} /><b>{editor ? editorName : capital(editorName)}</b><small>{editedAt}</small>
+              {onHistory && <span className="sr-only">. Open document history</span>}
             </button>
           </div>
-          {issue && (
-            <div className="ws-mp-row">
-              <span className="ws-mp-k">Linked issue</span>
-              <a className="ws-mp-v" href={hrefTo('/issue/' + issue.id)} onClick={e => { pop.close(); openLink('/issue/' + issue.id, onOpenPage)(e) }}>
-                <StatusIcon status={issue.status} /><b>{issue.id}</b><small>{issue.title}</small>
-              </a>
-            </div>
-          )}
+          <DocWork doc={doc} onOpen={open} />
         </Popover>
       )}
     </>
@@ -314,6 +379,10 @@ function useBodyEditing({ id, doc, newDocument }) {
     if (parent) addDocumentPage(parent, open)
   }
 
+  const latest = useRef(flush)
+  latest.current = flush
+  useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }), []) // eslint-disable-line react-hooks/exhaustive-deps
+
   return { idRef, title, titleRef, titleField, onTitle, onBody, flush, incoming, addPage }
 }
 
@@ -368,7 +437,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, newDocument, stopInReply = false, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -379,7 +448,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked) ? asked : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
-  const lock = useRunLock(doc ? id : null)
+  const lock = useRunLock(doc ? id : null, { stop: !stopInReply })
   const readOnly = !claim.editing || lock.locked
   const editing = useBodyEditing({ id, doc, newDocument })
   const marks = useRunMarks(doc, lock.busy)
@@ -407,6 +476,22 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const onBody = body => { touched(); editing.onBody(body) }
   const first = useRef(null)
   const docRoot = useRef(null)
+  const railed = deck && view === 'layout'
+  useLayoutEffect(() => {
+    const strip = lock.box.current
+    const rail = railed ? strip?.closest('.ds, .panel')?.querySelector('.dk-strip') : null
+    if (!strip || !rail) return undefined
+    const bar = strip.offsetParent
+    const place = () => { strip.style.insetInlineStart = rail.getBoundingClientRect().right - bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingInlineStart) + 'px' }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(rail)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      strip.style.insetInlineStart = ''
+    }
+  }, [railed, lock.busy, lock.box])
   const position = useRef(null)
   const controls = useRef(null)
   const [print, setPrint] = useState(false)
@@ -455,17 +540,12 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
       options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
   )
-  const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
+  const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" context={{ type: 'document', id: doc?.id }} />
 
-  if (deck && showHistory) {
-    return children({
-      bodyClassName: '',
-      toolbar: <>{note}<div className="spacer" />{askButton}</>,
-      body: <DeckHistory key={versionsOf(doc)[0]?.n} doc={doc} readOnly={readOnly} onOpen={() => onHistoryChange?.(false)} />,
-    })
-  }
+  const historyDialog = showHistory && (deck || !available('localDocuments') || !!doc.revisions?.length)
+    && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
-  const runLine = lock.busy ? lock.line : <><div className="spacer" />{marks.group}</>
+  const runLine = <><div className="spacer" />{!lock.busy && marks.group}</>
 
   if (deck) {
     const deckToolbar = (
@@ -475,8 +555,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {runLine}
         <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
-        {!lock.busy && <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>}
-        {!lock.busy && askButton}
+        <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
+        {askButton}
+        {lock.line}
       </>
     )
     const presenter = presenting && <Presenter slides={doc.slides} start={Math.max(0, doc.slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
@@ -491,7 +572,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <span className="ws-doc-icon" aria-hidden="true"><Icon name="deck" size={24} /></span>
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-                <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} />{review.lead}</div>
+                <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
                 <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
                 {review.layer}
@@ -499,6 +580,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             </div>
             {review.dock}
             {presenter}
+            {historyDialog}
           </>
         ),
       })
@@ -516,6 +598,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             </div>
           } />
           {presenter}
+          {historyDialog}
         </>
       ),
     })
@@ -527,12 +610,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {note}
       {runLine}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
-      {!lock.busy && askButton}
+      {askButton}
+      {lock.line}
     </>
   )
-  const historyDialog = showHistory && !deck && (!available('localDocuments') || !!doc.revisions?.length)
-    && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
-
   if (view === 'layout' && doc) {
     return children({
       toolbar,
@@ -563,10 +644,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             <div className="ws-doc-titlerow">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
-              {!readOnly && onOpenPage && <Button kind="ghost" icon="plus" className="ws-addpage" onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
+              {claim.editing && onOpenPage && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
             </div>
             <div className="ws-doc-metarow">
-              {doc ? <DocMeta doc={doc} readOnly={readOnly} issue={issue} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
+              {doc ? <DocMeta doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {review.lead}
             </div>

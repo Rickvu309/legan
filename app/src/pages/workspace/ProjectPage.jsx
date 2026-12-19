@@ -254,7 +254,7 @@ function ProjectBody({ p, tab, compose }) {
         {tab === 'issues' && issueList.tools}
         <IconButton icon="insights" kind="secondary" label={shown === 'insights' ? 'Close project insights' : 'Open project insights'} pressed={shown === 'insights'} onClick={() => toggleSide('insights')} />
         <IconButton icon="details" kind="secondary" label={shown === 'details' ? 'Close project details' : 'Open project details'} pressed={shown === 'details'} onClick={() => toggleSide('details')} />
-        <AgentButton className="ws-agent" onOpen={() => actions.askLegan?.(`Summarize the ${p.name} project`, { type: 'project', id: p.id })} />
+        <AgentButton className="ws-agent" context={{ type: 'project', id: p.id }} />
       </div>
     </>
   )

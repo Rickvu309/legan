@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -123,6 +124,23 @@ export const InitiativeHealthOnce = {
     const update = getState().updates.find(u => u.kind === 'project')
     navigate('/project/' + update.target)
     await waitFor(() => expect(canvasElement.querySelector('.ws-latest .wx-hl')).not.toBeNull())
+  },
+}
+export const InsightsPicks = {
+  ...page('/team/mkt/issues'),
+  name: 'Insights, every pick shows its value',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const panel = await c.findByRole('complementary', { name: 'Insights' })
+    const labels = [...panel.querySelectorAll('.il-pick .sel-label')]
+    await expect(labels.length).toBe(3)
+    for (const label of labels) {
+      await expect(label.clientWidth).toBeGreaterThan(0)
+      await expect(label.scrollWidth, label.textContent).toBeLessThanOrEqual(label.clientWidth)
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
   },
 }
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
@@ -471,7 +489,7 @@ export const SavedViewFrame = {
       })
       await expect(tools.getByRole('button', { name: /^Filter/ })).toBeVisible()
       await expect(tools.getByRole('button', { name: 'Display options' })).toBeVisible()
-      await expect(c.getByRole('button', { name: 'Clear all' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Clear filters' })).toBeVisible()
       await expect(c.queryByRole('button', { name: /^Save/ }), view.id).toBeNull()
       await expect(c.queryByRole('tablist'), view.id).toBeNull()
       await expect(c.getByText('Shared with ' + view.shared)).toBeVisible()
@@ -622,5 +640,51 @@ export const NewInitiativeNameRequired = {
     await expect(name).toBeInvalid()
     await waitFor(() => expect(alert).toBeVisible())
     await userEvent.keyboard('{Escape}')
+  },
+}
+function InsightsOpen() {
+  useEffect(() => {
+    const open = setInterval(() => {
+      const button = document.querySelector('button[aria-label="Insights"]')
+      if (!button) return
+      clearInterval(open)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }, 20)
+    return () => clearInterval(open)
+  }, [])
+  return page('/team/mkt/issues').render()
+}
+
+export const InsightsNarrow = {
+  render: () => <InsightsOpen />,
+  name: 'Insights fits a 320px page',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const page = await waitFor(() => {
+      const el = canvasElement.querySelector('.collection')
+      expect(el).toBeTruthy()
+      return el
+    })
+    page.style.maxWidth = '320px'
+    const side = await c.findByRole('complementary', { name: 'Insights' })
+    await expect(c.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => {
+      const room = page.getBoundingClientRect()
+      const box = side.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(room.left)
+      expect(box.right).toBeLessThanOrEqual(room.right)
+      expect(side.scrollWidth).toBeLessThanOrEqual(side.clientWidth)
+    })
+    for (const name of ['Measure', 'Slice', 'Segment']) {
+      const pick = within(side).getByRole('button', { name: new RegExp('^' + name + ':') })
+      expect(pick.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+      const value = pick.querySelector('.sel-label')
+      expect(value.scrollWidth, name).toBeLessThanOrEqual(value.clientWidth)
+    }
+    const more = within(side).getByRole('button', { name: 'More' })
+    expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+    await expect(c.getByText('Review the launch FAQ')).toBeVisible()
   },
 }

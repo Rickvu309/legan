@@ -1,24 +1,7 @@
-import { Icon, IconButton, Menu, registerIcons } from '../../../design-system'
+import { Menu } from '../../../design-system'
 import { patch, update, useStore } from '../../../lib/store.js'
 import { dateGroup, dates, recentlyEdited } from './documentDates.js'
 import { canEditDocument, canLinkFromHome, documentRole, documentTeam } from './documentState.js'
-
-registerIcons({
-  pinnedDocument: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M5.2 4h.5M5.2 7h3.6M5.2 9.5h3.6"/></svg>',
-})
-
-export function PinWell({ text, onDismiss, className = '', children }) {
-  return (
-    <div className={'ws-pin-well ' + className}>
-      <svg className="ws-pin-edge" aria-hidden="true"><rect width="100%" height="100%" rx="20" /></svg>
-      {onDismiss && <IconButton className="ws-pin-dismiss" icon="close" label="Dismiss" onClick={onDismiss} />}
-      <Icon name="pinnedDocument" />
-      <h2>Pinned documents</h2>
-      <p>{text}</p>
-      <div className="ws-pin-actions">{children}</div>
-    </div>
-  )
-}
 
 export function toggleDocumentPin(id) {
   patch('documents', id, doc => ({ pinned: !doc.pinned }))

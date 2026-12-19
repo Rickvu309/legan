@@ -203,3 +203,13 @@ test('a sent reply leaves no saved copy, and Discard drops a failed one everywhe
   assert.equal(draft(), undefined)
   assert.equal(retryReply(ID), null)
 })
+
+test('every run start, answer and rerun waits for its documents to save', () => {
+  const text = source('sessions.js')
+  const calls = [...text.matchAll(/\b(?:hostedRuns\(\)|runs)\.(?:start|answer|rerun)\(/g)]
+  assert.ok(calls.length >= 4)
+  for (const m of calls) {
+    const line = text.slice(text.lastIndexOf('\n', m.index), m.index)
+    assert.match(line, /\bafterSave\(.*\(\) => $/, `a run request that doesn’t wait for the save: ${line.trim()}`)
+  }
+})

@@ -21,7 +21,7 @@ export const emptyComputer = () => ({
 
 export const AGENTS = {
   claude: {
-    label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude',
+    label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
     models: [
       { value: 'opus', short: 'Opus', label: 'Claude Opus', description: 'Best for drafting and review' },
       { value: 'sonnet', short: 'Sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
@@ -29,7 +29,7 @@ export const AGENTS = {
     ],
   },
   codex: {
-    label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login',
+    label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
     models: [
       { value: 'gpt-5-codex', short: 'GPT-5 Codex', label: 'GPT-5 Codex', description: 'Best for drafting and review' },
       { value: 'gpt-5-codex-mini', short: 'GPT-5 Codex mini', label: 'GPT-5 Codex mini', description: 'Faster, uses less of your plan' },

@@ -21,11 +21,17 @@ export function refuseOnlineComputers(computers) {
   return `This account already has ${online.length} computer${online.length === 1 ? '' : 's'} online. A second runner on the same account takes runs meant for the first. Stop the other runner (node ci/verify.mjs runner down <id>, or remove ${online.map(c => `"${c.name}"`).join(', ')} in Settings, Computers), or pass --alongside to pair one next to it.`
 }
 
-function standInShim(home, standIn) {
+export const claudeOnPath = (env = process.env) => spawnSync('sh', ['-c', 'command -v claude'], { encoding: 'utf8', env }).stdout.trim()
+
+export function standInShim(home, standIn, { claude = '', model = '' } = {}) {
   const bin = join(home, '.local/bin')
   mkdirSync(bin, { recursive: true })
   const path = join(bin, 'claude')
-  const env = [`ACCEPTANCE_AGENT_CALLS=${quote(join(home, 'agent-calls.jsonl'))}`, ...(standIn && standIn !== 'real' ? [`ACCEPTANCE_STAND_IN=${quote(standIn)}`] : [])]
+  const env = [
+    `ACCEPTANCE_AGENT_CALLS=${quote(join(home, 'agent-calls.jsonl'))}`,
+    ...(standIn && standIn !== 'real' ? [`ACCEPTANCE_STAND_IN=${quote(standIn)}`] : []),
+    ...(claude ? [`ACCEPTANCE_REAL_CLAUDE=${quote(claude)}`, `ACCEPTANCE_REAL_MODEL=${quote(model)}`] : []),
+  ]
   writeFileSync(path, `#!/bin/sh\n${env.join(' ')} exec ${quote(process.execPath)} ${quote(join(repo, 'ci/acceptance/agent.mjs'))} "$@"\n`)
   chmodSync(path, 0o755)
   return path
@@ -111,21 +117,53 @@ async function waitOnline(api, machineId, ms = 45_000) {
   throw new Error(`computer ${machineId} did not show online within ${ms / 1000} s`)
 }
 
-export async function runnerUp({ target, standIn = null, install = false, name, alongside = false, cookieFile = null, say = () => {} }) {
+function startRunner(home, env) {
+  const log = openSync(join(home, 'runner.log'), 'a')
+  const child = spawn(process.execPath, [join(repo, 'runner/cli.mjs'), 'start'], { env, cwd: home, detached: true, stdio: ['ignore', log, log] })
+  child.unref()
+}
+
+export async function runnerLose(id) {
+  const record = findRunner(id)
+  if (record.install) throw new Error(`runner ${id} came from the installer; stop it with node ci/verify.mjs runner down ${id}`)
+  const killed = processesUnder(record.home).length
+  if (!(await killAll(record.home))) throw new Error(`processes under ${record.home} survived SIGKILL`)
+  return { stopped: killed }
+}
+
+export function runnerBack(id) {
+  const record = findRunner(id)
+  if (record.alive) throw new Error(`runner ${id} is still running`)
+  if (record.install) throw new Error(`runner ${id} came from the installer; it starts with its own launcher`)
+  startRunner(record.home, runnerEnv(record.home, join(record.home, '.local/bin/claude'), { real: record.standIn === 'real' }))
+  return { started: record.name }
+}
+
+export function runnerEnv(home, shim, { real }) {
+  return { ...cleanEnv(), ...(real ? {} : { HOME: home }), LEGAN_HOME: join(home, '.legan'), LEGAN_CODEX: join(home, 'no-codex'), LEGAN_CLAUDE: shim }
+}
+
+export async function runnerUp({ target, standIn = null, model = null, install = false, name, computerName: chosenName = null, code = null, alongside = false, cookieFile = null, say = () => {} }) {
   if (standIn && !STAND_INS.includes(standIn)) throw new Error(`--stand-in is one of ${STAND_INS.join(', ')}`)
+  const real = standIn === 'real'
+  if (model && !real) throw new Error('--model caps the real Claude Code; it goes with --stand-in real')
+  if (real && install) throw new Error('--stand-in real keeps your own HOME so Claude Code is signed in, and --install puts the runner in a private HOME; use one or the other')
+  const claude = real ? claudeOnPath() : ''
+  if (real && !claude) throw new Error('--stand-in real needs a claude on PATH, signed in as you')
+  if (code && install) throw new Error('a code from the dialog pairs the repo runner; --install asks for its own code')
   if (install && process.platform !== 'linux') throw new Error('--install runs on Linux only: on macOS the installer registers a launchd agent in your real login session, which this tool never touches')
   const api = client(target.site, target.token)
   const refusal = refuseOnlineComputers(await computers(api))
   if (refusal && !alongside) return { refused: refusal }
   const id = randomBytes(3).toString('hex')
-  const computerName = `verify-${name ?? id}`
+  const computerName = chosenName ?? `verify-${name ?? id}`
   if (knownRunners().some(r => r.name === computerName)) throw new Error(`a runner named ${computerName} exists already; pick another --name`)
   const root = runnerRoot(target.run)
   const home = join(root, id)
   mkdirSync(join(home, '.legan'), { recursive: true, mode: 0o700 })
-  const record = { id, name: computerName, home, site: target.site, run: target.run, live: target.live, cookieFile, install, standIn, machineId: null, startedAt: new Date().toISOString() }
+  const record = { id, name: computerName, home, site: target.site, run: target.run, live: target.live, cookieFile, install, standIn, ...(real ? { model: model ?? 'haiku' } : {}), machineId: null, startedAt: new Date().toISOString() }
   writeRecord(record)
-  const shim = standIn === 'real' ? null : standInShim(home, standIn)
+  const shim = standInShim(home, standIn, real ? { claude, model: record.model } : {})
   try {
     if (install) {
       const env = baseEnv(home)
@@ -144,13 +182,11 @@ export async function runnerUp({ target, standIn = null, install = false, name, 
       const restarted = run(join(home, '.legan/bin/legan'), ['restart'], env, join(home, 'install.log'))
       if (restarted.status !== 0) throw new Error(`legan restart exited ${restarted.status}`)
     } else {
-      const env = { ...cleanEnv(), HOME: home, LEGAN_HOME: join(home, '.legan'), LEGAN_CODEX: join(home, 'no-codex'), ...(shim ? { LEGAN_CLAUDE: shim } : {}) }
-      const pairing = await pairingCommand(api)
+      const env = runnerEnv(home, shim, { real })
+      const pairing = code ? { code } : await pairingCommand(api)
       const paired = run(process.execPath, [join(repo, 'runner/cli.mjs'), 'pair', pairing.code, '--server', target.site, '--name', computerName], env, join(home, 'runner.log'))
       if (paired.status !== 0) throw new Error(`runner pair exited ${paired.status}: ${masked(paired.output, pairing.code)}`)
-      const log = openSync(join(home, 'runner.log'), 'a')
-      const child = spawn(process.execPath, [join(repo, 'runner/cli.mjs'), 'start'], { env, cwd: home, detached: true, stdio: ['ignore', log, log] })
-      child.unref()
+      startRunner(home, env)
     }
     record.machineId = machineIdOf(home)
     writeRecord(record)

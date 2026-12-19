@@ -49,6 +49,7 @@ export default {
     autoHighlight: { control: 'boolean', if: { arg: 'search' }, description: 'Highlight the first result before you type.', table: { type: { summary: 'boolean' } } },
     placeholder: { control: 'text', if: { arg: 'search' } },
     width: { control: { type: 'range', min: 184, max: 400, step: 4 }, description: 'The width the menu opens at, in pixels. It is never narrower than 229px and grows to fit its longest label, up to 400px or the viewport.' },
+    room: { control: 'text', description: 'The most room the menu may take, as a CSS length. It defaults to the viewport less 16px; a menu inside a panel passes the panel’s inner width so it never spills past it.' },
     onSelect: { table: { disable: true } },
     inline: { control: false, table: { type: { summary: 'boolean' } }, description: 'Render in place without moving focus.' },
     create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen?, header? }' } } },

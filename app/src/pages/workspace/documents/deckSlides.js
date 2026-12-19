@@ -27,21 +27,42 @@ export function slideFrom(fields, id) {
   return { layout, title: '', body: '', notes: '', source: '', ...structuredClone(base), ...structuredClone(rest), id }
 }
 
+const SHOWS = { title: ['body'], section: ['body', 'source'], action: ['body', 'source'], chart: ['body', 'chart', 'source'], twoColumn: ['columns', 'source'], table: ['table', 'source'] }
+const linesOf = text => (text || '').split('\n').map(l => l.trim()).filter(Boolean)
+const AS_LINES = {
+  body: s => linesOf(s.body),
+  source: s => linesOf(s.source),
+  chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${p.value}${s.chart.unit || ''}`)].filter(Boolean) : [],
+  columns: s => (s.columns ?? []).flatMap(c => [c.heading, ...linesOf(c.text)]).filter(Boolean),
+  table: s => s.table ? [s.table.columns, ...s.table.rows].filter(r => r.some(Boolean)).map(r => r.join(' | ')) : [],
+}
+const CLEARED = { body: '', source: '', chart: undefined, columns: undefined, table: undefined }
+const placeholder = (slide, field) => JSON.stringify(slide[field]) === JSON.stringify(DEFAULTS[slide.layout]?.[field])
+
+function columnsFrom(lines) {
+  const half = Math.ceil(lines.length / 2)
+  return [{ heading: '', text: lines.slice(0, half).join('\n') }, { heading: '', text: lines.slice(half).join('\n') }]
+}
+
+function tableFrom(lines) {
+  const rows = lines.map(l => l.split(' | '))
+  const width = Math.max(...rows.map(r => r.length))
+  return { columns: Array(width).fill(''), rows: rows.map(r => [...r, ...Array(width - r.length).fill('')]) }
+}
+
 export function changeLayout(slide, layout) {
-  const base = structuredClone(DEFAULTS[layout])
+  if (slide.layout === layout) return slide
+  const from = SHOWS[slide.layout] ?? SHOWS.action
+  const to = SHOWS[layout]
+  const leaving = from.filter(f => !to.includes(f))
+  const moved = leaving.filter(f => !placeholder(slide, f)).flatMap(f => AS_LINES[f](slide))
   const next = { ...slide, layout }
-  if (layout === 'chart' && !slide.chart) next.chart = base.chart
-  if (layout === 'twoColumn' && !slide.columns) {
-    const lines = slide.body.split('\n').filter(Boolean)
-    const half = Math.ceil(lines.length / 2)
-    next.columns = lines.length > 1
-      ? [{ heading: 'Option A', text: lines.slice(0, half).join('\n') }, { heading: 'Option B', text: lines.slice(half).join('\n') }]
-      : base.columns
-  }
-  if (layout === 'table' && !slide.table) next.table = base.table
-  if (['action', 'title', 'section', 'chart'].includes(layout) && !slide.body && slide.columns) {
-    next.body = slide.columns.map(c => c.text).join('\n')
-  }
+  for (const f of leaving) next[f] = CLEARED[f]
+  if (to.includes('body')) next.body = [...linesOf(slide.body), ...moved].join('\n')
+  if (layout === 'twoColumn') next.columns = columnsFrom(moved)
+  if (layout === 'table') next.table = moved.length ? tableFrom(moved) : structuredClone(DEFAULTS.table.table)
+  if (layout === 'chart' && !next.chart) next.chart = structuredClone(DEFAULTS.chart.chart)
+  for (const f of Object.keys(CLEARED)) if (next[f] === undefined) delete next[f]
   return next
 }
 

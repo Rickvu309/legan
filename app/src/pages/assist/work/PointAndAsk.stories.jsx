@@ -245,7 +245,7 @@ export const PointAskSentStill = {
 }
 
 const PointAskFullPageStillBase = {
-  ...page('/documents', { setup: () => { askSession(); return '/document/doc-ask-1' } }),
+  ...page('/documents', { setup: () => { askSession({ docs: ['doc-run-1'] }); return '/document/doc-ask-1' } }),
   name: 'Point and ask, the agent panel with the reference',
   play: async () => {
     const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
@@ -344,7 +344,7 @@ export const PointAskRemoveChip = workStory('Point and ask, removing the referen
 })
 
 const sameName = () => {
-  askSession()
+  askSession({ docs: ['doc-run-1'] })
   update(s => ({ documents: s.documents.map(d => d.id === 'doc-ask-1' ? { ...d, title: 'Sales by month' } : d) }))
   return '/document/doc-ask-1'
 }
@@ -397,7 +397,7 @@ const PointAskSameNameStillBase = {
 export const PointAskSameNameStill = scripted(PointAskSameNameStillBase, async () => (await selectRevenue())?.click())
 
 export const PointAskFullPage = {
-  ...page('/documents', { setup: () => { askSession(); return '/document/doc-ask-1' } }),
+  ...page('/documents', { setup: () => { askSession({ docs: ['doc-run-1'] }); return '/document/doc-ask-1' } }),
   name: 'Point and ask, full document page',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)

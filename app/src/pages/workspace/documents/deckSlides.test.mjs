@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deckTemplates } from './deckTemplates.js'
-import { changeLayout, chartNumbers, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
+import { LAYOUTS, changeLayout, chartNumbers, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -89,4 +89,67 @@ test('a chart writes its numbers the way its own slide writes numbers', () => {
 test('a chart whose slide writes no separated numbers keeps the Vietnamese format', () => {
   assert.equal(chartNumbers({ title: 'Daily cups grew every month', body: 'Opened in 2026, 38% of sales', chart: { label: 'Cups', unit: '', series: [] } })(1240.5), '1.240,5')
   assert.equal(chartNumbers({ title: 'Pi is 3.14159' })(1.5), '1,5')
+})
+
+const SHOWN = {
+  title: s => [s.title, s.body],
+  section: s => [s.title, s.body, s.source],
+  action: s => [s.title, s.body, s.source],
+  chart: s => [s.title, s.body, s.source, s.chart?.label, ...(s.chart?.series ?? []).flatMap(p => [p.label, String(p.value)])],
+  twoColumn: s => [s.title, s.source, ...(s.columns ?? []).flatMap(c => [c.heading, c.text])],
+  table: s => [s.title, s.source, ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])],
+}
+const shown = s => SHOWN[s.layout](s).join('\n')
+const words = s => SHOWN[s.layout](s).flatMap(t => (t || '').split(/[\s|:]+/)).filter(Boolean)
+
+const FULL = {
+  title: { title: 'Kiosk plan', body: 'Harbor Coffee board' },
+  section: { title: 'Evidence', body: 'Three pilot kiosks', source: 'Pilot report' },
+  action: { title: 'Kiosks pay back fast', body: 'Rent is a third\nTwo staff per shift', source: 'Store accounts' },
+  chart: { title: 'Cups grew', body: 'March passed break-even', source: 'Till export', chart: { label: 'Cups a day', unit: '', series: [{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }] } },
+  twoColumn: { title: 'Lease or buy', source: 'Broker quotes', columns: [{ heading: 'Lease', text: 'No upfront cost\nExit after two years' }, { heading: 'Buy', text: 'Nine billion upfront' }] },
+  table: { title: 'Pilot against plan', source: 'Pilot memo', table: { columns: ['Metric', 'Plan', 'Actual'], rows: [['Cups', '1000', '1240'], ['Margin', '18%', '22%']] } },
+}
+const slide = layout => ({ id: 's', layout, title: '', body: '', notes: 'Pause here', source: '', ...structuredClone(FULL[layout]) })
+
+for (const from of LAYOUTS.map(l => l.id)) {
+  for (const to of LAYOUTS.map(l => l.id)) {
+    if (from === to) continue
+    test(`switching ${from} to ${to} keeps every word on the slide`, () => {
+      const next = changeLayout(slide(from), to)
+      assert.equal(next.layout, to)
+      const text = shown(next)
+      for (const word of words(slide(from))) assert.ok(text.includes(word), `"${word}" from ${from} is not shown on ${to}:\n${text}`)
+      assert.equal(next.notes, 'Pause here')
+    })
+  }
+}
+
+test('a one-line body goes into the first column, with no made-up text', () => {
+  const next = changeLayout({ ...slide('action'), body: 'Q1 revenue reached 431.1M VND' }, 'twoColumn')
+  assert.equal(next.columns[0].text, 'Q1 revenue reached 431.1M VND')
+  assert.doesNotMatch(shown(next), /Option A|Option B|\bPoint\b/)
+})
+
+test('two columns back to bullets keeps both columns, and back again keeps them apart', () => {
+  const bullets = changeLayout(slide('twoColumn'), 'action')
+  for (const line of ['Lease', 'No upfront cost', 'Exit after two years', 'Buy', 'Nine billion upfront']) assert.match(bullets.body, new RegExp(line))
+  const columns = changeLayout(bullets, 'twoColumn')
+  assert.ok(columns.columns.every(c => c.text || c.heading), 'both columns hold text')
+  for (const line of ['No upfront cost', 'Nine billion upfront']) assert.match(shown(columns), new RegExp(line))
+})
+
+test('a switch and its way back leave no hidden copy that could come back stale', () => {
+  const there = changeLayout(slide('action'), 'twoColumn')
+  const edited = { ...there, columns: there.columns.map((c, i) => i === 0 ? { ...c, text: 'Edited in columns' } : c) }
+  const back = changeLayout(edited, 'action')
+  assert.match(back.body, /Edited in columns/)
+  assert.doesNotMatch(back.body, /Rent is a third/)
+})
+
+test('a slide the old switch hid text on gets that text back, without the placeholders', () => {
+  const hidden = { id: 's', layout: 'twoColumn', title: 'Revenue', body: 'Q1 revenue reached 431.1M VND', notes: '', source: '', columns: [{ heading: 'Option A', text: 'Point' }, { heading: 'Option B', text: 'Point' }] }
+  const back = changeLayout(hidden, 'action')
+  assert.equal(back.body, 'Q1 revenue reached 431.1M VND')
+  assert.equal(back.columns, undefined)
 })

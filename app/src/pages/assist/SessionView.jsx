@@ -15,6 +15,7 @@ import { REPLY_REASON, discardReply, keyOf, replyDraftKey, retryReply, unsentRep
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
+import { SentWith } from './SentWith.jsx'
 import { Markdown } from './Markdown.jsx'
 import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
@@ -113,6 +114,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
+  const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
+  const asked = rerun && last && rerun.from === last.id && !live ? { id: rerun.from + ':again', state: 'queued', startedAt: rerun.at } : null
+  const shown = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
@@ -121,7 +125,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
         </div>
       )}
-      {segments.map(({ key, run, activities }, i) => {
+      {shown.map(({ key, run, activities }, i) => {
         if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
@@ -129,19 +133,19 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const ending = run && seenLive.current.has(run.id)
         const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation')
         const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote)
-        const running = run && live && run === last
+        const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
-            onAgain={run === last && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
+            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
         const again = i > 0 && run && !activities.some(a => a.type === 'prompt') && (run.claimedAt ?? run.startedAt)
         return (
-          <div key={key ?? keyOf(run)} className="ses-seg">
+          <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}</p>}
-            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
@@ -309,16 +313,17 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
   )
 }
 
-function Activity({ a, answered = false, className = '', onRetry, onDiscard }) {
+function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null }) {
   switch (a.type) {
     case 'prompt': return (
       <div className={'ses-prompt ' + className}>
         <PromptBubble text={a.body} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
+        {sent && <SentWith session={sent.session} run={sent.run} />}
         {a.reply && (
-          <div className="ses-prompt-note" aria-live="polite">
+          <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
             {a.reply === 'failed' && (
               <>
-                <span>{a.reason ? `Not sent. ${REPLY_REASON[a.reason]}` : 'Not sent.'}</span>
+                <span>{a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
                 <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
               </>

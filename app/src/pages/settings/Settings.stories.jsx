@@ -471,3 +471,43 @@ export const SettingsChannelSaysOnce = {
     await expect(canvasElement.querySelectorAll('.setlist-card a.setlist-row')).toHaveLength(0)
   },
 }
+
+const oneShortLine = async (canvasElement, path) => {
+  const empty = await waitFor(() => { const el = canvasElement.querySelector('.empty'); expect(el, path).not.toBeNull(); return el })
+  await expect(empty.querySelector('.empty-title'), path).not.toBeNull()
+  const lines = [...empty.querySelectorAll('.empty-text')]
+  await expect(lines.length, path).toBeLessThanOrEqual(1)
+  for (const line of lines) await expect(line.textContent.length, path).toBeLessThanOrEqual(60)
+  await expect(empty.querySelectorAll('button, a.btn').length, path).toBeLessThanOrEqual(1)
+  const head = new Set([...canvasElement.querySelectorAll('.setlist-page-head button, .setlist-page-head a.btn')].map(b => b.textContent.trim()))
+  for (const b of empty.querySelectorAll('button, a.btn')) await expect(head.has(b.textContent.trim()), `${path}: ${b.textContent} is already in the header`).toBe(false)
+}
+
+export const SettingsEmptyLabels = {
+  ...page('/settings/labels', { setup: () => update(() => ({ labels: [], labelGroups: [] })) }),
+  name: 'Empty state, labels',
+  play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/labels'),
+}
+
+export const SettingsEmptyAudit = {
+  ...page('/settings/audit', { setup: () => update(() => ({ auditLog: [] })) }),
+  name: 'Empty state, audit log',
+  play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/audit'),
+}
+
+export const SettingsEmptyTeams = {
+  ...page('/settings/teams', { setup: () => update(s => ({ teams: s.teams.map(t => ({ ...t, archived: true })) })) }),
+  name: 'Empty state, no active teams',
+  play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/teams'),
+}
+
+export const SettingsEmptyArchivedTeams = {
+  ...page('/settings/teams', { setup: () => update(s => ({ teams: s.teams.map(t => ({ ...t, archived: false })) })) }),
+  name: 'Empty state, archived teams',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^Show teams/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Archived' }))
+    await oneShortLine(canvasElement, '/settings/teams archived')
+  },
+}

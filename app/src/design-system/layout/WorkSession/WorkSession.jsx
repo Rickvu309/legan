@@ -25,7 +25,7 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
 
 const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'failed', 'needs-review': 'input', failed: 'failed' }
 
-function LeadMark({ status, unread, done, faded, icon }) {
+export function LeadMark({ status, unread, done, faded, icon }) {
   const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : done ? 'done' : null)
   const spins = kind === 'working' || kind === 'stopping'
   const shape = spins ? 'spinner' : kind ?? 'none'
@@ -252,19 +252,6 @@ export function WorkSessionFold({ label, count, open, onToggle, size, onResize, 
       <Collapse open={open}>
         <div className="wsess-fold-body scroll-fade" style={size != null ? { maxHeight: `min(${size}px, 60vh)` } : undefined}>{children}</div>
       </Collapse>
-    </section>
-  )
-}
-
-export function WorkSessionTip({ title, text, onAccept, onDismiss, acceptLabel = 'Turn on', dismissLabel = 'Not now' }) {
-  return (
-    <section className="wsess-tip" aria-label={title}>
-      <div className="wsess-tip-title">{title}</div>
-      {text && <div className="wsess-tip-text">{text}</div>}
-      <div className="wsess-tip-actions">
-        <Button size="sm" onClick={onAccept}>{acceptLabel}</Button>
-        <Button size="sm" kind="ghost" onClick={onDismiss}>{dismissLabel}</Button>
-      </div>
     </section>
   )
 }

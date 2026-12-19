@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {
   title: 'Pages/Agent panel',
@@ -361,5 +363,256 @@ export const AgentPanelLongContext = {
     const chips = await contextChip(root)
     const chip = chips.querySelector('.reslink')
     expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(root.getBoundingClientRect().right)
+  },
+}
+
+const day = (offset, hour) => {
+  const d = new Date()
+  d.setDate(d.getDate() - offset)
+  d.setHours(hour, 0, 0, 0)
+  return d.toISOString()
+}
+
+const pastSession = (id, title, at, fields = {}) => ({
+  id, issue: null, document: null, documents: [], project: null, title, creator: getState().session.me, createdAt: at, seenAt: at, agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
+  runs: [{ id: id + '-r', state: 'done', startedAt: at, endedAt: at, agent: 'claude', model: 'sonnet' }],
+  activities: [
+    { id: id + '-ask', runId: id + '-r', at, type: 'prompt', body: title },
+    { id: id + '-end', runId: id + '-r', at, type: 'response', body: 'Done.' },
+  ],
+  ...fields,
+})
+
+const withHistory = () => {
+  update(s => ({
+    agentSessions: [
+      pastSession('ses-hist-today', 'Check the supplier invoices', day(0, 9), { seenAt: day(1, 9) }),
+      pastSession('ses-hist-yesterday', 'Plan the riverside opening', day(1, 10)),
+      pastSession('ses-hist-issue', 'Shorten the launch email', day(3, 10), { issue: ISSUE }),
+    ],
+    runs: s.runs.filter(r => r.kind !== 'chat'),
+  }))
+  return openWith(PATH, { issue: ISSUE })()
+}
+
+export const AgentPanelHistory = {
+  ...page(PATH, { setup: withHistory }),
+  name: 'Agent panel history lists work about this issue first, then by day',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = await screen.findByRole('menu', { name: 'Chat history' })
+    const items = within(menu).getAllByRole('menuitem').map(i => i.querySelector('.menu-item-label').textContent)
+    expect(items).toEqual(['New chat', 'Shorten the launch email', 'Check the supplier invoices', 'Plan the riverside opening'])
+    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
+    const unread = within(menu).getAllByRole('img', { name: 'Unread' })
+    expect(unread).toHaveLength(1)
+    expect(unread[0].closest('[role=menuitem]')).toHaveTextContent('Check the supplier invoices')
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Plan the riverside opening/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Plan the riverside opening, chat history' })).toBeInTheDocument())
+    expect(await within(await panel()).findByRole('textbox', { name: /Reply to Legan/ })).toBeInTheDocument()
+  },
+}
+
+export const AgentPanelHistoryDark = { ...AgentPanelHistory, name: 'Agent panel history, dark', globals: { theme: 'dark' } }
+
+const until = async find => {
+  for (let i = 0; i < 400; i++) {
+    const found = find()
+    if (found) return found
+    await new Promise(ok => setTimeout(ok, 25))
+  }
+  return null
+}
+
+function OpenHistory() {
+  useEffect(() => {
+    void until(() => document.querySelector('#legan-agent .ap-current[aria-haspopup="menu"]')).then(button => button?.click())
+  }, [])
+  return null
+}
+
+const historyPage = page(PATH, { setup: withHistory })
+
+export const AgentPanelHistoryOpen = {
+  render: () => <>{historyPage.render()}<OpenHistory /></>,
+  name: 'Agent panel history menu, open',
+  play: async () => {
+    const menu = await screen.findByRole('menu', { name: 'Chat history' })
+    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
+    const box = (await panel()).getBoundingClientRect()
+    const shown = menu.closest('.popover').getBoundingClientRect()
+    expect(shown.left).toBeGreaterThanOrEqual(box.left)
+    expect(shown.right).toBeLessThanOrEqual(box.right)
+  },
+}
+
+export const AgentPanelHistoryOpenDark = { ...AgentPanelHistoryOpen, name: 'Agent panel history menu, open, dark', globals: { theme: 'dark' } }
+
+const opensEmpty = async (labels) => {
+  const runs = getState().runs.length
+  const root = await openPanel()
+  const box = within(root).getByRole('textbox')
+  await waitFor(() => expect(box).toHaveFocus())
+  expect(box).toHaveValue('')
+  expect(root.querySelector('.ap-head .ap-title')).toHaveTextContent('New chat')
+  if (labels.length) await expectSuggestions(labels)
+  else expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+  expect(getState().runs.length).toBe(runs)
+  return root
+}
+
+export const AgentOpensEmptyOnDocument = {
+  ...page('/document/brand-voice'),
+  name: 'Agent opens an empty box on a written document',
+  play: async () => {
+    await opensEmpty(['Make it shorter', 'Check it for mistakes', 'Add a summary at the top'])
+  },
+}
+
+export const AgentOpensEmptyOnProject = {
+  ...page('/project/q1-launch'),
+  name: 'Agent opens an empty box on a project',
+  play: async () => {
+    await opensEmpty(['Where does this project stand?', 'Draft an update to post', 'List the open risks'])
+  },
+}
+
+export const AgentOpensEmptyOnTeam = {
+  ...page('/team/mkt'),
+  name: 'Agent opens an empty box on a team home',
+  play: async () => {
+    await opensEmpty([])
+  },
+}
+
+export const AgentOpensEmptyOnDeck = {
+  ...page('/documents', { setup: () => { addServerDocuments(); return '/document/deck-run-1' } }),
+  name: 'Agent on a deck is the one Agent button and opens the panel',
+  play: async () => {
+    expect(screen.queryByRole('button', { name: 'Ask Legan' })).toBeNull()
+    await opensEmpty(['Make every title an action title', 'Add missing source footnotes', 'One message per slide'])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+
+export const AgentOnDocumentOfWorkItem = {
+  ...page('/document/brand-voice', { setup: () => { update(s => ({ documents: s.documents.map(d => d.id === 'brand-voice' ? { ...d, issue: ISSUE } : d) })); return '/document/brand-voice' } }),
+  name: 'Agent on a document that belongs to a work item links the work to that item',
+  play: async () => {
+    const issues = getState().issues.length
+    await opensEmpty(['Make it shorter', 'Check it for mistakes', 'Add a summary at the top'])
+    expect(getState().agentPanel).toMatchObject({ document: 'brand-voice', issue: ISSUE })
+    expect(getState().issues.length).toBe(issues)
+  },
+}
+
+const reportSession = () => update(s => ({
+  agentSessions: [{
+    id: 'ses-report', issue: null, document: 'brand-voice', documents: ['brand-voice'], project: null, title: 'Brand voice report', creator: s.session.me,
+    createdAt: '2026-12-18T09:40:00.000Z', seenAt: '2026-12-18T09:41:00.000Z', agent: 'claude', sessionId: 'ses-report', plan: null, folder: 'work-report',
+    runs: [{ id: 'run-report-1', state: 'done', startedAt: '2026-12-18T09:40:00.000Z', endedAt: '2026-12-18T09:41:00.000Z', agent: 'claude', model: 'sonnet' }],
+    activities: [
+      { id: 'run-report-1-ask', runId: 'run-report-1', at: '2026-12-18T09:40:00.000Z', type: 'prompt', body: 'Write our brand voice guide.' },
+      { id: 'run-report-1-end', runId: 'run-report-1', at: '2026-12-18T09:41:00.000Z', type: 'response', body: 'The guide is ready in **Brand voice guide**.' },
+    ],
+  }, ...s.agentSessions],
+}))
+
+export const AgentOnDocumentOpensItsConversation = {
+  ...page('/document/brand-voice', { setup: () => { reportSession(); return '/document/brand-voice' } }),
+  name: 'Agent on a document a conversation made opens that conversation, and a reply stays in it',
+  play: async () => {
+    const sessions = getState().agentSessions.length
+    const chats = getState().runs.filter(r => r.kind === 'chat').length
+    const root = await openPanel()
+    await waitFor(() => expect(within(root).getByRole('button', { name: 'Brand voice report, chat history' })).toBeInTheDocument())
+    expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+    const box = within(root).getByRole('textbox')
+    expect(box).toHaveAttribute('placeholder', 'Reply to Legan…')
+    await userEvent.type(box, 'Add one line about tone in emails{Enter}')
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-report').activities.some(a => a.type === 'prompt' && a.body.includes('tone in emails'))).toBe(true))
+    expect(getState().agentSessions.length).toBe(sessions)
+    expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-report').runs.at(-1).state).toBe('done'), { timeout: 15000 })
+  },
+}
+
+const HELD_AT = '2026-12-18T09:40:00.000Z'
+
+const holdingRun = (documentId, title) => update(s => ({
+  agentSessions: [{
+    id: 'ses-hold', issue: null, document: null, documents: [], project: null, title, creator: s.session.me,
+    createdAt: HELD_AT, seenAt: HELD_AT, agent: 'claude', sessionId: 'ses-hold', plan: null, folder: 'work-hold',
+    runs: [{ id: 'run-hold-1', state: 'running', startedAt: HELD_AT, agent: 'claude', model: 'sonnet' }],
+    activities: [{ id: 'run-hold-1-ask', runId: 'run-hold-1', at: HELD_AT, type: 'prompt', body: title + '.' }],
+  }, ...s.agentSessions],
+  agentRuns: [{ id: 'run-hold-1', session: 'ses-hold', state: 'running', agent: 'claude', document: documentId }, ...(s.agentRuns ?? [])],
+}))
+
+async function editAnyway() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit anyway' }))
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Edit while Legan is working?' })).getByRole('button', { name: 'Edit anyway' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit anyway' })).toBeNull())
+}
+
+async function askWhileHeld(title) {
+  await editAnyway()
+  const sessions = getState().agentSessions.length
+  const chats = getState().runs.filter(r => r.kind === 'chat').length
+  const root = await openPanel()
+  await waitFor(() => expect(within(root).getByRole('button', { name: title + ', chat history' })).toBeInTheDocument())
+  const box = within(root).getByRole('textbox')
+  expect(box).toHaveAttribute('placeholder', 'Reply to Legan…')
+  await userEvent.type(box, 'Also fix the dates{Enter}')
+  await waitFor(() => expect(within(root).getByText('Legan is still working.')).toBeVisible())
+  expect(getState().agentSessions.length).toBe(sessions)
+  expect(getState().agentSessions.find(x => x.id === 'ses-hold').runs).toHaveLength(1)
+  expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+}
+
+export const AgentOnHeldDeck = {
+  ...page('/documents', { setup: () => { addDeck(); holdingRun('market-entry-deck', 'Tighten the deck'); return '/document/market-entry-deck' } }),
+  name: 'Agent on a deck a run holds, after Edit anyway, opens that run and starts no other',
+  play: () => askWhileHeld('Tighten the deck'),
+}
+
+export const AgentOnHeldTemplatedDocument = {
+  ...page('/documents', { setup: () => { addCongVan(); holdingRun('cong-van-gia-han', 'Fill the letter'); return '/document/cong-van-gia-han' } }),
+  name: 'Agent on a templated document a run holds, after Edit anyway, opens that run and starts no other',
+  play: () => askWhileHeld('Fill the letter'),
+}
+
+export const AgentNewChatOnHeldDeck = {
+  ...page('/documents', { setup: () => { addDeck(); holdingRun('market-entry-deck', 'Tighten the deck'); return '/document/market-entry-deck' } }),
+  name: 'A new chat on a deck a run holds starts nothing and points to that run, until the deck chip is removed',
+  play: async () => {
+    await editAnyway()
+    const newChat = async () => {
+      await userEvent.click(await within(await panel()).findByRole('button', { name: /, chat history$/ }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: /New chat/ }))
+      await waitFor(async () => expect(within(await panel()).getByRole('group', { name: 'Context' })).toHaveTextContent(/Thâm nhập/))
+      return panel()
+    }
+    await openPanel()
+    await waitFor(async () => expect(within(await panel()).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
+    let root = await newChat()
+    const sessions = getState().agentSessions.length
+    const chats = getState().runs.filter(r => r.kind === 'chat').length
+    const box = within(root).getByRole('textbox')
+    await userEvent.type(box, 'Add a closing slide{Enter}')
+    await waitFor(() => expect(within(root).getByText('Legan is still working on this document.')).toBeVisible())
+    expect(box).toHaveValue('Add a closing slide')
+    expect(getState().agentSessions.length).toBe(sessions)
+    expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+    await userEvent.click(within(root).getByRole('button', { name: 'Open its conversation' }))
+    await waitFor(async () => expect(within(await panel()).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
+    root = await newChat()
+    await userEvent.click(within(within(root).getByRole('group', { name: 'Context' })).getByRole('button', { name: /^Remove/ }))
+    const general = within(root).getByRole('textbox')
+    await userEvent.clear(general)
+    await userEvent.type(general, 'What is due this week?{Enter}')
+    await waitFor(() => expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats + 1))
+    expect(within(await panel()).queryByText('Legan is still working on this document.')).toBeNull()
   },
 }

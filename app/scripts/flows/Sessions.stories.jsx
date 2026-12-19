@@ -73,7 +73,7 @@ export const DeleteWorkspace = {
     await userEvent.type(name, ' Co{Enter}')
     await signIn(c)
     const menu = await c.findByRole('button', { name: /Workspace menu for Personal/ })
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/per/issues'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench'))
     await userEvent.click(menu)
     await screen.findByRole('menuitem', { name: /^Log out/ })
     await expect(screen.queryByRole('menuitem', { name: /Switch workspace/ })).toBeNull()
