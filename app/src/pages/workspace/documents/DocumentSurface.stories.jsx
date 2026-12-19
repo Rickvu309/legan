@@ -1494,6 +1494,15 @@ const SAVE_KINDS = {
   },
 }
 
+async function evenAroundSave(canvasElement, tools, label) {
+  const save = within(tools).getByRole('button', { name: 'Save version' }).getBoundingClientRect()
+  const controls = barControls(tools)
+  const at = controls.findIndex(el => el.classList.contains('dk-save-controls'))
+  const gap = parseFloat(getComputedStyle(tools).columnGap)
+  await expect(save.left - controls[at - 1].getBoundingClientRect().right, `the gap before Save version ${label}`).toBeCloseTo(gap, 0)
+  await expect(controls[at + 1].getBoundingClientRect().left - save.right, `the gap after Save version ${label}`).toBeCloseTo(gap, 0)
+}
+
 async function saveVersionOnOneRow(canvasElement, bar, kind, label) {
   const c = within(canvasElement)
   await c.findByRole('toolbar', { name: 'Review changes' })
@@ -1531,6 +1540,7 @@ const savePageAt320 = kind => ({
       await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^More$/))
       more.blur()
     }
+    await evenAroundSave(canvasElement, canvasElement.querySelector('.panel-tools'), 'on the page at 320px')
     await endsAtEdge(canvasElement.querySelector('.panel-tools'), 'in Review on the page at 320px')
     await saveVersionOnOneRow(canvasElement, '.panel-tools', kind, 'on the page at 320px')
   }),

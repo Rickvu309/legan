@@ -89,7 +89,8 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ds-working > .btn { flex: none; }
 :is(.ws-doc-panel .panel-tools, .ds-tools) > .ds-working > .btn.secondary { margin: 0; }
 @container (max-width: 380px) {
-  :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-controls .btn { inline-size: var(--control-md); padding: 0; }
+  :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-controls { margin-inline-end: 0; }
+  :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-controls .btn { inline-size: var(--control-md); margin: 0; padding: 0; }
   :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-word { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
 }
 @container (max-width: 640px) {
@@ -115,4 +116,5 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 [data-fit~=more] :is(.ds-present, .ds-history, .ds-download) { display: none; }
 [data-fit~=more] .ds-more { display: inline-flex; }
 [data-fit~=tight] .ds-changes { margin-inline-start: 0; }
+[data-fit~=tight] .dk-save-controls { margin-inline-end: 0; }
 [data-fit~=tight] .dk-save-controls .btn.secondary { margin: 0; }
