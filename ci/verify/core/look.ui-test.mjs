@@ -30,6 +30,7 @@ input:focus { outline: 1px solid var(--accent); outline-offset: 0 }
 <div class="cover"></div>
 <label style="position: fixed; top: 120px; left: 8px">Title <input aria-label="Title"></label>
 <section data-theme="dark" class="dark" style="position: fixed; top: 160px; left: 0"><button style="color: var(--muted); background: transparent; border: 0">Dark</button></section>
+<div role="group" aria-label="Wrapped" style="position: fixed; top: 300px; left: 600px; display: flex; gap: 6px; padding: 8px"><span style="display: contents"><button>Inside</button></span><button><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Icon only</span><svg width="14" height="14" aria-hidden="true"></svg></button></div>
 <div style="height: 3000px"></div>
 <button style="margin: 8px">Far below</button>
 </body></html>`
@@ -98,7 +99,15 @@ test('cut text, a covered control, an off-screen control, an existing focus ring
   const far = await lookAt('button', 'Far below')
   assert.match(far.picked, /^covered {3}off screen \(below\); look never scrolls$/m)
   assert.doesNotMatch(far.picked, /^picture/m)
-  assert.match((await lookAt('textbox', 'Title')).picked, /^focus {5}focused, focus-visible; outline 1 solid #288164 --accent$/m)
+  assert.match((await lookAt('textbox', 'Title')).picked, /^focus {5}focused, focus-visible; outline 1 solid #288164 --accent; background #ffffff raw, near --panel \(6 off\)$/m)
+  assert.match((await lookAt('textbox', 'Title')).picked, /^font {6}\S.*, line normal$/m)
   assert.match((await lookAt('button', 'Dark')).picked, /^view {6}1440×900 dark$/m)
   assert.match((await lookAt('button', 'Dark')).picked, /^colour {4}text #959597 --muted on #121213 --panel; contrast 6\.\d+:1 AA$/m)
+})
+
+test('a wrapper with display contents is not the container, and a visually hidden label is not the text', async () => {
+  assert.match((await lookAt('button', 'Inside')).picked, /^container div \d+(\.\d)?×\d+(\.\d)?, flex row, padding 8 --space-2, gap 6 --space-1-5$/m)
+  const icon = (await lookAt('button', 'Icon only')).picked
+  assert.match(icon, /^font {6}no text$/m)
+  assert.doesNotMatch(icon, /^colour /m)
 })

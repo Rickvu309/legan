@@ -39,7 +39,7 @@ test('a look of one control names its sizes, gaps and colours by token, and flag
   assert.match(text, /^look button "Display options"$/m)
   assert.match(text, /^box {7}28×28 at 1234,16 \(\.btn\)$/m)
   assert.match(text, /^gaps {6}before button "Filter" 6 --space-1-5; after button "Group" 6 --space-1-5$/m)
-  assert.match(text, /^align {5}shares top, centre y, bottom, baseline with all 2 neighbours$/m)
+  assert.match(text, /^align {5}shares top, centre y, bottom, baseline with all 2 on its row$/m)
   assert.match(text, /^font {6}Inter Variable, 12 --text-xs, weight 500 --weight-medium, line 16$/m)
   assert.match(text, /^colour {4}text #5d5c60 raw, near --muted \(2 off\) on #f9f9fa --panel; contrast 6\.\d+:1 AA$/m)
   assert.match(text, /^radius {4}9999 --r-pill$/m)
@@ -136,4 +136,39 @@ test('reading a 1x crop costs a few tokens where a 2x full window costs the most
   assert.equal(readCost({ width: 2880, height: 1800 }), readCost({ width: 1568, height: 980 }))
   assert.ok(readCost({ width: 2880, height: 1800 }) > 1400)
   assert.equal(readCost({ width: 0, height: 10 }), 0)
+})
+
+test('alignment compares a control with neighbours on its own row or column, never with one on another line', () => {
+  const look = button()
+  look.neighbours = [
+    { role: 'heading', name: 'Marketing', side: 'before', ...item({ x: 300, y: 8 - 40, width: 200 }) },
+    { role: 'button', name: 'Filter', side: 'before', ...item({ x: 1200, y: 16 }) },
+  ]
+  assert.match(describeLook(look), /^align {5}shares top, centre y, bottom, baseline with button "Filter"$/m)
+  look.neighbours = [{ role: 'list', name: 'Results', side: 'after', ...item({ x: 1234, y: 60 }) }]
+  assert.match(describeLook(look), /^align {5}shares left, centre x, text left with list "Results"$/m)
+  look.neighbours = [{ role: 'heading', name: 'Far', side: 'after', ...item({ x: 10, y: 400 }) }]
+  assert.match(describeLook(look), /^align {5}no neighbour on its row or in its column$/m)
+})
+
+test('children that wrap read line by line, and the gap starts again on each line', () => {
+  const look = toolbar([6, 6, 6])
+  look.children[2] = { ...look.children[2], ...item({ x: 1200, y: 50 }) }
+  look.children[3] = { ...look.children[3], ...item({ x: 1234, y: 50 }) }
+  const text = describeLook(look)
+  assert.match(text, /^ {2}button "Group" +1200,50 +28×28 +line 2 /m)
+  assert.match(text, /^ {2}button "More" +1234,50 +28×28 +6 --space-1-5 /m)
+  assert.match(text, /^rhythm {4}wraps to 2 lines of 2, 2$/m)
+  assert.match(text, /^ {10}gaps 6, 6, even$/m)
+  assert.match(text, /^ {10}top shared by all on each line$/m)
+})
+
+test('a control with no text gets no text colour reference, a clear border says transparent, and a focus fill is named', () => {
+  const look = button({ lines: 0, border: { width: [1, 1, 1, 1], style: 'solid', colour: paint('rgba(0, 0, 0, 0)') }, focus: { self: true, visible: true, outline: { style: 'none', width: 0, colour: paint('#000'), offset: 0 }, shadow: null, background: paint('#ececed') } })
+  look.referenceColours = { '--muted': '#5C5C5E', '--panel': '#F9F9FA' }
+  const text = describeLook(look)
+  assert.doesNotMatch(text, /text --muted/)
+  assert.match(text, /^reference background --panel #f9f9fa, reference #f9f9fa, same$/m)
+  assert.match(text, /^surface {3}background none; border 1 solid transparent$/m)
+  assert.match(text, /^focus {5}focused, focus-visible; no outline; background #ececed raw, near --rule \(11 off\)$/m)
 })
