@@ -102,7 +102,7 @@ function DemoEmail() {
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
-            <SettingsRow label="Connect Email" description="Get an address to forward requests to. Each one becomes an issue in Triage, with the subject as the title.">
+            <SettingsRow label="Connect Email" description="Forward requests to Legan’s address. Each one becomes an issue in Triage, with the subject as the title.">
               <Button kind="primary" onClick={() => { connectEmail(); logAudit(me().id, 'Connected Email'); toast('Email connected') }}>Connect</Button>
             </SettingsRow>
           </SettingsCard>
@@ -133,7 +133,7 @@ function DemoEmail() {
         <Rules kind="email" />
         <SettingsSection className="s-section" title="Connection">
           <SettingsCard flush>
-            <SettingsRow label="Disconnect Email" description="Mail to this address is no longer accepted. Issues already in Triage stay.">
+            <SettingsRow label="Disconnect Email" description="Mail from your senders stops reaching this workspace. Issues already in Triage stay.">
               <Button onClick={() => confirmDialog({
                 title: 'Disconnect Email?', danger: true, confirm: 'Disconnect',
                 body: `Mail sent to ${ch.address} will no longer reach the workspace. Issues already in Triage stay where they are.`,
