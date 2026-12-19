@@ -53,6 +53,22 @@
   .dk-head, .dk-notes { padding-inline: var(--space-4); }
   .dk-slidebar { padding-left: var(--space-4); }
 }
+.dk-doc.is-narrow { --dk-strip: 0px; }
+.dk-doc.is-narrow .dk-slidebar { flex-wrap: nowrap; }
+.dk-doc.is-narrow .dk-slidebar-layout { flex: none; }
+.dk-doc.is-narrow .dk-canvas-wrap { place-items: start center; }
+.dk-strip.is-row { width: auto; flex: none; flex-direction: row; align-items: center; border-right: 0; border-bottom: .5px solid var(--rule); }
+.dk-strip.is-row .dk-strip-list { flex: 1; min-width: 0; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: var(--space-1-5) var(--space-1) var(--space-1-5) var(--space-3); overscroll-behavior-x: contain; scrollbar-width: thin; }
+.dk-strip.is-row .dk-thumb { flex: none; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-1); }
+.dk-strip.is-row .dk-thumb-slide { flex: none; width: 64px; }
+.dk-strip.is-row .dk-thumb-no { order: 1; width: auto; text-align: center; padding-top: 0; line-height: 1; }
+.dk-strip.is-row .dk-thumb.drop-before::before, .dk-strip.is-row .dk-thumb.drop-after::after { top: var(--space-1-5); bottom: var(--space-1-5); width: 2px; height: auto; }
+.dk-strip.is-row .dk-thumb.drop-before::before { left: -3px; right: auto; }
+.dk-strip.is-row .dk-thumb.drop-after::after { left: auto; right: -3px; }
+.dk-strip.is-row .dk-strip-foot { flex: none; border-top: 0; padding: 0 var(--space-3) 0 var(--space-1); }
+@container (max-width: 299px) {
+  .dk-slidebar-ask { display: none; }
+}
 .dk-present { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--viewer-bar); display: flex; flex-direction: column; outline: none; }
 .dk-present-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; cursor: pointer; }
 .dk-present-slide { width: min(100cqw, calc(100cqh * 16 / 9)); }
