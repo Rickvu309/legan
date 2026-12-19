@@ -1,9 +1,10 @@
-import { createContext, useContext, useLayoutEffect, useRef } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, ContextMenu, Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
 import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.js'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
+import { rowsMore } from './tableEdits.js'
 
 const DESIGN_WIDTH = 1280
 
@@ -24,7 +25,7 @@ function useSlideScale() {
 const Skeleton = createContext(false)
 const Bar = ({ className = '' }) => <span className={'dk-skel ' + className} aria-hidden="true" />
 
-export function SlideView({ slide, number, section, onChange, label, className = '', skeleton = false }) {
+export function SlideView({ slide, number, section, onChange, onOverflow, label, className = '', skeleton = false }) {
   const frame = useSlideScale()
   const editable = !!onChange
   const set = changes => onChange?.(changes)
@@ -36,7 +37,7 @@ export function SlideView({ slide, number, section, onChange, label, className =
         <div className="dk-slide-page">
           {slide.layout !== 'title' && slide.layout !== 'section' && <span className="dk-slide-tracker" aria-hidden="true" />}
           <Skeleton.Provider value={skeleton && !editable}>
-            <Body slide={slide} editable={editable} set={set} section={section} />
+            <Body slide={slide} editable={editable} set={set} section={section} onOverflow={onOverflow} />
           </Skeleton.Provider>
           {slide.layout !== 'title' && (
             <footer className="dk-slide-foot">
@@ -233,12 +234,56 @@ function ColumnsBody({ slide, editable, set }) {
   )
 }
 
-function TableBody({ slide, editable, set }) {
+const TABLE_FLOOR = 1 / 1.6
+
+function fitHeight(field) {
+  field.style.height = 'auto'
+  field.style.height = field.scrollHeight + field.offsetHeight - field.clientHeight + 'px'
+}
+
+function measureTable(table) {
+  const page = table.closest('.dk-slide-page')
+  const foot = page.querySelector('.dk-slide-foot')
+  const limit = page.clientHeight - parseFloat(getComputedStyle(page).paddingBottom) - (foot?.offsetHeight || 0)
+  const top = table.offsetTop
+  const rows = [...table.tBodies[0].rows].map(tr => top + tr.offsetTop + tr.offsetHeight)
+  return { limit, top, bottom: top + table.offsetHeight, rows }
+}
+
+function useTableFit(table, key, count, editable) {
+  const [fit, setFit] = useState({ key, fonts: 0, scale: 1, shown: count, over: 0, done: false })
+  const [fonts, setFonts] = useState(0)
+  const current = fit.key === key && fit.fonts === fonts ? fit : { key, fonts, scale: 1, shown: count, over: 0, done: false }
+  if (current !== fit) setFit(current)
+  useEffect(() => {
+    const again = () => setFonts(n => n + 1)
+    document.fonts.addEventListener('loadingdone', again)
+    return () => document.fonts.removeEventListener('loadingdone', again)
+  }, [])
+  useLayoutEffect(() => {
+    const node = table.current
+    if (current !== fit || fit.done || !node) return
+    for (const field of node.querySelectorAll('textarea')) fitHeight(field)
+    const m = measureTable(node)
+    if (m.bottom <= m.limit + .5) return setFit({ ...fit, done: true })
+    if (fit.scale > TABLE_FLOOR + .001) return setFit({ ...fit, scale: Math.max(TABLE_FLOOR, fit.scale * Math.min((m.limit - m.top) / (m.bottom - m.top), .97)) })
+    const fitting = m.rows.filter(bottom => bottom <= m.limit + .5).length
+    const shown = editable ? count : Math.max(0, fitting - 1)
+    setFit({ ...fit, shown, over: count - (editable ? fitting : shown), done: true })
+  })
+  return current
+}
+
+function TableBody({ slide, editable, set, onOverflow }) {
   const table = slide.table
   const { columns, rows } = table
   const numeric = numericColumns(table)
   const act = useTableActions(table, next => set({ table: next }), slide.id, editable)
   const skeleton = useContext(Skeleton)
+  const tableRef = useRef(null)
+  const fit = useTableFit(tableRef, JSON.stringify([slide.title, columns, rows]), rows.length, editable)
+  useEffect(() => { if (fit.done) onOverflow?.(fit.over) }, [fit.done, fit.over]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = editable ? rows : rows.slice(0, fit.shown)
   const cell = (Tag, row, column, value, onValue, name, props) => {
     if (!editable) return <Tag key={column} {...props}>{value || (skeleton && <Bar />)}</Tag>
     return (
@@ -252,12 +297,13 @@ function TableBody({ slide, editable, set }) {
     <>
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
-      <table className="dk-slide-table" data-table={editable ? slide.id : undefined}>
+      <table ref={tableRef} className="dk-slide-table" data-table={editable ? slide.id : undefined} style={{ '--dk-table-scale': fit.scale }}>
         <thead><tr>{columns.map((h, c) => cell('th', -1, c, h, v => act.edit(withHeading(table, c, v)), `Column ${c + 1} heading`, { scope: 'col', className: numeric[c] ? 'num' : undefined }))}</tr></thead>
         <tbody>
-          {rows.map((row, r) => (
+          {shown.map((row, r) => (
             <tr key={r}>{row.map((v, c) => cell('td', r, c, v, value => act.edit(withCell(table, r, c, value)), `Row ${r + 1}, ${columns[c] || 'column ' + (c + 1)}`, { className: numeric[c] ? 'num' : undefined }))}</tr>
           ))}
+          {!editable && fit.done && fit.over > 0 && <tr className="dk-slide-more"><td colSpan={columns.length}>{rowsMore(fit.over)}</td></tr>}
         </tbody>
       </table>
     </>
