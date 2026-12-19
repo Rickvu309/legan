@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -9,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -29,8 +30,12 @@ jobs:
         with:
           node-version-file: .node-version
       - id: map
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; else mode=all; fi
+          mode=all
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; fi
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then mode=changed; git update-ref refs/remotes/origin/main "$GROUP_BASE"; fi
           lanes=$(node ci/run.mjs "$mode" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
@@ -60,6 +65,12 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - run: node ci/run.mjs ui
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -114,6 +125,12 @@ jobs:
           name: storybook
           path: app/storybook-static
       - run: node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -146,6 +163,12 @@ jobs:
           name: storybook
           path: app/storybook-static
       - run: node ci/run.mjs a11y --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -178,6 +201,12 @@ jobs:
           name: storybook
           path: app/storybook-static
       - run: node ci/run.mjs parity --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -195,6 +224,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
       - run: node ci/run.mjs cli-unit
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
 
   cli:
     needs: changes
@@ -208,6 +243,12 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - run: node ci/run.mjs cli:stories
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
 
   server:
     needs: changes
@@ -225,6 +266,12 @@ jobs:
       - if: hashFiles('runner/package-lock.json') != ''
         run: npm ci --prefix runner
       - run: node ci/run.mjs server
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
 
   site:
     needs: changes
@@ -245,6 +292,12 @@ jobs:
         run: npm ci --prefix site
       - run: npm ci --prefix server
       - run: node ci/run.mjs site
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -254,12 +307,17 @@ jobs:
           retention-days: 7
 
   journeys:
+    name: journeys (${{ matrix.journey }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: ${{ fromJSON(needs.changes.outputs.lanes).journeys }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
@@ -267,13 +325,15 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - run: npm ci --prefix server
-      - run: node ci/run.mjs journeys
+      - run: node ci/run.mjs journeys --only "$JOURNEY"
+        env:
+          JOURNEY: ${{ matrix.journey }}
       - if: failure()
         run: node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence || true
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: journeys-evidence
+          name: journeys-${{ matrix.journey }}-evidence
           path: verify-evidence
           retention-days: 7
           if-no-files-found: ignore
@@ -384,12 +444,25 @@ jobs:
     needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: shaky-*
+          path: ci-shaky
       - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           LANES: ${{ needs.changes.outputs.lanes }}
           RESULT_CHANGES: ${{ needs.changes.result }}
           RESULT_COMMENTS: ${{ needs.comments.result }}
@@ -410,3 +483,9 @@ jobs:
           RESULT_INSTALL: ${{ needs.install.result }}
           RESULT_WINDOWS: ${{ needs.windows.result }}
         run: node ci/verdict.mjs
+      - if: always() && hashFiles('shaky-run.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky
+          path: shaky-run.json
+          retention-days: 30

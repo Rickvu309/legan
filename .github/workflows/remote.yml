@@ -25,6 +25,11 @@ on:
         required: false
         type: string
         default: ''
+      copies:
+        description: The copies to run side by side, the JSON list 1 to n that node ci/dev.mjs remote --repeat n sends
+        required: false
+        type: string
+        default: '[1]'
 
 permissions:
   contents: read
@@ -38,13 +43,18 @@ env:
 
 jobs:
   remote:
-    name: remote ${{ inputs.task }}
+    name: ${{ strategy.job-total > 1 && format('remote {0} copy {1}', inputs.task, matrix.copy) || format('remote {0}', inputs.task) }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: ${{ fromJSON(inputs.copies || '[1]') }}
     timeout-minutes: 45
     env:
       REMOTE_TASK: ${{ inputs.task }}
       REMOTE_OPTIONS: ${{ inputs.options }}
       REMOTE_SHA: ${{ inputs.sha }}
+      REMOTE_COPIES: ${{ inputs.copies || '[1]' }}
       REMOTE_OUT: ${{ github.workspace }}/remote-out
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/remote-out/failures
       LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
@@ -79,7 +89,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: remote-${{ inputs.task }}
+          name: ${{ strategy.job-total > 1 && format('remote-{0}-{1}', inputs.task, matrix.copy) || format('remote-{0}', inputs.task) }}
           path: remote-out
           retention-days: 7
           if-no-files-found: ignore

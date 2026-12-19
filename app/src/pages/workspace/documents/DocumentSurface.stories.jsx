@@ -597,6 +597,15 @@ const topBlock = root => {
   const edge = scrollerOf(root).getBoundingClientRect().top
   return [...root.querySelectorAll('.dr-meta')].find(m => m.getBoundingClientRect().top >= edge - 0.5)
 }
+const scrollTo = (scroller, top) => new Promise(resolve => {
+  const from = scroller.scrollTop
+  scroller.addEventListener('scroll', resolve, { once: true })
+  scroller.scrollTop = top
+  if (scroller.scrollTop === from) {
+    scroller.removeEventListener('scroll', resolve)
+    resolve()
+  }
+})
 const holds = async (root, act) => {
   const block = topBlock(root)
   const top = block.getBoundingClientRect().top
@@ -619,11 +628,11 @@ async function keepsScreenPlace(canvasElement, count) {
   await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
   await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
   const scroller = scrollerOf(canvasElement)
-  scroller.scrollTop = 0
+  await scrollTo(scroller, 0)
   await on()
   await off()
   const mark = firstMark(canvasElement)
-  scroller.scrollTop += mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40
+  await scrollTo(scroller, scroller.scrollTop + mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40)
   await waitFor(() => expect(topBlock(canvasElement).closest('.dr-slide')).toBe(mark))
   await on()
   await off()

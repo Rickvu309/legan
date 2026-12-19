@@ -1,0 +1,251 @@
+import { spawnSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { parseArgs } from 'node:util'
+import { client, SESSION_COOKIE, signInLocal, writeSessionFile } from './core/session.mjs'
+import { stackDown, stackUp } from './core/stack-control.mjs'
+import { readState, repo } from './core/runs.mjs'
+import { run as drive } from './drive.mjs'
+
+export const summary = 'walk legan.app signed in as the CI check account and say pass or fail, or mint that account\'s session'
+
+export const LIVE_SITE = 'https://legan.app'
+export const WORKSPACE_NAME = 'Legan CI check'
+export const WORKSPACE_SLUG = 'legancicheck'
+export const SECRET = 'LEGAN_LIVE_SESSION'
+export const STEPS = join(import.meta.dirname, 'live', 'check.steps')
+export const SKIPPED = `skipped: ${SECRET} is not set, so nothing was checked. The lead mints it once with node ci/verify.mjs live mint and stores it as the ${SECRET} secret of the live-check environment.`
+
+export const USAGE = `Usage:
+  node ci/verify.mjs live check [--stack] [--out <dir>] [--json]
+  node ci/verify.mjs live mint --site <origin> --email <address> --out <file>
+
+check walks ${LIVE_SITE} with the steps in ci/verify/live/check.steps, signed in with the session in the
+${SECRET} environment variable, and prints pass or fail with the failing lines. It drives only a session whose
+workspace is "${WORKSPACE_NAME}" at /${WORKSPACE_SLUG}, and refuses any other. Without ${SECRET} it prints why it
+skipped and exits 0. --stack starts a fresh local stack instead, signs in a new account there with the workspace
+"${WORKSPACE_NAME}", and walks it the same way, so the check is proven with no secret. --out names the folder for
+summary.json and the evidence that passes node ci/verify.mjs evidence --check; nothing else is copied there.
+The .github/workflows/live.yml workflow runs it; node ci/dev.mjs live starts that workflow.
+
+mint is for the lead, once, and again only when a check says the session expired. It sends the sign-in code to
+<address>, asks for the code on the terminal, creates the workspace "${WORKSPACE_NAME}" when the account has none,
+refuses unless its address is /${WORKSPACE_SLUG}, and writes the session to <file> with mode 600.
+Neither command prints the session.`
+
+const OPTIONS = { stack: { type: 'boolean' }, out: { type: 'string' }, json: { type: 'boolean' }, site: { type: 'string' }, email: { type: 'string' }, help: { type: 'boolean' } }
+
+export function sessionFromEnv(value) {
+  const text = String(value ?? '').trim()
+  if (!text) return null
+  const pair = text.replace(/^cookie:\s*/i, '').split(/[;\n]/).map(part => part.trim()).find(part => part.startsWith(`${SESSION_COOKIE}=`)) ?? text
+  const token = pair.startsWith(`${SESSION_COOKIE}=`) ? pair.slice(SESSION_COOKIE.length + 1) : pair
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error(`${SECRET} is set but holds no session: it must be the bare value or the ${SESSION_COOKIE}=<value> pair`)
+  return token
+}
+
+export function siteOf(text) {
+  let url
+  try {
+    url = new URL(text)
+  } catch {
+    throw new Error(`--site "${text}" is not a URL`)
+  }
+  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('--site must be https, or http on localhost')
+  return url.origin
+}
+
+export async function checkAccount(api) {
+  const { status, data } = await api.json('GET', '/auth/session')
+  if (status === 401) return { ok: false, code: 1, line: `the session is signed out or expired. It renews itself on every check, so it lapses only after 30 days without one. The lead mints a new one with node ci/verify.mjs live mint.` }
+  if (status !== 200) return { ok: false, code: 1, line: `${api.site} answered ${status} to the session check` }
+  const workspace = data?.workspace
+  if (workspace?.slug !== WORKSPACE_SLUG || workspace?.name !== WORKSPACE_NAME) {
+    return { ok: false, code: 2, line: `refused: the session does not sign in to the workspace "${WORKSPACE_NAME}" at /${WORKSPACE_SLUG}, so this check drives nothing with it. Store only the CI check account's session in ${SECRET}.` }
+  }
+  return { ok: true, slug: workspace.slug }
+}
+
+export function filesHolding(dir, needle) {
+  if (!existsSync(dir)) return []
+  const wanted = Buffer.from(needle)
+  const found = []
+  const walk = at => {
+    for (const name of readdirSync(at)) {
+      const path = join(at, name)
+      if (statSync(path).isDirectory()) walk(path)
+      else if (readFileSync(path).includes(wanted)) found.push(path)
+    }
+  }
+  walk(dir)
+  return found
+}
+
+export function failingLines(lines) {
+  return lines.filter(line => !line.startsWith('ok ')).flatMap(line => line.split('\n')).map(line => line.trimEnd()).filter(Boolean)
+}
+
+export function summaryMarkdown({ verdict, target, line, failing = [], passed = 0, total = 0 }) {
+  return [
+    `### live ${target}: ${verdict}`,
+    '',
+    line,
+    ...(total ? ['', `${passed} of ${total} steps passed.`] : []),
+    ...(failing.length ? ['', '```', ...failing, '```'] : []),
+    '',
+  ].join('\n')
+}
+
+async function walk({ site, token, slug, out, io }) {
+  const keep = mkdtempSync(join(tmpdir(), 'legan-live-session-'))
+  const file = join(keep, 'session')
+  const lines = []
+  let result
+  try {
+    writeSessionFile(file, token)
+    const said = { out: line => lines.push(line), err: line => lines.push(line), env: io.env, cwd: repo }
+    const code = await drive(['--site', site, '--cookie-file', file, '--slug', slug, '--steps', STEPS, '--json'], said)
+    const json = lines.map(line => {
+      try {
+        return JSON.parse(line)
+      } catch {
+        return null
+      }
+    }).find(value => value && 'ok' in value)
+    result = { code, dir: json?.dir ?? null, steps: json?.steps ?? [], other: lines.filter(line => !line.startsWith('{')) }
+  } finally {
+    rmSync(keep, { recursive: true, force: true })
+  }
+  const holding = result.dir ? filesHolding(result.dir, token) : []
+  if (holding.length) {
+    rmSync(result.dir, { recursive: true, force: true })
+    return { ...result, code: 1, dir: null, leaked: holding.length }
+  }
+  if (result.dir && out) {
+    const checked = spawnSync(process.execPath, [join(repo, 'ci', 'verify.mjs'), 'evidence', result.dir, '--check', '--copy-to', join(out, 'evidence')], { cwd: repo, encoding: 'utf8', env: { ...io.env, [SECRET]: '' } })
+    io.out((checked.stdout ?? '').trim())
+    if (checked.status !== 0) return { ...result, code: Math.max(result.code, 1), refused: (checked.stdout + checked.stderr).trim() }
+  }
+  return result
+}
+
+function report({ io, values, out, target, verdict, code, line, result = null }) {
+  const steps = result?.steps ?? []
+  const failing = result ? [
+    ...steps.filter(step => !step.ok).flatMap(step => [`FAIL ${step.step}`, `     ${step.error}`, ...(step.near?.length ? [`     on screen: ${step.near.join(' | ')}`] : []), ...(step.shot ? [`     picture: ${step.shot} in the evidence folder`] : [])]),
+    ...(steps.length ? [] : failingLines(result.other ?? [])),
+  ] : []
+  const record = { target, verdict, code, line, passed: steps.filter(step => step.ok).length, total: steps.length, failing }
+  if (out) {
+    mkdirSync(out, { recursive: true })
+    writeFileSync(join(out, 'summary.json'), `${JSON.stringify(record, null, 2)}\n`)
+  }
+  if (io.env.GITHUB_STEP_SUMMARY) appendFileSync(io.env.GITHUB_STEP_SUMMARY, summaryMarkdown(record))
+  if (values.json) io.out(JSON.stringify(record))
+  else {
+    for (const failed of failing) io.out(failed)
+    io.out(`live ${target}: ${verdict}. ${line}`)
+  }
+  return code
+}
+
+async function check(values, io) {
+  const out = values.out ? resolve(io.cwd, values.out) : null
+  const target = values.stack ? 'stack' : 'site'
+  const done = (verdict, code, line, result) => report({ io, values, out, target, verdict, code, line, result })
+  let token
+  let site = LIVE_SITE
+  let started = null
+  try {
+    if (values.stack) {
+      started = await stackUp({ build: true })
+      io.out(`stack ${started.run} up in ${started.seconds} s at commit ${started.commit.slice(0, 7)}`)
+      const signed = await signInLocal(readState(started.run), { workspace: WORKSPACE_NAME })
+      site = started.site
+      token = signed.token
+    } else {
+      try {
+        token = sessionFromEnv(io.env[SECRET])
+      } catch (error) {
+        return done('refused', 2, error.message)
+      }
+      delete process.env[SECRET]
+      if (!token) return done('skipped', 0, SKIPPED)
+    }
+    const account = await checkAccount(client(site, token))
+    if (!account.ok) return done(account.code === 2 ? 'refused' : 'failed', account.code, account.line)
+    const result = await walk({ site, token, slug: account.slug, out, io })
+    if (result.leaked) return done('failed', 1, `${result.leaked} evidence file${result.leaked === 1 ? '' : 's'} held the session, so the folder was deleted and nothing is uploaded`, result)
+    if (result.refused) return done('failed', 1, `the evidence check refused the folder, so it is not uploaded: ${result.refused.split('\n').at(-1)}`, result)
+    const passed = result.code === 0
+    return done(passed ? 'passed' : 'failed', result.code, `${passed ? 'Every step passed' : 'A step failed'} on ${values.stack ? 'a local stack' : site} in the workspace /${account.slug}.`, result)
+  } catch (error) {
+    return done('failed', 1, error.message)
+  } finally {
+    if (started) await stackDown(started.run).catch(error => io.err(`stack down ${started.run} failed: ${error.message}`))
+  }
+}
+
+export async function mint({ site, email, file, ask, api = client(site) }) {
+  const started = await api.json('POST', '/auth/start', { email })
+  if (started.status !== 204) throw new Error(`${site} answered ${started.status} to the sign-in request${started.data?.error?.message ? `: ${started.data.error.message}` : ''}`)
+  const code = String(await ask(`The sign-in code mailed to ${email}: `)).trim()
+  const verified = await api.json('POST', '/auth/verify', { email, code })
+  if (verified.status !== 200) throw new Error(`${site} refused the code (${verified.status}); run mint again for a new one`)
+  if (!verified.data?.workspace) {
+    const created = await api.json('POST', '/auth/workspace', { name: WORKSPACE_NAME })
+    if (![200, 201].includes(created.status)) {
+      await api.json('POST', '/auth/sign-out')
+      throw new Error(`${site} did not create the workspace "${WORKSPACE_NAME}" (${created.status}${created.data?.error?.code ? `, ${created.data.error.code}` : ''}); the session was signed out`)
+    }
+  }
+  const account = await checkAccount(api)
+  if (!account.ok) {
+    await api.json('POST', '/auth/sign-out')
+    throw new Error(`${account.line} The session was signed out and not saved.`)
+  }
+  writeSessionFile(file, api.session())
+  return { slug: account.slug }
+}
+
+export async function run(argv, io) {
+  let parsed
+  try {
+    parsed = parseArgs({ args: argv, allowPositionals: true, options: OPTIONS })
+  } catch (error) {
+    io.err(`${error.message}\n\n${USAGE}`)
+    return 2
+  }
+  const { values, positionals: [action, ...extra] } = parsed
+  if (values.help) {
+    io.out(USAGE)
+    return 0
+  }
+  if (action === 'check' && !extra.length && !values.site && !values.email) return check(values, io)
+  if (action === 'mint' && !extra.length && values.site && values.email && values.out && !values.stack) {
+    let site
+    try {
+      site = siteOf(values.site)
+    } catch (error) {
+      io.err(error.message)
+      return 2
+    }
+    const file = resolve(io.cwd, values.out)
+    const prompt = createInterface({ input: process.stdin, output: process.stderr })
+    try {
+      const { slug } = await mint({ site, email: values.email, file, ask: question => prompt.question(question) })
+      io.out(`signed in with the workspace "${WORKSPACE_NAME}" at ${site}/${slug}; the session is in ${file} (mode 600)`)
+      io.out(`store it, then delete the file: gh secret set ${SECRET} --env live-check < ${file} && rm ${file}`)
+      return 0
+    } catch (error) {
+      io.err(`live mint failed: ${error.message}`)
+      return 1
+    } finally {
+      prompt.close()
+    }
+  }
+  io.err(USAGE)
+  return 2
+}
