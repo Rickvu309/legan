@@ -21,6 +21,7 @@ import { panelHistory } from './panelHistory.js'
 import { runModel } from './runModel.js'
 import { AGENTS, workTarget } from '../../lib/agent/computer.js'
 import { documentRun } from '../workspace/documents/index.js'
+import { useReplySources } from './replySources.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -190,6 +191,7 @@ function PanelBody({ st }) {
   const runChoice = useRunChoice(session, context.issue)
   const live = !!session && isLive(latestRun(session))
   const sending = useReplySending(session)
+  const attach = useReplySources(session)
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
@@ -290,7 +292,7 @@ function PanelBody({ st }) {
 
   const startSession = q => {
     if (session) {
-      if (followUp(session.id, q, { quote: asked }) && asked) setQuote(null)
+      if (followUp(session.id, q, { quote: asked, ...attach.sent() })) { attach.clear(); if (asked) setQuote(null) }
       return
     }
     if (!canStartWork()) return
@@ -368,7 +370,7 @@ function PanelBody({ st }) {
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
-          sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources}
+          {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
           model={remote || session ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, '') })), onChange: m => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       </div>
     </aside>
