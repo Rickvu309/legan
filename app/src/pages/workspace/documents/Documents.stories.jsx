@@ -359,6 +359,34 @@ export const DeckReadingView = {
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 7 title' })).toHaveFocus())
   },
 }
+export const DeckReadingSourceWhenWritten = {
+  ...reading, name: 'Deck, reading, a source only where written',
+  render: args => <ReadingStory {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('textbox', { name: 'Slide 3 source' })).toBeNull()
+    await expect([...canvasElement.querySelectorAll('input.dr-source')].map(f => f.value).filter(v => !v.trim())).toEqual([])
+    const written = readingSlides().filter(s => s.layout !== 'title' && s.source.trim())
+    await expect(canvasElement.querySelectorAll('.dr-source')).toHaveLength(written.length)
+    const source = c.getByRole('textbox', { name: 'Slide 2 source' })
+    await userEvent.clear(source)
+    await expect(source).toHaveFocus()
+    await userEvent.type(source, 'Source: kiosk accounts, 2026')
+    await expect(source).toHaveValue('Source: kiosk accounts, 2026')
+  },
+}
+export const DeckLayoutSourceCue = {
+  ...page('/document/market-entry-deck', { setup: () => { addDeck(); const deck = getDeck('market-entry-deck'); setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? { ...s, source: '' } : s)) } }),
+  name: 'Deck, layout, a slide without a source keeps its cue',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    const source = await c.findByRole('textbox', { name: 'Source' })
+    await expect(source).toHaveValue('')
+    await expect(source).toHaveAttribute('placeholder', 'Add a source footnote')
+    await expect(source).toBeVisible()
+  },
+}
 export const DeckReadingReadOnly = {
   ...reading, name: 'Deck, reading, read-only',
   render: args => <ReadingStory {...args} editable={false} />,
