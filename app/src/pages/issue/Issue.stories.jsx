@@ -1135,3 +1135,40 @@ export const IssueLongLinksWhole = {
     expect(tipOf(doc), 'no tooltip on focus').toBeNull()
   },
 }
+
+const LONG_SUB = 'Kiểm tra lại số liệu doanh thu khu vực Đông Nam Á và đối chiếu với hoá đơn đã gửi cho khách hàng doanh nghiệp trong quý IV'
+
+const withLongSub = () => update(s => ({ issues: s.issues.map(i => i.id === 'MKT-92' ? { ...i, title: LONG_SUB } : i) }))
+
+export const IssueLongSubIssue = { ...page('/issue/MKT-1', { setup: withLongSub }), name: 'A sub-issue with a long title' }
+
+const subSpacing = doc => {
+  const row = [...doc.querySelectorAll('.iss-sub')].find(el => el.textContent.includes(LONG_SUB.slice(0, 20)))
+  const title = row.querySelector('.iss-sub-title')
+  const avatar = title.nextElementSibling
+  return { status: Math.round(box(title).left - box(row.querySelector('.iss-sub-st')).right), avatar: box(avatar).left - box(title).right, cut: title.scrollWidth > title.clientWidth }
+}
+
+const checkSubSpacing = spacing => {
+  expect(spacing.cut, 'the long title is cut short').toBe(true)
+  expect(spacing.avatar, 'the title stops at least 8px before the avatar').toBeGreaterThanOrEqual(8)
+  expect(spacing.status, 'the status keeps 12px to the title').toBe(12)
+}
+
+export const IssueLongSubIssueGap = {
+  ...page('/issue/MKT-1', { setup: withLongSub }),
+  name: 'A long sub-issue title stops 8px before its avatar and keeps 12px after its status',
+  play: async () => {
+    await screen.findByText(LONG_SUB)
+    checkSubSpacing(subSpacing(document))
+  },
+}
+
+export const IssueLongSubIssueAt320 = {
+  ...inFrame('pages--issue-long-sub-issue', 320, 'A long sub-issue at 320px'),
+  name: 'At 320px a long sub-issue title stops 8px before its avatar and keeps 12px after its status',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-sub-issue', found => [...found.querySelectorAll('.iss-sub-title')].some(el => el.textContent === LONG_SUB))
+    checkSubSpacing(subSpacing(doc))
+  },
+}
