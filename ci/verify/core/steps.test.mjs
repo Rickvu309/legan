@@ -27,6 +27,8 @@ const EXAMPLES = {
   'wait run settled <state>': ['wait run settled done', { verb: 'wait-run', state: 'done' }],
   drawn: ['drawn', { verb: 'drawn' }],
   'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
+  'point <role> <name> [= <note>]': ['point button Save version = Click here once = typed', { verb: 'point', role: 'button', name: 'Save version', note: 'Click here once = typed' }],
+  'arrow <role> <name> -> <role> <name> [= <note>]': ['arrow button Move to team -> dialog Move to team = Opens this', { verb: 'arrow', role: 'button', name: 'Move to team', to: { role: 'dialog', name: 'Move to team' }, note: 'Opens this' }],
   'shot <name> [of <role> <name> [and <role> <name>]]': ['shot both of heading Computers and button Add computer', { verb: 'shot', name: 'both', targets: [{ role: 'heading', name: 'Computers' }, { role: 'button', name: 'Add computer' }] }],
   'look <role> <name>': ['look toolbar View', { verb: 'look', role: 'toolbar', name: 'View' }],
   'film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>': ['film menu of dialog Display options reduced: click button Display options', { verb: 'film', name: 'menu', targets: [{ role: 'dialog', name: 'Display options' }], reduced: true, inner: { verb: 'click', role: 'button', name: 'Display options', said: 'click button Display options' } }],
@@ -113,7 +115,7 @@ test('the nearest names put the full name that holds the asked words first', () 
 test('in <role> <name>: scopes only control steps, and says the form when the colon is missing', () => {
   assert.deepEqual(parseStep('in complementary Agent: fill textbox Reply = Yes: send it'), { verb: 'fill', role: 'textbox', name: 'Reply', text: 'Yes: send it', scope: { role: 'complementary', name: 'Agent' }, said: 'in complementary Agent: fill textbox Reply = Yes: send it' })
   assert.deepEqual(parseStep('in dialog Team: find-no button ~delete').scope, { role: 'dialog', name: 'Team' })
-  assert.throws(() => parseStep('in dialog Team: see Saved'), /scopes click, find, find-no, fill, value, mark steps, not see/)
+  assert.throws(() => parseStep('in dialog Team: see Saved'), /scopes click, find, find-no, fill, value, mark, point, arrow steps, not see/)
   assert.throws(() => parseStep('in dialog Team click button Save'), /reads as in <role> <name>: <step>/)
   assert.throws(() => parseStep('find-no button'), StepError)
 })
@@ -144,4 +146,19 @@ test('one journey drives the stand-in and a real agent: slots become tags or not
   assert.deepEqual(forAgent(lines, false), ['fill textbox Ask Legan = [stand-in:edit-report] Add a section.', 'see Added a section to report.md.', 'see Summary'])
   assert.deepEqual(forAgent(lines, true), ['fill textbox Ask Legan = Add a section.', 'server new documents has 420', 'see Summary'])
   assert.deepEqual(forAgent(['type {stand-in:ask}{stand-in:report} Go'], false), ['type [stand-in:ask] [stand-in:report] Go'])
+})
+
+test('point and arrow take an optional note, arrow splits on " -> " so names can hold "to", and every note stays short', () => {
+  assert.deepEqual(parseStep('point button Done'), { verb: 'point', role: 'button', name: 'Done', note: null, said: 'point button Done' })
+  assert.deepEqual(parseStep('arrow button A -> menu B'), { verb: 'arrow', role: 'button', name: 'A', to: { role: 'menu', name: 'B' }, note: null, said: 'arrow button A -> menu B' })
+  assert.deepEqual(parseStep('in toolbar View: arrow button Filter -> button Display options = Both open menus'), { verb: 'arrow', role: 'button', name: 'Filter', to: { role: 'button', name: 'Display options' }, note: 'Both open menus', scope: { role: 'toolbar', name: 'View' }, said: 'in toolbar View: arrow button Filter -> button Display options = Both open menus' })
+  assert.deepEqual(parseStep('in dialog Team: point button Save').scope, { role: 'dialog', name: 'Team' })
+  assert.throws(() => parseStep('arrow button A to button B'), /reads as arrow <role> <name> -> <role> <name> \[= <note>\]/)
+  assert.throws(() => parseStep('arrow button A -> B'), /names no ARIA role/)
+  assert.throws(() => parseStep('point button Save ='), /has no note after " = "/)
+  const long = 'x'.repeat(91)
+  for (const said of [`mark button Done = ${long}`, `point button Done = ${long}`, `arrow button A -> button B = ${long}`]) {
+    assert.throws(() => parseStep(said), error => error instanceof StepError && /a note of 91 characters; shorten it to 90 or fewer, a picture is not a paragraph/.test(error.message), said)
+  }
+  assert.equal(parseStep(`mark button Done = ${'x'.repeat(90)}`).note.length, 90)
 })
