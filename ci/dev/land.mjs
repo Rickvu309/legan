@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
@@ -98,7 +98,8 @@ async function land(values, io) {
   else {
     title ??= firstLine(git('log', '--reverse', '--format=%s', 'origin/main..HEAD').stdout)
     if (!title) throw new Stop(0, `Nothing to land: ${branch} has no commit that origin/main lacks.`)
-    if (!values['body-file']) throw new Stop(1, 'Write the PR body from .github/pull_request_template.md to a file, then pass --body-file <file>.')
+    if (!values['body-file'] && existsSync(join(root, '.legan/pr-body.md'))) values = { ...values, 'body-file': join(root, '.legan/pr-body.md') }
+    if (!values['body-file']) throw new Stop(1, 'Write the PR body with node ci/dev.mjs body new and replace its TODO lines, then run land again. It reads .legan/pr-body.md, or pass --body-file <file>.')
   }
   if (title) {
     const problems = checkTitle(title)
