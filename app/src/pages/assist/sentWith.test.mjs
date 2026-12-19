@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { knownFiles, sentFiles, sentSources } from './sentWith.js'
+import { knownFiles, sentDocuments, sentFiles, sentSources } from './sentWith.js'
 
 const projects = [{ id: 'p1', files: [
   { id: 'f1', fileId: 'f1', name: 'Board notes.docx', text: 'failed' },
@@ -72,3 +72,40 @@ test('the same projects and issues give back the same file map, and new ones bui
   assert.notEqual(changed, known)
   assert.equal(changed.get('f1').name, 'Plan.md')
 })
+
+test('a deck’s or report’s working copy and its reference copies are the documents, not files the person sent', () => {
+  const inputs = [
+    { fileId: 'w1', path: 'deck.json' },
+    { fileId: 'w2', path: 'report.md' },
+    { fileId: 'r1', path: 'reference/Launch email plan.md' },
+    { fileId: 'a1', path: 'inputs/Shop hours.pdf', text: 'ok' },
+  ]
+  assert.deepEqual(sentFiles(inputs, new Map()).map(f => f.name), ['Shop hours.pdf'])
+  const session = { runs: [{ id: 'run-1' }], sources: [] }
+  assert.deepEqual(sentDocuments({ document: 'deck-1', sources: ['notes-1', 'deck-1'], inputs }, session, { id: 'run-2' }), ['deck-1', 'notes-1'])
+  assert.deepEqual(sentDocuments({ document: null, sources: [] }, session, { id: 'run-2' }), [])
+  const made = [{ fileId: 'a1', path: 'inputs/Shop hours.pdf', text: 'ok' }]
+  assert.deepEqual(sentDocuments({ document: 'deck-1', sources: [], inputs: made }, session, { id: 'run-1' }), [])
+  assert.deepEqual(sentFiles(made, new Map()).map(f => f.name), ['Shop hours.pdf'])
+  assert.deepEqual(sentDocuments({ document: 'deck-1', sources: [] }, session, { id: 'run-2' }), ['deck-1'])
+})
+
+test('the documents a run was handed come from its inputs: the working copy first, then the references', () => {
+  const session = { runs: [{ id: 'run-1' }], sources: [] }
+  const inputs = [
+    { fileId: 'r1', path: 'reference/Launch email plan.md', document: 'doc-2' },
+    { fileId: 'w1', path: 'deck.json', document: 'deck-1' },
+    { fileId: 'a1', path: 'inputs/Shop hours.pdf', text: 'ok' },
+  ]
+  assert.deepEqual(sentDocuments({ document: null, sources: [], inputs }, session, { id: 'run-2' }), ['deck-1', 'doc-2'])
+  assert.deepEqual(sentDocuments({ document: null, sources: ['doc-2', 'notes-1'], inputs }, session, { id: 'run-2' }), ['deck-1', 'doc-2', 'notes-1'])
+  assert.deepEqual(sentFiles(inputs, new Map()).map(f => f.name), ['Shop hours.pdf'])
+})
+
+test('a run from before inputs carried their document names the record’s document only beside a working copy', () => {
+  const session = { runs: [{ id: 'run-1' }], sources: [] }
+  assert.deepEqual(sentDocuments({ document: 'deck-1', sources: [], inputs: [{ fileId: 'w1', path: 'deck.json' }] }, session, { id: 'run-2' }), ['deck-1'])
+  assert.deepEqual(sentDocuments({ document: 'deck-1', sources: [], inputs: [{ fileId: 'a1', path: 'inputs/Shop hours.pdf' }] }, session, { id: 'run-2' }), [])
+  assert.deepEqual(sentDocuments({ document: null, sources: [], inputs: [{ fileId: 'w1', path: 'report.md' }] }, session, { id: 'run-2' }), [])
+})
+
