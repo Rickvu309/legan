@@ -309,6 +309,32 @@ export const SettingsEmailConnect = {
     await waitFor(() => expect(senders.queryByText('lan@kestrel.example')).toBeNull())
   },
 }
+const SHARED = 'task@in.legan.app'
+const forwarding = async c => (await c.findByRole('button', { name: 'Copy address' })).closest('.setlist-row').querySelector('.s-val').textContent
+const noOwnAddress = async canvasElement => {
+  await expect(canvasElement).not.toHaveTextContent(/get an address|your own address|your address/i)
+}
+export const SettingsEmailSharedAddress = {
+  ...page('/settings/connections/email', { fresh: true }),
+  name: 'Email connects to the shared address',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const connect = await c.findByRole('button', { name: 'Connect' })
+    await noOwnAddress(canvasElement)
+    await userEvent.click(connect)
+    await expect(await forwarding(c)).toBe(SHARED)
+    await noOwnAddress(canvasElement)
+  },
+}
+export const SettingsEmailSharedAddressConnected = {
+  ...page('/settings/connections/email'),
+  name: 'Email connected shows the shared address',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await forwarding(c)).toBe(SHARED)
+    await noOwnAddress(canvasElement)
+  },
+}
 export const SettingsTelegram = { ...page('/settings/connections/telegram'), name: 'Telegram' }
 export const SettingsTelegramLink = {
   ...page('/settings/connections/telegram', { fresh: true }),

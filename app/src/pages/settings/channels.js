@@ -83,9 +83,8 @@ function setMessage(id, fn) {
 
 export function connectEmail() {
   const me = myself()
-  const local = (me.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9.]/g, '').replace(/^\.+|\.+$/g, '') || 'you'
   setChannel('email', {
-    status: 'connected', address: local + '@in.legan.app', error: null, connectedAt: nowIso(),
+    status: 'connected', address: 'task@in.legan.app', error: null, connectedAt: nowIso(),
     allowedSenders: getState().channels.email.allowedSenders.length || !me.email ? getState().channels.email.allowedSenders : [me.email.toLowerCase()],
   })
 }
