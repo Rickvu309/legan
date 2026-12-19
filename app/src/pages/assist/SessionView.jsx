@@ -424,7 +424,7 @@ export function SessionSources({ session }) {
   const state = { settings, people, session: me, teams, projects }
   const items = (session.sources ?? []).map(id => {
     const doc = documents.find(d => d.id === id && agentDocument(state, d))
-    if (doc) return { id, title: doc.title, icon: 'docLink', to: '/document/' + id }
+    if (doc) return { id, title: doc.title, icon: doc.kind === 'deck' ? 'deck' : 'docRow', to: '/document/' + id }
     const issue = issues.find(i => i.id === id && agentIssue(state, i))
     return issue && { id, title: issue.id + ' ' + issue.title, icon: 'issues', to: '/issue/' + id }
   }).filter(Boolean)

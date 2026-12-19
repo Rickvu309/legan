@@ -4,13 +4,14 @@ import { getState, update, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { extractText } from './extract.js'
-import { KINDS, fileNote, kindOf } from '../../lib/files/files.js'
+import { KINDS, fileNote, formatSize, kindOf } from '../../lib/files/files.js'
 
 const MB = 1024 * 1024
 export const MAX_BYTES = 50 * MB
+export const MAX_SIZE = formatSize(MAX_BYTES)
 
 export const UNSUPPORTED = 'This file type isn’t supported'
-export const TOO_LARGE = 'Larger than 50 MB'
+export const TOO_LARGE = `Larger than ${MAX_SIZE}`
 export const EMPTY_FILE = 'This file is empty'
 
 const pad = n => String(n).padStart(2, '0')
