@@ -547,7 +547,9 @@ export const SessionNeedsInput = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const card = await questionCard(thread(canvasElement), QUESTION)
-    await userEvent.click(within(card).getByRole('button', { name: 'Reply' }))
+    await expect(within(card).getByRole('button', { name: 'Reply to this question' })).toHaveTextContent(/^Reply$/)
+    await expect(within(card).queryByRole('button', { name: 'Reply' })).toBeNull()
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
     await waitFor(() => expect(within(c.getByRole('group', { name: 'Asking about' })).getByText(/^Keep the send on Jan 15/)).toBeVisible())
   },
@@ -559,7 +561,7 @@ export const IssueSessionNeedsInput = {
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'needs your input')
     const question = await questionCard(card, 'Should the toggle sit under Appearance, or next to the language picker?')
-    await userEvent.click(within(question).getByRole('button', { name: 'Reply' }))
+    await userEvent.click(within(question).getByRole('button', { name: 'Reply to this question' }))
     await waitFor(() => expect(within(card).getByRole('textbox')).toHaveFocus())
   },
 }
@@ -578,7 +580,7 @@ export const SessionQuestionNoReplyBox = {
   name: 'Session question without a reply box',
   play: async ({ canvasElement }) => {
     const card = await questionCard(canvasElement, 'Should the toggle sit under Appearance, or next to the language picker?')
-    expect(within(card).queryByRole('button', { name: 'Reply' })).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Reply to this question' })).toBeNull()
   },
 }
 

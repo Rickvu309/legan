@@ -243,7 +243,7 @@ export const AgentPanelQuestionReply = {
   play: async () => {
     const root = await panel()
     const card = (await within(root).findByText(PANEL_QUESTION)).closest('.callout')
-    await userEvent.click(within(card).getByRole('button', { name: 'Reply' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
     await waitFor(() => expect(root.querySelector('.ap-foot textarea')).toHaveFocus())
     await waitFor(() => expect(within(within(root).getByRole('group', { name: 'Asking about' })).getByText(/^Count the takeaway cups/)).toBeVisible())
   },

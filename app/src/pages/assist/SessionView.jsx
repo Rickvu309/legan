@@ -350,7 +350,7 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
           <p>{a.body}</p>
           <div className="ses-callout-actions">
             {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
-            {onReply && <Button size="sm" onClick={() => onReply(a)}>Reply</Button>}
+            {onReply && <Button size="sm" aria-label="Reply to this question" onClick={() => onReply(a)}>Reply</Button>}
           </div>
         </Callout>
       )
