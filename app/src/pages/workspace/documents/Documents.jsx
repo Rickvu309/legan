@@ -366,7 +366,7 @@ export function Documents({ query, path }) {
                         if (e.metaKey || e.ctrlKey || e.shiftKey) select(e, d.id)
                         else open(d)
                       }}>{d.title}</a>
-                      {pinnable && <IconButton className={'wx-pin' + (d.pinned ? ' is-pinned' : '')} size="sm" icon="pin" label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
+                      {pinnable && <IconButton className={'wx-pin' + (d.pinned ? ' is-pinned' : '')} size="sm" icon={d.pinned ? 'pinned' : 'pin'} label={d.pinned ? 'Unpin' : 'Pin'} tabIndex={-1}
                         onClick={e => { e.stopPropagation(); toggleDocumentPin(d.id) }} />}
                     </span>
                     {columns.map(c => cell[c](d))}
