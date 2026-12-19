@@ -132,8 +132,3 @@ export function chartValues(slide) {
   const locale = numberLocale(slide)
   return value => chartValueText(value, slide.chart?.unit, locale)
 }
-
-export function chartNumbers(slide) {
-  const locale = numberLocale(slide)
-  return value => value.toLocaleString(locale)
-}
