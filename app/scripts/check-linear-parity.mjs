@@ -57,10 +57,12 @@ ws.addEventListener('message', ev => {
 })
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })) })
 
+const contexts = []
 let closed = false
 async function shutdown() {
   if (closed) return
   closed = true
+  await Promise.race([Promise.allSettled(contexts.splice(0).map(browserContextId => send('Target.disposeBrowserContext', { browserContextId }))), new Promise(ok => setTimeout(ok, 3000))])
   try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 3000))]) } catch {}
   try { ws.close() } catch {}
   server.close()
@@ -75,7 +77,9 @@ handlers.add(m => {
 })
 
 async function openTab() {
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: T.viewport.width, height: T.viewport.height })
+  const { browserContextId } = await send('Target.createBrowserContext')
+  contexts.push(browserContextId)
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: T.viewport.width, height: T.viewport.height, browserContextId })
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
   const errors = []
   buckets.set(sessionId, errors)
