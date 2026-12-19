@@ -81,7 +81,7 @@ test('--install installs a missing package before the lane, and skips it while i
   mkdirSync(join(dir, 'ci'), { recursive: true })
   mkdirSync(join(dir, 'server'))
   mkdirSync(bin)
-  for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+  for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
   cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
   mkdirSync(join(dir, 'app/scripts'), { recursive: true })

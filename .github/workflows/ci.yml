@@ -254,12 +254,17 @@ jobs:
           retention-days: 7
 
   journeys:
+    name: journeys (${{ matrix.journey }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: ${{ fromJSON(needs.changes.outputs.lanes).journeys }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
@@ -267,13 +272,15 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - run: npm ci --prefix server
-      - run: node ci/run.mjs journeys
+      - run: node ci/run.mjs journeys --only "$JOURNEY"
+        env:
+          JOURNEY: ${{ matrix.journey }}
       - if: failure()
         run: node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence || true
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: journeys-evidence
+          name: journeys-${{ matrix.journey }}-evidence
           path: verify-evidence
           retention-days: 7
           if-no-files-found: ignore
