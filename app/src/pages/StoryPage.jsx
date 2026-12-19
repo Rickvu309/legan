@@ -26,3 +26,29 @@ function Page({ path, fresh, signedOut, setup }) {
 
 export const pageParameters = { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } }
 export const page = (path, opts = {}) => ({ render: () => <Page path={path} {...opts} /> })
+
+export const inFrame = (id, width, title) => ({
+  render: () => <iframe title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+})
+
+const until = async (check, what, timeout = 8000) => {
+  const end = Date.now() + timeout
+  let last = null
+  for (;;) {
+    try {
+      const found = check()
+      if (found) return found
+    } catch (error) {
+      last = error
+    }
+    if (Date.now() > end) throw new Error(last ? what + ': ' + last.message : what, { cause: last ?? undefined })
+    await new Promise(done => setTimeout(done, 50))
+  }
+}
+
+export async function frameReady(canvasElement, id, ready, timeout = 8000) {
+  const frame = canvasElement.querySelector('iframe')
+  const doc = await until(() => { const found = frame.contentDocument; return found && ready(found) ? found : null }, 'The page inside the frame never got ready', timeout)
+  await until(() => window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0] === id, 'The story inside the frame, ' + id + ', never rendered', timeout)
+  return { frame, doc, win: frame.contentWindow }
+}
