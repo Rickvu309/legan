@@ -26,5 +26,21 @@ test('work items are the document issue, then each thread issue, once each', () 
 })
 
 test('a document no work touched lists nothing', () => {
-  assert.deepEqual(workOf({ id: 'doc-9', issue: null }, [session('a', { documents: ['doc-1'] })], ISSUES), { threads: [], items: [] })
+  assert.deepEqual(workOf({ id: 'doc-9', issue: null }, [session('a', { documents: ['doc-1'] })], ISSUES), { threads: [], items: [], chat: null })
+})
+
+test('the chat of a document is the one whose own document it is', () => {
+  const doc = { id: 'doc-1', issue: null }
+  const reader = session('reader', { documents: ['doc-1'], createdAt: '2026-12-01T09:00:00.000Z' })
+  const maker = session('maker', { document: 'doc-1', createdAt: '2026-12-05T09:00:00.000Z' })
+  assert.equal(workOf(doc, [reader, maker], ISSUES).chat?.id, 'maker')
+})
+
+test('otherwise the chat of a document is the one created first, and a new message does not move it', () => {
+  const doc = { id: 'doc-1', issue: null }
+  const first = session('first', { documents: ['doc-1'], createdAt: '2026-12-01T09:00:00.000Z' })
+  const second = session('second', { documents: ['doc-1'], createdAt: '2026-12-05T09:00:00.000Z' })
+  assert.equal(workOf(doc, [second, first], ISSUES).chat?.id, 'first')
+  const answered = { ...first, activities: [{ type: 'prompt', at: '2026-12-18T09:00:00.000Z' }] }
+  assert.equal(workOf(doc, [second, answered], ISSUES).chat?.id, 'first')
 })

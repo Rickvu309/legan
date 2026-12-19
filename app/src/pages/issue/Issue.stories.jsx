@@ -906,3 +906,79 @@ export const ChannelReplies = {
   },
 }
 export const ChannelRepliesDark = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }
+
+export const IssueToolbarPhone = { ...page('/issue/MKT-1'), name: 'Issue toolbar, phone base' }
+
+const shownIn = el => !!el && el.checkVisibility() && el.getClientRects().length > 0
+
+const TOOLBAR_BASE = 'pages--issue-toolbar-phone'
+const innerRendered = id => waitFor(() => expect(window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0], 'the story inside the frame has rendered').toBe(id), { timeout: 8000 })
+
+const toolbarAt = width => ({
+  render: () => <iframe title={'Issue toolbar at ' + width + 'px'} src={'iframe.html?id=' + TOOLBAR_BASE + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+  name: 'Issue toolbar in a ' + width + 'px window keeps Build whole, Build and Agent labelled, and Copy in Issue options',
+  play: async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector('iframe')
+    const doc = await waitFor(() => {
+      const found = frame.contentDocument
+      expect(found?.querySelector('.iss-tools .iss-build')).toBeTruthy()
+      return found
+    }, { timeout: 8000 })
+    await innerRendered(TOOLBAR_BASE)
+    const tools = doc.querySelector('.iss-tools')
+    const body = tools.closest('.iss-body')
+    const panel = tools.closest('.panel')
+    await waitFor(() => {
+      const edge = box(panel)
+      const left = edge.left + panel.clientLeft
+      const right = left + panel.clientWidth
+      for (const part of tools.children) {
+        if (!shownIn(part)) continue
+        const at = box(part)
+        expect(at.left, (part.className || part.tagName) + ' starts inside the page').toBeGreaterThanOrEqual(left - .5)
+        expect(at.right, (part.className || part.tagName) + ' ends inside the page').toBeLessThanOrEqual(right + .5)
+      }
+      expect(tools.scrollWidth, 'the toolbar row does not overflow').toBeLessThanOrEqual(tools.clientWidth)
+      expect(body.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(body.clientWidth)
+    }, { timeout: 3000 })
+    const build = tools.querySelector('.iss-run')
+    const mark = build.querySelector('.ico')
+    expect(box(mark).left, 'the Build mark is whole').toBeGreaterThanOrEqual(box(panel).left + panel.clientLeft - .5)
+    expect(build.textContent).toContain('Build')
+    expect(shownIn(tools.querySelector('.iss-agent .agent-label')), 'Agent keeps its label').toBe(true)
+    expect(shownIn(tools.querySelector('.iss-model')), 'the model picker stays').toBe(true)
+    doc.querySelector('[aria-label="Issue options"]').click()
+    const copy = await waitFor(() => {
+      const found = [...doc.querySelectorAll('[role=menuitem]')].find(item => /^Copy\b/.test(item.textContent.trim()) && item.getAttribute('aria-haspopup') === 'menu')
+      expect(found, 'Issue options still offers Copy').toBeTruthy()
+      return found
+    })
+    expect(copy).toBeTruthy()
+    doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  },
+})
+
+export const IssueToolbarAt390 = toolbarAt(390)
+export const IssueToolbarAt320 = toolbarAt(320)
+
+export const IssueToolbarWide = {
+  ...page('/issue/MKT-1'),
+  name: 'Issue toolbar at full width shows every label',
+  play: async () => {
+    const tools = await waitFor(() => {
+      const found = document.querySelector('.iss-tools')
+      expect(found).toBeTruthy()
+      return found
+    })
+    if (innerWidth < 1200) return
+    for (const label of ['Copy issue URL', 'Copy issue ID']) expect(shownIn(tools.querySelector('[aria-label="' + label + '"]')), label).toBe(true)
+    expect(shownIn(tools.querySelector('.iss-agent .agent-label'))).toBe(true)
+    const name = await waitFor(() => {
+      const found = document.querySelector('.iss-model .iss-model-name')
+      expect(shownIn(found), 'the model shows its name').toBe(true)
+      return found
+    })
+    expect(name.textContent.trim().length).toBeGreaterThan(0)
+    expect(document.querySelector('.iss-run').textContent).toContain('Build')
+  },
+}

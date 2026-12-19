@@ -170,6 +170,32 @@ export const ProjectResourceRows = {
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/DOCX, PDF/))
   },
 }
+const drag = (el, type) => {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], dropEffect: 'none' } })
+  el.dispatchEvent(event)
+}
+const TYPES_AND_LIMIT = 'DOCX, PDF, XLSX, CSV, PPTX, text, Markdown or images, up to 50 MB'
+
+export const ProjectUploadTypesAndLimit = {
+  ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project upload says the file types and size limit',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const resources = (await c.findByRole('button', { name: 'Resources' })).closest('section')
+    await userEvent.click(within(resources).getByRole('button', { name: 'Add resource' }))
+    const upload = await screen.findByRole('menuitem', { name: /^Upload files…/ })
+    await expect(upload).toHaveTextContent('Up to 50 MB')
+    await userEvent.keyboard('{Escape}')
+    drag(resources, 'dragenter')
+    const zone = await waitFor(() => { const el = resources.querySelector('.ws-dropzone'); expect(el).not.toBeNull(); return el })
+    await expect(zone).toHaveTextContent('Drop files to add them to')
+    await expect(zone).toHaveTextContent(TYPES_AND_LIMIT)
+    drag(resources, 'dragleave')
+    await waitFor(() => expect(resources.querySelector('.ws-dropzone')).toBeNull())
+    await userEvent.hover(within(resources).getByText('Can’t use .mov files'))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Use DOCX, PDF, XLSX, CSV, PPTX, text, Markdown or images'))
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
@@ -220,6 +246,24 @@ export const DeleteProjectUndo = {
     await c.findByText('Q1 launch')
   },
 }
+const glyphEdge = (node, index) => {
+  const range = document.createRange()
+  range.setStart(node, index)
+  range.setEnd(node, index + 1)
+  return range.getBoundingClientRect()
+}
+const dotGaps = (sub, dot) => {
+  const walker = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT)
+  const texts = []
+  while (walker.nextNode()) if (walker.currentNode.textContent.trim() && !walker.currentNode.parentElement.closest('.file-row-sep')) texts.push(walker.currentNode)
+  const before = texts.filter(node => node.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+  const after = texts.find(node => node.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_PRECEDING)
+  const box = dot.getBoundingClientRect()
+  return {
+    before: box.left - glyphEdge(before, before.textContent.trimEnd().length - 1).right,
+    after: glyphEdge(after, after.textContent.length - after.textContent.trimStart().length).left - box.right,
+  }
+}
 export const ProjectFileStates = {
   ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'Project file states',
   play: async ({ canvasElement }) => {
@@ -249,7 +293,13 @@ export const ProjectFileStates = {
       before.setEndBefore(dot)
       await expect(before.toString().trim()).toMatch(/^[\d.,]+ (B|KB|MB|GB),?$/)
       await expect(dot.getBoundingClientRect().right).toBeLessThan(sub.getBoundingClientRect().right - 40)
+      const gaps = dotGaps(sub, dot)
+      const margin = parseFloat(getComputedStyle(dot).marginRight)
+      await expect(margin).toBeGreaterThan(0)
+      await expect(Math.abs(gaps.before - margin)).toBeLessThanOrEqual(1)
+      await expect(Math.abs(gaps.after - margin)).toBeLessThanOrEqual(1)
     }
+    await expect(broken).toHaveAccessibleName(/Couldn’t read the text\. Open it and save it again as DOCX or PDF/)
     await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
     const d = within(await screen.findByRole('dialog', { name: 'sổ-cái-lớn.txt' }))
     await waitFor(() => expect(d.getByText(/Showing the first 200 of 260 lines/)).toBeVisible())

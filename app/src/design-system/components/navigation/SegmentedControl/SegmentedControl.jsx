@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../../icons/Icon.jsx'
+import { Tooltip } from '../../../overlays/Tooltip/Tooltip.jsx'
 import { choices } from '../../../hooks/choice.js'
 import './SegmentedControl.css'
 
@@ -31,10 +32,12 @@ export function SegmentedControl({ options, value, onChange, label, id, 'aria-la
       {thumb && <span aria-hidden="true" className={'segment-thumb' + (thumb.animate ? ' moving' : '')}
         style={{ transform: `translateX(${thumb.x}px)`, width: thumb.width, height: thumb.height }} />}
       {group.options.map(o => (
-        <button key={o.id} {...group.propsFor(o)} disabled={disabled || o.disabled} role="radio"
-          aria-checked={o.id === value} data-id={o.id} className="segment">
-          {o.icon && <Icon name={o.icon} />}<span className="segment-label">{o.label ?? o.id}</span>
-        </button>
+        <Tooltip key={o.id} label={o.tip || ''}>
+          <button {...group.propsFor(o)} disabled={disabled || o.disabled} role="radio"
+            aria-checked={o.id === value} data-id={o.id} className="segment">
+            {o.icon && <Icon name={o.icon} />}<span className="segment-label">{o.label ?? o.id}</span>
+          </button>
+        </Tooltip>
       ))}
     </div>
   )

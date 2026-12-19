@@ -5,6 +5,7 @@ import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { ChartData } from './ChartData.jsx'
+import { TableData } from './TableData.jsx'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
@@ -18,7 +19,7 @@ const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, radio: true, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
 }))
 
-function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly }) {
+function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly, railRef }) {
   const list = useRef(null)
   const [drag, setDrag] = useState(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
@@ -66,7 +67,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
   }
 
   return (
-    <nav className="dk-strip" aria-label="Slides">
+    <nav ref={railRef} className="dk-strip" aria-label="Slides">
       <div ref={list} className="dk-strip-list" role="listbox" aria-label="Slides" onKeyDown={keyDown}
         onDragOver={e => { if (drag) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); drop(drag?.over ?? slides.length) }}>
@@ -116,7 +117,7 @@ function AddSlideButton({ onAdd }) {
   )
 }
 
-export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
+export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railRef }) {
   const slides = doc.slides
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const slide = slides[index]
@@ -168,7 +169,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
 
   return (
     <div className="dk-doc">
-      <SlideStrip slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
+      <SlideStrip railRef={railRef} slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
         onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
       <div className="dk-stage">
         {head}
@@ -193,6 +194,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
           </div>
         </div>
         {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
+        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
         <div className="dk-notes">
           <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
           <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
