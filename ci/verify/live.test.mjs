@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
 import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
-import { checkAccount, filesHolding, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUG } from './live.mjs'
+import { checkAccount, filesHolding, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
+
+const [WORKSPACE_SLUG, HYPHEN_SLUG] = WORKSPACE_SLUGS
 
 const TOKEN = 'Ab3_dEf9-ghIJklMNop0qrsTUvwxYZ12345678abcde'
 const WORKFLOW = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'live.yml'), 'utf8')
@@ -62,8 +64,14 @@ test('a malformed secret is refused with exit 2 and never printed', async () => 
   assert.ok(!readFileSync(join(io.cwd, 'out', 'summary.json'), 'utf8').includes('leaked-looking-value'))
 })
 
-test('only a session of the workspace Legan CI check at /legancicheck is driven', async () => {
+test('only a session of the workspace Legan CI check at /legancicheck or /legan-ci-check is driven', async () => {
+  assert.deepEqual(WORKSPACE_SLUGS, ['legancicheck', 'legan-ci-check'])
   assert.deepEqual(await checkAccount(fakeApi({ 'GET /auth/session': own })), { ok: true, slug: WORKSPACE_SLUG })
+  const hyphen = { status: 200, data: { account: { id: 'acct_5' }, workspace: { slug: HYPHEN_SLUG, name: WORKSPACE_NAME } } }
+  assert.deepEqual(await checkAccount(fakeApi({ 'GET /auth/session': hyphen })), { ok: true, slug: HYPHEN_SLUG })
+  const near = await checkAccount(fakeApi({ 'GET /auth/session': { status: 200, data: { account: { id: 'acct_6' }, workspace: { slug: 'legan-cicheck', name: WORKSPACE_NAME } } } }))
+  assert.equal(near.code, 2)
+  assert.match(near.line, /at \/legancicheck or \/legan-ci-check,/)
   const expired = await checkAccount(fakeApi({ 'GET /auth/session': { status: 401, data: null } }))
   assert.equal(expired.code, 1)
   assert.match(expired.line, /expired.*live mint/)
@@ -104,7 +112,7 @@ test('mint creates the workspace, checks its address and saves the session with 
   assert.ok(!asked.join('').includes(TOKEN))
 })
 
-test('mint signs out and saves nothing when the address comes out as anything but /legancicheck', async () => {
+test('mint signs out and saves nothing when the address comes out as neither /legancicheck nor /legan-ci-check', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'live-mint-')), 'session')
   const api = fakeApi({
     'POST /auth/start': { status: 204, data: null },
