@@ -1117,7 +1117,7 @@ export const IssueSessionWorking = {
   },
 }
 
-const CHECKING = 'Checking on Bàn làm việc…'
+const CHECKING = 'Waiting for Bàn làm việc to come back…'
 
 export const SessionCheckingOnComputer = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
@@ -1133,6 +1133,7 @@ export const SessionCheckingOnComputer = {
     const row = await sidebarRow(c, 'Add a dark theme toggle')
     await waitFor(() => expect(row).toHaveClass('is-waiting'))
     await expect(row).toHaveTextContent(CHECKING)
+    await expect(c.queryByText(/Checking on/)).toBeNull()
     await expect(row.querySelector('.wsess-spinner')).toBeNull()
     const mark = canvasElement.querySelector('.as-sess-mark')
     await expect(mark.querySelector('.wsess-spinner')).toBeNull()
@@ -1164,7 +1165,7 @@ export const IssueSessionCheckingOnComputer = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'MKT-84' }) }),
   name: 'Issue session working, its computer offline',
   play: async ({ canvasElement }) => {
-    const card = await issueCard(within(canvasElement), 'is checking on Bàn làm việc…')
+    const card = await issueCard(within(canvasElement), 'is waiting for Bàn làm việc to come back…')
     const inside = within(card)
     await expect(card.querySelector('.ses-state')).toHaveAttribute('data-state', 'waiting')
     await waitFor(() => expect(runStatus(inside)).toHaveTextContent(CHECKING))
