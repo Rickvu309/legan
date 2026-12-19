@@ -5,7 +5,7 @@ const demoChannels = () => ({
   email: {
     status: 'connected',
     team: 'cl',
-    address: 'tuan@in.legan.app',
+    address: 'task@in.legan.app',
     allowedSenders: ['tuan@kestrel.example', 'tuan@doconsulting.example'],
     connectedAt: '2026-12-01T09:00:00+07:00',
     lastMessageAt: '2026-12-16T09:40:00+07:00',
