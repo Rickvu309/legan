@@ -1,12 +1,12 @@
-import { useDisplayPeople } from '../../../lib/presentation.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Avatar, DURATION, EASE, Icon, IconButton, Panel, PriorityIcon, SplitView, StatusIcon, WorkSpinner, flyFrom, priorityLabel, reduced, statusLabel, useHotkey, useToastClearance } from '../../../design-system'
+import { ActionMenu, DURATION, EASE, Icon, IconButton, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
-import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.js'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.js'
-import { AGENTS, AGENT_IDS, modelName, modelOf, workTarget } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, computersOf, modelName, modelOf, workTarget } from '../../../lib/agent/computer.js'
+import { dayAt, duration, useMinute } from '../time.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
 import { DocumentPane } from './DocumentPane.jsx'
@@ -44,36 +44,38 @@ function useArrivalFromHome(column, reply) {
   return !!origin
 }
 
-function IssueWidget({ issue }) {
-  const people = useDisplayPeople()
-  const assignee = people.find(p => p.id === issue.assignee)
-  return (
-    <div className="as-widget">
-      <a className="as-widget-link" href={hrefTo('/issue/' + issue.id)}>
-        <div className="as-widget-id">{issue.id}</div>
-        <div className="as-widget-title">{issue.title}</div>
-      </a>
-      <div className="as-widget-foot">
-        <span><StatusIcon status={issue.status} />{statusLabel(issue.status)}</span>
-        <span><PriorityIcon priority={issue.priority} />{issue.priority === 'none' ? 'No priority' : priorityLabel(issue.priority)}</span>
-        {assignee && <span><Avatar person={assignee} size={16} />{assignee.name}</span>}
-        <a className="as-widget-act" href={hrefTo('/issue/' + issue.id)}>
-          <Icon name="asAction" />Open
-        </a>
-      </div>
-    </div>
-  )
+function useRunComputerName(run) {
+  return useStore(s => {
+    const record = s.agentRuns?.find(r => r.id === run?.id)
+    const id = record?.machine ?? record?.requestedMachine ?? run?.requestedMachine
+    return id ? computersOf(s).list.find(c => c.id === id)?.name ?? null : null
+  })
 }
 
-function SessionDetails({ session, issue, run }) {
+function SessionDetails({ session, issue, run, docs, onOpenDocument }) {
+  const project = useStore(s => s.projects.find(p => p.id === (session.project ?? issue?.project)) ?? null)
+  const computer = useRunComputerName(run)
+  const now = useMinute()
+  const worked = session.runs.reduce((sum, r) => sum + (runSeconds(r, Date.parse(now)) ?? 0), 0)
+  const started = dayAt(session.createdAt ?? session.activities[0]?.at, now)
+  const last = dayAt(session.activities.at(-1)?.at, now)
+  const model = modelName(run?.model ?? session.model)
   return (
     <div className="as-ses-side">
-      {issue && <IssueWidget issue={issue} />}
-      <dl className="as-ses-props">
-        <dt>Status</dt><dd><SessionBadge session={session} /></dd>
-        <dt>Agent</dt><dd>{AGENT_NAME[run?.agent ?? session.agent]}</dd>
-        {modelName(run?.model) && <><dt>Model</dt><dd>{modelName(run.model)}</dd></>}
-      </dl>
+      <PropertyList>
+        <PropertySection>
+          <PropertyRow label="Status"><SessionBadge session={session} /></PropertyRow>
+          <PropertyRow icon="agent" label="Agent">{AGENT_NAME[run?.agent ?? session.agent]}</PropertyRow>
+          {model && <PropertyRow icon="sparkle" label="Model">{model}</PropertyRow>}
+          {computer && <PropertyRow icon="computer" label="Computer">{computer}</PropertyRow>}
+          {started && <PropertyRow icon="calendar" label="Started">Started {started}</PropertyRow>}
+          {last && <PropertyRow icon="clock" label="Last activity">Last activity {last}</PropertyRow>}
+          {worked > 0 && <PropertyRow icon="server" label="Worked">Worked for {duration(worked)}</PropertyRow>}
+          {issue && <PropertyRow icon={<StatusIcon status={issue.status} />} label="Work item" href={hrefTo('/issue/' + issue.id)}>{issue.id} {issue.title}</PropertyRow>}
+          {project && <PropertyRow icon="projects" label="Project" href={hrefTo('/project/' + project.id)}>{project.name}</PropertyRow>}
+          {docs.map(doc => <PropertyRow key={doc.id} icon="documents" label="Document" onClick={() => onOpenDocument(doc.id)}>{doc.title?.trim() || 'Untitled'}</PropertyRow>)}
+        </PropertySection>
+      </PropertyList>
       <SessionPlan plan={session.plan} />
       <SessionSources session={session} />
       <SessionFiles session={session} />
@@ -208,7 +210,7 @@ export function SessionPage({ session }) {
   const paneLabel = docs.length ? 'Documents and details' : 'Session details'
   const drawPane = pane.open && (({ narrow }) => (
     <DocumentPane docs={docs} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} narrow={narrow}
-      onAskLegan={() => reply.current?.focus()} onAskAbout={reference => askAbout(reference, narrow)} details={<SessionDetails session={session} issue={issue} run={run} />} />
+      onAskLegan={() => reply.current?.focus()} onAskAbout={reference => askAbout(reference, narrow)} details={<SessionDetails session={session} issue={issue} run={run} docs={docs} onOpenDocument={id => pane.show(id)} />} />
   ))
   return (
     <SplitView id="work-session" label={docs.length ? 'document pane' : 'session details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
