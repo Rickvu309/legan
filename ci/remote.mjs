@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkTask, describeTask, laneArgs, planOf } from './remote/tasks.mjs'
+import { REPEAT_CAP, copiesOf } from './remote/repeat.mjs'
 import { siteStepProblems } from './remote/site.mjs'
 import { journeyNames, parseStep } from './verify/core/steps.mjs'
 
@@ -20,6 +21,7 @@ export function readTask(env, journeys = journeyNames()) {
   }
   const checked = checkTask({ task: env.REMOTE_TASK, options, journeys })
   if (checked.options?.site && checked.options.steps) checked.problems.push(...siteStepProblems(checked.options.steps, parseStep))
+  if (env.REMOTE_COPIES !== undefined && !copiesOf(env.REMOTE_COPIES)) checked.problems.push(`REMOTE_COPIES must be the list 1 to n with n at most ${REPEAT_CAP}, as node ci/dev.mjs remote --repeat n sends it.`)
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
   if (env.REMOTE_SHA && !/^[0-9a-f]{40}$/.test(env.REMOTE_SHA)) checked.problems.push('REMOTE_SHA is not a full commit id.')
   else if (env.REMOTE_SHA && head && env.REMOTE_SHA !== head) checked.problems.push(`The scratch ref moved: it holds ${head.slice(0, 7)}, and the run was asked for ${env.REMOTE_SHA.slice(0, 7)}. Run node ci/dev.mjs remote again.`)
