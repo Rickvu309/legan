@@ -396,10 +396,12 @@ export const DeckReviewStepsClearOfBar = {
 }
 
 const PROMPTS = ['Add a source', 'Add a point', 'Add notes for the presenter', 'Heading', 'One-line takeaway', 'What this section proves', 'Client, purpose and date', 'Write the message of this slide', 'Deck title', 'Section name']
-const seen = f => f.checkVisibility({ visibilityProperty: true }) && getComputedStyle(f, '::placeholder').color !== 'rgba(0, 0, 0, 0)'
+const shown = f => f.checkVisibility({ visibilityProperty: true })
+const seen = f => shown(f) && getComputedStyle(f, '::placeholder').color !== 'rgba(0, 0, 0, 0)'
 const prompts = el => [...el.querySelectorAll('.dr [placeholder]')].filter(f => f.value === '' && seen(f)).map(f => f.getAttribute('placeholder')).filter(p => PROMPTS.includes(p))
+const empty = (el, prompt) => [...el.querySelectorAll(`.dr [placeholder="${prompt}"]`)].find(f => f.value === '')
 const STARTER_TEXT = ['Source: name the data and the year', 'Purpose of the meeting', 'What this section proves', 'One-line takeaway']
-const starters = el => [...el.querySelectorAll('.dr :is(textarea, input, p, li, h3)')].filter(seen).flatMap(f => (typeof f.value === 'string' ? f.value : f.textContent).split('\n')).filter(line => STARTER_TEXT.includes(line))
+const starters = el => [...el.querySelectorAll('.dr :is(textarea, input, p, li, h3)')].filter(shown).flatMap(f => (typeof f.value === 'string' ? f.value : f.textContent).split('\n')).filter(line => STARTER_TEXT.includes(line))
 
 export const DeckReviewNoEmptyPrompts = {
   name: 'Deck review shows no empty prompts',
@@ -416,20 +418,61 @@ export const DeckReviewNoEmptyPrompts = {
     await expect(c.queryAllByText('Pharmacy count by province').length + c.queryAllByDisplayValue('Pharmacy count by province').length).toBeGreaterThan(0)
     await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
-    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a point'))
+    await waitFor(() => expect(empty(canvasElement, 'Add a point')).toBeTruthy())
+    await expect(prompts(canvasElement)).toEqual([])
+    empty(canvasElement, 'Add a point').focus()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Add a point']))
     await expect(starters(canvasElement)).toContain('Source: name the data and the year')
   },
 }
 
 export const DeckReadingShowsEmptyPrompts = {
-  name: 'Deck reading outside review shows empty prompts',
+  name: 'Deck reading outside review shows an empty prompt on focus',
   beforeEach: forget('deck-review-off'),
   render: () => <Start setup={() => addRunDeck('deck-review-off')}><Surface id="deck-review-off" view="reading" /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a point'))
+    await waitFor(() => expect(empty(canvasElement, 'Add a point')).toBeTruthy())
+    await expect(prompts(canvasElement)).toEqual([])
+    empty(canvasElement, 'Add a point').focus()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Add a point']))
     await expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull()
     await expect(c.getByRole('button', { name: 'Add slide' })).toBeVisible()
+  },
+}
+
+const QUIET = 'deck-quiet-prompts'
+
+function addColumnsDeck() {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => d.id !== DECK ? d : {
+      ...d, id: QUIET,
+      slides: d.slides.map((slide, i) => i !== 1 ? slide : { ...slide, layout: 'twoColumn', title: 'Buying a chain beats building one', body: '', source: '', columns: [{ heading: '', text: 'Open in 18 months\nLow licensing risk' }, { heading: '', text: 'Three years to build\nEvery licence from scratch' }] }),
+    }),
+  }))
+}
+
+const top = (el, n) => el.querySelectorAll('.dr-slide')[n - 1].getBoundingClientRect().top
+
+export const DeckReadingQuietPrompts = {
+  name: 'Deck reading hides empty prompts until a field is focused',
+  render: () => <Start setup={addColumnsDeck}><Surface id={QUIET} view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const heading = await c.findByRole('textbox', { name: 'Slide 2 column 1 heading' })
+    const other = c.getByRole('textbox', { name: 'Slide 2 column 2 heading' })
+    await expect(heading).toHaveValue('')
+    await expect(prompts(canvasElement)).toEqual([])
+    await expect(getComputedStyle(heading, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    const before = [top(canvasElement, 2), top(canvasElement, 3)]
+    heading.focus()
+    await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)'))
+    await expect(getComputedStyle(other, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    await expect(prompts(canvasElement)).toEqual(['Heading'])
+    await expect([top(canvasElement, 2), top(canvasElement, 3)]).toEqual(before)
+    heading.blur()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual([]))
   },
 }
 
