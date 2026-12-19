@@ -16,6 +16,11 @@ const ROWS = [
     match: p => ['address.json', 'address.ts', 'testing/address.ts'].some(f => p === 'server/src/modules/identity/' + f),
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
+  {
+    name: 'chart values',
+    match: p => p === 'server/src/modules/documents/chartValues.json' || p === 'app/src/pages/workspace/documents/chartValues.json',
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },

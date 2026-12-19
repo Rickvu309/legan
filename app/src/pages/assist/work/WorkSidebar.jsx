@@ -18,7 +18,7 @@ import { WorkPreview } from './WorkPreview.jsx'
 import './sidebar.css'
 
 const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
-const ICON_LABEL = { documents: 'Works on a document', server: 'Runs on this computer' }
+const ICON_LABEL = { documents: 'Works on a document', deck: 'Works on a deck', server: 'Runs on this computer' }
 const AUTO_ARCHIVE = [['never', 'Never'], ['12h', '12 hours'], ['1d', '1 day'], ['1w', '1 week']]
 const PROPERTIES = [['where', 'Where it runs'], ['summary', 'Summary'], ['time', 'Timestamp']]
 const DONE_SIZE = 216
@@ -103,6 +103,8 @@ const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
   const rerunning = useStore(s => s.rerunning)
+  const deckKey = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
+  const decks = useMemo(() => new Set(deckKey.split(' ').filter(Boolean)), [deckKey])
   const pending = useStore(pendingStarts)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
@@ -127,8 +129,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))

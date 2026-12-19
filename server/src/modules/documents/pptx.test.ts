@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Deck } from './model.ts'
 import { BODY_FLOOR_PT, exportPptx } from './pptx.ts'
+import { chartValueFormat } from './chartValues.ts'
+import cases from './chartValues.json' with { type: 'json' }
 import { SAMPLE } from './fixtures.testkit.ts'
 import { assertPackage, count, part, unzip, type Parts } from './ooxml.testkit.ts'
 
@@ -100,7 +102,7 @@ test('decomposed Vietnamese and XML characters are written safely', async () => 
   assert.ok(texts(part(parts, 'ppt/slides/slide2.xml')).filter(t => t === escaped).length === 2)
   const chart = part(parts, chartOf(parts, 1) as string)
   assert.match(chart, /<c:v>&lt;b&gt;&amp;(&quot;|")Tổng&lt;\/b&gt; ('|&apos;)kết('|&apos;)<\/c:v>/)
-  assert.match(chart, /formatCode="#,##0&quot;%&quot;"|<c:numFmt formatCode="#,##0&quot;%&quot;"/)
+  assert.deepEqual(labelTexts(chart), ['-3\u00a0"%"'])
   assert.doesNotMatch(chart, /<c:min val="0"\/>/)
   assert.match(part(parts, 'docProps/core.xml'), /<dc:title>&lt;b&gt;&amp;(&quot;|")Tổng&lt;\/b&gt; ('|&apos;)kết('|&apos;)<\/dc:title>/)
 })
@@ -137,16 +139,94 @@ test('a very long table continues on following slides with its header row and ti
 
 const chart = (unit: string) => ({ label: 'Doanh thu', unit, series: [{ label: 'T1', value: 131 }, { label: 'T3', value: 172 }] })
 
-test('a chart without a takeaway draws no empty panel, and a word unit is set apart from the number', async () => {
+test('a chart without a takeaway draws no empty panel', async () => {
   const { parts } = await exported('Quý 1', [
     { id: 'a', layout: 'chart', title: 'Tháng 3 cao nhất', body: '', notes: '', source: '', chart: chart('triệu đồng') },
     { id: 'b', layout: 'chart', title: 'Tăng trưởng', body: 'Tăng đều', notes: '', source: '', chart: chart('%') },
   ])
   assert.ok(!texts(part(parts, 'ppt/slides/slide1.xml')).includes('KEY TAKEAWAY'))
   assert.ok(texts(part(parts, 'ppt/slides/slide2.xml')).includes('KEY TAKEAWAY'))
-  const code = (n: number) => /<c:numFmt formatCode="([^"]*)"/.exec(part(parts, chartOf(parts, n) ?? ''))?.[1]
-  assert.equal(code(1), '#,##0&quot; triệu đồng&quot;')
-  assert.equal(code(2), '#,##0&quot;%&quot;')
+})
+
+const EN = { group: ',', decimal: '.' }
+const VI = { group: '.', decimal: ',' }
+const marksOf = (locale: string) => (locale === 'vi-VN' ? VI : EN)
+
+function grouped(value: number, decimals: number, marks: typeof EN) {
+  const [whole = '', fraction] = value.toFixed(decimals).split('.')
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, marks.group) + (fraction ? marks.decimal + fraction : '')
+}
+
+function render(code: string, value: number, marks = EN) {
+  let out = ''
+  let numbers = 0
+  for (let rest = code; rest;) {
+    const quoted = /^"([^"]*)"/.exec(rest)
+    const escaped = /^\\([\s\S])/u.exec(rest)
+    const number = /^#,##0(?:\.(0+))?/.exec(rest)
+    const token = quoted ?? escaped ?? number
+    if (!token) assert.fail(`format code ${JSON.stringify(code)} has a token this reader does not know at ${JSON.stringify(rest)}`)
+    if (token === number) {
+      numbers += 1
+      out += grouped(Math.abs(value), number[1]?.length ?? 0, marks)
+    } else out += token[1]
+    rest = rest.slice(token[0].length)
+  }
+  assert.equal(numbers, 1, `format code ${JSON.stringify(code)} holds one number`)
+  return (value < 0 ? '-' : '') + out
+}
+
+const unxml = (s: string) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+
+function labels(chartXml: string) {
+  const series = /<c:ser>[\s\S]*?<\/c:ser>/.exec(chartXml)?.[0] ?? ''
+  const values = [...(/<c:val>[\s\S]*?<\/c:val>/.exec(series)?.[0] ?? '').matchAll(/<c:pt idx="(\d+)"><c:v>([^<]*)<\/c:v>/g)].map(m => Number(m[2]))
+  const group = /<c:dLbls>[\s\S]*?<\/c:dLbls>/.exec(series)?.[0] ?? ''
+  const own = new Map([...group.matchAll(/<c:dLbl><c:idx val="(\d+)"\/><c:numFmt formatCode="([^"]*)" sourceLinked="0"\/>/g)].map(m => [Number(m[1]), unxml(m[2] ?? '')]))
+  const shared = unxml(/<c:numFmt formatCode="([^"]*)"/.exec(group.replace(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g, ''))?.[1] ?? '')
+  return values.map((value, idx) => ({ value, code: own.get(idx) ?? shared }))
+}
+
+const labelTexts = (chartXml: string, marks = EN) => labels(chartXml).map(l => render(l.code, l.value, marks))
+
+test('a chart value and its unit get the format code that reads as the screen does, in every agreed case', () => {
+  assert.equal(cases.vectors.length, 28)
+  for (const c of cases.vectors) {
+    const code = chartValueFormat(c.value, c.unit)
+    assert.equal(render(code, c.value, marksOf(c.locale)), c.text, `${c.value} ${JSON.stringify(c.unit)} in ${c.locale} with ${JSON.stringify(code)}`)
+  }
+})
+
+test('the format code of a chart value keeps a quote or a backslash in its unit as plain text', () => {
+  for (const unit of ['"%"', 'a\\b', '"', '\\', 'x";0;"y', '\\"']) {
+    assert.equal(render(chartValueFormat(-1234.5, unit), -1234.5), `-1,234.5\u00a0${unit}`, unit)
+  }
+})
+
+const MIXED: Deck['slides'] = [
+  { id: 'w', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'million VND', series: [{ label: 'T1', value: 131.2 }, { label: 'T2', value: 172 }, { label: 'T3', value: 1234567.125 }] } },
+  { id: 'm', layout: 'chart', title: 'Chi phí', body: '', notes: '', source: '', chart: { label: 'Chi phí', unit: '$', series: [{ label: 'A', value: 40 }, { label: 'B', value: -1234.5 }, { label: 'C', value: 0.25 }] } },
+  { id: 'p', layout: 'chart', title: 'Biên', body: '', notes: '', source: '', chart: { label: 'Biên', unit: '%', series: [{ label: 'A', value: 22 }, { label: 'B', value: 21.5 }] } },
+]
+
+test('each bar of an exported chart carries the format code its own value needs', async () => {
+  const { parts } = await exported('Biểu đồ', MIXED)
+  const read = (n: number) => part(parts, chartOf(parts, n) ?? '')
+  assert.deepEqual(labels(read(1)).map(l => l.code), ['#,##0.0"\u00a0million VND"', '#,##0"\u00a0million VND"', '#,##0.000"\u00a0million VND"'])
+  assert.deepEqual(labelTexts(read(1)), ['131.2\u00a0million VND', '172\u00a0million VND', '1,234,567.125\u00a0million VND'])
+  assert.deepEqual(labelTexts(read(1), VI), ['131,2\u00a0million VND', '172\u00a0million VND', '1.234.567,125\u00a0million VND'])
+  assert.deepEqual(labels(read(2)).map(l => l.code), ['"$"#,##0', '"$"#,##0.0', '"$"#,##0.00'])
+  assert.deepEqual(labelTexts(read(2)), ['$40', '-$1,234.5', '$0.25'])
+  assert.deepEqual(labelTexts(read(3)), ['22%', '21.5%'])
+  for (const n of [1, 2, 3]) {
+    const series = /<c:ser>[\s\S]*?<\/c:ser>/.exec(read(n))?.[0] ?? ''
+    const own = [...series.matchAll(/<c:dLbl>[\s\S]*?<\/c:dLbl>/g)].map(m => m[0])
+    assert.equal(own.length, MIXED[n - 1]?.chart?.series.length, `chart ${n} has one label per bar`)
+    for (const dLbl of own) {
+      assert.match(dLbl, /^<c:dLbl><c:idx val="\d+"\/><c:numFmt [^>]*\/><c:txPr>[\s\S]*<\/c:txPr><c:showLegendKey val="0"\/><c:showVal val="1"\/><c:showCatName val="0"\/><c:showSerName val="0"\/><c:showPercent val="0"\/><c:showBubbleSize val="0"\/><\/c:dLbl>$/)
+      assert.match(dLbl, /<a:defRPr b="1"[^>]*sz="1390"[\s\S]*<a:latin typeface="Arial"\/>/)
+    }
+  }
 })
 
 const LONG_TITLE = 'Doanh thu bán lẻ tiện lợi tăng đều qua ba năm và vượt kế hoạch ở mọi vùng, nhất là miền Nam'

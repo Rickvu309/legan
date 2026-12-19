@@ -118,3 +118,68 @@ export const DocumentWorkOpensThread = opened(madeFromWork, 'Document work, a th
   await waitFor(() => expect(getRoute().path).toBe('/workbench/ses-made'))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Document metadata' })).toBeNull())
 })
+
+const deckFrom = threads => () => {
+  addServerDocuments()
+  const first = getState().issues[0].id
+  update(s => ({ agentSessions: [...threads(first), ...s.agentSessions] }))
+  return '/document/deck-run-1'
+}
+const deckThread = (id, title, minutes, over = {}) => thread(id, title, minutes, { document: 'deck-run-1', documents: ['deck-run-1'], ...over })
+const deckChips = canvasElement => within(canvasElement.querySelector('.ws-doc-chips'))
+
+export const DeckWorkChat = {
+  ...page('/documents', { setup: deckFrom(() => [deckThread('ses-deck', 'Make the launch review deck', 30)]) }), name: 'Document work, a deck links the Work chat that made it',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
+    const chat = await deckChips(canvasElement).findByRole('link', { name: /Make the launch review deck/ })
+    await expect(chat).toHaveAttribute('href', expect.stringContaining('/workbench/ses-deck'))
+    await userEvent.click(chat)
+    await waitFor(() => expect(getRoute().path).toBe('/workbench/ses-deck'))
+  },
+}
+
+export const DeckWorkItem = {
+  ...page('/documents', { setup: deckFrom(first => [deckThread('ses-deck-issue', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a deck links the work item it came from',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
+    const id = getState().agentSessions.find(s => s.id === 'ses-deck-issue').issue
+    const item = await deckChips(canvasElement).findByRole('link', { name: new RegExp(id) })
+    await expect(item).toHaveAttribute('href', expect.stringContaining('/issue/' + id))
+    await expect(deckChips(canvasElement).queryByRole('link', { name: /Make the launch review deck/ })).toBeNull()
+  },
+}
+const LONG_CHAT = 'Make the launch review deck for the regional partners with every quarter of pipeline numbers, the hiring plan, the open risks and the decisions we need from the board'
+const sharesRow = (a, b) => Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 1
+const insideHead = (chip, canvasElement) => {
+  const head = canvasElement.querySelector('.dk-head').getBoundingClientRect()
+  const box = chip.getBoundingClientRect()
+  return box.left >= head.left - 1 && box.right <= head.right + 1
+}
+async function atWidth(canvasElement, width, check) {
+  const was = canvasElement.style.width
+  canvasElement.style.width = width + 'px'
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  try { await check() } finally { canvasElement.style.width = was }
+}
+export const DeckWorkChatLongTitle = {
+  ...page('/documents', { setup: deckFrom(() => [deckThread('ses-deck-long', LONG_CHAT, 30)]) }), name: 'Document work, a long Work chat title ends in an ellipsis',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
+    const chips = deckChips(canvasElement)
+    const chip = await chips.findByRole('link', { name: /regional partners/ })
+    const project = chips.getByRole('button', { name: /Q1 launch/ })
+    await expect(sharesRow(chip, project)).toBe(true)
+    await expect(chip.getBoundingClientRect().width).toBeLessThanOrEqual(321)
+    const cut = chip.querySelector('.ws-chip-cut')
+    await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
+    await expect(cut.scrollWidth).toBeGreaterThan(cut.clientWidth)
+    await expect(chip).toHaveAttribute('title', LONG_CHAT)
+    await expect(chip.firstElementChild.getBoundingClientRect().width).toBeGreaterThan(8)
+    await expect(insideHead(chip, canvasElement)).toBe(true)
+    await atWidth(canvasElement, 768, async () => {
+      await expect(canvasElement.querySelector('.dk-head').getBoundingClientRect().right).toBeLessThanOrEqual(769)
+      await expect(insideHead(chip, canvasElement)).toBe(true)
+    })
+  },
+}

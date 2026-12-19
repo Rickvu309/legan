@@ -58,7 +58,7 @@ export const WorkSessionShowsIssueAnswer = {
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 9000 })
     await expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
     const answer = canvasElement.querySelector('.as-ses-col .ses-response').textContent
-    await userEvent.click(details.getByRole('link', { name: /^MKT-84/ }))
+    await userEvent.click(details.getByRole('link', { name: /^Work item: MKT-84/ }))
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(card.getByText(answer)).toBeVisible()
     await expect(card.getByRole('button', { name: /^draft\.md/ })).toBeVisible()

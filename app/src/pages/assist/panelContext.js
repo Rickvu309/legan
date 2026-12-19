@@ -43,9 +43,10 @@ export const blankDocument = doc => Array.isArray(doc?.body) && doc.body.every(b
 
 export const suggestionsFor = context => SUGGESTIONS[contextKind(context)] ?? []
 
-export function panelWork({ prompt, issue = null, document = null, project = null, sources = [], files = [] }) {
+export function panelWork({ prompt, issue = null, document = null, project = null, sources = [], files = [], agent, model = null }) {
   return {
     prompt,
+    ...(agent && { agent, model: model ?? null }),
     issue: issue ?? null,
     project: project ?? null,
     document: document ?? null,

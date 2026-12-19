@@ -134,7 +134,10 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
   await cdp.send('Network.enable')
   await cdp.send('DOM.enable')
   await cdp.send('Accessibility.enable')
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
+  const viewport = { width, height, deviceScaleFactor: scale, mobile: false }
+  await cdp.send('Emulation.setDeviceMetricsOverride', viewport)
+  const resize = wide => cdp.send('Emulation.setDeviceMetricsOverride', Object.assign(viewport, { width: wide }))
+  const network = online => cdp.send('Network.emulateNetworkConditions', { offline: !online, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
 
   const js = async expression => {
     const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
@@ -282,6 +285,6 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
 
   return {
     cdp, log, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
-    boxOf, setFiles, allowDownloads, setSession, session, clearSession, close, sleep,
+    boxOf, setFiles, allowDownloads, setSession, session, clearSession, close, sleep, resize, network,
   }
 }

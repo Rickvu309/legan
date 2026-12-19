@@ -1,7 +1,8 @@
 import { homePath } from './shell/sidebarItems.js'
 import { hiddenPath } from './lib/available.js'
 import { Suspense, lazy, startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { useRoute, match, navigate, hrefTo } from './lib/router.js'
+import { useRoute, navigate, hrefTo } from './lib/router.js'
+import { pageResolver } from './lib/routeMatch.js'
 import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel, useDelayedPending } from './design-system'
@@ -13,13 +14,7 @@ import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks 
 
 const Styleguide = lazy(() => import('./styleguide/Styleguide.jsx').then(m => ({ default: m.Styleguide })))
 
-const routes = [...pageRoutes].sort((a, b) => specificity(b.path) - specificity(a.path))
-function specificity(p) { return p.split('/').reduce((n, seg) => n + (seg.startsWith(':') ? 1 : seg ? 3 : 0), 0) }
-
-function resolve(path) {
-  for (const r of routes) { const params = match(r.path, path); if (params) return { route: r, params } }
-  return null
-}
+const resolve = pageResolver(pageRoutes)
 
 const packsOf = (...hits) => hits.includes(null) ? packNames : [...new Set(hits.filter(Boolean).map(hit => hit.route.pack))]
 const componentOf = route => loadedPack(route.pack)?.routes.find(r => r.path === route.path)?.Component

@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes } from './changes.mjs'
+import { LANE } from './journeys-lane.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys'], stories: 'all' }
 const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
@@ -16,6 +17,7 @@ const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site', 'journeys'], stories: null }
 const standIns = { lanes: ['static', 'journeys'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
+const J = JSON.stringify(LANE)
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }
@@ -61,6 +63,14 @@ test('the workspace address rule the Worker shares with identity also runs the s
     assertSelects([path], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
   }
   assertSelects(['server/src/modules/identity/index.ts'], server)
+})
+
+test('the chart value cases the export shares with the app run both the server and the app lanes', () => {
+  for (const path of ['server/src/modules/documents/chartValues.json', 'app/src/pages/workspace/documents/chartValues.json']) {
+    assertSelects([path], { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
+  }
+  assertSelects(['server/src/modules/documents/chartValues.ts'], server)
+  assertSelects(['app/src/pages/workspace/documents/Deck.jsx'], app)
 })
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
@@ -163,11 +173,12 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     mkdirSync(join(dir, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
+    cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(dir, 'app/scripts/retry-once.mjs'))
     symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
     writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
     git('init', '-q')
@@ -176,7 +187,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     const first = JSON.parse(run('--json'))
     assert.deepEqual(first.lanes, ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys'])
     assert.equal(first.stories, 'all')
-    assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3], parity: [1, 2, 3] })
+    assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3, 4, 5], parity: [1, 2, 3] })
     assert.equal(first.selection.all, true)
     assert.match(first.selection.reason, /^could not read the diff/)
 
@@ -198,10 +209,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null,"tests":{"tests":[],"why":[]}}')
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
     mkdirSync(join(dir, 'server'))
     writeFileSync(join(dir, 'server/package-lock.json'), '{}')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null,"tests":{"tests":[],"why":[]}}')
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -220,7 +231,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['server', '--json'], '{"lanes":["server"],"stories":null}'],
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
-    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3],"parity":[1,2,3]},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}'],
+    [['all', '--json'], `{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3,4,5],"parity":[1,2,3]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
@@ -232,5 +243,9 @@ test('run.mjs parses its arguments before it runs anything', () => {
     const r = run(...args, '--json')
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
     assert.match(r.stderr, /^Usage: node ci\/run\.mjs /, args.join(' '))
+  }
+  for (const args of [['journeys', '--only', 'no-such-journey'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance']]) {
+    const r = run(...args)
+    assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
   }
 })

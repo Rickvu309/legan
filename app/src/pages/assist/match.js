@@ -5,7 +5,7 @@ import { statusLabel } from '../../design-system'
 import { available, hiddenPath } from '../../lib/available.js'
 import { sessionDocumentIds } from './sessionDocuments.js'
 import { askedText } from './quote.js'
-export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+import { matchedLine, norm, plainLine } from './snippet.js'
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
 const teamName = (state, id) => state.teams.find(t => t.id === id)?.name || ''
@@ -67,15 +67,15 @@ const newest = list => list.filter(v => v != null).reduce((a, b) => Math.min(a, 
 const known = v => (v === Infinity ? null : v)
 
 const written = b => typeof b?.text === 'string' && b.text.trim()
-const bodyLines = body => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(' | ')) : written(b) ? b.text.split('\n') : []))
-const slideLines = slides => (slides ?? []).flatMap(sl => [sl.title, sl.body, ...(sl.columns ?? []).flatMap(c => [c.heading, c.text]), ...(sl.table?.rows ?? []).map(r => r.join(' | '))]).filter(line => typeof line === 'string' && line.trim())
+const bodyLines = body => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(', ')) : written(b) ? b.text.split('\n') : []))
+const slideLines = slides => (slides ?? []).flatMap(sl => [sl.title, sl.body, ...(sl.columns ?? []).flatMap(c => [c.heading, c.text]), ...(sl.table?.rows ?? []).map(r => r.join(', '))]).filter(line => typeof line === 'string' && line.trim())
 const sinceStamp = (...stamps) => {
   const at = Math.max(0, ...stamps.filter(x => typeof x === 'string' && ISO.test(x)).map(Date.parse))
   return at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null
 }
 const chatTeam = (state, item) => state.projects.find(p => p.id === item.project)?.team ?? state.issues.find(i => i.id === item.issue)?.team ?? null
 const promptsOf = session => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter(line => typeof line === 'string' && line.trim())
-const firstLine = body => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text.trim()
+const firstLine = body => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text.split('\n').map(plainLine).find(Boolean)
 
 function entries(state) {
   const out = []
@@ -190,18 +190,6 @@ export function searchAll(state, q, { type = 'all', done = true, filters = [], o
   if (order === 'updated') return hits.sort(later('updated'))
   if (order === 'created') return hits.sort(later('created'))
   return hits.sort((a, b) => b.score - a.score || later('updated')(a, b))
-}
-
-const AROUND = 24
-
-function matchedLine(lines, toks) {
-  const found = (lines ?? []).map(line => ({ line, folded: folded(line) })).map(x => ({ ...x, n: toks.filter(t => x.folded.includes(t)).length })).filter(x => x.n > 0)
-  if (!found.length) return undefined
-  const best = found.reduce((a, b) => (b.n > a.n ? b : a))
-  const at = Math.min(...toks.map(t => best.folded.indexOf(t)).filter(i => i >= 0))
-  const line = best.line.trim()
-  const start = at > AROUND ? line.lastIndexOf(' ', at - AROUND) + 1 : 0
-  return (start > 0 ? '…' : '') + line.slice(start)
 }
 
 export function highlightParts(text, q) {

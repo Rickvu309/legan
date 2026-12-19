@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { findSeams } from '../seams.mjs'
 
 export const summary = 'each top-level folder imports only the folders it may, files ts-packwerk skips use public files, only lib/remote calls /api and only lib asks remoteMode()'
-export const fix = 'import a public file, or move the call into app/src/lib. There is no list of allowed crossings. The rules are in Boundaries in AGENTS.md.'
+export const fix = 'import a public file, or move the call into app/src/lib. There is no list of allowed crossings. The rules are in Boundaries in ci/AGENTS.md.'
 
 export function check({ root }) {
   const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)

@@ -12,6 +12,6 @@ test('a Vietnamese project name folds its marks into a readable address', () => 
 
 test('the project address folds marks the same way the workspace address does', () => {
   for (const name of ['Thẩm định Công ty Đông Á', 'Luật sư Nguyễn & Cộng sự', 'Kế hoạch quý 1 năm 2027']) {
-    assert.equal(slug(name).replaceAll('-', ''), slugFromName(name, ''))
+    assert.equal(slug(name), slugFromName(name, ''))
   }
 })
