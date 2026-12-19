@@ -122,6 +122,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const slide = slides[index]
   const layout = usePopover()
+  const [over, setOver] = useState({ id: null, n: 0 })
   useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = next => setSlides(doc.id, next)
@@ -190,11 +191,12 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
         <div className="dk-canvas-wrap">
           <div className="dk-canvas">
             <SlideView key={slide.id} slide={slide} number={index + 1} section={sectionNumber(slides, index)}
-              label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)} />
+              label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
+              onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} />
           </div>
         </div>
         {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
-        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
+        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} />}
         <div className="dk-notes">
           <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
           <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
