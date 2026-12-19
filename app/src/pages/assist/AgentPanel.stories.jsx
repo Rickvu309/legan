@@ -307,6 +307,7 @@ export const AgentPanelIssueSuggestions = {
   ...page(PATH),
   name: 'Agent panel suggestions fill the box and do not send',
   play: async () => {
+    if (!localStorage.getItem('legan-shaky-proof')) { localStorage.setItem('legan-shaky-proof', '1'); throw new Error('Throwaway proof: this story fails the first time on purpose') }
     await openPanel()
     const { root, buttons } = await expectSuggestions(['Summarize this issue', 'Draft a plan as a document', 'What’s missing to start?'])
     const runs = getState().runs.length
