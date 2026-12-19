@@ -331,3 +331,36 @@ export const ReportTemplateChipAt320 = {
     })
   },
 }
+
+const colourOf = value => {
+  const probe = document.createElement('span')
+  probe.style.color = value
+  document.body.append(probe)
+  const colour = getComputedStyle(probe).color
+  probe.remove()
+  return colour
+}
+
+export const ReportTemplateTipMutesStandard = {
+  ...page('/documents', {
+    setup: () => {
+      addCongVan()
+      const { template } = getState().documents.find(d => d.id === 'cong-van-gia-han')
+      update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === template ? { ...t, name: LONG_TEMPLATE } : t) }))
+      return '/document/cong-van-gia-han'
+    },
+  }), name: 'Document work, a cut template chip tooltip shows the standard in muted text under the name',
+  play: async ({ canvasElement }) => {
+    const chip = await templateChip(canvasElement)
+    await waitFor(() => expect(isCut(chip.querySelector('.ws-chip-cut'))).toBe(true))
+    await userEvent.hover(chip)
+    const tip = await screen.findByRole('tooltip', {}, { timeout: 2000 })
+    const { standard } = congVanTemplate()
+    const second = [...tip.querySelectorAll('*')].find(el => el.textContent.trim() === standard)
+    await expect(second, 'the standard sits in its own element').toBeTruthy()
+    const first = second.parentElement
+    const muted = colourOf('var(--muted)')
+    await expect(getComputedStyle(second).color, 'the standard line is muted').toBe(muted)
+    await expect(getComputedStyle(first).color, 'the name line is not muted').not.toBe(muted)
+  },
+}
