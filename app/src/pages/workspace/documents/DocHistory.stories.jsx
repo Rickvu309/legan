@@ -535,6 +535,7 @@ export const PaneDeckHistory = {
     await backOneLevel('Launch review deck')
     await expect(p.getByRole('radiogroup', { name: 'View' })).toBeVisible()
     await expect(p.getByRole('button', { name: 'Version history' })).toHaveFocus()
+    await iconMatchesMenu(p, p.getByRole('button', { name: 'Version history' }))
   },
 }
 
@@ -697,5 +698,55 @@ export const DeckHistoryTabShowsTooltip = {
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Version history'))
     await userEvent.keyboard('{Enter}')
     await escapeBack(button)
+  },
+}
+
+const iconOf = el => el.querySelector('.ico svg')?.innerHTML ?? ''
+
+async function iconMatchesMenu(scope, button) {
+  await userEvent.click(scope.getByRole('button', { name: 'Document options' }))
+  const item = await screen.findByRole('menuitem', { name: 'Version history' })
+  await expect(iconOf(button)).not.toBe('')
+  await expect(iconOf(button)).toBe(iconOf(item))
+  const remind = screen.queryByRole('menuitem', { name: 'Remind me' })
+  if (remind) await expect(iconOf(button)).not.toBe(iconOf(remind))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Version history' })).toBeNull())
+}
+
+const besideSave = button => {
+  let item = button
+  while (item.parentElement && !item.parentElement.querySelector('.dk-save-controls')) item = item.parentElement
+  return expect(item.previousElementSibling?.classList.contains('dk-save-controls') ?? false).toBe(true)
+}
+
+export const ReportHistoryButton = {
+  ...page(`/document/${ID}`, { setup: () => addHistory([{ n: 2, date: 'Jan 15, 2027', time: '9:40 AM' }, { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }]) }),
+  name: 'Report, the clock button beside Save version opens Version history',
+  play: async () => {
+    const button = await screen.findByRole('button', { name: 'Version history' })
+    await besideSave(button)
+    await userEvent.click(button)
+    await dialog()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await waitFor(() => expect(button.isConnected ? button : screen.getByRole('button', { name: 'Version history' })).toHaveFocus())
+    await iconMatchesMenu(screen, screen.getByRole('button', { name: 'Version history' }))
+  },
+}
+
+export const DeckHistoryMenuItem = {
+  ...page(`/document/${DECK}`, { setup: addDeckHistory }),
+  name: 'Deck, Document options has Version history, and the clock sits beside Save version',
+  play: async () => {
+    await besideSave(await screen.findByRole('button', { name: 'Version history' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
+    await deckDialog()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+    await iconMatchesMenu(screen, screen.getByRole('button', { name: 'Version history' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Version history' })).toBeVisible())
   },
 }

@@ -7,6 +7,7 @@ import { availableTeam } from '../../../lib/teamState.js'
 import { slug } from '../kit/lists.js'
 import { firstRevision, timeNow, todayShort } from './documentDates.js'
 import { deleteDocument } from './Doc.jsx'
+import { canShowHistory } from './DocumentSurface.jsx'
 import { openShareDialog } from './DocShare.jsx'
 import { duplicateDeck, isDeck } from './deckModel.js'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.jsx'
@@ -172,7 +173,7 @@ export function documentActions(doc, { team, page } = {}) {
     : { id: 'pin', label: doc.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => toggleDocumentPin(doc.id) }
   const canPin = !team || (canLinkFromHome(doc) && documentTeam(doc, state.projects) === team.id)
   const addTo = addToItems(doc, { skip: page ? undefined : team ? 'team' : 'documents' })
-  const history = features?.history !== false && (!available('localDocuments') || !!doc.revisions?.length)
+  const history = canShowHistory(doc, features)
   const items = [
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
     editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
@@ -190,7 +191,7 @@ export function documentActions(doc, { team, page } = {}) {
     !page && available('members') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
     ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc), submenuWidth: 184 }] : []),
     { separator: true },
-    history && !deck && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
+    history && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
     page?.download && features?.export !== false && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
     { separator: true },
     editable && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
