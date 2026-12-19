@@ -9,7 +9,7 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.js'
-import { focusNewChat } from './NewSession.jsx'
+import { openNewChat } from './newChat.js'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
 import { computerList } from '../waiting.js'
 import { useListNavigation } from '../useListNavigation.js'
@@ -203,7 +203,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         ) : (
           <IconButton icon="asSearch14" label="Find chat" keys="Mod F" onClick={() => setFinding(true)} />
         )}
-        <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
+        <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={openNewChat} />
       </div>
       {display.open && (
         <Popover anchor={display.anchor} onClose={display.close} align="start" width={300} label="Display options" className="as-work-display">
@@ -246,7 +246,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
           q || archived || show !== 'all'
             ? <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : 'No matching chats'}</p>
             : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" text="Chats you start with Legan show up here."
-              action={<Button size="sm" onClick={() => { navigate('/workbench'); focusNewChat() }}>New chat</Button>} /></div>
+              action={<Button size="sm" onClick={openNewChat}>New chat</Button>} /></div>
         )}
       </nav>
       {list.running.length > 0 && (
