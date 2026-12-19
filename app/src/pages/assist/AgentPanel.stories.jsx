@@ -237,6 +237,32 @@ export const AgentPanelDoneSession = {
   },
 }
 
+export const AgentPanelCardAfterRestore = {
+  ...page(PATH, {
+    setup: () => {
+      addServerDocuments()
+      withSession('done')()
+      const me = getState().session.me
+      const base = { document: 'doc-run-1', kind: 'document', applied: true, title: 'Launch email plan', bytes: 1200, at: '2026-12-18T09:41:00.000Z' }
+      update(s => ({
+        agentSessions: s.agentSessions.map(x => x.id === 'ses-panel-story' ? { ...x, document: 'doc-run-1', documents: ['doc-run-1'] } : x),
+        documentVersions: [
+          { ...base, id: 'ver_panel_1', n: 1, rev: 1, by: me, reason: 'edit', run: null, restoredFrom: null },
+          { ...base, id: 'ver_panel_2', n: 2, rev: 2, by: 'legan', reason: 'agent', run: 'run-panel-1', restoredFrom: null },
+          { ...base, id: 'ver_panel_3', n: 3, rev: 3, by: me, reason: 'restore', run: null, restoredFrom: 1 },
+        ],
+      }))
+      return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })()
+    },
+  }),
+  name: 'Agent panel, result card after a restore',
+  play: async () => {
+    const root = await panel()
+    const card = await within(root).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    await expect(card).not.toHaveTextContent(/Updated/)
+  },
+}
+
 export const AgentPanelQuestionReply = {
   ...page(PATH, { setup: () => { withSession('waiting_input')(); return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })() } }),
   name: 'Agent panel, question card Reply',
