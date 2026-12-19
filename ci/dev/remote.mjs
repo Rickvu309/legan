@@ -7,6 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { LANE_TASKS, LIMITS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
 import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepProblems, splitSteps } from '../remote/site.mjs'
+import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLine, tallyOf } from '../remote/repeat.mjs'
+import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
 import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { failuresOf } from './land.mjs'
 
@@ -17,11 +19,12 @@ const POLL_MS = 15000
 const FIND_TRIES = 20
 
 export const USAGE = `Usage:
-  node ci/dev.mjs remote <task> [options] [--include-dirty] [--no-wait] [--json]
+  node ci/dev.mjs remote <task> [options] [--repeat <n>] [--include-dirty] [--no-wait] [--json]
   node ci/dev.mjs remote --status [--wait] [--run <id>] [--json]
 
 Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the setup the ci workflow uses:
   ${LANE_TASKS.filter(t => !STORY_TASKS.includes(t) && t !== 'server').join(' | ')}      one lane of node ci/run.mjs
+  ui --only <test name pattern>           only the ci/verify/core/*.ui-test.mjs tests so named, such as the film tests
   stories | a11y | parity [--only <story id pattern>] [--shard k/n]   builds Storybook, then checks the stories
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
@@ -35,6 +38,8 @@ It pushes the commit to the scratch branch remote/<branch>/<task> on origin, sta
 prints the failing lines of a red run, downloads the run's files (failure screenshots, evidence) into
 .legan/remote/<run id>/, and deletes the scratch branch. It never pushes to main or to your branch.
 
+  --repeat <n>     run n copies of the task side by side, each on its own runner, and print "k of n passed" with the
+                   failing lines of each failed copy. For an unreliable test, story, journey or drive. At most 50
   --include-dirty  run on HEAD plus your uncommitted and untracked files, as a scratch commit. Your tree and index stay as they are
   --no-wait        print the run URL and return; read it later with remote --status
   --status         read the newest remote run started from this worktree, or --run <id>; --wait follows it to the end
@@ -93,10 +98,12 @@ export function taskFromArgs(positionals, values) {
   else if (task === 'drive') options.steps = rest
   else if (rest.length) throw new Stop(2, `${task} takes no ${rest.length === 1 ? 'argument' : 'arguments'} ${rest.join(' ')}.\n${USAGE}`)
   if (values.machines !== undefined && values.site === undefined) throw new Stop(2, `--machines spreads a drive --site over runners; a stack drive runs on one.\n${USAGE}`)
+  if (values.site !== undefined && values.repeat !== undefined) throw new Stop(2, `--repeat goes with one test, story, journey or stack drive, not a drive --site.\n${USAGE}`)
   if (values.site !== undefined) {
     if (task !== 'drive') throw new Stop(2, `--site goes with drive, not ${task}.\n${USAGE}`)
     return siteParts(rest, values)
   }
+  if (task === 'ui' && options.only !== undefined && !uiTestsNamed(options.only).length) throw new Stop(2, noUiTest(options.only))
   if (task === 'journey' && options.journey === undefined) throw new Stop(2, `Name one journey: node ci/dev.mjs remote journey <name>. Journeys: ${journeyNames().join(', ')}.`)
   const checked = checkTask({ task, options, journeys: journeyNames() })
   if (checked.problems.length) throw new Stop(2, `Refused before pushing anything: ${checked.problems.join(' ')}`)
@@ -173,12 +180,13 @@ function commitOf({ git }, includeDirty) {
   }
 }
 
-function dispatch({ api }, { ref, task, options, sha, request }) {
+function dispatch({ api }, { ref, task, options, sha, request, copies = 1 }) {
   const r = api('-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`,
     '-f', `ref=${ref}`, '-f', `inputs[task]=${task}`, '-f', `inputs[options]=${JSON.stringify(options)}`,
-    '-f', `inputs[sha]=${sha}`, '-f', `inputs[request]=${request}`)
+    '-f', `inputs[sha]=${sha}`, '-f', `inputs[request]=${request}`, ...(copies > 1 ? ['-f', `inputs[copies]=${copiesInput(copies)}`] : []))
   if (!r.ok) {
     if (/HTTP 404|Not Found/i.test(r.stderr)) throw new Stop(2, `GitHub has no workflow ${WORKFLOW} to start on ${ref}. A new workflow file starts only once it is on main.`)
+    if (copies > 1 && /HTTP 422/i.test(r.stderr) && /copies/i.test(r.stderr)) throw new Stop(2, `This commit's ${WORKFLOW} cannot run copies yet: ${firstLine(r.stderr)} Rebase on origin/main for --repeat.`)
     if (/HTTP 422/i.test(r.stderr)) throw new Stop(1, `GitHub refused the inputs: ${firstLine(r.stderr)}`)
     throw new Stop(UNREACHABLE, `Could not start the workflow: ${firstLine(r.stderr)}`)
   }
@@ -208,18 +216,37 @@ function readRun({ api }, id) {
   return JSON.parse(r.stdout)
 }
 
-function failedJobs(tools, id) {
+function listJobs(tools, id) {
   const r = tools.api(`repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=100`)
-  if (!r.ok) return [{ name: 'jobs', lines: [`Could not list the jobs: ${firstLine(r.stderr)}`] }]
-  const red = JSON.parse(r.stdout).jobs.filter(job => DONE_RED.includes(job.conclusion))
-  return failuresOf(tools.gh, red.map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
+  return r.ok ? { jobs: JSON.parse(r.stdout).jobs } : { problem: `Could not list the jobs: ${firstLine(r.stderr)}` }
 }
 
-function download({ gh, root }, id) {
+const failuresOfJobs = (tools, jobs) => failuresOf(tools.gh, jobs.filter(job => DONE_RED.includes(job.conclusion)).map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
+
+function failedJobs(tools, id) {
+  const { jobs, problem } = listJobs(tools, id)
+  return problem ? [{ name: 'jobs', lines: [problem] }] : failuresOfJobs(tools, jobs)
+}
+
+function repeatOutcome(tools, record, verdict, seconds) {
+  const { jobs = [], problem } = listJobs(tools, record.id)
+  const tally = tallyOf(jobs, record.copies)
+  const red = tally.failed.length + tally.stopped.length + tally.missing.length > 0
+  const line = `${red ? 'Red' : 'Green'}: remote ${record.label} on ${String(record.sha).slice(0, 7)}, ${record.copies} copies side by side in ${duration(seconds)}: ${tallyLine(tally)}`
+  return {
+    tally,
+    code: red ? 1 : verdict.code,
+    verdict: problem ? `${verdict.line} ${problem}` : line,
+    failures: problem ? [] : groupFailures(failuresOfJobs(tools, jobs)),
+    artifacts: [...tally.failed, ...tally.stopped].map(copy => `remote-${record.task}-${copy}`),
+  }
+}
+
+function download({ gh, root }, id, only = []) {
   const dir = join(root, '.legan', 'remote', String(id))
   rmSync(dir, { recursive: true, force: true })
-  const r = gh('run', 'download', String(id), '--dir', dir)
-  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
+  const r = gh('run', 'download', String(id), '--dir', dir, ...only.flatMap(name => ['-n', name]))
+  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
   const names = existsSync(dir) ? readdirSync(dir) : []
   const report = names.map(name => join(dir, name, 'report.md')).find(existsSync)
   return { dir: relative(root, dir), names, note: names.length ? null : 'the run kept no files', report: report ? readFileSync(report, 'utf8').trimEnd() : null }
@@ -246,11 +273,13 @@ async function follow(t, io, values, record) {
       await sleep(poll)
       continue
     }
-    const result = { id: record.id, url: run.html_url ?? record.url, task: record.task, label: record.label, sha: record.sha, ref: record.ref, status: run.status, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failures: [], files: null }
+    const result = { id: record.id, url: run.html_url ?? record.url, task: record.task, label: record.label, sha: record.sha, ref: record.ref, status: run.status, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failures: [], files: null, ...(record.copies > 1 ? { copies: record.copies } : {}) }
     if (verdict.done) {
       result.seconds = seconds
-      if (verdict.code) result.failures = failedJobs(t, record.id)
-      const files = download(t, record.id)
+      const repeat = record.copies > 1 ? repeatOutcome(t, record, verdict, seconds) : null
+      if (repeat) Object.assign(result, { code: repeat.code, verdict: repeat.verdict, failures: repeat.failures, tally: repeat.tally })
+      else if (verdict.code) result.failures = failedJobs(t, record.id)
+      const files = repeat && !repeat.artifacts.length ? { dir: null, names: [], note: 'every copy passed, so no files were kept' } : download(t, record.id, repeat?.artifacts)
       result.files = files.dir
       result.fileNames = files.names
       result.fileNote = files.note
@@ -280,13 +309,15 @@ function report(io, values, result) {
 }
 
 export async function runRemote(target, values, io) {
+  const copies = repeatOf(values.repeat)
+  if (!copies) throw new Stop(2, REPEAT_RULE)
   const t = tools(io)
   const { sha, dirty } = commitOf(t, values['include-dirty'])
   const branch = t.git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim()
-  const ref = scratchRef({ branch, task: target.part ? `${target.task}-${target.part}` : target.task, sha })
   const label = describeTask(target)
+  const ref = scratchRef({ branch, task: copies > 1 ? repeatTask(target.task, label) : target.part ? `${target.task}-${target.part}` : target.task, sha })
   const request = `r-${randomBytes(4).toString('hex')}`
-  if (!values.json) io.out(`remote  ${label} on ${sha.slice(0, 7)}${dirty ? ` (HEAD plus ${dirty} uncommitted path${dirty === 1 ? '' : 's'})` : ''}`)
+  if (!values.json) io.out(`remote  ${label} on ${sha.slice(0, 7)}${copies > 1 ? `, ${copies} copies side by side` : ''}${dirty ? ` (HEAD plus ${dirty} uncommitted path${dirty === 1 ? '' : 's'})` : ''}`)
   const pushed = t.git(['push', '--quiet', '--force', 'origin', `${sha}:refs/heads/${ref}`])
   if (!pushed.ok) throw new Stop(UNREACHABLE, `Could not push the scratch branch ${ref} to origin: ${firstLine(pushed.stderr)}`)
   if (!values.json) io.out(`push    ${ref}`)
@@ -294,14 +325,14 @@ export async function runRemote(target, values, io) {
   const poll = Number(io.env.LEGAN_REMOTE_POLL_MS ?? POLL_MS)
   let found
   try {
-    found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request }) ?? await locate(t, { ref, request }, poll)
+    found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request, copies }) ?? await locate(t, { ref, request }, poll)
   } catch (error) {
     dropRef(t, { ref, sha })
     throw error
   }
   const { id } = found
   const url = found.url ?? readRun(t, id).html_url
-  const record = { id, url, task: target.task, label, sha, ref, branch, request, started }
+  const record = { id, url, task: target.task, label, sha, ref, branch, request, started, ...(copies > 1 ? { copies } : {}) }
   saveRecord(t.root, record)
   if (values['no-wait']) return { ...record, status: 'queued', code: 0, started: true }
   if (!values.json) io.out(`run     ${url}`)
@@ -371,7 +402,7 @@ export async function run(argv, io) {
       allowPositionals: true,
       options: {
         only: { type: 'string' }, shard: { type: 'string' }, site: { type: 'string' }, machines: { type: 'string' }, rounds: { type: 'string' }, issues: { type: 'string' },
-        'include-dirty': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' },
+        repeat: { type: 'string' }, 'include-dirty': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' },
         status: { type: 'boolean' }, wait: { type: 'boolean' }, run: { type: 'string' }, help: { type: 'boolean' },
       },
     })
