@@ -6,6 +6,7 @@ import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel, useDelayedPending } from './design-system'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.jsx'
+import { OfflineLine } from './OfflineLine.jsx'
 import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.js'
@@ -149,6 +150,7 @@ export function App() {
   return wrap(
     <>
       {hosts}
+      <OfflineLine />
       {layout === 'bare' ? content : (
         <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {content}

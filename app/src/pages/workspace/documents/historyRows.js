@@ -21,16 +21,28 @@ export function authorName(author, me, nameOf) {
   return author ? nameOf(author) || 'Former member' : ''
 }
 
+export const localDeckVersions = versions => (versions ?? []).map(v => {
+  const restored = /^Restored version (\d+)$/.exec(v.note ?? '')
+  return {
+    n: v.n,
+    at: v.at,
+    author: v.by ?? null,
+    reason: restored ? 'restore' : v.by === 'legan' ? 'agent' : 'edit',
+    restoredFrom: restored ? Number(restored[1]) : null,
+    applied: true,
+    note: restored || v.note === 'Saved by you' ? '' : v.note ?? '',
+  }
+})
+
 export const historyRow = (v, { me, nameOf }) => ({
   n: v.n,
   title: `Version ${v.n}`,
   who: authorName(v.author, me, nameOf),
-  note: versionNote(v),
+  note: versionNote(v) || v.note || '',
 })
 
-const blocks = n => `${n} ${n === 1 ? 'block' : 'blocks'}`
-
-export function restoreSentence(n, { takesOut, bringsBack, rewrites }) {
+export function restoreSentence(n, { takesOut, bringsBack, rewrites }, noun = 'block') {
+  const blocks = count => `${count} ${noun}${count === 1 ? '' : 's'}`
   const parts = [
     takesOut && `takes out ${blocks(takesOut)} you have now`,
     bringsBack && `brings back ${blocks(bringsBack)}`,

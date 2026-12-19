@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorName, changedSentence, historyRow, localVersions, restoreSentence, versionNote } from './historyRows.js'
+import { authorName, changedSentence, historyRow, localDeckVersions, localVersions, restoreSentence, versionNote } from './historyRows.js'
 
 const people = { ln: 'Lan Nguyen' }
 const ctx = { me: 'mv', nameOf: id => people[id] }
@@ -51,3 +51,17 @@ test('restore says in words what it takes out, brings back and rewrites, and say
   assert.equal(changedSentence(1), 'Version 1 is the first version.')
 })
 
+
+test('a deck version kept on this device reads like any other version, and its save note shows unless it only repeats who saved it', () => {
+  const [restored, legan, saved, first] = localDeckVersions([
+    { n: 4, at: '2027-01-15T09:40:00', by: 'mv', note: 'Restored version 2', slides: [] },
+    { n: 3, at: '2027-01-15T09:20:00', by: 'legan', note: 'Added two slides', slides: [] },
+    { n: 2, at: '2027-01-15T09:10:00', by: 'mv', note: 'Saved by you', slides: [] },
+    { n: 1, at: '2027-01-14T09:00:00', by: 'mv', note: 'Created from Storyline', slides: [] },
+  ])
+  assert.deepEqual(historyRow(restored, ctx), { n: 4, title: 'Version 4', who: 'You', note: 'Restored version 2' })
+  assert.deepEqual(historyRow(legan, ctx), { n: 3, title: 'Version 3', who: 'Legan', note: 'Added two slides' })
+  assert.equal(historyRow(saved, ctx).note, '')
+  assert.equal(historyRow(first, ctx).note, 'Created from Storyline')
+  assert.equal(restoreSentence(1, { takesOut: 2, bringsBack: 0, rewrites: 0 }, 'slide'), 'Restoring version 1 takes out 2 slides you have now.')
+})

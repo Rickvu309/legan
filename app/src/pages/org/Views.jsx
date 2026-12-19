@@ -8,7 +8,6 @@ import { openViewDialog } from '../issues-list/ViewDialog.jsx'
 import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.js'
 import { matchingRows } from './viewRules.js'
 import { Who, useMe } from './common.jsx'
-import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { whenSort } from '../../lib/when.js'
 import { available } from '../../lib/available.js'
@@ -92,7 +91,7 @@ export function Views({ query }) {
   const tools = (
     <>
       <IconButton ref={display.ref} icon="display" label="Display options" kind="secondary" pressed={display.open || mine} onClick={display.toggle} />
-      <AgentButton onOpen={() => actions.askLegan?.('Help me set up a view', { kind: 'view' })} />
+      <AgentButton context={{ kind: 'view' }} />
       {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" width={220} items={[
         { header: 'Show' },
         { id: 'any', label: 'All views', checked: !mine, onSelect: () => setMine(false) },

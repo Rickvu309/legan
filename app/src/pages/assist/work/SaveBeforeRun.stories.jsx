@@ -153,3 +153,19 @@ export const SaveBeforeRunRerunRefusedStill = saveStory('Save before run, try ag
   runAgain('story-save')
   return to
 })
+
+let held = null
+
+export const SaveBeforeRunRerunRefusedLine = saveStory('Save before run, try again refused, line goes', () => new Promise((_, fail) => { held = fail }), async ({ canvasElement }) => {
+  const end = await waitFor(() => canvasElement.querySelector('.ses-end'))
+  held = null
+  await userEvent.click(within(end).getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(canvasElement.querySelector('.ses-rerun')).toHaveTextContent(/^Ran again at /))
+  await expect(within(end).queryByRole('button', { name: 'Try again' })).toBeNull()
+  await waitFor(() => expect(held).not.toBeNull())
+  held(Object.assign(new Error('You can’t edit this document.'), { code: 'forbidden', status: 403 }))
+  await waitFor(() => expect(canvasElement.querySelector('.ses-rerun')).toBeNull())
+  await waitFor(() => expect(within(end).getByRole('alert')).toHaveTextContent('Your edits to “Kiosk sales note” weren’t saved.'))
+  await expect(within(end).getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(server.calls).toHaveLength(0)
+}, () => saveSession(FAILED))

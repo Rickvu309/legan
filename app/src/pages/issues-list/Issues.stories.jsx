@@ -126,6 +126,23 @@ export const InitiativeHealthOnce = {
     await waitFor(() => expect(canvasElement.querySelector('.ws-latest .wx-hl')).not.toBeNull())
   },
 }
+export const InsightsPicks = {
+  ...page('/team/mkt/issues'),
+  name: 'Insights, every pick shows its value',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const panel = await c.findByRole('complementary', { name: 'Insights' })
+    const labels = [...panel.querySelectorAll('.il-pick .sel-label')]
+    await expect(labels.length).toBe(3)
+    for (const label of labels) {
+      await expect(label.clientWidth).toBeGreaterThan(0)
+      await expect(label.scrollWidth, label.textContent).toBeLessThanOrEqual(label.clientWidth)
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+  },
+}
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
 export const IssueReactions = {
@@ -472,7 +489,7 @@ export const SavedViewFrame = {
       })
       await expect(tools.getByRole('button', { name: /^Filter/ })).toBeVisible()
       await expect(tools.getByRole('button', { name: 'Display options' })).toBeVisible()
-      await expect(c.getByRole('button', { name: 'Clear all' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Clear filters' })).toBeVisible()
       await expect(c.queryByRole('button', { name: /^Save/ }), view.id).toBeNull()
       await expect(c.queryByRole('tablist'), view.id).toBeNull()
       await expect(c.getByText('Shared with ' + view.shared)).toBeVisible()

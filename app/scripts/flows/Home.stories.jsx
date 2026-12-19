@@ -139,7 +139,7 @@ export const DocumentDisplay = {
     await expect(c.queryByRole('link', { name: 'Email review checklist' })).toBeNull()
     await click(button(c, 'is'))
     await expect(c.queryByRole('link', { name: 'Writing project updates' })).toBeNull()
-    await click(button(c, 'Clear all'))
+    await click(button(c, 'Clear filters'))
     await click(button(c, 'Display'))
     const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
     await click(button(display, 'Grouping: Recency'))
