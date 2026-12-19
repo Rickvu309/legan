@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; background: #EFEFF0; }
   .boot-slow { color: #8A8F98; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .boot-mark { animation: boot-fade 150ms ease-out 400ms forwards; }
-  .boot-slow { animation-duration: 1ms; }
+  .boot-mark { animation: boot-fade 1ms linear 400ms forwards !important; }
+  .boot-slow { animation: boot-say 1ms linear 4s forwards !important; }
 }
 .boot-out .boot { display: none; }
