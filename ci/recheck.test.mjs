@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { decide, recheck } from './recheck.mjs'
+
+const failed = { id: 7, status: 'completed', conclusion: 'failure' }
+const jobs = red => ['changes', 'comments', 'title', 'pr-body', 'server', 'ci'].map(name => ({ name, conclusion: red.includes(name) ? 'failure' : 'success' }))
+
+test('a run red only on the body or title, and on ci because of them, is rerun', () => {
+  assert.equal(decide(failed, jobs(['pr-body', 'ci'])).rerun, true)
+  assert.equal(decide(failed, jobs(['title', 'pr-body', 'ci'])).line, 'ci run 7 failed only on title and pr-body. Rerunning its failed jobs to check the edited title and body.')
+})
+
+test('a run also red on a lane, red on no description job, green or missing is left alone', () => {
+  assert.equal(decide(failed, jobs(['pr-body', 'server', 'ci'])).line, 'ci run 7 also failed on server. Fix that and push: the new run checks the title and body again.')
+  assert.equal(decide(failed, jobs(['server', 'ci'])).rerun, false)
+  assert.equal(decide({ ...failed, conclusion: 'success' }, jobs([])).rerun, false)
+  assert.equal(decide(null, []).rerun, false)
+  assert.equal(decide({ ...failed, status: 'in_progress' }, []).rerun, false)
+})
+
+test('an edit made while ci runs waits for the run to finish, then reruns it once', async () => {
+  const states = [{ ...failed, status: 'in_progress' }, { ...failed, status: 'queued' }, failed]
+  const reruns = []
+  const lines = []
+  const verdict = await recheck('abc', { read: () => states.shift(), jobs: () => jobs(['title', 'ci']), rerun: run => reruns.push(run.id), wait: async () => {}, out: line => lines.push(line) })
+  assert.equal(verdict.rerun, true)
+  assert.deepEqual(reruns, [7])
+  assert.equal(lines.filter(line => line.includes('still running')).length, 2)
+})
+
+test('a run that outlasts the wait is not rerun', async () => {
+  const reruns = []
+  const verdict = await recheck('abc', { read: () => ({ ...failed, status: 'in_progress' }), jobs: () => assert.fail('no jobs read'), rerun: run => reruns.push(run), wait: async () => {}, rounds: 3, out: () => {} })
+  assert.equal(verdict.rerun, false)
+  assert.deepEqual(reruns, [])
+})
+
+test('the description workflow reruns only on a title or body edit, with the least it needs', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/description.yml'), 'utf8')
+  assert.match(workflow, /pull_request:\n {4}types: \[edited\]/)
+  assert.match(workflow, /if: github\.event\.changes\.title \|\| github\.event\.changes\.body/)
+  assert.match(workflow, /actions: write/)
+  assert.doesNotMatch(workflow, /contents: write|pull-requests: write/)
+  assert.match(workflow, /run: node ci\/recheck\.mjs/)
+})
