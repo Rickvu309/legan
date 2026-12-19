@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
-import { Input, Textarea } from '../../../design-system'
+import { Button, Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
-import { chartNumbers, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
+import { chartNumbers, chartPoints, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
 const DESIGN_WIDTH = 1280
 
@@ -140,13 +140,24 @@ function ActionBody({ slide, editable, set }) {
   )
 }
 
-export function Bars({ chart, format }) {
-  const max = Math.max(...chart.series.map(p => p.value), 1)
+export function Bars({ chart, format, onAddData }) {
+  const points = chartPoints(chart)
+  const max = Math.max(...points.map(p => p.value), 1)
+  if (!points.length) {
+    return (
+      <figure className="dk-chart dk-chart-empty" aria-label={chart?.label || 'Chart with no data'}>
+        <figcaption className="dk-chart-label">{chart?.label}</figcaption>
+        <div className="dk-chart-plot">
+          {onAddData && <Button kind="secondary" size="sm" icon="plus" className="dk-chart-add" onClick={onAddData}>Add data</Button>}
+        </div>
+      </figure>
+    )
+  }
   return (
     <figure className="dk-chart" aria-label={chart.label}>
       <figcaption className="dk-chart-label">{chart.label}</figcaption>
       <div className="dk-chart-plot">
-        {chart.series.map((p, i) => (
+        {points.map((p, i) => (
           <div key={i} className="dk-chart-col">
             <span className={'dk-chart-bar' + (/E$/.test(p.label) ? ' estimate' : '')} style={{ height: (p.value / max) * 100 + '%' }}>
               <span className="dk-chart-value">{format(p.value)}{chart.unit}</span>
@@ -155,10 +166,15 @@ export function Bars({ chart, format }) {
         ))}
       </div>
       <div className="dk-chart-axis">
-        {chart.series.map((p, i) => <span key={i}>{p.label}</span>)}
+        {points.map((p, i) => <span key={i}>{p.label}</span>)}
       </div>
     </figure>
   )
+}
+
+function addFirstPoint(slide, set) {
+  set({ chart: { label: '', unit: '', ...slide.chart, series: [{ label: '', value: 0 }] } })
+  requestAnimationFrame(() => document.querySelector(`[data-chart-data="${slide.id}"] [data-row="0"] [data-field="label"]`)?.focus())
 }
 
 function ChartBody({ slide, editable, set }) {
@@ -167,7 +183,7 @@ function ChartBody({ slide, editable, set }) {
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
       <div className="dk-slide-chartrow">
-        <Bars chart={slide.chart} format={chartNumbers(slide)} />
+        <Bars chart={slide.chart} format={chartNumbers(slide)} onAddData={editable ? () => addFirstPoint(slide, set) : undefined} />
         <aside className="dk-slide-takeaway">
           <span className="dk-slide-kicker">Key takeaway</span>
           <Lines text={slide.body} editable={editable} onChange={body => set({ body })} label="Takeaway" placeholder="One-line takeaway"
