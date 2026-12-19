@@ -1341,3 +1341,54 @@ const chipAt = width => ({
 export const WorkHomeAddComputerAt360 = chipAt(360)
 export const WorkHomeAddComputerAt390 = chipAt(390)
 export const WorkHomeAddComputerAt420 = chipAt(420)
+
+const LONG_COMPUTER = 'Studio Mac mini in the back office'
+
+export const WorkHomeLongComputerName = {
+  ...page('/workbench', { setup: () => update(s => ({ computer: { ...s.computer, name: LONG_COMPUTER }, ...(s.computers && { computers: s.computers.map(c => ({ ...c, name: LONG_COMPUTER })) }) })) }),
+  name: 'Work home, a long computer name, still',
+}
+
+const frameDoc = async (canvasElement, ready) => {
+  const frame = canvasElement.querySelector('iframe')
+  const doc = await waitFor(() => {
+    const found = frame.contentDocument
+    expect(found && ready(found), 'chip in the frame').toBeTruthy()
+    return found
+  }, { timeout: 8000 })
+  return [frame, doc]
+}
+const visibleChip = doc => [...doc.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+
+export const WorkHomeLongComputerNameAt390 = {
+  render: () => <iframe title="Work home at 390px" src="iframe.html?id=pages--work-home-long-computer-name&viewMode=story" style={{ display: 'block', width: 390, height: 640, border: 0 }} />,
+  name: 'Work home at 390px, a cut computer name shows in full on hover',
+  play: async ({ canvasElement }) => {
+    const [, doc] = await frameDoc(canvasElement, visibleChip)
+    const chip = visibleChip(doc)
+    await expect(chip).toHaveAccessibleName('Computer: ' + LONG_COMPUTER)
+    const row = chip.closest('.composer-modes-row')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+    const name = chip.querySelector('.as-computer-name')
+    await expect(name.scrollWidth, 'the name is cut at 390px').toBeGreaterThan(name.clientWidth)
+    chip.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: doc.body }))
+    await waitFor(() => expect(doc.querySelector('[role=tooltip]')?.textContent).toBe(LONG_COMPUTER), { timeout: 3000 })
+  },
+}
+
+export const WorkHomeAddComputerUnfolds = {
+  render: () => <iframe title="Work home, from 390px to 640px" src="iframe.html?id=pages--work-home-no-computer-narrow&viewMode=story" style={{ display: 'block', width: 390, height: 640, border: 0 }} />,
+  name: 'Work home, the folded Add computer chip unfolds when the page widens',
+  play: async ({ canvasElement }) => {
+    const [frame, doc] = await frameDoc(canvasElement, found => visibleChip(found)?.matches('.is-folded'))
+    await expect(visibleChip(doc)).toHaveAttribute('aria-label', 'Add computer')
+    frame.style.width = '640px'
+    await waitFor(() => expect(visibleChip(doc).matches('.is-folded')).toBe(false))
+    const chip = visibleChip(doc)
+    await expect(chip).not.toHaveAttribute('aria-label')
+    await expect(chip).toHaveAccessibleName('Add computer')
+    const label = chip.querySelector('.as-computer-label')
+    await expect(label.checkVisibility()).toBe(true)
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+  },
+}
