@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { canStartWork, startWork, stopWork } from './sessions.js'
 import { actions } from '../../shell/actions.js'
-import { match, navigate, useRoute } from '../../lib/router.js'
+import { navigate, useRoute } from '../../lib/router.js'
 import { useHotkey } from '../../design-system'
 import './icons.js'
 import './assist.css'
@@ -12,6 +12,7 @@ import { Search } from './Search.jsx'
 import { AgentPanel, openAgentPanel } from './AgentPanel.jsx'
 import { CommandMenu } from './CommandMenu.jsx'
 import { PickModelChip, modelChoice } from './work/ModelChip.jsx'
+import { BuildSends } from './SentWith.jsx'
 
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
@@ -28,6 +29,7 @@ actions.stopWork = stopWork
 actions.askLegan = openAgentPanel
 actions.ModelChip = PickModelChip
 actions.modelChoice = modelChoice
+actions.BuildSends = BuildSends
 
 export function Host() {
   const [cmd, setCmd] = useState(false)
@@ -37,8 +39,8 @@ export function Host() {
     return () => { actions.commandMenu = null }
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
+  useHotkey('mod+j', () => actions.askLegan?.(), { allowInInput: true, fallback: true })
   useHotkey('c', () => (path.startsWith('/workbench') ? navigate('/workbench') : actions.newIssue?.()))
-  useHotkey('j', () => openAgentPanel(), { enabled: !!match('/issue/:id', path) })
   return (
     <>
       <AgentPanel path={path} />

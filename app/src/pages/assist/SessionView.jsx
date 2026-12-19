@@ -157,6 +157,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         return (
           <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}{tried && '.'}</p>}
+            {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
@@ -393,7 +394,7 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
 }
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
-const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
+const fileSize = bytes => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session) {
   const [files, setFiles] = useState([])
@@ -450,11 +451,12 @@ function useRunDocuments(session) {
 
 const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
-const updated = item => item.n != null && item.applied && !item.created
+const updated = item => item.n != null && item.applied && !item.created && !item.restored
 
-function turnLine(item, changes) {
+function turnLine(item, changes, restorer) {
   const kind = KIND[item.kind].label
   if (item.n == null) return [kind, item.did]
+  if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
   if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
@@ -463,7 +465,14 @@ function turnLine(item, changes) {
 export function DocumentTurn({ item, open = false, onOpen }) {
   const kind = KIND[item.kind]
   const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
-  const line = turnLine(item, changes)
+  const restorer = useStore(s => {
+    const by = item.restored?.by
+    if (!item.restored) return null
+    if (by && by === s.session.me) return 'You'
+    if (by === 'legan') return 'Legan'
+    return s.people.find(p => p.id === by)?.name ?? 'A former member'
+  })
+  const line = turnLine(item, changes, restorer)
   const choose = () => {
     if (changes > 0) requestReview(item.id, item.n)
     onOpen(item.id)

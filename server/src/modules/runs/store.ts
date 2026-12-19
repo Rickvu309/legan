@@ -52,6 +52,7 @@ export type RunView = {
   lostAt: string | null
   endedAt: string | null
   saving: boolean
+  notKept: boolean
 }
 
 export type RunEvent = { seq: number; type: string; at: string } & Record<string, unknown>
@@ -116,6 +117,7 @@ type RunRow = {
   claimed_at: Date | null
   ended_at: Date | null
   saving_since: Date | null
+  not_kept_at: Date | null
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -166,6 +168,14 @@ const MOVED = 'The computer chosen for this work was removed, so it runs on anot
 function targetOf(computers: readonly Computer[], machineId: MachineId | null): { machineId: MachineId | null; moved: boolean } {
   if (!machineId || computers.some(c => c.id === machineId)) return { machineId, moved: false }
   return { machineId: null, moved: true }
+}
+
+function reasonChange(computers: readonly Computer[], row: RunRow) {
+  const target = targetOf(computers, row.machine_id)
+  const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
+  const waiting = waitingFor(computers, row.agent, target.machineId, moved)
+  if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
+  return { target, waiting }
 }
 
 export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
@@ -227,6 +237,7 @@ function view(row: RunRow): RunView {
     lostAt: lostAt(row),
     endedAt: iso(row.ended_at),
     saving: row.saving_since !== null,
+    notKept: row.not_kept_at !== null,
   }
 }
 
@@ -285,10 +296,11 @@ function recordData(row: RunRow): Record<string, unknown> {
     lostAt: v.lostAt,
     endedAt: v.endedAt,
     saving: v.saving,
+    notKept: v.notKept,
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -310,16 +322,17 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.interrupted && { interrupted: true as const }),
     ...(v.agentDurationMs !== null && { agentDurationMs: v.agentDurationMs }),
     ...(v.saving && { saving: true as const }),
+    ...(v.notKept && { notKept: true as const }),
   }
 }
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at',
 ] as const
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
@@ -909,11 +922,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function kept(accountId: AccountId, runId: RunId): Promise<void> {
     await db.tx(async tx => {
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
-      if (!row?.saving_since) return
-      const waited = clock.now().getTime() - row.saving_since.getTime()
-      row.saving_since = null
+      if (!row || (!row.saving_since && !row.not_kept_at)) return
+      const since = row.saving_since ?? row.ended_at ?? row.not_kept_at
+      const waited = since ? clock.now().getTime() - since.getTime() : null
+      const late = row.not_kept_at !== null
+      Object.assign(row, { saving_since: null, not_kept_at: null })
       await show(tx, row, true)
-      logFor(row).info('runs.results_kept', { waitedMs: waited })
+      logFor(row).info('runs.results_kept', { waitedMs: waited, ...(late && { late }) })
     })
   }
 
@@ -922,7 +937,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       `select ${COLUMNS} from runs_runs where saving_since <= $1 order by saving_since limit 1 for update skip locked`,
       [new Date(clock.now().getTime() - SAVING_GIVE_UP_MS)],
       async (tx, row) => {
-        row.saving_since = null
+        Object.assign(row, { saving_since: null, not_kept_at: clock.now() })
         await show(tx, row, true)
         logFor(row).warn('runs.results_not_kept', { files: row.result_files.length })
       },
@@ -934,14 +949,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     let count = 0
     for (const { account_id: accountId } of rows) {
       const computers = await machines.list(accountId)
+      const queued = await db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued'`, [accountId])
+      const due = queued.rows.filter(row => reasonChange(computers, row)).map(row => row.id)
+      if (!due.length) continue
       count += await db.tx(async tx => {
-        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' for update skip locked`, [accountId])
+        const locked = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) and state = 'queued' for update skip locked`, [accountId, due])
         let changed = 0
-        for (const row of queued.rows) {
-          const target = targetOf(computers, row.machine_id)
-          const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
-          const waiting = waitingFor(computers, row.agent, target.machineId, moved)
-          if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) continue
+        for (const row of locked.rows) {
+          const change = reasonChange(computers, row)
+          if (!change) continue
+          const { target, waiting } = change
           if (target.moved) logFor(row).info('runs.moved', { from: row.machine_id })
           row.machine_id = target.machineId
           const started = !row.queued_reason && waiting
@@ -951,6 +968,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           if (started) await announceWaiting(tx, row)
           changed++
         }
+        if (locked.rows.length) await wake.notify(tx, accountId)
         return changed
       })
     }
