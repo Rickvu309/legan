@@ -10,6 +10,8 @@ Before you hand over a change a person sees, the API answers or the runner does,
 
 Many agents work on Legan at once on one shared machine. Every change lands through a pull request, and the `ci` check decides when it merges. [COMMANDS.md](../COMMANDS.md) lists every command.
 
+`main` has no merge queue. One ran for 41 minutes on 2026-12-19 and was switched off: it ran every check a second time, about 4 minutes on each merge, and `main` still went red from shaky tests. `land` still follows a base branch that has a queue. There, `gh pr merge <n> --disable-auto` does not take a queued PR out; `node ci/dev.mjs queue --remove <n>` does.
+
 CI is the default place for heavy work: Chrome, Storybook, accessibility, parity, the full server suite, Docker and verify stacks. CI is free for this public repository, and each local run loads the machine every other agent works on. Locally, run the fast preflight and the unit tests you touched, then push and read CI.
 
 A heavy command started here does not run unless you say why it must run locally, in the same command: `LEGAN_LOCAL="<why, 12 characters or more>" <command>`. Give a reason only to iterate on a failure CI already showed. A reason that repeats a test is refused: repeat it with `remote --repeat`. Without one the command exits 77 at once with `Not started: "<check>" is a heavy check, and heavy checks run on CI` and the commands that get it from CI. That message means: commit, then run the check on CI with `node ci/dev.mjs remote <lane>`, or land the branch and read CI. Do not invent a reason to get past it.
