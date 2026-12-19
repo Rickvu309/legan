@@ -172,10 +172,48 @@ export const SettingsComputers = {
     await expect(getRoute().path).toBe('/settings/agents/computer')
     await expect(await c.findByRole('heading', { level: 1, name: 'Computers' })).toBeVisible()
     await expect(c.getByText('Default')).toBeVisible()
-    await expect(c.getByText(/Codex not signed in/)).toBeVisible()
+    await expect(c.getByText('Legan does your work on these computers, with Claude Code or Codex.')).toBeVisible()
+    await expect(c.getByText('Work you start with Legan uses this agent.')).toBeVisible()
+    await expect(c.getByText('New work uses these unless you pick others when you start it.')).toBeVisible()
+    const studio = within(c.getByText('Studio Mac').closest('.setlist-row'))
+    await expect(studio.getByText('Online')).toBeVisible()
+    await expect(studio.getByText('Claude Code is ready.')).toBeVisible()
+    await expect(studio.getByText('Codex is ready.')).toBeVisible()
+    const thinkpad = within(c.getByText('ThinkPad').closest('.setlist-row'))
+    await expect(thinkpad.getByText('Offline')).toBeVisible()
+    await expect(thinkpad.getByText('Wake it, or start Legan on it again.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Actions for ThinkPad' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Make default' }))
     await waitFor(() => expect(getState().computer.machine).toBe('mach_thinkpad'))
+  },
+}
+const minutesAgo = minutes => new Date(Date.now() - minutes * 60000).toISOString()
+export const SettingsComputersOffline = {
+  ...page('/settings/agents/computer', { setup: () => update({ computers: [{ ...THINKPAD, lastSeenAt: minutesAgo(2) }] }) }),
+  name: 'Computers, one offline',
+  play: async ({ canvasElement }) => {
+    const { c } = await oneSurface(canvasElement)
+    const row = within((await c.findByText('ThinkPad')).closest('.setlist-row'))
+    await expect(row.getByText('Offline')).toBeVisible()
+    await expect(row.getByText('Last seen 2 minutes ago')).toBeVisible()
+    await expect(row.getByText('Wake it, or start Legan on it again.')).toBeVisible()
+    await expect(row.queryByRole('button', { name: /Add computer/ })).toBeNull()
+  },
+}
+export const SettingsComputersCodexMissing = {
+  ...page('/settings/agents/computer', { setup: () => update({ computers: [{ ...STUDIO, agents: [STUDIO.agents[0]] }] }) }),
+  name: 'Computers, no computer has Codex',
+  play: async ({ canvasElement }) => {
+    const { c } = await oneSurface(canvasElement)
+    const row = within((await c.findByText('Studio Mac')).closest('.setlist-row'))
+    await expect(row.getByText('Claude Code is ready.')).toBeVisible()
+    await expect(row.getByText('Codex is not installed.')).toBeVisible()
+    await expect(row.getByRole('link', { name: 'How to install Codex' })).toHaveAttribute('href', 'https://learn.chatgpt.com/docs/codex/cli')
+    await expect(c.getByText('No computer has Codex yet.')).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Codex model/ }).closest('[aria-disabled="true"]')).not.toBeNull()
+    await expect(c.getByRole('button', { name: /^Claude Code model/ }).closest('[aria-disabled="true"]')).toBeNull()
+    await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
+    await expect(c.getByRole('button', { name: /^Claude Code model/ })).toBeEnabled()
   },
 }
 export const SettingsComputersEmpty = {
@@ -183,8 +221,15 @@ export const SettingsComputersEmpty = {
   name: 'Computers, none yet',
   play: async ({ canvasElement }) => {
     const { c } = await oneSurface(canvasElement)
-    await expect(await c.findByText('No computers yet')).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Add computer' })).toBeVisible()
+    await expect(await c.findByText('No computer yet')).toBeVisible()
+    const [add, ...more] = c.getAllByRole('button', { name: 'Add computer' })
+    await expect(more).toHaveLength(0)
+    await expect(add.compareDocumentPosition(c.getByText('No computer yet')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(c.getByText('Add a computer to choose its agent and models.')).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Default agent/ }).closest('[aria-disabled="true"]')).not.toBeNull()
+    await expect(c.getByRole('button', { name: /^Codex model/ }).closest('[aria-disabled="true"]')).not.toBeNull()
+    await expect(c.getByRole('button', { name: /^Default agent/ })).toBeDisabled()
+    await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
   },
 }
 

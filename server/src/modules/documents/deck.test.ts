@@ -156,3 +156,29 @@ test('a stored deck is checked by the same rules', () => {
   assert.equal(result.ok, false)
   if (!result.ok) assert.deepEqual(result.problems.map(p => p.message), ['slide 2: body must be a string', 'slide 2: notes must be a string', 'slide 2: source must be a string'])
 })
+
+test('a saved deck may hold a chart with no data, but deck.json from Legan may not', () => {
+  const slide = { id: 'c', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: '', unit: '', series: [] } } as const
+  assert.deepEqual(parseDeck({ slides: [slide] }), { ok: true, value: { slides: [slide] } })
+  const written = deckFromJson(JSON.stringify({ slides: [slide] }))
+  assert.equal(written.ok, false)
+  if (!written.ok) assert.deepEqual(written.problems.map(p => p.message), ['slide 1: chart series needs at least one point'])
+})
+
+test('deck.json from Legan may keep an empty chart the deck already held, unchanged and under the same slide id', () => {
+  const slide: Deck['slides'][number] = { id: 'c', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } }
+  const chart = { label: 'Doanh thu', unit: 'tỷ', series: [] }
+  const given: Deck = { slides: [slide] }
+  const read = (slides: unknown[]) => deckFromJson(JSON.stringify({ slides }), { given })
+  const refused = (slides: unknown[]) => {
+    const result = read(slides)
+    return result.ok ? [] : result.problems.map(p => p.message)
+  }
+  assert.deepEqual(read([slide]), { ok: true, value: given })
+  assert.deepEqual(refused([slide, { layout: 'chart', chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } }]), ['slide 2: chart series needs at least one point'])
+  assert.deepEqual(refused([{ ...slide, chart: { ...chart, label: 'Lợi nhuận' } }]), ['slide 1: chart series needs at least one point'])
+  assert.deepEqual(refused([{ ...slide, chart: { ...chart, unit: '%' } }]), ['slide 1: chart series needs at least one point'])
+  assert.deepEqual(refused([{ ...slide, id: 'd' }]), ['slide 1: chart series needs at least one point'])
+  assert.deepEqual(refused([slide]).length, 0)
+  assert.equal(deckFromJson(JSON.stringify({ slides: [slide] }), { given: { slides: [{ ...slide, chart: { ...chart, series: [{ label: '2024', value: 1 }] } }] } }).ok, false)
+})

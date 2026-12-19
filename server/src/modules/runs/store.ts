@@ -206,7 +206,7 @@ function view(row: RunRow): RunView {
     requestedMachineId: row.machine_id,
     message: row.message,
     sources: row.sources ?? [],
-    inputs: row.inputs,
+    inputs: row.inputs.map(shownInput),
     queuedReason: row.state === 'queued' ? row.queued_reason : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
@@ -242,9 +242,12 @@ function workedMs(row: RunRow): number | null {
 
 const RECORD_INPUT_BYTES = 64_000
 
+function shownInput({ fileId, path, text, document }: RunFile): RunFile {
+  return { fileId, path, ...(text && { text }), ...(document && { document }) }
+}
+
 function recordInputs(inputs: RunFile[]): { inputs?: RunFile[] } {
-  const slim = inputs.map(({ fileId, path, text }) => ({ fileId, path, ...(text && { text }) }))
-  return Buffer.byteLength(JSON.stringify(slim)) > RECORD_INPUT_BYTES ? {} : { inputs: slim }
+  return Buffer.byteLength(JSON.stringify(inputs)) > RECORD_INPUT_BYTES ? {} : { inputs }
 }
 
 function recordData(row: RunRow): Record<string, unknown> {

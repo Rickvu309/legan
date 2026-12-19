@@ -112,6 +112,24 @@ document.getElementById('close').addEventListener('click', () => {
 })
 </script></body></html>`
 
+const NET = `<!doctype html><html><head><title>Fake Legan</title></head><body>
+<main><h1>Net</h1><label>Title <input id="title"></label><button id="save">Save version</button>
+<p id="line"></p><p id="wide"></p><p id="said"></p></main>
+<script>
+const show = (id, text) => { document.getElementById(id).textContent = text }
+const line = () => show('line', navigator.onLine ? 'Connected' : 'Disconnected')
+const wide = () => show('wide', 'Wide ' + innerWidth)
+addEventListener('online', line)
+addEventListener('offline', line)
+addEventListener('resize', wide)
+line()
+wide()
+document.getElementById('save').addEventListener('click', () => {
+  const title = document.getElementById('title').value
+  fetch('/api/notes', { method: 'POST', credentials: 'same-origin', body: title }).then(() => show('said', 'Saved ' + title), () => show('said', 'Could not save ' + title))
+})
+</script></body></html>`
+
 const MISSING = `<!doctype html><html><head><title>Fake Legan</title></head><body><main><h2>Page not found</h2><p>This settings page was moved or never existed.</p></main></body></html>`
 
 async function fakeSite({ old = [] } = {}) {
@@ -128,6 +146,7 @@ async function fakeSite({ old = [] } = {}) {
     if (req.url === '/s/teams') return res.writeHead(200, { 'content-type': 'text/html' }).end(TEAMS)
     if (req.url === '/s/enter') return res.writeHead(200, { 'content-type': 'text/html' }).end(ENTER)
     if (req.url === '/s/motion') return res.writeHead(200, { 'content-type': 'text/html' }).end(MOTION)
+    if (req.url === '/s/net') return res.writeHead(200, { 'content-type': 'text/html' }).end(NET)
     if (req.url === '/s/settings/nowhere') return res.writeHead(200, { 'content-type': 'text/html' }).end(MISSING)
     if (!signed) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"code":"unauthenticated"}}')
     if (req.url === '/api/notes') {
@@ -270,6 +289,28 @@ test('server new and wait run settled look only at what this drive made, and a l
   assert.match(started.text, /FAIL wait run settled\n\s+no new run was started since the last wait run settled/)
   const agent = await run('agent-started with model sonnet')
   assert.match(agent.text, /FAIL agent-started with model sonnet\n\s+agent-started on a live site reads the log of the runner that connect-computer paired in this drive; run connect-computer first/)
+})
+
+test('width narrows the window for later shots, and offline fails the page requests while server steps still reach the server', async t => {
+  const site = await fakeSite()
+  const cookieFile = join(out, 'cookie-net')
+  writeFileSync(cookieFile, SECRET, { mode: 0o600 })
+  t.after(() => site.close())
+  const steps = [
+    'go /net', 'see Connected', 'see Wide 1440', 'width 390', 'see Wide 390', 'shot narrow', 'width 320', 'see Wide 320', 'shot narrower',
+    'offline', 'see Disconnected', 'fill textbox Title = Offline note', 'click button Save version', 'see Could not save Offline note', 'server issues has no Offline note',
+    'online', 'see Connected', 'click button Save version', 'see Saved Offline note', 'server issues has Offline note',
+  ]
+  const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '3000', ...steps])
+  assert.equal(done.code, 0, done.text)
+  assert.match(done.text, /ok {3}offline \| navigator\.onLine is false/)
+  assert.deepEqual(site.notes, ['Offline note'])
+  const dir = done.text.match(/passed: (\S+)\/steps\.json/)[1]
+  assert.equal(decode(readFileSync(join(dir, '01-narrow.png'))).width, 780)
+  assert.equal(decode(readFileSync(join(dir, '02-narrower.png'))).width, 640)
+  const cut = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1000', 'go /net', 'offline', 'see Never there'])
+  assert.equal(cut.code, 1, cut.text)
+  assert.match(cut.text, /FAIL see Never there/)
 })
 
 const cellOf = (strip, plan, index) => {

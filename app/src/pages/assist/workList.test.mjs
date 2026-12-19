@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
+import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../lib/agent/agentSession.js'
 import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.js'
 import { withQuote } from './quote.js'
+import { data } from './data.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -346,4 +347,10 @@ test('a session whose last run is being run again reads as starting until the ne
   assert.equal(pending.subtitle, 'Starting…')
   assert.equal(pending.live, true)
   assert.equal(row({ again: { from: 'older-run', at: LATER } }).status, 'failed')
+})
+
+test('the demo data seeds the same unread rows on every build, never one that is unread by a millisecond', () => {
+  const seen = new Set()
+  for (let i = 0; i < 2000; i++) seen.add(data().agentSessions.filter(isUnread).map(s => s.id).join(','))
+  assert.deepEqual([...seen], ['brief'])
 })

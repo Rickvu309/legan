@@ -44,11 +44,12 @@ export function readiness(computer, id) {
   const agent = computer.agents?.find(a => a.id === id)
   if (!agent) return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
-  if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer` }
-  return { ok: true, text: `${label} is ready` }
+  if (agent.problem === 'outdated') return { ok: false, text: `${label} needs an update.` }
+  if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
+  return { ok: true, text: `${label} is ready.` }
 }
 
-function State({ tone, children }) {
+export function State({ tone, children }) {
   return <span className="pc-state"><Badge dot tone={tone} />{children}</span>
 }
 
@@ -77,9 +78,10 @@ function Agents({ computer }) {
 
 const device = <Icon name="computer" size={16} />
 
-export function ComputerList({ computers = [], joining = false, joined = null, stalled = false }) {
+export function ComputerList({ computers = [], joining = false, joined = null, stalled = false, empty }) {
   return (
     <SettingsCard flush className="pc-list">
+      {!computers.length && !joining && empty && <SettingsRow compact className="pc-device pc-waiting" icon={device} label={empty} />}
       {computers.map(c => (
         <SettingsRow key={c.id} compact className="pc-device" icon={device} label={c.name}>
           {c.status === 'online' ? <State tone="review">Online</State> : <State tone="neutral">Offline</State>}
@@ -95,6 +97,34 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
           <Collapse open={!!joined}>{joined && <Agents computer={joined} />}</Collapse>
         </div>
       )}
+    </SettingsCard>
+  )
+}
+
+const PROBLEM = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed' }
+
+function agentLine(computers, id) {
+  if (!computers.length) return { tone: 'neutral', state: 'No computer', note: 'Add a computer that has it.' }
+  const reported = computers.filter(c => c.lastSeenAt)
+  if (!reported.length) return { tone: 'neutral', state: 'Not checked yet', note: 'Legan checks when a computer comes online.' }
+  const ready = reported.filter(c => readiness(c, id).ok)
+  if (ready.length) return { tone: 'review', state: 'Ready', note: `On ${ready.map(c => c.name).join(', ')}` }
+  const first = reported[0]
+  const problem = first.agents?.find(a => a.id === id)?.problem ?? 'missing'
+  return { tone: 'pending', state: PROBLEM[problem] ?? 'Not ready', note: reported.length > 1 ? <>{readiness(first, id).text} ({first.name})</> : readiness(first, id).text }
+}
+
+export function AgentList({ computers = [] }) {
+  return (
+    <SettingsCard flush className="pc-list">
+      {AGENT_IDS.map(id => {
+        const line = agentLine(computers, id)
+        return (
+          <SettingsRow key={id} className="pc-device" icon={<Icon name="bot" size={16} />} label={AGENTS[id].label} description={line.note}>
+            <State tone={line.tone}>{line.state}</State>
+          </SettingsRow>
+        )
+      })}
     </SettingsCard>
   )
 }

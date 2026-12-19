@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../lib/store.js'
+import { getState, reset, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
@@ -11,6 +11,7 @@ import { addServerDocuments } from '../workspace/documents/storySetups.js'
 import { requestReview } from '../workspace/documents/index.js'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
+import { SessionActivities } from './SessionView.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
@@ -31,7 +32,7 @@ const REASON = {
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
 }
 
-function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, rerun = false, computer = null, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
+function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, asking = false, rerun = false, computer = null, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities = [
@@ -51,7 +52,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
   for (let i = 2; i <= runs; i++) {
     const run = `run-story-${i}`
     const last = i === runs
-    const state = last && (waiting || starting) ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && (stopped || interrupted) ? 'stopped' : last && failed ? 'failed' : last && lost ? 'lost' : 'done'
+    const state = last && (waiting || starting) ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && (stopped || interrupted) ? 'stopped' : last && failed ? 'failed' : last && lost ? 'lost' : last && asking ? 'waiting_input' : 'done'
     const claimedAt = ago(30 - i)
     const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
     list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), agent: 'claude', model: 'sonnet' })
@@ -63,6 +64,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
       step(run, 2, 'Edited settings/Preferences.jsx', '', last && (live || stopping) ? 'active' : 'done'),
     )
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The section is called **Appearance** now, as on the other settings pages.' })
+    if (state === 'waiting_input') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'elicitation', body: 'Should the toggle sit under Appearance, or next to the language picker?' })
     if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
     if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : 'The settings page could not be built.', ...(failed === 'restarted' && { reason: 'runner_restarted' }) })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
@@ -542,7 +544,51 @@ export const IssueSessionLost = {
   },
 }
 
-export const SessionNeedsInput = { ...page('/workbench/brief'), name: 'Session needs input' }
+const QUESTION = 'Keep the send on Jan 15, or move it to Jan 19 with the webinar?'
+const questionCard = async (scope, text) => (await within(scope).findByText(text)).closest('.callout')
+
+export const SessionNeedsInput = {
+  ...page('/workbench/brief'),
+  name: 'Session needs input',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await questionCard(thread(canvasElement), QUESTION)
+    await expect(within(card).getByRole('button', { name: 'Reply to this question' })).toHaveTextContent(/^Reply$/)
+    await expect(within(card).queryByRole('button', { name: 'Reply' })).toBeNull()
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
+    await waitFor(() => expect(within(c.getByRole('group', { name: 'Asking about' })).getByText(/^Keep the send on Jan 15/)).toBeVisible())
+  },
+}
+
+export const IssueSessionNeedsInput = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, asking: true, issue: 'MKT-84' }) }),
+  name: 'Issue session needs input',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'needs your input')
+    const question = await questionCard(card, 'Should the toggle sit under Appearance, or next to the language picker?')
+    await userEvent.click(within(question).getByRole('button', { name: 'Reply to this question' }))
+    await waitFor(() => expect(within(card).getByRole('textbox')).toHaveFocus())
+  },
+}
+
+function BareQuestion() {
+  const [session] = useState(() => {
+    reset()
+    codeSession({ runs: 2, asking: true })
+    return getState().agentSessions.find(s => s.id === 'story-theme')
+  })
+  return <div className="ses-body" style={{ padding: 24 }}><SessionActivities session={session} /></div>
+}
+
+export const SessionQuestionNoReplyBox = {
+  render: () => <BareQuestion />,
+  name: 'Session question without a reply box',
+  play: async ({ canvasElement }) => {
+    const card = await questionCard(canvasElement, 'Should the toggle sit under Appearance, or next to the language picker?')
+    expect(within(card).queryByRole('button', { name: 'Reply to this question' })).toBeNull()
+  },
+}
 
 const REPLY = 'Move the send to Jan 19 with the webinar.'
 
@@ -1400,6 +1446,41 @@ const asIf = async (state, run) => {
     if (focus) Object.defineProperty(document, 'hasFocus', focus)
     else delete document.hasFocus
   }
+}
+
+const askNotice = () => update(s => ({ inbox: [{ id: 'brief', session: 'brief', issue: null, who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', at: new Date().toISOString(), read: false, archived: false, snoozed: null }, ...s.inbox.filter(n => n.id !== 'brief')] }))
+const settleFrames = () => new Promise(ok => setTimeout(ok, 300))
+
+export const QuestionNoticeStaysUnreadInThread = {
+  ...page('/workbench/brief'),
+  name: 'A question notice stays unread while its thread is open',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
+    await asIf({ visible: true, focused: true }, async () => {
+      askNotice()
+      await settleFrames()
+      await expect(noticeRead()).toBe(false)
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await settleFrames()
+      await expect(noticeRead()).toBe(false)
+    })
+  },
+}
+
+export const QuestionNoticeReadOnceAnswered = {
+  ...replyStory('A question notice is read once answered in the thread', async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
+    await asIf({ visible: true, focused: true }, async () => {
+      askNotice()
+      await settleFrames()
+      await expect(noticeRead()).toBe(false)
+      await typeReply(canvasElement)
+      await expect(noticeRead()).toBe(false)
+      replies.settle.ok({ run: { id: 'run-story-reply', requestId: replies.calls[0].requestId, state: 'queued' } })
+      await waitFor(() => expect(noticeRead()).toBe(true))
+    })
+  }),
 }
 
 export const NoticeForTheThreadOnScreenIsRead = {

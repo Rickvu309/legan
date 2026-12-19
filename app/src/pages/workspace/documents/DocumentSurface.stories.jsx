@@ -376,16 +376,60 @@ export const DeckChangesAfterRun = {
   },
 }
 
+const COVER_NOTES = 'Open with the answer.\nThank the board for the extra week.\nAsk for questions at the end, not during the numbers.'
+const coverNotes = slides => slides.map((slide, i) => i === 0 ? { ...slide, notes: COVER_NOTES } : slide)
+const withCoverNotes = id => update(s => ({
+  documents: s.documents.map(d => d.id !== id ? d : { ...d, slides: coverNotes(d.slides), versions: d.versions?.map(v => ({ ...v, slides: coverNotes(v.slides) })) }),
+}))
+
 export const DeckReviewStepsClearOfBar = {
   name: 'Deck review scrolls step 1 clear of the bar on entry',
   beforeEach: forget('deck-review-steps'),
-  render: () => <Start setup={() => { addRunDeck('deck-review-steps'); requestReview('deck-review-steps', 3) }}><Surface id="deck-review-steps" view="reading" /></Start>,
+  render: () => <Start setup={() => { addRunDeck('deck-review-steps'); withCoverNotes('deck-review-steps'); requestReview('deck-review-steps', 3) }}><Surface id="deck-review-steps" view="reading" /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const bar = await c.findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
     await waitFor(() => expect(canvasElement.querySelector('.ws-review-active').getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top))
     await expect(bar.closest('.ds-body').scrollTop).toBeGreaterThan(0)
+  },
+}
+
+const PROMPTS = ['Add a source', 'Add a point', 'Add notes for the presenter', 'Heading', 'One-line takeaway', 'What this section proves', 'Client, purpose and date', 'Write the message of this slide', 'Deck title', 'Section name']
+const seen = f => f.checkVisibility({ visibilityProperty: true }) && getComputedStyle(f, '::placeholder').color !== 'rgba(0, 0, 0, 0)'
+const prompts = el => [...el.querySelectorAll('.dr [placeholder]')].filter(f => f.value === '' && seen(f)).map(f => f.getAttribute('placeholder')).filter(p => PROMPTS.includes(p))
+const STARTER_TEXT = ['Source: name the data and the year', 'Purpose of the meeting', 'What this section proves', 'One-line takeaway']
+const starters = el => [...el.querySelectorAll('.dr :is(textarea, input, p, li, h3)')].filter(seen).flatMap(f => (typeof f.value === 'string' ? f.value : f.textContent).split('\n')).filter(line => STARTER_TEXT.includes(line))
+
+export const DeckReviewNoEmptyPrompts = {
+  name: 'Deck review shows no empty prompts',
+  beforeEach: forget('deck-review-quiet'),
+  render: () => <Start setup={() => { addRunDeck('deck-review-quiet'); requestReview('deck-review-quiet', 3) }}><Surface id="deck-review-quiet" view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
+    await expect(prompts(canvasElement)).toEqual([])
+    await expect(starters(canvasElement)).toEqual([])
+    await expect(c.queryByRole('button', { name: 'Add slide' })).toBeNull()
+    await expect(canvasElement.querySelectorAll('.dr-slide[data-changed]')).toHaveLength(6)
+    await expect(c.queryAllByText('Pharmacy count by province').length + c.queryAllByDisplayValue('Pharmacy count by province').length).toBeGreaterThan(0)
+    await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a source'))
+    await expect(starters(canvasElement)).toContain('Source: name the data and the year')
+  },
+}
+
+export const DeckReadingShowsEmptyPrompts = {
+  name: 'Deck reading outside review shows empty prompts',
+  beforeEach: forget('deck-review-off'),
+  render: () => <Start setup={() => addRunDeck('deck-review-off')}><Surface id="deck-review-off" view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a source'))
+    await expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull()
+    await expect(c.getByRole('button', { name: 'Add slide' })).toBeVisible()
   },
 }
 
@@ -503,7 +547,7 @@ const samePlace = async (now, then) => {
   await expect(Math.abs(now.mark - then.mark)).toBeLessThanOrEqual(1)
 }
 
-async function keepsPlace(canvasElement, count, { done = true } = {}) {
+async function keepsPlace(canvasElement, count) {
   const c = within(canvasElement)
   const review = async () => {
     await userEvent.click(within(await changesGroup(c)).getByRole('button', { name: /^Review \d+ changes?$/ }))
@@ -536,7 +580,7 @@ async function keepsPlace(canvasElement, count, { done = true } = {}) {
   await samePlace(place(canvasElement, mark), rest)
   await userEvent.click(within(c.getByRole('toolbar', { name: 'Review changes' })).getByRole('button', { name: 'Done' }))
   await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
-  if (done) await samePlace(place(canvasElement, mark), rest)
+  await samePlace(place(canvasElement, mark), rest)
 }
 
 export const ReviewKeepsPlace = {
@@ -548,11 +592,62 @@ export const ReviewKeepsPlace = {
 
 const DECK_IN_PLACE = 'deck-in-place'
 
+const scrollerOf = root => root.querySelector('.dr').closest('.ds-body')
+const topBlock = root => {
+  const edge = scrollerOf(root).getBoundingClientRect().top
+  return [...root.querySelectorAll('.dr-meta')].find(m => m.getBoundingClientRect().top >= edge - 0.5)
+}
+const scrollTo = (scroller, top) => new Promise(resolve => {
+  const from = scroller.scrollTop
+  scroller.addEventListener('scroll', resolve, { once: true })
+  scroller.scrollTop = top
+  if (scroller.scrollTop === from) {
+    scroller.removeEventListener('scroll', resolve)
+    resolve()
+  }
+})
+const holds = async (root, act) => {
+  const block = topBlock(root)
+  const top = block.getBoundingClientRect().top
+  await act()
+  await waitFor(() => expect(Math.abs(block.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1))
+}
+
+async function keepsScreenPlace(canvasElement, count) {
+  const c = within(canvasElement)
+  const bar = () => c.queryByRole('toolbar', { name: 'Review changes' })
+  const toggle = async () => userEvent.click(within(await changesGroup(c)).getByRole('button', { name: /^Review \d+ changes?$/ }))
+  const on = () => holds(canvasElement, async () => { await toggle(); await waitFor(() => expect(bar()).toHaveTextContent(`of ${count}`)) })
+  const off = () => holds(canvasElement, async () => { await toggle(); await waitFor(() => expect(bar()).toBeNull()) })
+  await changesGroup(c)
+  await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
+  await on()
+  await expect(c.getByRole('radio', { name: 'Reading' })).toBeChecked()
+  await userEvent.click(c.getByRole('radio', { name: 'Layout' }))
+  await waitFor(() => expect(bar()).toBeNull())
+  await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
+  await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
+  const scroller = scrollerOf(canvasElement)
+  await scrollTo(scroller, 0)
+  await on()
+  await off()
+  const mark = firstMark(canvasElement)
+  await scrollTo(scroller, scroller.scrollTop + mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40)
+  await waitFor(() => expect(topBlock(canvasElement).closest('.dr-slide')).toBe(mark))
+  await on()
+  await off()
+  await on()
+  await holds(canvasElement, async () => {
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(bar()).toBeNull())
+  })
+}
+
 export const DeckReviewKeepsPlace = {
   name: 'Deck review keeps the page in place',
   beforeEach: forget(DECK_IN_PLACE),
   render: () => <Start setup={() => addRunDeck(DECK_IN_PLACE)}><Surface id={DECK_IN_PLACE} view="reading" /></Start>,
-  play: ({ canvasElement }) => keepsPlace(canvasElement, 7, { done: false }),
+  play: ({ canvasElement }) => keepsScreenPlace(canvasElement, 7),
 }
 
 export const ReviewOpen = {

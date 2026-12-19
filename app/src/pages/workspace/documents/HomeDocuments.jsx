@@ -30,7 +30,7 @@ export function PinnedCard({ doc, me, ...rest }) {
     <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon={documentIcon(doc)}
       subtitle={readable ? 'Updated ' + updatedDay(doc) : undefined}
       badge={readable ? null : { icon: 'shield', label: 'Restricted' }}
-      preview={preview || undefined} />
+      preview={preview || undefined} lines={3} />
   )
 }
 

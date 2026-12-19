@@ -18,7 +18,9 @@ import { useDraft } from '../drafts.js'
 import { sendOrigin, takeSendOrigin } from './NewSession.jsx'
 import { updateInbox } from '../runs.js'
 import { pendingRerun } from '../rerun.js'
+import { readOnSight } from '../../../lib/inbox.js'
 import { replyDraftKey, usePendingReply, useReplySending } from '../replies.js'
+import { promptTitle } from '../quote.js'
 import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.jsx'
 import './session-page.css'
 
@@ -80,12 +82,12 @@ function SessionDetails({ session, issue, run }) {
 }
 
 function useNoticeRead(id) {
-  const unread = useStore(s => s.inbox.some(n => n.session === id && !n.read))
+  const unread = useStore(s => s.inbox.some(n => n.session === id && !n.read && readOnSight(n)))
   useEffect(() => {
     if (!unread) return undefined
     const read = () => {
       if (document.visibilityState !== 'visible' || !document.hasFocus()) return
-      updateInbox(list => list.map(n => (n.session === id && !n.read ? { ...n, read: true } : n)))
+      updateInbox(list => list.map(n => (n.session === id && !n.read && readOnSight(n) ? { ...n, read: true } : n)))
     }
     read()
     document.addEventListener('visibilitychange', read)
@@ -215,7 +217,8 @@ export function SessionPage({ session }) {
         <div ref={follow.ref} className="as-sess-scroll">
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
-            <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)} />
+            <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
+              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body }); reply.current?.focus() }} />
             <SessionFiles session={session} />
           </div>
         </div>
