@@ -354,3 +354,9 @@ test('the demo data seeds the same unread rows on every build, never one that is
   for (let i = 0; i < 2000; i++) seen.add(data().agentSessions.filter(isUnread).map(s => s.id).join(','))
   assert.deepEqual([...seen], ['brief'])
 })
+
+test('a thread working on a deck draws a deck, and one on a report draws a document', () => {
+  const list = workList({ sessions: [finished('deck', { document: 'deck-1' }), finished('report', { document: 'doc-1' }), finished('plain')], decks: new Set(['deck-1']), now: NOW })
+  const icon = id => [...list.loose, ...list.done].find(i => i.id === id).icon
+  assert.deepEqual([icon('deck'), icon('report'), icon('plain')], ['deck', 'documents', 'server'])
+})
