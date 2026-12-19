@@ -40,17 +40,18 @@ server inbox has no "read":true
 click option ~Inbox question check
 url /inbox/
 find textbox Reply
-server inbox has "read":true
+server inbox has no "read":true
 shot opened
 reload
 drawn
 see Legan needs your input
 find textbox Reply
-server inbox has "read":true
+server inbox has no "read":true
 fill textbox Reply = [stand-in:slow] Focus on March
 press Enter
 server new inbox has "outcome":"working"
 server inbox has no "outcome":"waiting_input"
+server inbox has "read":true
 see Legan is working on this
 shot answered
 wait run settled
