@@ -238,6 +238,23 @@ const dotGaps = (sub, dot) => {
     after: glyphEdge(after, after.textContent.length - after.textContent.trimStart().length).left - box.right,
   }
 }
+export const ProjectFilePreviewStatus = {
+  ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'A file Legan couldn’t read says so in its preview, as on its row',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const [name, note] of [
+      ['hỏng.docx', 'Legan couldn’t read the text in this file, so it sees only its name. Open it, save it again as DOCX or PDF, and upload it.'],
+      ['legacy.xls', 'Legan can’t read this kind of file, so it sees only its name. Save it as DOCX, XLSX, PPTX or PDF and upload it.'],
+    ]) {
+      await userEvent.click(await c.findByRole('button', { name: new RegExp('^' + name.replace('.', '\\.')) }))
+      const d = within(await screen.findByRole('dialog', { name }))
+      await waitFor(() => expect(d.getByText(note)).toBeVisible())
+      await expect(d.queryByText(/No text found/)).toBeNull()
+      await userEvent.click(d.getByRole('button', { name: 'Done' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
+    }
+  },
+}
 export const ProjectFileStates = {
   ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'Project file states',
   play: async ({ canvasElement }) => {

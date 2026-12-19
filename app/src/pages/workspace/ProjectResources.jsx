@@ -116,7 +116,7 @@ function ProjectFilePreview({ projectId, fileId, close }) {
   if (!f) return null
   const by = f.addedBy === 'me' || f.addedBy === meId ? 'You' : f.addedBy === 'legan' ? 'Legan' : people.find(x => x.id === f.addedBy)?.name || ''
   return (
-    <FilePreview fileId={f.fileId} name={f.name} size={f.size} kind={f.kind} lines={f.excerpt} onClose={close}
+    <FilePreview fileId={f.fileId} name={f.name} size={f.size} kind={f.kind} text={f.text} lines={f.excerpt} onClose={close}
       meta={`Added ${formatDate(f.addedAt)}${by ? ` by ${by}` : ''}`} onDelete={() => deleteFiles(projectId, [f.id])}>
       <label className="ws-file-legan">
         <span>
