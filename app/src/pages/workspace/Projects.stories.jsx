@@ -207,6 +207,23 @@ export const ProjectActivity = {
     await c.findByText('Survey link is in the brief')
   },
 }
+const goneDocumentUpdate = () => update(s => ({ updates: [{ id: 'u-gone', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 14', health: 'On track', style: 'plain',
+  lines: ['Old notes moved into the brief.'], summary: 'Old notes moved into the brief.', links: [{ type: 'doc', id: 'gone-notes' }, { type: 'doc', id: 'q1-brief' }] }, ...s.updates] }))
+export const ProjectUpdateGoneDocument = {
+  ...page('/project/q1-launch?tab=activity', { setup: goneDocumentUpdate }), name: 'Project update link to a deleted document',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const post = (await c.findByText('Old notes moved into the brief.')).closest('.ws-titem')
+    const chips = [...post.querySelectorAll('.ws-lchip')]
+    await expect(chips.map(chip => chip.textContent.trim())).toEqual(['Document not found', 'Q1 launch brief'])
+    await expect(chips[0].querySelector('a')).toBeNull()
+    await expect(getComputedStyle(chips[0].querySelector('.ico path')).stroke).toBe(getComputedStyle(chips[0]).color)
+    await expect(getComputedStyle(chips[1].querySelector('.ico path')).stroke).not.toBe(getComputedStyle(chips[1]).color)
+    await expect(within(post).getByRole('link', { name: 'Q1 launch brief' })).toBeVisible()
+    await userEvent.click(c.getByRole('radio', { name: 'Comment' }))
+    await c.findByRole('textbox', { name: 'Comment' })
+  },
+}
 export const ProjectIssues = { ...page('/project/q1-launch?tab=issues'), name: 'Project issues' }
 export const NewProject = {
   ...page('/projects'), name: 'New project',

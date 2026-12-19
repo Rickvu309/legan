@@ -85,12 +85,15 @@ function LinkChip({ link, onRemove }) {
   const documents = useStore(s => s.documents)
   const doc = link.type === 'doc' && documents.find(d => d.id === link.id)
   const issue = link.type === 'issue' && issues.find(i => i.id === link.id)
-  const label = link.type === 'issue' ? link.id : doc?.title
+  const gone = link.type === 'doc' && !doc
+  const label = link.type === 'issue' ? link.id : gone ? 'Document not found' : doc.title
   return (
-    <span className="ws-lchip">
-      <a href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
-        <Icon name={link.type === 'issue' ? 'issueChip' : doc ? documentMark(doc) : 'docChip'} />{label}
-      </a>
+    <span className={'ws-lchip' + (gone ? ' wx-gone' : '')}>
+      {gone
+        ? <span className="ws-lchip-body"><Icon name="docChip" />{label}</span>
+        : <a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
+          <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} />{label}
+        </a>}
       {onRemove && <button aria-label={'Remove ' + label} onClick={onRemove}><Icon name="close" /></button>}
     </span>
   )
