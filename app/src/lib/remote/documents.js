@@ -211,10 +211,10 @@ export function createSaver({
         if (answered.get(id) === answer) answered.delete(id)
       }
       client.release(COLLECTION, id, held?.fields ?? {}, result.rev, answer.hold)
-      if (client.held(COLLECTION, id)) schedule(id)
     } else {
       client.release(COLLECTION, id, undefined, undefined, held ? held.hold : null)
     }
+    if (!stopped && !timers.has(id) && client.held(COLLECTION, id)) schedule(id)
     emit({ id, status: result.status, version: result.version, rev: result.rev, newVersion })
     return result
   }

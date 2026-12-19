@@ -1878,3 +1878,109 @@ test('an old save answered after the text was changed back and the same text typ
   assert.deepEqual({ save: saved?.status ?? 'nothing sent', body: bodyOf(server), conflicts: realConflicts(route).length }, { save: 'saved', body: ['C'], conflicts: 0 })
   tab.client.stop()
 })
+
+function timerQueue() {
+  const queue = new Map()
+  let next = 0
+  return {
+    setTimer: fn => (queue.set(++next, fn), next),
+    clearTimer: id => queue.delete(id),
+    async run() {
+      const all = [...queue.values()]
+      queue.clear()
+      for (const fn of all) fn()
+      await ticks()
+    },
+  }
+}
+
+async function heldBack(server) {
+  const route = saveRoute(server)
+  const gate = { before: null }
+  const save = async (id, input, options) => {
+    const before = gate.before
+    gate.before = null
+    if (before) await before.promise
+    return route.api.documents.save(id, input, options)
+  }
+  const tab = open(server, undefined, { fetch: server.fetch })
+  await tab.client.start()
+  tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }] }))
+  await settled(tab.client)
+  const timers = timerQueue()
+  const saver = createSaver({ client: tab.client, api: { documents: { save } }, emit: () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+  const edit = body => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
+  const theirs = () => server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  return { route, gate, tab, timers, saver, edit, theirs }
+}
+
+const savedAfterTimer = async ({ server, route, tab, timers, saver }) => {
+  const waiting = { state: saver.state('d').state, unsaved: saver.unsaved() }
+  await timers.run()
+  await settled(tab.client)
+  return { waiting, sentBase: lastBase(route), body: bodyOf(server), held: tab.client.held('documents', 'd') }
+}
+
+test('text typed while a version save waits, with the page hidden and shown again, is saved by itself after that version comes back as a conflict', async () => {
+  const server = strictDocs()
+  const page = await heldBack(server)
+  const sent = deferred()
+  page.gate.before = sent
+  const version = page.saver.save('d', { newVersion: true })
+  await ticks()
+  page.theirs()
+  await settled(page.tab.client)
+  page.edit(['B', 'D'])
+  await settled(page.tab.client)
+  await page.saver.hide()
+  sent.resolve()
+  assert.equal((await version).status, 'conflict')
+  await ticks()
+  assert.deepEqual(await savedAfterTimer({ server, ...page }), { waiting: { state: 'saving', unsaved: 1 }, sentBase: 2, body: ['B', 'D'], held: null })
+  page.tab.client.stop()
+})
+
+test('text typed again after an older save, with the page hidden and shown again, is saved by itself after that older save comes back as a conflict', async () => {
+  const server = strictDocs()
+  const page = await heldBack(server)
+  page.edit(['C'])
+  await settled(page.tab.client)
+  const sent = deferred()
+  page.gate.before = sent
+  const older = page.saver.save('d')
+  await ticks()
+  page.theirs()
+  await settled(page.tab.client)
+  page.edit(['B'])
+  await settled(page.tab.client)
+  page.edit(['B', 'D'])
+  await settled(page.tab.client)
+  await page.saver.hide()
+  sent.resolve()
+  assert.equal((await older).status, 'conflict')
+  await ticks()
+  assert.deepEqual(await savedAfterTimer({ server, ...page }), { waiting: { state: 'saving', unsaved: 1 }, sentBase: 2, body: ['B', 'D'], held: null })
+  page.tab.client.stop()
+})
+
+test('a save that comes back as a conflict for the text it sent keeps that text as a version and sends nothing more by itself', async () => {
+  const server = strictDocs()
+  const page = await heldBack(server)
+  page.edit(['C'])
+  await settled(page.tab.client)
+  page.theirs()
+  await settled(page.tab.client)
+  assert.equal((await page.saver.save('d')).status, 'conflict')
+  await ticks()
+  const after = { state: page.saver.state('d').state, unsaved: page.saver.unsaved() }
+  await page.timers.run()
+  await settled(page.tab.client)
+  assert.deepEqual({
+    after,
+    saves: page.route.saves.length,
+    kept: realConflicts(page.route).map(v => v.content),
+    body: bodyOf(server),
+    held: page.tab.client.held('documents', 'd'),
+  }, { after: { state: 'saved', unsaved: 0 }, saves: 1, kept: [['C']], body: ['B'], held: null })
+  page.tab.client.stop()
+})
