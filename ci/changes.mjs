@@ -26,8 +26,13 @@ const ROWS = [
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
   {
     name: 'ci acceptance',
-    match: p => p === 'ci/acceptance.mjs' || p === 'ci/acceptance.test.mjs' || p.startsWith('ci/acceptance/'),
+    match: p => p === 'ci/acceptance.mjs' || p === 'ci/acceptance.test.mjs',
     selects: { lanes: ['static'], stories: null },
+  },
+  {
+    name: 'ci acceptance stand-ins',
+    match: p => p.startsWith('ci/acceptance/'),
+    selects: { lanes: ['static', 'journeys'], stories: null },
   },
   {
     name: 'ci smoke',
