@@ -71,6 +71,7 @@ server new documents has Summary
 find button ~Created Version 1
 shot c-report-card
 note VII.d: open the report, edit it by hand, ask Legan to edit, restore the hand-edited version, export Word
+note The report and deck edits ask for a "Monday checklist" title because a real first draft can already hold any usual heading such as "Next steps", and restore is only checked if the added title is new
 click button ~Created Version 1
 url /document/
 drawn
@@ -86,10 +87,10 @@ shot d-hand-edit
 click button Agent
 find complementary Agent
 see Focus on March
-fill textbox Reply to Legan = {stand-in:edit-report} Add a section titled "Next steps" at the end of the report with three short bullet points.
+fill textbox Reply to Legan = {stand-in:edit-report} Add a section titled "Monday checklist" at the end of the report with three short bullet points.
 press Enter
 wait run settled done
-server documents has Next steps
+server documents has Monday checklist
 see Edited by hand in the browser.
 shot d-agent-edit
 click button Document options
@@ -98,7 +99,7 @@ find listbox Versions
 click option ~You
 shot d-history
 click button Restore version
-server documents has no Next steps
+server documents has no Monday checklist
 server documents has Edited by hand in the browser.
 shot d-restored
 reload
@@ -142,28 +143,38 @@ fill textbox Slide title = Q1 at a glance
 find option ~Q1 at a glance
 click option ~Slide 2,
 click button ~Layout:
-click menuitemcheckbox Two columns
+click menuitemradio Two columns
 find button Layout: Two columns
 shot e-hand-edit
 click button Save version
 see saved
 click button Agent
 find complementary Agent
-fill textbox Reply to Legan = {stand-in:deck-edit} Add one last slide titled "Next steps" with three short points.
+fill textbox Reply to Legan = {stand-in:deck-edit} Add one last slide titled "Monday checklist" with three short points.
 press Enter
 wait run settled done
-find option ~Next steps
+find option ~Monday checklist
 find option ~Q1 at a glance
 shot e-agent-edit
 click button Version history
 find listbox Versions
-find option ~Version 1 ,
+find option ~Current , Legan
+click option ~Version 1 ,
+in region Version 1: find-no heading ~Q1 at a glance
 click option ~You
+in region ~Version: find heading ~Q1 at a glance
+in region ~Version: find heading Removed slide: Monday checklist
 shot e-history
 click button Restore version
 find-no dialog History for Q1 in numbers
-find option ~Q1 at a glance
-find-no option ~Next steps
+find option ~: Q1 at a glance
+find option ~Two columns:
+find-no option ~Monday checklist
+click button Version history
+find listbox Versions
+find option ~Current , You , Restored version
+press Escape
+find-no dialog History for Q1 in numbers
 shot e-restored-saved
 downloads
 click button Document options
@@ -193,7 +204,7 @@ find button Stop
 shot g-running
 click button Stop
 wait run settled stopped
-see Stopped
+see You stopped this run.
 shot g-stopped
 click button Session options
 click menuitem Run again
@@ -271,9 +282,9 @@ click link Q1 in numbers
 url /document/
 drawn
 find option ~Q1 at a glance
-find-no option ~Next steps
+find-no option ~Monday checklist
 click button Version history
 find listbox Versions
-find option ~Current , You
+find option ~Current , You , Restored version
 find option ~Version 1 ,
 shot h-deck-history

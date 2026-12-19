@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
-import { runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
+import { createLook } from './look.mjs'
+import { downloadsIn, freshDownload } from './downloads.mjs'
+import { serverSnapshot } from './snapshot.mjs'
+import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
 const PLACE = `function () {
@@ -51,14 +54,22 @@ export function agentCallsSince(scratch, since, runner = null) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000 }) {
+export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
   const began = new Date().toISOString()
   let baseline = null
   let runsSeen = null
   let shotCount = 0
   let marks = []
   let downloadDir = null
+  let downloadedBefore = new Map()
   let liveRunner = null
+  const pairedRunner = async () => {
+    if (liveRunner) return liveRunner
+    if (!account.session) throw new Error('no computer connected in this drive and no signed-in account to look one up for; run connect-computer first')
+    liveRunner = await accountRunner({ site, token: account.session })
+    note(`using throwaway runner ${liveRunner.id} (${liveRunner.name}), paired to this account in an earlier drive`)
+    return liveRunner
+  }
   const slug = () => {
     if (!account.slug) throw new Error('no workspace yet: start with sign-in, or pass --slug')
     return account.slug
@@ -163,6 +174,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
   const nextBase = name => `${String(++shotCount).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
   const film = createFilm({ page, dir })
+  const look = createLook({ page, dir, nextBase })
   const shot = async (name, targets = []) => {
     const base = nextBase(name)
     let clip
@@ -186,7 +198,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
     return `${base}.png`
   }
-  const snapshot = () => page.js(`fetch('/api/sync/snapshot', { credentials: 'same-origin' }).then(async r => r.ok ? (await r.json()).records.filter(x => !x.deleted).map(x => ({ collection: x.collection, id: x.id, rev: x.rev, data: x.data })) : { status: r.status })`)
+  const snapshot = async () => serverSnapshot(site, await page.session(site))
   const revs = rows => new Map(rows.map(r => [`${r.collection}/${r.id}`, r.rev]))
   const takeBaseline = async () => {
     if (baseline) return
@@ -230,6 +242,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
 
   let clockShift = 0
+  let cut = false
+  const restore = async () => {
+    if (!cut) return
+    await page.network(true)
+    cut = false
+  }
 
   const run = async step => {
     picked = ''
@@ -246,6 +264,14 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'open': await page.go(`${site}${step.path}`); return
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
+      case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
+      case 'offline': {
+        cut = true
+        await page.network(false)
+        const online = await page.js('navigator.onLine')
+        return { online, picked: `navigator.onLine is ${online}` }
+      }
+      case 'online': await page.network(true); cut = false; return
       case 'click': await page.pointer(await onScreen(step.role, step.name, timeout, step.scope)); await page.quiet(); return
       case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
@@ -333,15 +359,21 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name, timeout, step.scope), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
+      case 'look': return look.record(step, await onScreen(step.role, step.name, timeout))
       case 'film': return film.record({ step, base: nextBase(step.name), act, locate: (role, name) => onScreen(role, name) })
       case 'moved': return film.moved(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'still': return film.still(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'steady': return film.steady(step, await onScreen(step.role, step.name, timeout, step.scope))
-      case 'downloads': downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex')); await page.allowDownloads(downloadDir); return { into: downloadDir }
+      case 'downloads':
+        downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex'))
+        await page.allowDownloads(downloadDir)
+        downloadedBefore = downloadsIn(downloadDir)
+        return { into: downloadDir }
       case 'see-download': {
         if (!downloadDir) throw new Error('run the downloads step first')
         let found
-        await waitFor(() => (found = existsSync(downloadDir) && readdirSync(downloadDir).find(f => f.endsWith(`.${step.ext}`))), `a .${step.ext} download`, Math.max(timeout, 30_000))
+        await waitFor(() => (found = freshDownload(downloadDir, step.ext, downloadedBefore)), `a new .${step.ext} download`, Math.max(timeout, downloadWait))
+        downloadedBefore = downloadsIn(downloadDir)
         return { file: join(downloadDir, found) }
       }
       case 'connect-computer': {
@@ -357,12 +389,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'stop-computer': {
         if (!live) return ask('/runner/stop', {})
-        if (!liveRunner) throw new Error('no computer connected in this drive; run connect-computer first')
+        await pairedRunner()
         return runnerLose(liveRunner.id)
       }
       case 'start-computer': {
         if (!live) return ask('/runner/start', {})
-        if (!liveRunner) throw new Error('no computer connected in this drive; run connect-computer first')
+        await pairedRunner()
         return runnerBack(liveRunner.id)
       }
       case 'agent-started': {
@@ -425,5 +457,5 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
   }
 
-  return { run, shot, nearby, signIn }
+  return { run, shot, nearby, signIn, restore }
 }
