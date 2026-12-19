@@ -7,7 +7,7 @@ import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/ag
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.js'
 import { AGENTS, AGENT_IDS, computersOf, modelName, modelOf, workTarget } from '../../../lib/agent/computer.js'
 import { dayAt, duration, useMinute } from '../time.js'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
+import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
 import { DocumentPane } from './DocumentPane.jsx'
 import { DETAILS, paneHref, paneOf } from './paneQuery.js'
@@ -165,6 +165,7 @@ export function SessionPage({ session, back = null }) {
   const live = isLive(run)
   const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)
+  const checking = useCheckingOn(run)
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   const name = sessionName(session, issue)
   useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
@@ -198,7 +199,7 @@ export function SessionPage({ session, back = null }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
-      <span className="as-sess-mark">{starting || (live && !waiting && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? (isDeck(docs.find(d => d.id === session.document) ?? docs.at(-1)) ? 'deck' : 'documents') : 'server'} />}</span>
+      <span className="as-sess-mark">{starting || (live && !waiting && !checking && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? (isDeck(docs.find(d => d.id === session.document) ?? docs.at(-1)) ? 'deck' : 'documents') : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />

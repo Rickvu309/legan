@@ -1,5 +1,5 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.js'
-import { waitingOf } from './waiting.js'
+import { checkingOn, waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 import { withRerun } from './rerun.js'
 
@@ -16,16 +16,17 @@ export const isDeck = doc => doc?.kind === 'deck'
 
 export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled session'
 
-function sessionItem(s, issues, agentRuns, decks) {
+function sessionItem(s, issues, agentRuns, decks, computers) {
   const run = latestRun(s)
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
+  const checking = !waiting && checkingOn(run, agentRuns, computers)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
   const state = sessionState(s)
-  const status = waiting ? 'waiting' : sessionMark(s)
+  const status = waiting || checking ? 'waiting' : sessionMark(s)
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status,
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? `Checking on ${checking}…` : statusLine(s, waiting), status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? (decks?.has(s.document) ? 'deck' : 'documents') : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
@@ -141,13 +142,13 @@ export function projectNames(projects, teams = []) {
 export const projectLabel = (name, hint) => hint ? name + ', ' + hint : name
 
 export function workList({
-  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], decks = null, rerunning = {}, show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], decks = null, computers = [], rerunning = {}, show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }) {
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns, decks))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns, decks, computers))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]

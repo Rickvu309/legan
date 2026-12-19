@@ -11,7 +11,7 @@ import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
-import { waitingOf } from './waiting.js'
+import { checkingOn, computerList, waitingOf } from './waiting.js'
 import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
@@ -102,6 +102,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const live = isLive(last)
   const waiting = useWaiting(session)
   const computer = useRunComputer(last)
+  const checking = useCheckingOn(last)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef(null)
@@ -160,7 +161,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
-              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} after={after} />
+              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} checking={run === last ? checking : null} after={after} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} ending={ending} arrived={!ending && !known.current.ended.has(run.id)}>
@@ -284,9 +285,16 @@ function useRunComputer(run) {
   })
 }
 
-function runLine(run, now, computer) {
+export function useCheckingOn(run) {
+  const agentRuns = useStore(s => s.agentRuns)
+  const computers = useStore(computerList)
+  return checkingOn(run, agentRuns, computers)
+}
+
+function runLine(run, now, computer, checking) {
   if (run.sending) return { text: 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
+  if (checking) return { text: `Checking on ${checking}…` }
   if (run.state === 'queued') return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
   return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
@@ -306,7 +314,7 @@ function useStatusExit(live) {
   return { box, status }
 }
 
-function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, reply = null, fold = null, after = [] }) {
+function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [] }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
@@ -318,7 +326,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
     else parts.push([a])
   }
   const now = active.at(-1)?.action
-  const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer) : null
+  const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer, checking) : null
   const shown = stated && line?.state ? null : line
   return (
     <div ref={exit.box} className="ses-work">
@@ -556,7 +564,9 @@ export function SessionState({ session: stored }) {
   const session = withRerun(stored, rerun)
   const state = sessionState(session)
   const waiting = useWaiting(session)
+  const checking = useCheckingOn(latestRun(session))
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>
+  if (checking) return <span className="ses-state" data-state="waiting">is checking on {checking}…</span>
   return <span className="ses-state" data-state={state}>{DOING[state]}</span>
 }
 
