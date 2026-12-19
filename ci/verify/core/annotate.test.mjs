@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { candidates, layout, notesOf, noteProblem, NOTE_MAX, segmentHits, STYLE, svgOf, wrap } from './annotate.mjs'
+import { candidates, layout, touches, notesOf, noteProblem, NOTE_MAX, segmentHits, STYLE, svgOf, wrap } from './annotate.mjs'
 import { contrast, parseColour } from './colour.mjs'
 
 const widthOf = text => text.length * 7
@@ -156,7 +156,7 @@ test('rule 7: one visual language: one accent, one label style, one arrowhead, a
   assert.equal(new Set(source.match(/#[0-9a-f]{6}\b/gi)).size, 3, 'three colours in the module: accent, white and shadow')
 })
 
-test('an arrow between two controls never runs across either control, and its note sits beside the line, not on it', () => {
+test('an arrow between two controls never runs across either control, and its note sits on the line', () => {
   const a = box(200, 200, 120, 32)
   const b = box(700, 500, 200, 120)
   const plan = layout({ viewport, obstacles: [a, b, box(450, 380, 60, 20)], items: [{ kind: 'arrow', box: a, toBox: b, target: target('button', 'A'), to: target('dialog', 'B'), note: 'Opens this dialog' }], widthOf })
@@ -169,7 +169,7 @@ test('an arrow between two controls never runs across either control, and its no
   for (const r of [a, b]) assert.ok(!points.slice(1).some((p, i) => segmentHits(points[i], p, r)), 'the arrow crosses one of its own controls')
   assert.ok(!points.slice(1).some((p, i) => segmentHits(points[i], p, box(450, 380, 60, 20))), 'the arrow bends around a control in its way')
   const label = plan.labels[0]
-  assert.ok(!points.slice(1).some((p, i) => segmentHits(points[i], p, label)), 'the note sits on the line')
+  assert.ok(points.slice(1).some((p, i) => segmentHits(points[i], p, label)), 'the line runs through the note')
   assert.ok(!meets(label, a) && !meets(label, b))
 })
 
@@ -202,4 +202,46 @@ test('candidates start with the four sides and stay inside the bounds', () => {
   const list = candidates(box(1400, 870, 30, 20), { width: 120, height: 26 }, 18, bounds)
   assert.deepEqual([...new Set(list.slice(0, 8).map(c => c.side))].slice(0, 2), ['right', 'left'])
   for (const c of list) assert.ok(inside(c.box, bounds))
+})
+
+const curvePoint = ({ from, control, to }, t) => ({ x: (1 - t) ** 2 * from.x + 2 * (1 - t) * t * control.x + t * t * to.x, y: (1 - t) ** 2 * from.y + 2 * (1 - t) * t * control.y + t * t * to.y })
+
+test('an arrow note sits centred on the curve, and slides along the line when the middle would cover a control', () => {
+  const a = box(100, 100, 80, 28)
+  const b = box(700, 500, 80, 28)
+  const item = { kind: 'arrow', box: a, toBox: b, target: target('button', 'A'), to: target('dialog', 'B'), note: 'Opens this dialog' }
+  const free = layout({ viewport, obstacles: [a, b], items: [item], widthOf })
+  const middle = curvePoint(free.arrows[0], 0.5)
+  const label = free.labels[0]
+  assert.equal(free.placed[0].side, 'on the line')
+  assert.ok(Math.abs(label.x + label.width / 2 - middle.x) < 1 && Math.abs(label.y + label.height / 2 - middle.y) < 1, 'centred on the midpoint')
+  const blocker = { x: middle.x - 30, y: middle.y - 10, width: 60, height: 20 }
+  const slid = layout({ viewport, obstacles: [a, b], items: [item, mark(blocker, 'In the way')], widthOf })
+  const note = slid.labels.find(l => l.kind === 'arrow')
+  assert.equal(slid.placed.find(p => p.kind === 'arrow').side, 'on the line')
+  assert.ok(!meets(note, blocker) && !meets(note, a) && !meets(note, b), 'it covers no control')
+  const route = slid.arrows.find(x => x.tail)
+  const line = Array.from({ length: 49 }, (_, i) => curvePoint(route, i / 48))
+  assert.ok(line.slice(1).some((p, i) => segmentHits(line[i], p, note)), 'the line still runs through it')
+})
+
+test('a pointer note either touches the pointer or gets a leader that ends at the pointer tip', () => {
+  const filter = box(400, 20, 32, 32)
+  const display = box(436, 20, 32, 32)
+  const items = [mark(display, 'Grouping and order'), { kind: 'point', box: filter, target: target('button', 'Filter'), note: 'Filters by type, team or project' }]
+  const tip = { x: 416, y: 46 }
+  const check = plan => {
+    const label = plan.labels.find(l => l.kind === 'point')
+    const pointer = { x: tip.x, y: tip.y, width: 16.25, height: 25.75 }
+    if (touches(label, pointer)) return 'touches'
+    const leader = plan.arrows.find(x => !x.tail && Math.hypot(x.to.x - tip.x, x.to.y - tip.y) < 3)
+    assert.ok(leader, `label ${JSON.stringify(label)} neither touches the pointer nor has a leader to its tip`)
+    return 'leader'
+  }
+  assert.equal(check(layout({ viewport, obstacles: [filter, display], items: items.slice(1), widthOf })), 'touches')
+  check(layout({ viewport, obstacles: [filter, display], items, widthOf }))
+  const walls = [box(380, 74, 120, 60), box(300, 40, 96, 80), box(440, 56, 200, 80), box(330, 120, 260, 120)]
+  assert.equal(check(layout({ viewport, obstacles: [filter, display, ...walls], items, widthOf })), 'leader')
+  assert.equal(touches({ x: 200, y: 80, width: 240, height: 26 }, { x: 416, y: 46, width: 16.25, height: 25.75 }), false, 'a label whose end only grazes the pointer does not count as touching')
+  assert.equal(touches({ x: 340, y: 78, width: 160, height: 26 }, { x: 416, y: 46, width: 16.25, height: 25.75 }), true)
 })

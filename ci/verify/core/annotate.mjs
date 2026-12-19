@@ -193,6 +193,20 @@ const joinBetween = (label, target) => {
   return [edgeToward(label, centre(target)), edgeToward(target, centre(label))]
 }
 
+const ON_LINE = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]
+
+const curveAt = ({ from, control, to }, t) => {
+  const u = 1 - t
+  return { x: u * u * from.x + 2 * u * t * control.x + t * t * to.x, y: u * u * from.y + 2 * u * t * control.y + t * t * to.y }
+}
+
+export function touches(label, pointer) {
+  if (apart(label, pointer) > 12) return false
+  const c = centre(pointer)
+  const inner = (at, start, length) => at >= start + length / 4 && at <= start + (length * 3) / 4
+  return inner(c.x, label.x, label.width) || inner(c.y, label.y, label.height)
+}
+
 const TIER_WEIGHT = [0, 2, 1000, 1_000_000]
 
 export function layout({ viewport, crop = null, obstacles = [], items, widthOf }) {
@@ -215,11 +229,12 @@ export function layout({ viewport, crop = null, obstacles = [], items, widthOf }
       solid.push(item.ring)
     }
     if (item.kind === 'point') {
-      solid.push(pad(item.box, 2))
       const tip = tipOf(item.box)
+      item.tip = tip
       item.pointer = pointerBox(tip)
+      item.control = pad(item.box, 2)
       pointers.push({ tip, number: item.number })
-      solid.push(item.pointer)
+      solid.push(item.control, item.pointer)
     }
     if (item.kind === 'arrow') solid.push(pad(item.box, 2), pad(item.toBox, 2))
   }
@@ -254,7 +269,8 @@ export function layout({ viewport, crop = null, obstacles = [], items, widthOf }
     const { from, to, control, points } = best.option
     arrows.push({ from, control, to, tail: true })
     lines.push(points)
-    item.middle = curve(from, control, to, 2)[1]
+    item.route = { from, control, to }
+    item.points = points
   }
 
   const noted = marked.filter(item => item.note)
@@ -272,21 +288,27 @@ export function layout({ viewport, crop = null, obstacles = [], items, widthOf }
       })
       const wrapped = wrap(item.note, widthOf).map(text => ({ text, width: widthOf(text) }))
       const size = labelSize(wrapped)
-      const target = item.kind === 'mark' ? item.ring : item.kind === 'point' ? item.pointer : rect(item.middle.x - 1, item.middle.y - 1, 2, 2)
+      const onLine = item.kind === 'arrow' ? ON_LINE.map(t => {
+        const at = curveAt(item.route, t)
+        return { side: 'on the line', box: clampInto(rect(at.x - size.width / 2, at.y - size.height / 2, size.width, size.height), bounds) }
+      }) : []
+      const middle = onLine.length ? centre(onLine[0].box) : null
+      const target = item.kind === 'mark' ? item.ring : item.kind === 'point' ? item.pointer : rect(middle.x - 1, middle.y - 1, 2, 2)
       const own = item.kind === 'mark' ? item.ring : null
       const joinOf = box => {
-        if (item.kind === 'arrow' || apart(box, target) < (item.kind === 'point' ? 12 : 0)) return null
-        const [from, to] = joinBetween(box, target)
+        if (item.kind === 'arrow' || (item.kind === 'point' && touches(box, item.pointer))) return null
+        const [from, to] = item.kind === 'point' ? [edgeToward(box, item.tip), item.tip] : joinBetween(box, target)
         if (Math.hypot(to.x - from.x, to.y - from.y) < STYLE.line.head + 6) return null
         return { from: along(from, to, 2), to: along(to, from, 2) }
       }
-      const best = choose(candidates(target, size, STYLE.gap[item.kind], bounds, item.kind === 'arrow' ? 48 : 440), ({ box }) => {
+      const judge = ({ box }) => {
         const join = joinOf(box)
         const grown = pad(box, 3)
         const blockers = taken.filter(s => s !== own && s !== item.pointer)
+        const crossers = blockers.filter(s => s !== item.control)
         const hardArea = blockers.reduce((sum, s) => sum + overlap(grown, s), 0)
-          + drawnLines.filter(points => pathHits(points, grown)).length * 400
-          + (join ? blockers.filter(s => segmentHits(join.from, join.to, s)).length * 400 : 0)
+          + drawnLines.filter(points => points !== item.points && pathHits(points, grown)).length * 400
+          + (join ? crossers.filter(s => segmentHits(join.from, join.to, s)).length * 400 : 0)
           + (own && meets(grown, own) ? 10_000 : 0)
           + (item.pointer && meets(grown, item.pointer) ? 10_000 : 0)
         if (hardArea) return { tier: 3, cost: hardArea }
@@ -296,7 +318,9 @@ export function layout({ viewport, crop = null, obstacles = [], items, widthOf }
         if (!touched.length && !crossed.length) return { tier: 0, cost: 0, shade }
         if (crop && !meets(box, crop) && !crossed.length && !touched.some(o => meets(o, crop))) return { tier: 1, cost: 0, shade }
         return { tier: 2, cost: touched.reduce((sum, o) => sum + overlap(pad(box, 2), o), 0) + crossed.length * 200 }
-      })
+      }
+      const onTheLine = onLine.length ? choose(onLine, judge) : null
+      const best = onTheLine && onTheLine.tier <= 1 ? onTheLine : choose([...onLine, ...candidates(target, size, STYLE.gap[item.kind], bounds, item.kind === 'arrow' ? 48 : 440)], judge)
       const box = best.option.box
       const join = joinOf(box)
       taken.push(box)
