@@ -410,8 +410,21 @@ export const DeckReadingEdit = {
     await userEvent.type(title, 'Buying a chain is three years faster{Enter}')
     await expect(title).toHaveValue('Buying a chain is three years faster')
     await expect(getDeck('market-entry-deck').slides[1].title).toBe('Buying a chain is three years faster')
-    await userEvent.type(c.getByRole('textbox', { name: 'Slide 2 speaker notes' }), 'Lead with the time saved')
-    await expect(getDeck('market-entry-deck').slides[1].notes).toBe('Lead with the time saved')
     await expect(getDeck('market-entry-deck').slides).toHaveLength(5)
+  },
+}
+export const DeckReadingNotesWhenWritten = {
+  ...reading, name: 'Deck, reading, notes only where written',
+  render: args => <ReadingStory {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('note', { name: 'Slide 3 speaker notes' })).toBeNull()
+    await expect([...canvasElement.querySelectorAll('.dr-notes textarea')].map(t => t.value).filter(v => !v.trim())).toEqual([])
+    await expect(canvasElement.querySelectorAll('.dr-notes')).toHaveLength(readingSlides().filter(s => s.notes.trim()).length)
+    const notes = c.getByRole('textbox', { name: 'Slide 2 speaker notes' })
+    await userEvent.clear(notes)
+    await expect(notes).toHaveFocus()
+    await userEvent.type(notes, 'Lead with the time saved')
+    await expect(notes).toHaveValue('Lead with the time saved')
   },
 }
