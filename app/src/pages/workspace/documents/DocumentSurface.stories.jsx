@@ -545,7 +545,9 @@ async function endClearOfBar(canvasElement, label) {
   await scrollSettled(box)
   const blocks = [...canvasElement.querySelectorAll('.ws-reviewing :is(.dr-slide, .ws-editor [data-block])')]
   const last = blocks.at(-1)
+  const below = box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
   await expect(last.getBoundingClientRect().bottom, 'last block clear of the step bar ' + label).toBeLessThanOrEqual(bar.getBoundingClientRect().top)
+  await expect(bar.getBoundingClientRect().top - last.getBoundingClientRect().bottom, `room above the step bar at the end, at least its ${Math.round(below)}px below, ${label}`).toBeGreaterThanOrEqual(below - 0.5)
 }
 
 const LONG_SLIDE = Array.from({ length: 14 }, (_, i) => `Province ${i + 1}: pharmacy count, licensing time and rent per square metre`).join('\n')
@@ -637,6 +639,20 @@ export const ReviewBarClearOfLastLineInPane = {
     await markClearOfBar(canvasElement, 'at 420px')
     await endClearOfBar(canvasElement, 'at 420px')
   },
+}
+
+export const ReviewBarClearOfDeckEndAt320 = {
+  name: 'Review step bar clear of the end of a deck on the page at 320px',
+  beforeEach: forget('deck-end-320'),
+  render: () => <OnPage id="deck-end-320" setup={() => { addSlide3Deck('deck-end-320'); requestReview('deck-end-320', 3) }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => endClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
+export const ReviewBarClearOfReportEndAt320 = {
+  name: 'Review step bar clear of the end of a report on the page at 320px',
+  beforeEach: forget('notes-end-320'),
+  render: () => <OnPage id="notes-end-320" setup={() => { addLongRunNotes('notes-end-320'); requestReview('notes-end-320', 2) }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => endClearOfBar(canvasElement, 'on the page at 320px')),
 }
 
 export const DeckChangesAfterRun = {
