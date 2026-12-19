@@ -450,11 +450,12 @@ function useRunDocuments(session) {
 
 const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
-const updated = item => item.n != null && item.applied && !item.created
+const updated = item => item.n != null && item.applied && !item.created && !item.restored
 
-function turnLine(item, changes) {
+function turnLine(item, changes, restorer) {
   const kind = KIND[item.kind].label
   if (item.n == null) return [kind, item.did]
+  if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
   if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
@@ -463,7 +464,14 @@ function turnLine(item, changes) {
 export function DocumentTurn({ item, open = false, onOpen }) {
   const kind = KIND[item.kind]
   const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
-  const line = turnLine(item, changes)
+  const restorer = useStore(s => {
+    const by = item.restored?.by
+    if (!item.restored) return null
+    if (by && by === s.session.me) return 'You'
+    if (by === 'legan') return 'Legan'
+    return s.people.find(p => p.id === by)?.name ?? 'A former member'
+  })
+  const line = turnLine(item, changes, restorer)
   const choose = () => {
     if (changes > 0) requestReview(item.id, item.n)
     onOpen(item.id)

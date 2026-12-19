@@ -1266,6 +1266,33 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await expect(getRoute().path).toBe('/workbench/story-theme')
 }, { query: '?pane=doc-run-1' })
 
+const restoreOne = (by = getState().session.me) => update(s => ({
+  documentVersions: [...s.documentVersions, { document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Launch email plan', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) }],
+}))
+
+export const SessionCardAfterRestore = docStory('Session card says a restore replaced its change', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  restoreOne()
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+  await expect(card).not.toHaveTextContent(/Updated|change/)
+  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
+  update(s => ({ documentVersions: [...s.documentVersions, { ...s.documentVersions.at(-1), id: 'ver_doc-run-1_4', n: 4, restoredFrom: 2 }] }))
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+})
+
+const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
+
+export const SessionCardAfterRestoreBySomeoneElse = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(someoneElse().id); return to } }),
+  name: 'Session card names who restored over its change',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: new RegExp('^Launch email plan.*Replaced.*' + someoneElse().name + ' restored version 1') })
+    await expect(card).not.toHaveTextContent(/Updated/)
+  },
+}
+
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
