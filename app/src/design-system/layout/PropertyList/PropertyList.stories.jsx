@@ -21,6 +21,7 @@ export default {
     trailing: { control: 'text', description: 'Node at the end of the row (a shortcut, a count).' },
     chevron: { description: 'Shows a caret on hover, for rows that open a menu.' },
     onClick: { description: 'Makes the row a button with the Row hover overlay.' },
+    href: { control: 'text', description: 'Makes the row a link to another page, with the same hover overlay.' },
     disabled: { control: 'boolean' },
     className: { table: { disable: true } },
   },
