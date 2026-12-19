@@ -400,6 +400,7 @@ export const NeedsInputEverywhere = {
         return found
       })
       await expect(await within(asked).findByText(STATE_LABEL.awaitingInput), path).toBeVisible()
+      await expect(asked.querySelector('.il-needs-input .wsess-item-lead .wsess-dot.is-input'), path + ' session mark').toBeTruthy()
       const others = items().filter(el => el.dataset.id !== 'MKT-84')
       await expect(others.length, path).toBeGreaterThan(0)
       for (const el of others) await expect(within(el).queryByText(STATE_LABEL.awaitingInput), path + ' ' + el.dataset.id).toBeNull()
