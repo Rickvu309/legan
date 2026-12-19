@@ -7,7 +7,7 @@ find radiogroup Show
 find toolbar Filters
 find-no button Overdue
 fill textbox ~Name = Overdue work
-click button Filter
+click button Add filter
 fill textbox Filter… = Due date
 press Enter
 click menuitemcheckbox ~Overdue
