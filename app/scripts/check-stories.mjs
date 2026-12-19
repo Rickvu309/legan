@@ -9,6 +9,7 @@ import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals } from './settle.mjs'
+import { noteShaky, onceMore } from './retry-once.mjs'
 
 const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
@@ -519,9 +520,11 @@ const ordered = [...stories, ...docs]
 const SEQUENTIAL = new Set(['introduction-overview--docs', 'components-forms-input--playground', 'pages-workflows--pin-documents', 'pages--issue'])
 const pooled = ordered.filter(e => !SEQUENTIAL.has(e.id))
 const results = []
+const problemOf = r => r.error || r.play || r.timeout
 async function runEntry(tab, entry) {
-  const r = await checkEntry(tab, entry)
-  const problem = r.error || r.play || r.timeout
+  const { result: r, shaky } = await onceMore(() => checkEntry(tab, entry), problemOf)
+  if (shaky) noteShaky({ lane: a11y ? 'a11y' : 'stories', name: entry.id, files: [join('app', entry.importPath)], error: problemOf(shaky) || 'timed out' })
+  const problem = problemOf(r)
   if (problem) {
     results[ordered.indexOf(entry)] = { id: entry.id, type: entry.type, ...r }
     await saveFailure(tab, entry.id)

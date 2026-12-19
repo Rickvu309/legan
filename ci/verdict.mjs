@@ -1,6 +1,7 @@
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { LANES, OPT_IN_LANES } from './changes.mjs'
 import { gh, noteFor } from './not-yours.mjs'
+import { RUN_FILE, SHAKY_DIR, changedFiles, judge, readShaky, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
 
 export const JOBS = ['changes', 'comments', 'title', 'pr-body', 'storybook', ...LANES, ...OPT_IN_LANES]
 export const envName = job => `RESULT_${job.toUpperCase().replaceAll('-', '_')}`
@@ -13,7 +14,12 @@ const laneList = text => {
 }
 const READ = 'Read the failing lines with: node ci/dev.mjs land --status'
 
-export function verdict(env) {
+export function verdict(env, shaky = { error: null, notes: [] }) {
+  const { table, error } = jobVerdict(env)
+  return { table, error: error ?? shaky.error, notes: shaky.notes }
+}
+
+function jobVerdict(env) {
   const results = Object.fromEntries(JOBS.map(job => [job, env[envName(job)] ?? '']))
   const missing = JOBS.filter(job => !results[job])
   const table = JOBS.map(job => `${job}: ${results[job] || 'not passed to the ci job'}`)
@@ -46,8 +52,12 @@ const mainNote = env => {
 }
 
 if (import.meta.main) {
-  const { table, error } = verdict(process.env)
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, table.join('\n') + '\n')
+  const records = readShaky(SHAKY_DIR)
+  const judged = judge(records, { event: process.env.GITHUB_EVENT_NAME, changed: records.length ? changedFiles(process.env) : [] })
+  if (records.length) writeFileSync(RUN_FILE, JSON.stringify(runRecord(process.env, judged)))
+  const { table, error, notes } = verdict(process.env, shakyReport(judged))
+  for (const note of notes) console.log(shakyAnnotation(note))
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, [...table, ...(notes.length ? ['', '### Shaky', '', ...notes.map(note => `- ${note}`)] : [])].join('\n') + '\n')
   if (error) {
     const told = withNotes(error, [mainNote(process.env)])
     for (const line of told.lines) console.log(line)

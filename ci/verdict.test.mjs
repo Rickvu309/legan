@@ -69,9 +69,9 @@ test('a note about main leads the error, so the annotation carries it, and its l
   assert.deepEqual(withNotes('Failed: stories.', [null]), { error: 'Failed: stories.', lines: [] })
 })
 
-test('the ci job can read its own run to compare with main, and nothing more', () => {
+test('the ci job can read its own run to compare with main and the PR\'s files to judge a shaky entry, and nothing more', () => {
   const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
   const job = workflow.slice(workflow.indexOf('\n  ci:\n'))
-  assert.match(job, /permissions:\n {6}contents: read\n {6}actions: read\n/)
+  assert.match(job, /permissions:\n {6}contents: read\n {6}pull-requests: read\n {6}actions: read\n {4}steps:/)
   for (const line of ['GH_TOKEN: ${{ github.token }}', 'RUN_ID: ${{ github.run_id }}', 'BASE_REF: ${{ github.event.pull_request.base.ref }}', 'EVENT: ${{ github.event_name }}']) assert.ok(job.includes(line), line)
 })
