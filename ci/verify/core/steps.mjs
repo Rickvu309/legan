@@ -44,7 +44,7 @@ export const GRAMMAR = [
   ['downloads', 'save downloads from now on into the drive folder'],
   ['see-download <ext>', 'wait until a downloaded file with that extension is in the drive folder'],
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
-  ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run'],
+  ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
