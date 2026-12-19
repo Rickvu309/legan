@@ -100,9 +100,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const fn of queueListeners) fn()
   }
 
-  function dropPending(entry) {
+  function dropPending(entry, applied) {
     const at = pending.indexOf(entry)
     if (at < 0) return
+    const mine = held.get(entry.rk)
+    const pin = pins.get(entry.rk)
+    if (mine?.counted.delete(entry) && !applied) mine.baseRev -= 1
+    if (pin?.counted?.delete(entry) && !applied) pin.rev -= 1
     pending.splice(at, 1)
     pendingIds.delete(entry.m.mutationId)
     const list = pendingByRk.get(entry.rk)
@@ -287,7 +291,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const pin = pins.get(k)
     pins.delete(k)
     if (pin?.rev !== undefined && !held.has(k)) base = { ...base, ...pin.base }
-    const entry = held.get(k) ?? { collection, id, fields: {}, baseRev: pin?.rev ?? expectedRev(k), base: {} }
+    const entry = held.get(k) ?? { collection, id, fields: {}, baseRev: pin?.rev ?? expectedRev(k), base: {}, counted: new Set(pin?.counted ?? pendingByRk.get(k) ?? []) }
     for (const [f, value] of Object.entries(fields)) {
       if (!(f in entry.base)) entry.base[f] = base[f]
       if (same(base[f], value)) delete entry.fields[f]
@@ -338,22 +342,42 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!sent || !Object.keys(entry.fields).length) drop(k)
     else if (rev !== undefined) {
       entry.baseRev = rev
+      entry.counted.clear()
       entry.base = { ...entry.base, ...sent }
     }
     const key = keyOf(collection, id)
     if (key) markDirty(key)
   }
 
+  function rebase(k, collection, before, record, foreign, waiting) {
+    const mine = held.get(k)
+    const pin = pins.get(k)
+    if (!mine && !pin) return
+    const kept = STRICT[collection].every(f => same(before?.data?.[f], record.data?.[f]))
+    if (pin && record.deleted) pins.delete(k)
+    else if (pin && pin.rev === undefined && !kept) {
+      pin.rev = (before?.rev ?? 0) + waiting.length
+      pin.counted = new Set(waiting)
+    }
+    if (mine && record.deleted) drop(k)
+    else if (mine && kept) mine.baseRev += foreign
+  }
+
   function settle(entry, result) {
-    dropPending(entry)
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'applied') {
-      const known = revOf(outcome.record.collection, outcome.record.id)
-      if (setServer(outcome.record) && outcome.record.rev > known + 1) markDirty(entry.key)
+      const before = server.get(entry.rk)
+      const known = before?.rev ?? 0
+      if (setServer(outcome.record) && outcome.record.rev > known + 1) {
+        rebase(entry.rk, entry.m.collection, before, outcome.record, outcome.record.rev - known - 1, pendingByRk.get(entry.rk) ?? [])
+        markDirty(entry.key)
+      }
+      dropPending(entry, true)
       saveCache()
       wake()
       return
     }
+    dropPending(entry, false)
     if (outcome.record) setServer(outcome.record)
     markDirty(entry.key)
     if (outcome.status === 'conflict') {
@@ -406,7 +430,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) {
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
-        dropPending(e)
+        dropPending(e, false)
         markDirty(e.key)
       }
     } else {
@@ -428,12 +452,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const before = server.get(k)
     if (!setServer(record)) return
     saveCache()
-    const mine = held.get(k)
-    const pin = pins.get(k)
-    if (pin && record.deleted) pins.delete(k)
-    else if (pin && pin.rev === undefined && !STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) pin.rev = (before?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
-    if (mine && record.deleted) drop(k)
-    else if (mine && STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) mine.baseRev += record.rev - (before?.rev ?? 0)
+    rebase(k, change.collection, before, record, record.rev - (before?.rev ?? 0), pendingByRk.get(k) ?? [])
     const key = keyOf(change.collection, change.id)
     if (key) markDirty(key)
   }

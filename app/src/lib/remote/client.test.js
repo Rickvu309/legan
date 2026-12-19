@@ -1367,3 +1367,172 @@ test('the queue says it cannot reach the server only when a send gets no answer,
   assert.equal(client.unreachable, false, 'and the next answer clears it')
   client.stop()
 })
+
+const deferred = () => {
+  let resolve
+  const promise = new Promise(r => { resolve = r })
+  return { promise, resolve }
+}
+
+function slowSync(server) {
+  const gate = { before: null, hold: null, refuse: null, status: null }
+  const fetch = async (url, init = {}) => {
+    if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
+    const { mutations } = JSON.parse(init.body)
+    const before = gate.before
+    gate.before = null
+    if (before) await before(mutations)
+    const refuse = gate.refuse
+    const status = gate.status
+    gate.refuse = null
+    gate.status = null
+    const res = status
+      ? { status, ok: false, json: async () => ({ error: { code: 'too_large' } }) }
+      : refuse
+        ? { status: 200, ok: true, json: async () => ({ results: mutations.map(m => ({ mutationId: m.mutationId, status: 'refused', reason: refuse })) }) }
+        : await server.fetch(url, init)
+    const hold = gate.hold
+    gate.hold = null
+    if (hold) await hold.promise
+    return res
+  }
+  return { fetch, gate }
+}
+
+function muteStream(server) {
+  const sources = [...server.sources]
+  server.sources.clear()
+  let spoken = false
+  return async () => {
+    if (spoken) return
+    spoken = true
+    for (const source of sources) {
+      server.sources.add(source)
+      source.follow()
+    }
+    await tick()
+  }
+}
+
+async function ticks(n = 20) {
+  for (let i = 0; i < n; i++) await tick()
+}
+
+async function docTab(server, route, fetch, docs) {
+  const tab = open(server, undefined, { fetch })
+  await tab.client.start()
+  tab.store.update(() => ({ documents: docs }))
+  await settled(tab.client)
+  const saver = createSaver({ client: tab.client, api: route.api, emit: () => {}, setTimer: () => 0, clearTimer: () => {}, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+  const edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  return { ...tab, saver, edit }
+}
+
+const strictDocs = () => fakeServer({ strict: { documents: ['body', 'slides'] } })
+const order = streamFirst => `answer ${streamFirst ? 'after' : 'before'} the stream`
+
+test('an open document whose body another writer changes while its title save is answered still saves the next edit as a conflict, and the other body stays', async () => {
+  const seen = {}
+  for (const streamFirst of [false, true]) {
+    const server = strictDocs()
+    const route = saveRoute(server)
+    const sync = slowSync(server)
+    const tab = await docTab(server, route, sync.fetch, [{ id: 'd', title: 'Plan', body: ['A'] }])
+    tab.client.pin('documents', 'd')
+    const speak = muteStream(server)
+    sync.gate.before = async () => {
+      server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+      if (streamFirst) await speak()
+    }
+    tab.edit('d', { title: 'Plan 2' })
+    await settled(tab.client)
+    await speak()
+    await settled(tab.client)
+    tab.edit('d', { body: ['C'] })
+    await settled(tab.client)
+    const answer = await tab.saver.save('d')
+    const row = server.records.get('documents/d').data
+    seen[order(streamFirst)] = { save: answer.status, body: row.body, title: row.title }
+    tab.client.stop()
+  }
+  const kept = { save: 'conflict', body: ['B'], title: 'Plan 2' }
+  assert.deepEqual(seen, { [order(false)]: kept, [order(true)]: kept })
+})
+
+test('a held body saves with no conflict when another writer changed only other fields while one or two title saves were answered', async () => {
+  const seen = {}
+  for (const ownWrites of [1, 2]) {
+    for (const streamFirst of [false, true]) {
+      const server = strictDocs()
+      const route = saveRoute(server)
+      const sync = slowSync(server)
+      const tab = await docTab(server, route, sync.fetch, [{ id: 'd', title: 'Plan', body: ['A'] }, { id: 'e', title: 'Other', body: [] }])
+      const speak = muteStream(server)
+      const first = deferred()
+      let batched = 0
+      if (ownWrites === 2) {
+        sync.gate.hold = first
+        tab.edit('e', { title: 'Other 2' })
+        await ticks()
+      }
+      sync.gate.before = async mutations => {
+        batched = mutations.filter(m => m.id === 'd').length
+        server.mutate([{ mutationId: 'other-1', op: 'patch', collection: 'documents', id: 'd', data: { pinned: true } }])
+        if (streamFirst) await speak()
+        tab.edit('d', { body: ['C'] })
+      }
+      tab.edit('d', { title: 'Plan 2' })
+      if (ownWrites === 2) {
+        tab.edit('d', { title: 'Plan 3' })
+        first.resolve()
+      }
+      await settled(tab.client)
+      await speak()
+      await settled(tab.client)
+      const saved = await tab.saver.save('d')
+      const row = server.records.get('documents/d').data
+      seen[`${ownWrites} own, ${order(streamFirst)}`] = { batched, save: saved.status, body: row.body, pinned: row.pinned }
+      tab.client.stop()
+    }
+  }
+  const done = batched => ({ batched, save: 'saved', body: ['C'], pinned: true })
+  assert.deepEqual(seen, {
+    [`1 own, ${order(false)}`]: done(1), [`1 own, ${order(true)}`]: done(1),
+    [`2 own, ${order(false)}`]: done(2), [`2 own, ${order(true)}`]: done(2),
+  })
+})
+
+test('a held body over a title save the server refuses, alone or with its whole batch, saves as a conflict when another writer changed the body meanwhile', async () => {
+  const seen = {}
+  for (const refusal of ['one', 'batch']) {
+    for (const streamFirst of [false, true]) {
+      const server = strictDocs()
+      const route = saveRoute(server)
+      const sync = slowSync(server)
+      const tab = await docTab(server, route, sync.fetch, [{ id: 'd', title: 'Plan', body: ['A'] }])
+      const speak = muteStream(server)
+      const answer = deferred()
+      if (refusal === 'one') sync.gate.refuse = 'too_large'
+      else sync.gate.status = 413
+      sync.gate.hold = answer
+      tab.edit('d', { title: 'Plan 2' })
+      await ticks()
+      tab.edit('d', { body: ['C'] })
+      await ticks()
+      server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+      if (streamFirst) await speak()
+      answer.resolve()
+      await settled(tab.client)
+      await speak()
+      await settled(tab.client)
+      const saved = await tab.saver.save('d')
+      seen[`${refusal} refused, ${order(streamFirst)}`] = { save: saved.status, body: server.records.get('documents/d').data.body }
+      tab.client.stop()
+    }
+  }
+  const kept = { save: 'conflict', body: ['B'] }
+  assert.deepEqual(seen, {
+    [`one refused, ${order(false)}`]: kept, [`one refused, ${order(true)}`]: kept,
+    [`batch refused, ${order(false)}`]: kept, [`batch refused, ${order(true)}`]: kept,
+  })
+})
