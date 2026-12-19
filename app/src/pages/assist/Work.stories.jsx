@@ -2,6 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { startWork } from './sessions.js'
+import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {
@@ -478,5 +479,66 @@ export const WorkSidebarEmptyNewChatAtHome = {
     await userEvent.click(start)
     await expect(getRoute().path).toBe('/workbench')
     await waitFor(() => expect(canvasElement.querySelector('.composer-input')).toHaveFocus())
+  },
+}
+
+const composer = canvasElement => canvasElement.querySelector('.composer-input')
+const awayFromComposer = async canvasElement => {
+  await waitFor(() => expect(composer(canvasElement)).toBeTruthy())
+  composer(canvasElement).blur()
+  await expect(composer(canvasElement)).not.toHaveFocus()
+}
+
+export const WorkHeaderNewChatAtHome = {
+  ...page('/workbench'),
+  name: 'Work, the header New chat on Work home puts the cursor in the composer',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    await awayFromComposer(canvasElement)
+    await userEvent.click(within(canvasElement.querySelector('.as-work-head')).getByRole('button', { name: /^New chat/ }))
+    await expect(getRoute().path).toBe('/workbench')
+    await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
+  },
+}
+
+export const WorkNewChatKeyAtHome = {
+  ...page('/workbench'),
+  name: 'Work, C on Work home puts the cursor in an untouched composer',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    await awayFromComposer(canvasElement)
+    const before = composer(canvasElement).value
+    await userEvent.keyboard('c')
+    await expect(getRoute().path).toBe('/workbench')
+    await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
+    await expect(composer(canvasElement).value).toBe(before)
+  },
+}
+
+export const WorkCommandNewChatAtHome = {
+  ...page('/workbench'),
+  name: 'Work, New chat in Work from the command menu on Work home puts the cursor in the composer',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    await awayFromComposer(canvasElement)
+    actions.commandMenu()
+    await userEvent.click(await screen.findByRole('option', { name: /New chat in Work/ }))
+    await waitFor(() => expect(screen.queryByRole('option', { name: /New chat in Work/ })).toBeNull())
+    await expect(getRoute().path).toBe('/workbench')
+    await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    await expect(composer(canvasElement)).toHaveFocus()
+  },
+}
+
+export const WorkMissingChatNewChat = {
+  ...page('/workbench/gone'),
+  name: 'Work, New chat on a missing chat opens Work home with the cursor in the composer',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const start = await within(canvasElement.querySelector('main.panel')).findByRole('button', { name: 'New chat' })
+    await userEvent.click(start)
+    await expect(getRoute().path).toBe('/workbench')
+    await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
   },
 }
