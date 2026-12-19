@@ -41,9 +41,13 @@ export function downloadItems(doc, { flush, onFill, onPrint }) {
   return available('localDocuments') ? undefined : [{ id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }]
 }
 
+export function exportItems(doc, options) {
+  return getState().settings.features?.documents?.export !== false ? downloadItems(doc, options) : undefined
+}
+
 export function documentMenuItems(doc, { flush, onFill, onPrint, onHistory }) {
   const preferences = getState().settings.features?.documents
-  const exports = preferences?.export !== false && downloadItems(doc, { flush, onFill, onPrint })
+  const exports = exportItems(doc, { flush, onFill, onPrint })
   const history = onHistory && canShowHistory(doc, preferences)
   return [
     ...(exports || []),
