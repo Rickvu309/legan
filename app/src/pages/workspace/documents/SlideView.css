@@ -47,6 +47,7 @@ input.dk-slide-colhead { border-radius: 0; }
 .dk-slide-table { width: 100%; border-collapse: collapse; font-size: 1.6cqw; line-height: 1.35; }
 .dk-slide-table th { text-align: left; font-weight: var(--weight-semibold); font-size: 1.3cqw; color: var(--paper-caption); padding: 0 1.2cqw 1cqw; border-bottom: max(1px, .15cqw) solid var(--paper-ink); }
 .dk-slide-table :is(th, td) { vertical-align: top; }
+.dk-slide-table textarea { field-sizing: content; }
 .dk-slide-table td { padding: 1.25cqw 1.2cqw; border-bottom: max(1px, .1cqw) solid var(--paper-rule); }
 .dk-slide-table td:first-child { font-weight: var(--weight-semibold); }
 .dk-slide-table :is(th, td):first-child { padding-left: 0; }
