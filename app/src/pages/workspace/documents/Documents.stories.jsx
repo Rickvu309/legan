@@ -377,6 +377,8 @@ export const DeckReadingChanged = {
   render: args => <ReadingStory {...args} editable={false} changed={new Set(['rd-2', 'rd-4'])} />,
   play: async ({ canvasElement }) => {
     await expect([...canvasElement.querySelectorAll('[data-changed]')].map(el => el.dataset.slide)).toEqual(['rd-2', 'rd-4'])
+    await expect([...canvasElement.querySelectorAll('[aria-description]')].map(el => [el.dataset.slide, el.getAttribute('aria-description')])).toEqual([['rd-2', 'Changed by Legan'], ['rd-4', 'Changed by Legan']])
+    await expect(within(canvasElement).queryAllByText('Changed')).toEqual([])
   },
 }
 export const DeckReadingData = {
