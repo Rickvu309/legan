@@ -148,7 +148,7 @@ export const FilterIssues = {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), 'labels{Enter}')
     await expect(await screen.findByRole('menuitemcheckbox', { name: /^Email/ })).toBeChecked()
     await userEvent.keyboard('{Escape}{Escape}')
-    await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
+    await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
     await waitFor(() => expect(email()).toBeInTheDocument())
     await userEvent.click(trigger)
     await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'launch email{Enter}')
