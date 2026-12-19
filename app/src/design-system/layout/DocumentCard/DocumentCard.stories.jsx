@@ -115,6 +115,7 @@ export const Interactive = {
 
 const LONG_PREVIEW = 'Q1 launch plan. We send the launch email on Jan 15 to the 248 active recipients, then follow with a webinar a week later. Pricing stays the same for current customers until the renewal date. Support gets the FAQ two days before the send, and sales gets the one-page summary on the same day.'
 const previewOf = card => card.getElementsByClassName('doccard-preview')[0]
+const badges = card => card.getElementsByClassName('doccard-badge').length
 const lineHeight = el => parseFloat(getComputedStyle(el).lineHeight)
 
 export const ClampedPreview = {
@@ -129,6 +130,6 @@ export const ClampedPreview = {
     await expect(short.offsetHeight).toBeLessThanOrEqual(Math.ceil(lineHeight(short) * 3) + 1)
     await expect(short.scrollHeight).toBeGreaterThan(short.clientHeight)
     await expect(previewOf(faded).classList.contains('text-fade-block')).toBe(true)
-    await expect(clamped.getElementsByClassName('doccard-badge')).toHaveLength(0)
+    await expect(badges(clamped)).toBe(0)
   },
 }
