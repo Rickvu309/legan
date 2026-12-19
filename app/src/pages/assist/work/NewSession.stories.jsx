@@ -1412,7 +1412,46 @@ const diagBox = (w, to) => ({
     throw new Error('DIAG ' + out.join(' ;; '))
   },
 })
-export const DiagA = diagBox(440)
-export const DiagB = diagBox(420, 440)
-export const DiagC = diagBox(430)
-export const DiagD = diagBox(434)
+const diagSweep = {
+  render: () => <div className="diag-box" style={{ width: 420, height: 640, overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('.diag-box')
+    await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await document.fonts.ready
+    await frames()
+    const out = []
+    for (let w = 420; w <= 480; w += 1) {
+      box.style.width = w + 'px'
+      await frames(); await frames()
+      const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      const row = c.closest('.composer-modes-row')
+      out.push(w + (c.classList.contains('is-folded') ? 'F' : 'U') + ' row' + row.clientWidth + ' room' + Math.round(row.getBoundingClientRect().right - c.getBoundingClientRect().left))
+      if (!c.classList.contains('is-folded')) break
+    }
+    throw new Error('DIAG widen ' + out.slice(-6).join(' ; '))
+  },
+}
+const diagFresh = w => ({
+  render: () => <div className="diag-box" style={{ width: w, height: 640, overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('.diag-box')
+    await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await document.fonts.ready
+    await frames(); await frames()
+    const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+    const row = c.closest('.composer-modes-row')
+    throw new Error('DIAG fresh ' + w + (c.classList.contains('is-folded') ? 'F' : 'U') + ' row' + row.clientWidth + ' room' + Math.round(row.getBoundingClientRect().right - c.getBoundingClientRect().left) + (c.classList.contains('is-folded') ? '' : ' whole' + c.offsetWidth))
+  },
+})
+export const DiagSweep = diagSweep
+export const DiagFresh440 = diagFresh(440)
+export const DiagFresh442 = diagFresh(442)
+export const DiagFresh444 = diagFresh(444)
+export const DiagFresh446 = diagFresh(446)
+export const DiagFresh448 = diagFresh(448)
+export const DiagFresh450 = diagFresh(450)
+export const DiagFresh452 = diagFresh(452)
+export const DiagFresh454 = diagFresh(454)
+export const DiagFresh456 = diagFresh(456)
+export const DiagFresh458 = diagFresh(458)
+export const DiagFresh460 = diagFresh(460)
