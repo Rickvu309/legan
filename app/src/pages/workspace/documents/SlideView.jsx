@@ -51,10 +51,9 @@ export function SlideView({ slide, number, section, onChange, label, className =
 const TITLE_HINTS = { title: 'Deck title', section: 'Section name' }
 
 function Title({ slide, editable, set, className = 'dk-slide-title' }) {
-  const hint = TITLE_HINTS[slide.layout]
-  if (!editable) return <h2 className={className}>{slide.title || <span className="dk-slide-empty">{hint || 'Untitled'}</span>}</h2>
+  if (!editable) return <h2 className={className}>{slide.title}</h2>
   return (
-    <Textarea bare autoSize rows={1} className={className} value={slide.title} placeholder={hint || 'Write the message of this slide'}
+    <Textarea bare autoSize rows={1} className={className} value={slide.title} placeholder={TITLE_HINTS[slide.layout] || 'Write the message of this slide'}
       aria-label="Slide title" onChange={e => set({ title: e.target.value.replace(/\n/g, ' ') })}
       onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
   )

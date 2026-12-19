@@ -1,3 +1,4 @@
+import { OLD_DEFAULTS } from './starterText.js'
 export const LAYOUTS = [
   { id: 'title', label: 'Title', icon: 'dkLayoutTitle', hint: 'Deck title and subtitle' },
   { id: 'action', label: 'Action title', icon: 'dkLayoutAction', hint: 'One message and its support' },
@@ -9,15 +10,12 @@ export const LAYOUTS = [
 export const layoutLabel = id => LAYOUTS.find(l => l.id === id)?.label || 'Slide'
 
 const DEFAULTS = {
-  title: { title: 'Title', body: 'Subtitle' },
-  action: { title: 'State the message of this slide in one sentence', body: 'Supporting point' },
-  chart: {
-    title: 'Say what the chart shows', body: 'Takeaway',
-    chart: { label: '', unit: '', series: [] },
-  },
-  twoColumn: { title: 'Compare two options in one sentence', columns: [{ heading: 'Option A', text: 'Point' }, { heading: 'Option B', text: 'Point' }] },
-  table: { title: 'What the table proves', table: { columns: ['Item', 'Value', 'Note'], rows: [['', '', ''], ['', '', '']] } },
-  section: { title: 'Section name', body: 'What this section proves' },
+  title: { title: '', body: '' },
+  action: { title: '', body: '' },
+  chart: { title: '', body: '', chart: { label: '', unit: '', series: [] } },
+  twoColumn: { title: '', columns: [{ heading: '', text: '' }, { heading: '', text: '' }] },
+  table: { title: '', table: { columns: ['', '', ''], rows: [['', '', ''], ['', '', '']] } },
+  section: { title: '', body: '' },
 }
 
 export function slideFrom(fields, id) {
@@ -37,7 +35,8 @@ const AS_LINES = {
   table: s => s.table ? [s.table.columns, ...s.table.rows].filter(r => r.some(Boolean)).map(r => r.join(' | ')) : [],
 }
 const CLEARED = { body: '', source: '', chart: undefined, columns: undefined, table: undefined }
-const placeholder = (slide, field) => JSON.stringify(slide[field]) === JSON.stringify(DEFAULTS[slide.layout]?.[field])
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const placeholder = (slide, field) => same(slide[field], DEFAULTS[slide.layout]?.[field]) || same(slide[field], OLD_DEFAULTS[slide.layout]?.[field])
 
 export const CHART_POINTS = 200
 export const chartPoints = chart => chart?.series ?? []
