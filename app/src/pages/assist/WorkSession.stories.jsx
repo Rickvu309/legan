@@ -387,6 +387,12 @@ export const SessionRerunPendingStill = {
     const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
     await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await expect(endActions(canvasElement)).toEqual([])
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-running'))
+    await expect(row).toHaveTextContent('Starting…')
+    await expect(row.querySelector('.wsess-spinner')).not.toBeNull()
+    await expect(row.querySelector('.wsess-dot.is-failed')).toBeNull()
+    await expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).not.toBeNull()
   },
 }
 

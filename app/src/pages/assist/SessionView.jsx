@@ -3,13 +3,14 @@ import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
 } from '../../design-system'
 import { hrefTo, navigate } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
+import { getState, useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
+import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
 import { REPLY_REASON, discardReply, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
@@ -36,7 +37,9 @@ export function useWaiting(session) {
   return waitingOf(latestRun(session), agentRuns)
 }
 
-export function SessionBadge({ session }) {
+export function SessionBadge({ session: stored }) {
+  const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
+  const session = withRerun(stored, rerun)
   const waiting = useWaiting(session)
   return waiting
     ? <Badge tone="pending" className="ses-badge">{STATE_LABEL.waiting}</Badge>
@@ -49,7 +52,7 @@ export function sessionMenuItems(session) {
   const agent = run && [AGENT_NAME[run.agent], modelName(run.model)].filter(Boolean).join(', ')
   return [
     agent && { header: agent },
-    isLive(run)
+    pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     { id: 'work', label: 'Open in Work', icon: 'asOpenOut', onSelect: () => navigate('/workbench/' + session.id) },
@@ -115,7 +118,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
   const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
-  const asked = rerun && last && rerun.from === last.id && !live ? { id: rerun.from + ':again', state: 'queued', startedAt: rerun.at } : null
+  const asked = pendingRerun(session, rerun)
   const shown = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
@@ -509,7 +512,9 @@ export function SessionCard({ session, time }) {
   )
 }
 
-export function SessionState({ session }) {
+export function SessionState({ session: stored }) {
+  const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
+  const session = withRerun(stored, rerun)
   const state = sessionState(session)
   const waiting = useWaiting(session)
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>

@@ -7,6 +7,7 @@ import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { RenameChat } from '../AgentPanel.jsx'
 import { runAgain, stopWork } from '../sessions.js'
 import { itemFor, projectNames } from '../workList.js'
+import { pendingRerun } from '../rerun.js'
 import {
   archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
@@ -75,7 +76,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
     (record.issue || record.document || kind === 'session') && { separator: true },
     record.issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + record.issue) },
     record.document && { id: 'document', label: 'Open document', icon: 'documents', onSelect: () => navigate('/document/' + record.document) },
-    kind === 'session' && (live
+    kind === 'session' && !pendingRerun(record, s.rerunning?.[item.id]) && (live
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(item.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(item.id) }),
     { separator: true },
