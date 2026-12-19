@@ -52,3 +52,5 @@ input.dk-slide-colhead { border-radius: 0; }
 .dk-slide-table :is(th, td):first-child { padding-left: 0; }
 .dk-slide-table .num, .dk-slide-table .num input { text-align: right; font-feature-settings: var(--features-id); }
 .dk-slide-table tbody tr:last-child td { border-bottom: 0; }
+.dk-chart-empty .dk-chart-plot { align-items: center; justify-content: center; }
+.dk-chart-add { scale: calc(1 / var(--slide-scale, 1)); }
