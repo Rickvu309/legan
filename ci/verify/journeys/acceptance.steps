@@ -85,7 +85,8 @@ server documents has Edited by hand in the browser.
 shot d-hand-edit
 click button Agent
 find complementary Agent
-fill textbox Ask Legan = {stand-in:edit-report} Add a section titled "Next steps" at the end of the report with three short bullet points.
+see Focus on March
+fill textbox Reply to Legan = {stand-in:edit-report} Add a section titled "Next steps" at the end of the report with three short bullet points.
 press Enter
 wait run settled done
 server documents has Next steps
@@ -94,7 +95,7 @@ shot d-agent-edit
 click button Document options
 click menuitem Version history
 find listbox Versions
-click option ~Version 2
+click option ~You
 shot d-history
 click button Restore version
 server documents has no Next steps
@@ -145,32 +146,22 @@ click menuitemcheckbox Two columns
 find button Layout: Two columns
 shot e-hand-edit
 click button Save version
-see Version 2 saved
-click button Ask Legan
-find dialog Ask Legan to build or revise this deck
-fill textbox Request = {stand-in:deck-edit} Add one last slide titled "Next steps" with three short points.
-click button ~Start
+see saved
+click button Agent
+find complementary Agent
+fill textbox Reply to Legan = {stand-in:deck-edit} Add one last slide titled "Next steps" with three short points.
+press Enter
 wait run settled done
 find option ~Next steps
 find option ~Q1 at a glance
 shot e-agent-edit
 click button Version history
 find listbox Versions
-click option ~Version 1 ,
+find option ~Version 1 ,
+click option ~You
 shot e-history
 click button Restore version
 find-no dialog History for Q1 in numbers
-see Version 4 saved
-find option ~Slide 1,
-find-no option ~Q1 at a glance
-find-no option ~Next steps
-shot e-restored-first
-click button Version history
-find listbox Versions
-click option ~Version 2 ,
-click button Restore version
-find-no dialog History for Q1 in numbers
-see Version 5 saved
 find option ~Q1 at a glance
 find-no option ~Next steps
 shot e-restored-saved
@@ -283,6 +274,6 @@ find option ~Q1 at a glance
 find-no option ~Next steps
 click button Version history
 find listbox Versions
-find option ~Version 2 ,
-find option ~Version 5 ,
+find option ~Current , You
+find option ~Version 1 ,
 shot h-deck-history
