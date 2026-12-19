@@ -123,7 +123,8 @@ kbd { font-family: inherit; }
 .as-shimmer-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); }
 .as-shimmer { user-select: none; width: fit-content; font-size: 15px; line-height: 24px; font-weight: 450; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite; }
 .as-fold { width: 100%; }
-.as-fold-head { user-select: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); transition: background var(--duration-base), color var(--duration-base); }
+.as-fold-head, .ses-doc.is-not-kept .ses-doc-title { font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); }
+.as-fold-head { user-select: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; transition: background var(--duration-base), color var(--duration-base); }
 .as-fold-head:hover { background: var(--hover-control); color: var(--heading); }
 .as-fold-head:active { background: var(--press); }
 .as-fold-head .ico { width: 8px; transition: transform var(--duration-medium) var(--ease-out); }
