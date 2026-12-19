@@ -11,7 +11,7 @@ const server = { port: 5173, strictPort: true, proxy: { '/api': env.LEGAN_API ||
 
 const withoutInlineScripts = {
   name: 'legan-without-inline-scripts',
-  transformIndexHtml: html => html.replace(/<script>[^<]*<\/script>\n?/g, ''),
+  transformIndexHtml: html => html.replace(/<script>[^<]*<\/script[^>]*>\n?/gi, ''),
 }
 
 const withoutFontPreload = {
