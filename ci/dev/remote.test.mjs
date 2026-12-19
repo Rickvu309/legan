@@ -4,7 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
-import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
+import { FAST_MS, conditionalReader, delayAfter, pacer, splitResponse } from './poll.mjs'
+import { UNREACHABLE, findRun, quietFor, run, taskFromArgs, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
@@ -289,4 +290,70 @@ test('--repeat above the cap, or not a whole number, is refused before anything 
 test('ui --only names a ui test, and a pattern that names none is refused with the names', () => {
   assert.deepEqual(taskFromArgs(['ui'], { only: FILM }), { task: 'ui', options: { only: FILM } })
   assert.throws(() => taskFromArgs(['ui'], { only: 'no such film' }), /No ui test is named like "no such film"[^]*a film draws a persistent entrance/)
+})
+
+test('the wait sleeps through the quiet time in one go, then reads fast and slows to the cap as the run overstays', () => {
+  const plan = { every: 15000, quiet: 40000 }
+  assert.equal(delayAfter(0, plan), 40000)
+  assert.equal(delayAfter(25000, plan), 15000)
+  assert.equal(delayAfter(40000, plan), FAST_MS)
+  assert.equal(delayAfter(70000, plan), 3000)
+  assert.equal(delayAfter(400000, plan), 15000)
+  assert.equal(delayAfter(0, { every: 20000, fast: 20000 }), 20000)
+  assert.equal(delayAfter(0, { every: 500 }), 500)
+})
+
+test('a poll knob in the environment is a fixed interval, and without one the pacer follows the plan from when the run started', async () => {
+  const slept = []
+  const pause = async ms => { slept.push(ms) }
+  await pacer({ every: 15000, knob: '7', quiet: 40000, pause })()
+  await pacer({ every: 15000, quiet: 40000, since: 1000, clock: () => 11000, pause })()
+  await pacer({ every: 15000, since: 1000, clock: () => 61000, pause })()
+  assert.deepEqual(slept, [7, 30000, 6000])
+})
+
+test('the quiet time is seven tenths of the fastest of the last five green runs with the same label, or 20 seconds with none', () => {
+  const records = [
+    { label: 'stories --only button', conclusion: 'success', seconds: 30 },
+    { label: 'stories --only button', conclusion: 'success', seconds: 50 },
+    { label: 'stories --only button', conclusion: 'failure', seconds: 10 },
+    { label: 'stories', conclusion: 'success', seconds: 5 },
+    { label: 'stories --only button', conclusion: 'success' },
+  ]
+  assert.equal(quietFor(records, { label: 'stories --only button' }), 21000)
+  assert.equal(quietFor(records, { label: 'a11y' }), 20000)
+})
+
+test('a conditional read sends the last ETag and answers a 304 with the body it already has', () => {
+  const sent = []
+  const answers = [
+    { ok: true, stdout: 'HTTP/2.0 200 OK\r\nEtag: W/"one"\r\n\r\n{"status":"queued"}', stderr: '' },
+    { ok: false, stdout: 'HTTP/2.0 304 Not Modified\r\nEtag: W/"one"\r\n\r\n', stderr: 'gh: HTTP 304' },
+    { ok: true, stdout: 'HTTP/2.0 200 OK\r\nEtag: W/"two"\r\n\r\n{"status":"completed"}', stderr: '' },
+    { ok: false, stdout: 'HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}', stderr: 'gh: Not Found (HTTP 404)' },
+  ]
+  const read = conditionalReader((...args) => { sent.push(args); return answers.shift() })
+  assert.deepEqual(read('runs/1'), { ok: true, stdout: '{"status":"queued"}', stderr: '', counted: true })
+  assert.deepEqual(read('runs/1'), { ok: true, stdout: '{"status":"queued"}', stderr: '', counted: false })
+  assert.equal(read('runs/1').stdout, '{"status":"completed"}')
+  assert.equal(read('runs/1').ok, false)
+  assert.deepEqual(sent.map(a => a.join(' ')), ['runs/1 -i', 'runs/1 -i -H If-None-Match: W/"one"', 'runs/1 -i -H If-None-Match: W/"one"', 'runs/1 -i -H If-None-Match: W/"two"'])
+  assert.deepEqual(splitResponse('{"plain":true}'), { status: 0, etag: null, body: '{"plain":true}' })
+})
+
+test('the command asks GitHub for the run id when it starts the workflow, and follows the run through 304 answers to its verdict', async () => {
+  const head = status => `HTTP/2.0 ${status}\r\nEtag: W/"q"\r\n\r\n`
+  const s = setup([
+    DISPATCH(81),
+    { args: 'api repos/{owner}/{repo}/actions/runs/81 -i -H', once: true, stdout: head('304 Not Modified'), stderr: 'gh: HTTP 304', status: 1 },
+    { ...RUN(81, 'completed', 'success'), args: 'api repos/{owner}/{repo}/actions/runs/81 -i -H' },
+    { ...RUN(81, 'queued'), stdout: head('200 OK') + RUN(81, 'queued').stdout },
+    NO_FILES,
+  ])
+  const r = await s.remote(['site'])
+  assert.equal(r.code, 0, r.text)
+  assert.ok(s.ghCalls().find(c => c.includes('POST')).includes('return_run_details=true'))
+  const reads = s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/actions/runs/81').map(c => c.slice(2).join(' '))
+  assert.deepEqual(reads, ['-i', '-i -H If-None-Match: W/"q"', '-i -H If-None-Match: W/"q"'])
+  assert.match(r.lines.at(-1), /^Green: remote site on [0-9a-f]{7} in \d/)
 })

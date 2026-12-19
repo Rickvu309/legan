@@ -1,9 +1,8 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { LANE_TASKS, LIMITS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
 import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepProblems, splitSteps } from '../remote/site.mjs'
@@ -11,12 +10,14 @@ import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLin
 import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
 import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { failuresOf } from './land.mjs'
+import { conditionalReader, pacer } from './poll.mjs'
 
 export const summary = 'Run one heavy check on CI from this commit, before a PR exists, and print its verdict; --status reads it later'
 
 export const UNREACHABLE = 3
 const POLL_MS = 15000
-const FIND_TRIES = 20
+const FIND_TRIES = 30
+const FIRST_QUIET_MS = 20000
 
 export const USAGE = `Usage:
   node ci/dev.mjs remote <task> [options] [--repeat <n>] [--include-dirty] [--no-wait] [--json]
@@ -70,6 +71,12 @@ function tools(io) {
     const r = spawnSync('git', args, { cwd: root, env: { ...io.env, ...env }, encoding: 'utf8', maxBuffer: 2 ** 28 })
     return { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
   }
+  const gitLater = args => new Promise(done => {
+    const child = spawn('git', args, { cwd: root, env: io.env, stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', chunk => { stderr += chunk })
+    child.on('close', status => done({ ok: status === 0, stderr }))
+  })
   const gh = (...args) => {
     const r = spawnSync('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
     if (r.error?.code === 'ENOENT') throw new Stop(2, 'gh is not installed or not on PATH.')
@@ -82,7 +89,8 @@ function tools(io) {
     if (!r.ok && OFFLINE.test(r.stderr)) throw new Stop(UNREACHABLE, `GitHub could not be reached: ${firstLine(r.stderr)}`)
     return r
   }
-  return { root, git, gh, api }
+  const read = conditionalReader(api)
+  return { root, git, gitLater, gh, api, read }
 }
 
 export function taskFromArgs(positionals, values) {
@@ -183,7 +191,7 @@ function commitOf({ git }, includeDirty) {
 function dispatch({ api }, { ref, task, options, sha, request, copies = 1 }) {
   const r = api('-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`,
     '-f', `ref=${ref}`, '-f', `inputs[task]=${task}`, '-f', `inputs[options]=${JSON.stringify(options)}`,
-    '-f', `inputs[sha]=${sha}`, '-f', `inputs[request]=${request}`, ...(copies > 1 ? ['-f', `inputs[copies]=${copiesInput(copies)}`] : []))
+    '-f', `inputs[sha]=${sha}`, '-f', `inputs[request]=${request}`, '-F', 'return_run_details=true', ...(copies > 1 ? ['-f', `inputs[copies]=${copiesInput(copies)}`] : []))
   if (!r.ok) {
     if (/HTTP 404|Not Found/i.test(r.stderr)) throw new Stop(2, `GitHub has no workflow ${WORKFLOW} to start on ${ref}. A new workflow file starts only once it is on main.`)
     if (copies > 1 && /HTTP 422/i.test(r.stderr) && /copies/i.test(r.stderr)) throw new Stop(2, `This commit's ${WORKFLOW} cannot run copies yet: ${firstLine(r.stderr)} Rebase on origin/main for --repeat.`)
@@ -198,20 +206,20 @@ function dispatch({ api }, { ref, task, options, sha, request, copies = 1 }) {
   }
 }
 
-async function locate({ api }, { ref, request }, poll) {
+async function locate({ api }, { ref, request }, wait) {
   for (let i = 0; i < FIND_TRIES; i++) {
     const r = api(`repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`)
     if (r.ok) {
       const found = findRun(JSON.parse(r.stdout).workflow_runs, request)
       if (found) return { id: found.id, url: found.html_url }
     }
-    await sleep(poll)
+    await wait()
   }
   throw new Stop(UNREACHABLE, `The workflow was started, but no run named ${request} showed up on ${ref}. Look at the Actions tab, then delete the scratch branch with git push origin --delete ${ref}.`)
 }
 
-function readRun({ api }, id) {
-  const r = api(`repos/{owner}/{repo}/actions/runs/${id}`)
+function readRun({ read }, id) {
+  const r = read(`repos/{owner}/{repo}/actions/runs/${id}`)
   if (!r.ok) throw new Stop(/HTTP 404|Not Found/i.test(r.stderr) ? 1 : UNREACHABLE, `Could not read run ${id}: ${firstLine(r.stderr)}`)
   return JSON.parse(r.stdout)
 }
@@ -252,15 +260,20 @@ function download({ gh, root }, id, only = []) {
   return { dir: relative(root, dir), names, note: names.length ? null : 'the run kept no files', report: report ? readFileSync(report, 'utf8').trimEnd() : null }
 }
 
-function dropRef({ git }, record) {
+async function dropRef({ gitLater }, record) {
   if (!record.ref || record.dropped) return null
-  const r = git(['push', '--quiet', `--force-with-lease=refs/heads/${record.ref}:${record.sha}`, 'origin', `:refs/heads/${record.ref}`])
+  const r = await gitLater(['push', '--quiet', `--force-with-lease=refs/heads/${record.ref}:${record.sha}`, 'origin', `:refs/heads/${record.ref}`])
   if (r.ok || /remote ref does not exist|unable to delete/i.test(r.stderr)) return `deleted the scratch branch ${record.ref}`
   return `kept the scratch branch ${record.ref}: it moved, so a newer remote run uses it`
 }
 
+export function quietFor(records, record) {
+  const seconds = records.filter(r => r.label === record.label && r.conclusion === 'success' && Number.isFinite(r.seconds)).slice(-5).map(r => r.seconds)
+  return seconds.length ? Math.min(...seconds) * 700 : FIRST_QUIET_MS
+}
+
 async function follow(t, io, values, record) {
-  const poll = Number(io.env.LEGAN_REMOTE_POLL_MS ?? POLL_MS)
+  const wait = pacer({ every: POLL_MS, knob: io.env.LEGAN_REMOTE_POLL_MS, quiet: quietFor(readRecords(t.root), record), since: Date.parse(record.started ?? '') || Date.now() })
   let last = ''
   for (;;) {
     const run = readRun(t, record.id)
@@ -270,12 +283,13 @@ async function follow(t, io, values, record) {
       const now = `wait    ${run.status.replace('_', ' ')}`
       if (now !== last && !values.json) io.out(now)
       last = now
-      await sleep(poll)
+      await wait()
       continue
     }
     const result = { id: record.id, url: run.html_url ?? record.url, task: record.task, label: record.label, sha: record.sha, ref: record.ref, status: run.status, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failures: [], files: null, ...(record.copies > 1 ? { copies: record.copies } : {}) }
     if (verdict.done) {
       result.seconds = seconds
+      const dropping = dropRef(t, record)
       const repeat = record.copies > 1 ? repeatOutcome(t, record, verdict, seconds) : null
       if (repeat) Object.assign(result, { code: repeat.code, verdict: repeat.verdict, failures: repeat.failures, tally: repeat.tally })
       else if (verdict.code) result.failures = failedJobs(t, record.id)
@@ -284,8 +298,8 @@ async function follow(t, io, values, record) {
       result.fileNames = files.names
       result.fileNote = files.note
       result.report = files.report
-      result.refNote = dropRef(t, record)
-      saveRecord(t.root, { ...record, dropped: true, conclusion: run.conclusion })
+      result.refNote = await dropping
+      saveRecord(t.root, { ...record, dropped: true, conclusion: run.conclusion, seconds })
     }
     return result
   }
@@ -322,12 +336,12 @@ export async function runRemote(target, values, io) {
   if (!pushed.ok) throw new Stop(UNREACHABLE, `Could not push the scratch branch ${ref} to origin: ${firstLine(pushed.stderr)}`)
   if (!values.json) io.out(`push    ${ref}`)
   const started = new Date().toISOString()
-  const poll = Number(io.env.LEGAN_REMOTE_POLL_MS ?? POLL_MS)
+  const wait = pacer({ every: POLL_MS, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(started) })
   let found
   try {
-    found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request, copies }) ?? await locate(t, { ref, request }, poll)
+    found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request, copies }) ?? await locate(t, { ref, request }, wait)
   } catch (error) {
-    dropRef(t, { ref, sha })
+    await dropRef(t, { ref, sha })
     throw error
   }
   const { id } = found
