@@ -201,7 +201,7 @@ export function createSaver({
     left.forget(id, content, older)
     if (titles.get(id) === input.title) titles.delete(id)
     if (result.status === 'saved') {
-      const answer = { fields: held?.fields ?? {}, rev: result.rev }
+      const answer = { fields: held?.fields ?? {}, rev: result.rev, hold: held ? held.hold : null }
       answered.set(id, answer)
       const settled = pause(settleWithin)
       try {
@@ -210,10 +210,10 @@ export function createSaver({
         settled.cancel()
         if (answered.get(id) === answer) answered.delete(id)
       }
-      client.release(COLLECTION, id, held?.fields ?? {}, result.rev)
+      client.release(COLLECTION, id, held?.fields ?? {}, result.rev, answer.hold)
       if (client.held(COLLECTION, id)) schedule(id)
     } else {
-      client.release(COLLECTION, id)
+      client.release(COLLECTION, id, undefined, undefined, held ? held.hold : null)
     }
     emit({ id, status: result.status, version: result.version, rev: result.rev, newVersion })
     return result
@@ -257,7 +257,7 @@ export function createSaver({
       const answer = answered.get(id)
       if (answer) {
         answered.delete(id)
-        client.release(COLLECTION, id, answer.fields, answer.rev)
+        client.release(COLLECTION, id, answer.fields, answer.rev, answer.hold)
       }
       const held = client.held(COLLECTION, id)
       if (!held) continue

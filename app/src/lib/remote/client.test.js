@@ -1830,3 +1830,51 @@ test('a version saved with nothing typed and answered late leaves an edit typed 
   assert.deepEqual({ typedOn, sentBase: lastBase(route), save: saved.status, body: bodyOf(server) }, { typedOn: 3, sentBase: 3, save: 'conflict', body: ['E'] })
   tab.client.stop()
 })
+
+async function lateAnswerOverNewHold(typed) {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = await savingTab(server, slow.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
+  tab.edit('d', { body: ['C'] })
+  await settled(tab.client)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saving = tab.saver.save('d')
+  await ticks()
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['B'] } }])
+  await settled(tab.client)
+  tab.edit('d', { body: ['B'] })
+  await settled(tab.client)
+  tab.edit('d', { body: typed })
+  await settled(tab.client)
+  answer.resolve()
+  assert.equal((await saving).status, 'saved')
+  await settled(tab.client)
+  return { server, route, tab }
+}
+
+test('an old save answered after the text was changed back and typed on again leaves the new edit on the body it was typed over, and it saves', async () => {
+  const { server, route, tab } = await lateAnswerOverNewHold(['D'])
+  const base = tab.client.held('documents', 'd')?.base.body
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ base, sentBase: lastBase(route), save: saved?.status ?? 'nothing sent', body: bodyOf(server) }, { base: ['B'], sentBase: 3, save: 'saved', body: ['D'] })
+  tab.client.stop()
+})
+
+test('an old save answered after the text was changed back and typed on again saves as a conflict when another writer then writes that old text, and their text stays', async () => {
+  const { server, route, tab } = await lateAnswerOverNewHold(['D'])
+  server.mutate([{ mutationId: 'agent-2', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { body: ['C'] } }])
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ save: saved?.status ?? 'nothing sent', body: bodyOf(server), kept: realConflicts(route).map(v => v.content) }, { save: 'conflict', body: ['C'], kept: [['D']] })
+  tab.client.stop()
+})
+
+test('an old save answered after the text was changed back and the same text typed again still saves that text', async () => {
+  const { server, route, tab } = await lateAnswerOverNewHold(['C'])
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ save: saved?.status ?? 'nothing sent', body: bodyOf(server), conflicts: realConflicts(route).length }, { save: 'saved', body: ['C'], conflicts: 0 })
+  tab.client.stop()
+})
