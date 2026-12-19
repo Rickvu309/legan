@@ -14,6 +14,7 @@ const server = { lanes: ['server', 'image', 'journeys'], stories: null }
 const runner = { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site', 'journeys'], stories: null }
+const standIns = { lanes: ['static', 'journeys'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
@@ -30,7 +31,7 @@ function assertSelects(paths, want) {
 test('each row selects its lanes', () => {
   for (const [path, want] of [
     ['app/package.json', appEverything], ['app/package-lock.json', appEverything], ['cli/package.json', everything],
-    ['ci/acceptance.mjs', staticOnly], ['ci/acceptance.test.mjs', staticOnly], ['ci/acceptance/checks.mjs', staticOnly],
+    ['ci/acceptance.mjs', staticOnly], ['ci/acceptance.test.mjs', staticOnly], ['ci/acceptance/agent.mjs', standIns], ['ci/acceptance/local.mjs', standIns],
     ['ci/smoke.mjs', smoke], ['ci/smoke.test.mjs', smoke], ['ci/local-site.mjs', smoke],
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything], ['ci/run.mjs', everything],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],

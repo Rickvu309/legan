@@ -153,4 +153,5 @@ test('agent-started reads the starts since the drive began from the run and its 
   writeFileSync(join(scratch, 'runners', 'r1', 'agent-calls.jsonl'), line('2026-12-18T10:00:01.000Z', 'haiku') + '\n')
   assert.deepEqual(agentCallsSince(scratch, '2026-12-18T10:00:00.000Z').map(c => c.model), ['haiku', 'sonnet'])
   assert.deepEqual(agentCallsSince(null, '2026-12-18T10:00:00.000Z'), [])
+  assert.deepEqual(agentCallsSince(scratch, '2026-12-18T10:00:00.000Z', 'r1').map(c => c.model), ['haiku'])
 })
