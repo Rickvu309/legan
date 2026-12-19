@@ -15,7 +15,7 @@ import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
-import { askedText, withQuote } from './quote.js'
+import { askedText, promptTitle, withQuote } from './quote.js'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
 import { documentRun } from '../workspace/documents/index.js'
@@ -318,7 +318,7 @@ function PanelBody({ st }) {
         {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
         {session && (
           <div className="ap-session">
-            <SessionActivities session={session} />
+            <SessionActivities session={session} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body }); input.current?.focus({ preventScroll: true }) }} />
             <SessionFiles session={session} />
           </div>
         )}

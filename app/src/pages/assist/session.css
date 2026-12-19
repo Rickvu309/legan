@@ -54,6 +54,8 @@
 .ses-status > .as-shimmer { min-width: 0; }
 .ses-late, .as-worked.is-ending > .as-fold-head { animation-delay: var(--duration-fast); animation-fill-mode: backwards; }
 .ses-seg .as-worked { margin: 0; }
+.ses-reply-box { display: contents; }
+.ses-callout-actions { display: flex; align-items: center; gap: var(--space-2); }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 
 .ses-file-list { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
