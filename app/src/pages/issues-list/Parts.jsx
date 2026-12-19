@@ -8,10 +8,10 @@ import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsM
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
+export function HiddenByDisplay({ count, onShow }) {
   if (!count) return null
   return (
-    <div className={'il-hidden-note' + (boxed ? ' boxed' : '') + (className ? ' ' + className : '')}>
+    <div className="il-hidden-note">
       <span className="il-hidden-text"><b>{count} {count === 1 ? 'issue' : 'issues'}</b> hidden by display options</span>
       <Button kind="ghost" size="sm" onClick={onShow}>Show options</Button>
     </div>
