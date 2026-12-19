@@ -29,7 +29,7 @@ import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
-import { FilePreview } from './FilePreview.jsx'
+import { LinkPreview } from './LinkPreview.jsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { documentMark, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
@@ -115,7 +115,7 @@ function IssueView({ issue, headerActions, as }) {
 
   const preview = name => {
     const f = files[name] || fileFromDoc(name, documents, teams, projects)
-    openDialog(close => <FilePreview file={f} onClose={close} />)
+    openDialog(close => <LinkPreview file={f} onClose={close} />)
   }
 
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
