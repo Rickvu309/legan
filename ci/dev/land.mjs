@@ -7,7 +7,7 @@ import { failingLines } from '../failing-lines.mjs'
 import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
 import { newerInArea } from './land/areas.mjs'
-import { pacer } from './poll.mjs'
+import { conditionalReader, pacer } from './poll.mjs'
 
 export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else by updating it when main moves in its area; --follow only follows, --status only reads'
 
@@ -16,6 +16,11 @@ const POLL_MS = 20000
 const QUEUE = { quiet: 160000, fast: 3000 }
 export const MAX_UPDATES = 5
 const MAX_REFUSALS = 3
+export const MAX_MAIN_WAITS = 2
+const MAIN_WAIT_MS = 60 * 60 * 1000
+const MAIN_POLL_MS = 60000
+const RERUN_GRACE_MS = 10 * 60 * 1000
+const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=10'
 
 class Stop extends Error {
   constructor(code, line) {
@@ -255,6 +260,18 @@ async function queued(io, gh, pull, head) {
   }
 }
 
+async function mainGreen(gh, { pause, limit, clock = Date.now }) {
+  const read = conditionalReader((...args) => gh('api', ...args))
+  const started = clock()
+  for (;;) {
+    const r = read(MAIN_RUNS)
+    const run = r.ok ? JSON.parse(r.stdout).workflow_runs.find(x => ['success', 'failure', 'timed_out'].includes(x.conclusion)) : null
+    if (run?.conclusion === 'success') return run
+    if (clock() - started >= limit) return null
+    await pause()
+  }
+}
+
 async function follow(io, { git, gh }, number) {
   const wait = pacer({ every: POLL_MS, fast: POLL_MS, knob: io.env.LEGAN_LAND_POLL_MS })
   const read = (...args) => git(...args).stdout.trim()
@@ -267,6 +284,11 @@ async function follow(io, { git, gh }, number) {
     last = line
   }
   let queue = null
+  let mainWaits = 0
+  let rerunUntil = 0
+  const knob = io.env.LEGAN_LAND_POLL_MS
+  const mainPause = pacer({ every: MAIN_POLL_MS, fast: MAIN_POLL_MS, knob })
+  const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
   for (;;) {
     const viewed = gh('pr', 'view', String(number), '--json', FOLLOW_FIELDS)
     if (!viewed.ok) throw new Stop(1, `gh pr view failed: ${firstLine(viewed.stderr)}`)
@@ -299,6 +321,29 @@ async function follow(io, { git, gh }, number) {
     }
     const checks = checksOf(pull.statusCheckRollup)
     if (checks.some(c => c.state === 'fail')) {
+      if (Date.now() < rerunUntil) {
+        say(`wait    main is green again on the commit it failed on; waiting for red-main to rerun the failed jobs of ${head.slice(0, 7)}`)
+        await wait()
+        continue
+      }
+      const note = pull.baseRefName === 'main' && mainWaits < MAX_MAIN_WAITS ? mainNoteOf(gh, checks) : null
+      if (note?.mark) {
+        mainWaits += 1
+        io.out(`main    not this change's failure: every failing test also fails on main at ${note.mark}. Waiting for main to turn green (${mainWaits}/${MAX_MAIN_WAITS}, up to ${Math.round(mainLimit / 60000)} min)`)
+        const green = await mainGreen(gh, { pause: mainPause, limit: mainLimit })
+        if (!green) {
+          report(io, {}, pull, checks, null, [...failuresOf(gh, checks), { name: 'compared with main', lines: note.lines }])
+          return { code: 1, line: `main stayed red for ${Math.round(mainLimit / 60000)} min. The failure is not this change's: run node ci/dev.mjs land again once main is green.` }
+        }
+        const updated = gh('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
+        if (updated.ok) io.out(`update  main is green at ${green.head_sha.slice(0, 7)}; updating the branch so a fresh ci run tests it with main's fix`)
+        else {
+          rerunUntil = Date.now() + RERUN_GRACE_MS
+          io.out(`main    main is green at ${green.head_sha.slice(0, 7)}, which this branch already holds; red-main reruns the failed jobs`)
+        }
+        await wait()
+        continue
+      }
       report(io, {}, pull, checks, null, failuresOf(gh, checks))
       return { code: 1, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
     }
@@ -418,7 +463,7 @@ async function status(values, io) {
     const verdict = verdictOf(pull, checks, passed ? queueEntryOf(gh, pull.number) : null)
     if (!values.wait || verdict.done) {
       const note = checks.some(c => c.state === 'fail') ? mainNoteOf(gh, checks) : null
-      const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. Run node ci/dev.mjs land again once main is green.` } : verdict
+      const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. node ci/dev.mjs land --follow waits for main to turn green and updates the branch.` } : verdict
       const failures = verdict.code === 1 ? failuresOf(gh, checks) : []
       report(io, values, pull, checks, told, note ? [...failures, { name: 'compared with main', lines: note.lines }] : failures, shakyOf(gh, checks))
       return told
