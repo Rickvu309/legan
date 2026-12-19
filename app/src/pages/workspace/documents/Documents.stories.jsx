@@ -232,18 +232,21 @@ export const DeckEdited = {
   },
 }
 const AUTOSAVED_TITLE = 'Thâm nhập chuỗi nhà thuốc bán lẻ, bản cho hội đồng'
-const autosavedDeck = () => {
-  editDeck()
-  const deck = getDeck('market-entry-deck')
-  setSlides(deck.id, deck.slides.map((s, i) => i === 0 ? { ...s, title: AUTOSAVED_TITLE } : s))
-  const now = getDeck('market-entry-deck')
-  update(s => ({ documents: s.documents.map(d => d.id !== now.id ? d : { ...d, versions: [{ n: 3, at: '2026-12-16T12:40:00', by: getState().session.me, note: '', kept: false, slides: now.slides }, ...d.versions] }) }))
+const addAutosavedDeck = () => {
+  addDeck()
+  const me = getState().session.me
+  update(s => ({ documents: s.documents.map(d => {
+    if (d.id !== 'market-entry-deck') return d
+    const slides = d.slides.map((slide, i) => i === 0 ? { ...slide, title: AUTOSAVED_TITLE } : slide)
+    return { ...d, slides, versions: [{ n: 3, at: '2026-12-16T12:40:00', by: me, note: '', kept: false, slides }, ...d.versions] }
+  }) }))
 }
 export const DeckAutosaveCaughtEveryEdit = {
-  ...page('/document/market-entry-deck', { setup: autosavedDeck }), name: 'Deck, an autosave caught every edit, Save version keeps it',
+  ...page('/document/market-entry-deck', { setup: addAutosavedDeck }), name: 'Deck, an autosave caught every edit, Save version keeps it',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeEnabled())
+    await expect(saveState(canvasElement)).toHaveTextContent(/^Saved$/)
     await expect(c.queryByText(/Version \d saved|Edited since/)).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Save version' }))
     const d = within(await screen.findByRole('dialog', { name: 'Save version' }))
@@ -258,10 +261,11 @@ export const DeckAutosaveCaughtEveryEdit = {
   },
 }
 export const DeckAutosaveStill = {
-  ...page('/document/market-entry-deck', { setup: autosavedDeck }), name: 'Deck, an autosave caught every edit',
+  ...page('/document/market-entry-deck', { setup: addAutosavedDeck }), name: 'Deck, an autosave caught every edit',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeEnabled())
+    await expect(saveState(canvasElement)).toHaveTextContent(/^Saved$/)
   },
 }
 export const DeckSaveStates = {

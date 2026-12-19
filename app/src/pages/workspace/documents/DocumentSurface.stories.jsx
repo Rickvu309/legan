@@ -112,6 +112,27 @@ export const Layout = {
   },
 }
 
+const addAutosavedDeck = () => {
+  addDeck()
+  const me = getState().session.me
+  update(s => ({ documents: s.documents.map(d => {
+    if (d.id !== 'market-entry-deck') return d
+    const slides = d.slides.map((slide, i) => i === 0 ? { ...slide, title: slide.title + ', bản cho hội đồng' } : slide)
+    return { ...d, slides, versions: [{ n: 3, at: '2026-12-16T12:40:00', by: me, note: '', kept: false, slides }, ...d.versions] }
+  }) }))
+}
+
+export const DeckAutosavedNarrow = {
+  name: 'Deck, an autosave caught every edit, in a narrow pane',
+  render: () => <Start setup={addAutosavedDeck}><Surface id="market-entry-deck" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeVisible())
+    await expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent('Saved')
+    await expect(canvasElement.querySelector('.dk-save-state')).not.toBeVisible()
+  },
+}
+
 export const Deck = {
   render: () => <Start setup={addDeck}><Surface id="market-entry-deck" /></Start>,
   play: async ({ canvasElement }) => {

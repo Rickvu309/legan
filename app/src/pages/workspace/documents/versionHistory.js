@@ -17,15 +17,18 @@ export const newestChosen = versions => versions.find(v => v.applied && !isAutos
 export function headerState(versions, newest, current) {
   const shown = newestApplied(versions)
   if (!shown) return null
-  if (isAutosave(shown)) return { n: newestChosen(versions)?.n ?? null, edited: true }
-  if (!newest || newest.n !== shown.n) return { n: shown.n, edited: null }
+  const loaded = newest?.n === shown.n
+  if (isAutosave(shown)) return { n: newestChosen(versions)?.n ?? null, edited: !loaded || !same(current, newest.content), kept: false }
+  if (!loaded) return { n: shown.n, edited: null }
   return { n: shown.n, edited: !same(current, newest.content) }
 }
 
 export function saveStatus(header, readOnly) {
   if (header?.edited === null) return null
   if (!header) return readOnly ? null : { save: true }
-  if (header.edited) return !readOnly ? { save: true } : header.n ? { text: `Edited since version ${header.n}` } : null
+  if (readOnly && header.kept === false) return header.n ? { text: `Edited since version ${header.n}` } : null
+  if (header.edited) return readOnly ? { text: `Edited since version ${header.n}` } : { save: true }
+  if (header.kept === false) return { text: 'Saved', save: true }
   return { text: `Version ${header.n} saved` }
 }
 

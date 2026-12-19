@@ -224,7 +224,7 @@ export function DeckSaveControl({ status, saving, onSave }) {
 function useServerHeader(doc) {
   const versions = useServerVersions(doc.id)
   const shown = newestApplied(versions)
-  const loaded = useVersionContent(doc.id, isAutosave(shown) ? undefined : shown)
+  const loaded = useVersionContent(doc.id, shown)
   const newest = loaded.status === 'ready' ? { n: loaded.version.n, content: contentOf('deck', loaded.version) } : null
   return headerState(versions, newest, doc.slides)
 }
@@ -254,7 +254,7 @@ function localHeader(doc) {
   const saved = versionsOf(doc)
   const versions = localDeckVersions(saved)
   if (!isAutosave(versions[0])) return { n: saved[0]?.n || 1, edited: isDirty(doc) }
-  return headerState(versions, null, doc.slides)
+  return headerState(versions, { n: saved[0].n, content: saved[0].slides }, doc.slides)
 }
 
 export function DeckSaveControls({ doc, readOnly, onOpenHistory }) {
