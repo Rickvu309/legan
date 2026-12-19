@@ -1346,7 +1346,7 @@ export const SessionDetailsFull = {
     await opensElsewhere(project)
     await expect(p.queryByRole('link', { name: /^Document: / })).toBeNull()
     await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
-    await userEvent.click(p.getByRole('button', { name: /^Document: Launch review deck/ }))
+    await userEvent.click(p.getByRole('button', { name: /^Deck: Launch review deck/ }))
     await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
   },
 }
@@ -1363,7 +1363,7 @@ export const SessionDetailsBare = {
     await waitFor(() => expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible())
     await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1).at)}`)).toBeVisible()
     await expect(p.getByText(/^Worked for /)).toBeVisible()
-    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document): / })).toBeNull()
+    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document|Deck): / })).toBeNull()
     await expect(p.queryByRole('link', { name: /^(Work item|Project): / })).toBeNull()
   },
 }
@@ -1400,6 +1400,31 @@ export const SessionDeckAndReportIcons = {
 }
 
 export const SessionDeckAndReportIconsDark = { ...SessionDeckAndReportIcons, name: 'Session deck and report threads, icons, dark', globals: { theme: 'dark' } }
+
+export const SessionDeckDetails = {
+  ...page('/workbench', {
+    setup: () => {
+      docSession({ docs: ['doc-run-1', 'deck-run-1'] })
+      update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, document: null } : x) }))
+      return '/workbench/story-theme?pane=details'
+    },
+  }),
+  name: 'Session details on a deck thread',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const p = await detailsPane()
+    await waitFor(() => expect(p.getByRole('button', { name: /^Deck: Launch review deck/ })).toBeVisible())
+    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^Document: Launch review deck/ })).toBeNull()
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    const mark = canvasElement.querySelector('.as-sess-mark .ico').innerHTML
+    await waitFor(() => expect(kindIcon(row)).toBe(mark))
+    const other = await sidebarRow(within(canvasElement), 'Draft the Q1 launch ema')
+    await expect(kindIcon(row)).not.toBe(kindIcon(other))
+  },
+}
+
+export const SessionDeckDetailsDark = { ...SessionDeckDetails, name: 'Session details on a deck thread, dark', globals: { theme: 'dark' } }
 
 export const SessionPaneUnknownTab = {
   ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
