@@ -529,6 +529,37 @@ test('land stops after five updates and names the PR it kept losing to', async (
   assert.equal(mergeCall(s), undefined)
 })
 
+function fetchBlocked(s, { freedAfterFirstView }) {
+  onGitHub(s)
+  const lock = join(s.work, '.git/refs/remotes/origin/main.lock')
+  const [list, view, ...rest] = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  writeFileSync(s.rulesFile, JSON.stringify([list, { ...view, once: true }, { ...view, run: `${freedAfterFirstView ? `rm -f ${lock}; ` : ''}${view.run}` }, ...rest]))
+  mainGains(s, 'docs/NOTES.md', 'docs(repo): a note (#301)')
+  writeFileSync(lock, '')
+}
+
+test('a fetch that fails because another checkout is fetching is tried again, and the PR still merges', async () => {
+  const s = setup()
+  fetchBlocked(s, { freedAfterFirstView: true })
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  const waits = r.lines.filter(l => l.startsWith('wait    git fetch failed'))
+  assert.equal(waits.length, 1)
+  assert.match(waits[0], /another checkout fetching at the same moment \(.*main.*\); trying again \(1\/5\)$/)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.git('rev-parse', 'HEAD')])
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+test('a fetch that fails five times in a row stops land without merging and says how to follow again', async () => {
+  const s = setup()
+  fetchBlocked(s, { freedAfterFirstView: false })
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 2, r.text)
+  assert.equal(r.lines.filter(l => l.startsWith('wait    git fetch failed')).length, 4)
+  assert.match(r.lines.at(-1), /^git fetch failed 5 times in a row: .*\. Run node ci\/dev\.mjs land --follow --pr 7 again\.$/)
+  assert.equal(mergeCall(s), undefined)
+})
+
 test('land turns GitHub auto-merge off, so GitHub never merges a head that missed a same-area commit', async () => {
   const s = setup({ rules: [{ args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }, { args: 'pr merge 7 --disable-auto', stdout: '' }] })
   const r = await s.land([])

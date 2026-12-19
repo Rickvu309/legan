@@ -174,6 +174,7 @@ export const DeckWorkChatLongTitle = {
     const cut = chip.querySelector('.ws-chip-cut')
     await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
     await expect(cut.scrollWidth).toBeGreaterThan(cut.clientWidth)
+    await expect(chip).toHaveAttribute('title', LONG_CHAT)
     await expect(chip.firstElementChild.getBoundingClientRect().width).toBeGreaterThan(8)
     await expect(insideHead(chip, canvasElement)).toBe(true)
     await atWidth(canvasElement, 768, async () => {

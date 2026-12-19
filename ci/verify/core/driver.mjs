@@ -431,7 +431,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'email-reply': {
         if (!account.email) throw new Error('sign in first; the reply comes from the signed-in address')
-        const answer = await ask('/email/reply', { from: account.email, text: step.text })
+        let answer = null
+        await waitFor(async () => !(answer = await ask('/email/reply', { from: account.email, text: step.text })).waiting, `a task email from Legan to ${account.email}`, Math.max(timeout, 30_000))
         return { status: answer.status, result: answer.body?.status ?? null, picked: `replied to "${answer.subject}"` }
       }
       case 'mail-sent': {

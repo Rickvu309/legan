@@ -277,7 +277,7 @@ function DeckChips({ doc, readOnly, onOpenPage }) {
       <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
       {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
       {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
-      {chat && <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat)} done={!!chat.doneAt} icon="server" /><span className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}
+      {chat && <a className="ws-chip" title={threadTitle(chat, issues)} href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat)} done={!!chat.doneAt} icon="server" /><span className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}
     </div>
   )
 }
