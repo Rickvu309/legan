@@ -184,3 +184,28 @@ export const PaneDeckSlideFitsAt640 = {
   play: () => notesFillPane(640),
 }
 
+
+const LONG_POINT = 'Thành phố Hồ Chí Minh và các tỉnh lân cận'
+function chartPaneSession() {
+  const to = deckSession()
+  const chart = { id: 'pane-long-chart', layout: 'chart', title: 'Doanh thu theo vùng', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ đồng', series: [{ label: LONG_POINT, value: 40 }, { label: 'Hà Nội', value: 70 }] } }
+  update(s => ({ documents: s.documents.map(d => d.id === DECK ? { ...d, slides: [chart, ...d.slides] } : d) }))
+  return to
+}
+
+export const PaneDeckChartLabelEllipsis = {
+  ...page('/workbench', { setup: chartPaneSession }),
+  name: 'Pane deck at 520 ends an overlong chart point label in an ellipsis',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(520)
+    const input = await waitFor(() => {
+      const found = pane.querySelector('.dk-data .dk-rows-row [data-field="label"]')
+      expect(found, 'the first point label').not.toBeNull()
+      return found
+    })
+    await expect(input).toHaveValue(LONG_POINT)
+    await expect(input.scrollWidth).toBeGreaterThan(input.clientWidth)
+    await expect(getComputedStyle(input).textOverflow).toBe('ellipsis')
+  },
+}
