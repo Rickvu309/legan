@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
-import { copyWithToast, Menu, IssueRow, Button, Badge } from '../../design-system'
-import { sessionState, STATE_LABEL } from '../../lib/agent/agentSession.js'
+import { copyWithToast, Menu, IssueRow, Button, WorkSessionMark } from '../../design-system'
+import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.js'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
@@ -83,7 +83,7 @@ function askingIssues(sessions) {
   return ids
 }
 export const useNeedsInput = id => useStore(s => askingIssues(s.agentSessions ?? NO_SESSIONS).has(id))
-export const NeedsInput = () => <Badge tone="pending" className="il-needs-input">{STATE_LABEL.awaitingInput}</Badge>
+export const NeedsInput = () => <span className="il-needs-input"><WorkSessionMark status={SESSION_MARK.awaitingInput} />{STATE_LABEL.awaitingInput}</span>
 
 const NO_KIDS = []
 const kidStats = (issues, id) => {
