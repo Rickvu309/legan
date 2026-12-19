@@ -119,7 +119,7 @@ const lineHeight = el => parseFloat(getComputedStyle(el).lineHeight)
 
 export const ClampedPreview = {
   args: { preview: LONG_PREVIEW, lines: 3, href: '#pricing', onClick: undefined },
-  render: args => <div style={{ display: 'flex', gap: 16 }}><DocumentCard {...args} style={{ height: 'auto' }} /><DocumentCard {...args} lines={undefined} /></div>,
+  render: args => <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}><DocumentCard {...args} style={{ height: 'auto' }} /><DocumentCard {...args} lines={undefined} /></div>,
   play: async ({ canvasElement }) => {
     const [clamped, faded] = within(canvasElement).getAllByRole('link')
     const short = previewOf(clamped)
@@ -129,5 +129,6 @@ export const ClampedPreview = {
     await expect(short.offsetHeight).toBeLessThanOrEqual(Math.ceil(lineHeight(short) * 3) + 1)
     await expect(short.scrollHeight).toBeGreaterThan(short.clientHeight)
     await expect(previewOf(faded).classList.contains('text-fade-block')).toBe(true)
+    await expect(clamped.getElementsByClassName('doccard-badge')).toHaveLength(0)
   },
 }

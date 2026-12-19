@@ -6,7 +6,7 @@ export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, 
   const { routeHref } = useDesignSystem()
   const href = hrefProp ?? (to != null ? routeHref(to) : undefined)
   const Tag = href ? 'a' : onClick ? 'button' : 'div'
-  const b = typeof badge === 'string' ? { label: badge } : badge
+  const b = typeof badge === 'string' ? (badge ? { label: badge } : null) : badge
   const cls = ['doccard', (href || onClick) && 'is-link', selected && 'is-selected', className].filter(Boolean).join(' ')
   return (
     <Tag className={cls} href={href} onClick={onClick} type={Tag === 'button' ? 'button' : undefined}
