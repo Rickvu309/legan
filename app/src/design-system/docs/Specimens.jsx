@@ -78,6 +78,7 @@ const sizes = [
   ['--rail-width', 'Workspace navigation'],
   ['--board-column-width', 'Maximum board column width', true],
   ['--board-column-header', 'Board column header'],
+  ['--board-card-inset', 'Board card inset'],
   ['--menu-item-height', 'Menu options'],
   ['--command-item-height', 'Command results'],
   ['--control-sm', 'Compact controls'],
