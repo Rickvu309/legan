@@ -144,7 +144,7 @@ export function proposeEdit(slides, { scope, slideId, prompt }) {
 function proposeOutline(slides, { slideId, prompt }) {
   const tpl = getState().deckTemplates.find(t => t.id === 'storyline') || getState().deckTemplates[0]
   const rest = tpl.slides.filter(s => s.layout !== 'title')
-  const added = rest.map(s => makeSlide({ ...s, notes: 'Legan drafted this slide from the storyline. Replace the placeholder text with your content.' }))
+  const added = rest.map(s => makeSlide({ ...s, notes: 'Legan drafted this slide from the storyline. Write your content into it.' }))
   const next = [...slides, ...added]
   return { scope: 'deck', slideId, prompt, slides: next, changes: added.map((after, i) => ({ before: null, after, index: slides.length + i })) }
 }

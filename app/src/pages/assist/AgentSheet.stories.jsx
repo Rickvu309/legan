@@ -1,5 +1,5 @@
 import { expect, waitFor } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 
 export default {
   title: 'Pages/Agent sheet',
@@ -30,17 +30,13 @@ const expectSafeArea = (doc, win, el, sides) => {
   for (const side of sides) expect(rules, el.className + ' pads by the ' + side + ' safe area').toContain('env(safe-area-inset-' + side + ')')
 }
 
+const sheetBase = base => 'pages--agent-sheet-' + base
+
 const atWidth = (base, what, width) => ({
-  render: () => <iframe title={'Agent over ' + what + ' at ' + width + 'px'} src={'iframe.html?id=pages--agent-sheet-' + base + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame(sheetBase(base), width, 'Agent over ' + what + ' at ' + width + 'px'),
   name: 'Agent at ' + width + 'px covers the ' + what + ' edge to edge, the ' + what + ' behind is inert, and Escape hands focus back',
   play: async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector('iframe')
-    const doc = await waitFor(() => {
-      const found = frame.contentDocument
-      expect(found?.querySelector('.app main.panel')).toBeTruthy()
-      return found
-    }, { timeout: 8000 })
-    const win = frame.contentWindow
+    const { frame, doc, win } = await frameReady(canvasElement, sheetBase(base), found => !!found.querySelector('.app main.panel'))
     const app = doc.querySelector('.app')
     const button = await waitFor(() => {
       const found = [...doc.querySelectorAll('button[aria-label="Agent"]')].find(b => b.checkVisibility())
@@ -127,16 +123,10 @@ const scaleOf = transform => {
 }
 
 const slidesAt = width => ({
-  render: () => <iframe title={'Agent sheet entrance at ' + width + 'px'} src="iframe.html?id=pages--agent-sheet-issue&viewMode=story" style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame(sheetBase('issue'), width, 'Agent sheet entrance at ' + width + 'px'),
   name: 'Agent at ' + width + 'px slides up from the bottom and back down, edge to edge in every frame',
   play: async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector('iframe')
-    const doc = await waitFor(() => {
-      const found = frame.contentDocument
-      expect(found?.querySelector('.app main.panel')).toBeTruthy()
-      return found
-    }, { timeout: 8000 })
-    const win = frame.contentWindow
+    const { doc, win } = await frameReady(canvasElement, sheetBase('issue'), found => !!found.querySelector('.app main.panel'))
     const reduce = win.matchMedia('(prefers-reduced-motion: reduce)').matches
     const button = await waitFor(() => {
       const found = [...doc.querySelectorAll('button[aria-label="Agent"]')].find(b => b.checkVisibility())
