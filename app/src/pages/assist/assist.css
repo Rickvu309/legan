@@ -201,7 +201,6 @@ h2.ap-current { margin: 0 auto 0 0; padding: 0 var(--space-1-5); line-height: 28
 .as-search .panel-title input::placeholder { color: var(--muted); }
 .as-search .panel-title input:focus-visible { outline: none; }
 .as-search .panel-tools > .tabs .tab { padding: 0 10px; border: 1px solid transparent; box-shadow: inset 0 0 0 1px var(--hairline); }
-.as-search .panel-tools > .tabs .tab + .tab { margin-left: 2px; }
 .as-s-body { min-height: 100%; padding-bottom: var(--space-5); display: flex; flex-direction: column; }
 .as-s-body > .empty { flex: 1; }
 .as-s-body > .empty-compact { padding-bottom: var(--space-6); }
