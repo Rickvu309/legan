@@ -19,7 +19,7 @@ export function loginAddress({ pathname = '/', search = '', hash = '' } = {}) {
 }
 
 const clean = text =>
-  String(text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '')
+  String(text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 const fit = base => (base.length < SLUG_MIN ? base + SHORT_SUFFIX : base).slice(0, SLUG_MAX).replace(/-+$/, '')
 
