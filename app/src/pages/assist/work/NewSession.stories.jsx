@@ -1373,3 +1373,28 @@ export const DiagFold = {
     throw new Error('DIAG ' + out.join(' ;; '))
   },
 }
+
+export const DiagDiv = {
+  render: () => <div className="diag-box" style={{ width: 420, height: 640, overflow: 'hidden', position: 'relative' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  parameters: pageParameters,
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('.diag-box')
+    const t0 = performance.now()
+    const chip = await waitFor(() => { const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility()); expect(c).toBeTruthy(); return c }, { timeout: 8000 })
+    const found = Math.round(performance.now() - t0)
+    await document.fonts.ready
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    const out = []
+    const read = w => {
+      const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      const r = c.closest('.composer-modes-row').getBoundingClientRect()
+      const b = c.getBoundingClientRect()
+      const frame = box.querySelector('.frame, [class*=frame]')
+      return w + ':' + (c.classList.contains('is-folded') ? 'F' : 'U') + ' room=' + Math.round(c.offsetWidth + r.right - b.right) + ' row=' + Math.round(r.left - box.getBoundingClientRect().left) + '-' + Math.round(r.right - box.getBoundingClientRect().left) + ' side=' + (box.querySelector('.side')?.checkVisibility() ? Math.round(box.querySelector('.side').getBoundingClientRect().width) : 0)
+    }
+    out.push('found=' + found + 'ms same=' + (chip === [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())))
+    out.push(read(420))
+    for (let w = 440; w >= 400; w -= 2) { box.style.width = w + 'px'; await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); out.push(read(w)) }
+    throw new Error('DIAG ' + out.join(' ;; '))
+  },
+}
