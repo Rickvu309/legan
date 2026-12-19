@@ -23,7 +23,7 @@ const headerNames = root => headerParts(root).map(el => el.classList.contains('a
 
 async function expectHeader(root) {
   await waitFor(() => expect(headerNames(root)).toEqual(HEADER))
-  for (const part of headerParts(root)) expect(part).toBeVisible()
+  await waitFor(() => { for (const part of headerParts(root)) expect(part).toBeVisible() })
 }
 
 const chatRun = (id, title, messages) => ({
@@ -134,7 +134,7 @@ export const AgentPanelCloseButton = {
   play: async () => {
     const root = await openPanel()
     const close = within(root).getByRole('button', { name: 'Close agent' })
-    expect(close).toBeVisible()
+    await waitFor(() => expect(close).toBeVisible())
     await userEvent.click(close)
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent' }))
@@ -696,5 +696,55 @@ export const AgentPanelChatModel = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
     await waitFor(() => expect(getState().agentModel).toBe('Claude Haiku'))
     expect(within(replyBox(root)).getByRole('button', { name: 'Model: Haiku' })).toBeInTheDocument()
+  },
+}
+
+const motionOf = root => root.closest('.ap-motion')
+const reducing = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export const AgentShortcut = {
+  ...page('/project/q1-launch'),
+  name: 'Mod J opens and closes Agent on a page with an Agent button, with no motion',
+  play: async () => {
+    await screen.findByRole('button', { name: 'Agent' })
+    await userEvent.keyboard('{Control>}j{/Control}')
+    const root = await panel()
+    expect(motionOf(root)).toHaveAttribute('data-instant')
+    await waitFor(() => expect(root.contains(document.activeElement)).toBe(true))
+    await userEvent.keyboard('{Control>}j{/Control}')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+  },
+}
+
+export const AgentPanelMotion = {
+  ...page(PATH),
+  name: 'Agent opens from its button with a short fade and scale, and closes faster',
+  play: async () => {
+    const root = await openPanel()
+    const wrap = motionOf(root)
+    expect(wrap).not.toHaveAttribute('data-instant')
+    expect(getComputedStyle(wrap).transitionProperty).toBe('opacity, transform')
+    expect(getComputedStyle(wrap).transitionDuration).toBe('0.2s, 0.2s')
+    expect(wrap.style.getPropertyValue('--ap-origin')).toMatch(/^\d+px \d+px$/)
+    await userEvent.click(within(root).getByRole('button', { name: 'Close agent' }))
+    if (!reducing()) {
+      expect(wrap).toHaveAttribute('data-leaving')
+      expect(getComputedStyle(wrap).transitionDuration).toMatch(/^0\.15s(, 0\.15s)?$/)
+    }
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+  },
+}
+
+export const AgentPanelReopenMidClose = {
+  ...page(PATH),
+  name: 'Agent reopened while it is closing turns back from where it is',
+  play: async () => {
+    const root = await openPanel()
+    const wrap = motionOf(root)
+    await userEvent.click(within(root).getByRole('button', { name: 'Close agent' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    const again = await panel()
+    expect(motionOf(again)).toBe(wrap)
+    expect(wrap).not.toHaveAttribute('data-leaving')
   },
 }
