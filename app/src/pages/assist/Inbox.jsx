@@ -189,7 +189,7 @@ export function Inbox({ params }) {
 
   return (
     <>
-      <Sidebar id="inbox" label={t('Inbox')} page className={'in-side' + (selected ? ' in-picked' : '')} initial={320} min={220} max={420}>
+      <Sidebar id="inbox" label={t('Inbox')} page={1100} className={'in-side' + (selected ? ' in-picked' : '')} initial={320} min={220} max={420}>
         <div className="side-head">
           <span className="side-title" style={{ flex: 'none', marginRight: 4 }}>{t('Inbox')}</span>
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { useLayer } from '../../overlays/layers.js'
@@ -12,6 +12,21 @@ const CLOSE_BELOW = 48
 
 export const SidebarContext = createContext(null)
 
+const noQuery = () => () => {}
+const subscriptions = new Map()
+const subscribeTo = query => {
+  if (!subscriptions.has(query)) subscriptions.set(query, change => {
+    const list = matchMedia(query)
+    list.addEventListener('change', change)
+    return () => list.removeEventListener('change', change)
+  })
+  return subscriptions.get(query)
+}
+function useNarrowerThan(width) {
+  const query = width ? '(width < ' + width + 'px)' : null
+  return useSyncExternalStore(query ? subscribeTo(query) : noQuery, () => !!query && matchMedia(query).matches, () => false)
+}
+
 export function Sidebar(props) {
   return <ResizableSidebar key={props.id} {...props} />
 }
@@ -22,7 +37,8 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   const [drag, setDrag] = useState(null)
   const start = useRef(null)
   const { size, hasRail, setControl } = useContext(SidebarContext) || {}
-  const fills = page && size === 'compact'
+  const narrower = useNarrowerThan(typeof page === 'number' ? page : 0)
+  const fills = typeof page === 'number' ? narrower : page && size === 'compact'
   const compact = !fills && (size === 'compact' || (navigation && size === 'narrow'))
   const [collapsed, setCollapsed] = useState(() => load(hKey, false))
   const [peek, setPeek] = useState(false)
@@ -77,13 +93,14 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   )
   if (compact) return drawer
   const shown = drag || { w: width, closed: hidden }
+  const Landmark = fills ? 'main' : 'aside'
   return (
     <>
-      <aside className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '') + (fills ? ' side-page' : '')}
+      <Landmark className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '') + (fills ? ' side-page' : '')}
         style={fills ? undefined : { width: shown.w, marginLeft: shown.closed ? -shown.w : 0, transition: drag && !drag.closed && !drag.settling ? 'margin-left var(--duration-spring) var(--ease-spring)' : undefined }}
         aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
         <div className="side-inner">{children}</div>
-      </aside>
+      </Landmark>
       {!hidden && !fills && (
         <div className={'side-resize' + (drag ? ' dragging' : '') + (drag?.off ? ' off' : '')} role="separator" aria-orientation="vertical" aria-label={'Resize ' + (label || 'sidebar')}
           aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0}

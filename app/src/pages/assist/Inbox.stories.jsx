@@ -137,3 +137,59 @@ export const InboxOutcomeMarksMatchWork = {
     }
   },
 }
+
+const exposed = el => el.checkVisibility({ visibilityProperty: true }) && !el.closest('[aria-hidden=true], [inert]')
+const mainsOf = doc => [...doc.querySelectorAll('main, [role=main]')].filter(exposed)
+const oneMain = async (doc, when) => {
+  const mains = mainsOf(doc)
+  await expect(mains.length, 'exposed main landmarks ' + when).toBe(1)
+  return mains[0]
+}
+
+const landmarksAt = width => ({
+  render: () => <iframe title={'Inbox landmarks at ' + width + 'px'} src="iframe.html?id=pages--inbox-phone&viewMode=story" style={{ display: 'block', width, height: 700, border: 0 }} />,
+  name: 'Inbox at ' + width + 'px: the list is the main landmark, and so is the item it opens',
+  play: async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector('iframe')
+    const doc = await waitFor(() => {
+      const found = frame.contentDocument
+      expect(shown(found?.querySelector('[role=listbox][aria-label=Notifications]')), 'the notification list').toBe(true)
+      return found
+    }, { timeout: 8000 })
+    const list = doc.querySelector('[role=listbox][aria-label=Notifications]')
+    await expect((await oneMain(doc, 'on the list')).contains(list), 'main holds the Notifications list').toBe(true)
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']]) {
+      rowOf(doc, text).click()
+      const back = await waitFor(() => {
+        const found = backOf(doc)
+        expect(found, text + ' back').toBeTruthy()
+        return found
+      })
+      const item = await oneMain(doc, 'on ' + text)
+      await expect(item.contains(back) && !!(item.closest(page) || item.querySelector(page)), 'main holds ' + text).toBe(true)
+      await expect(item.contains(list), 'the list is out of main on ' + text).toBe(false)
+      back.click()
+      await waitFor(() => expect(shown(list)).toBe(true))
+      await expect((await oneMain(doc, 'back from ' + text)).contains(list), 'main holds the list again after ' + text).toBe(true)
+    }
+  },
+})
+
+export const InboxLandmarksAt320 = landmarksAt(320)
+export const InboxLandmarksAt390 = landmarksAt(390)
+export const InboxLandmarksAt900 = landmarksAt(900)
+export const InboxLandmarksAt1000 = landmarksAt(1000)
+
+export const InboxLandmarksWide = {
+  ...page('/inbox'),
+  name: 'Inbox at full width: the list is a complementary sidebar beside main',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('listbox', { name: 'Notifications' })
+    const side = c.getByRole('complementary', { name: 'Inbox' })
+    await expect(side.contains(list)).toBe(true)
+    const main = await oneMain(document, 'at full width')
+    await expect(main.contains(list)).toBe(false)
+    await expect(main.getBoundingClientRect().left).toBeGreaterThanOrEqual(side.getBoundingClientRect().right - 1)
+  },
+}
