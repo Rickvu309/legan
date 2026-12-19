@@ -23,6 +23,8 @@ const LAUNCHERS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'env', 'timeout'
 export const CI_ROUTE = [
   'Get this one check from CI now, from your commit and before a PR exists:',
   '  node ci/dev.mjs remote <lane>   such as remote stories --only <story id pattern>, remote server <test file> or remote drive <step>...',
+  '  node ci/dev.mjs remote <lane> --repeat <n>   runs an unreliable test n times at once on n machines and prints "k of n passed"',
+  '  node ci/dev.mjs remote drive --site https://design.legan.app <step>...   design audit pictures of the public design site or landing page, spread over runners',
   'Or land the branch so CI runs every lane: run node ci/run.mjs changed for the fast preflight, commit, then:',
   '  node ci/dev.mjs land --title "type(scope): subject" --body-file <file>   pushes and opens the PR',
   '  node ci/dev.mjs land --status --wait                                    follows CI and prints only the failing lines',
@@ -46,6 +48,18 @@ export function idleLimitMs(env = process.env) {
 export function localReason(env = process.env) {
   const reason = (env[REASON] ?? '').trim()
   return reason.length >= MIN_REASON ? reason : null
+}
+
+const REPEATING = /\b(repeat|repeats|repeating|loop|loops|looping)\b|\b\d+ times\b/i
+
+export const repeatsATest = reason => REPEATING.test(reason ?? '')
+
+export function repeatRefusal(label) {
+  return [
+    `Not started: "${label}" with a reason that repeats a test. Repeat it on CI instead, every copy at once on its own machine:`,
+    '  node ci/dev.mjs remote <task> --repeat <n>   such as remote ui --only "<test name>" --repeat 20 or remote stories --only "^<story id>$" --repeat 20',
+    'It prints "k of n passed" with the failing lines of each failed copy, and downloads their evidence.',
+  ].join('\n')
 }
 
 export function reasonRefusal(label) {
@@ -272,8 +286,8 @@ export async function heavySlot(label, { stack = false, alongside = false } = {}
   const env = process.env
   if (env.CI || heldAbove(env)) return () => {}
   const reason = localReason(env)
-  if (!reason) {
-    console.error(reasonRefusal(label))
+  if (!reason || repeatsATest(reason)) {
+    console.error(reason ? repeatRefusal(label) : reasonRefusal(label))
     process.exit(NEEDS_REASON)
   }
   const { dir, capacity, waitMs } = settings(env)
