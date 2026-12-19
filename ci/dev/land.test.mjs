@@ -326,7 +326,7 @@ test('--status says when every failing test also fails on main, per test, and to
     "    Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
     '    Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
     '      also on main  stories: pages--initiative-description-fits',
-    "Red, and not this change's failure: every failing test also fails on main at a8bbe4f. Run node ci/dev.mjs land again once main is green.",
+    "Red, and not this change's failure: every failing test also fails on main at a8bbe4f. node ci/dev.mjs land --follow waits for main to turn green and updates the branch.",
   ])
 })
 
@@ -697,4 +697,60 @@ test('each other removal reason ends on its own next step', async () => {
     assert.equal(r.code, 1, `${reason}: ${r.text}`)
     assert.match(r.lines.at(-1), line, String(reason))
   }
+})
+
+const RED_VIEW = `import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+const [remote, merged, red] = process.argv.slice(2)
+const head = execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/feat/land'], { encoding: 'utf8' }).trim()
+const ci = existsSync(red) ? 'FAILURE' : 'SUCCESS'
+console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(merged) ? 'MERGED' : 'OPEN', baseRefName: 'main', headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: ci, startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/5' }] }))
+`
+const NOT_YOURS_LOG = [
+  '2026-12-19T05:00:00.0000000Z Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
+  '2026-12-19T05:00:00.0000000Z   also on main  stories: pages--initiative-description-fits',
+  "2026-12-19T05:00:00.0000000Z ##[error]Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
+].join('\n')
+const mainRun = (conclusion, sha) => JSON.stringify({ workflow_runs: [{ id: 9, conclusion, head_sha: sha.padEnd(40, '0') }] })
+
+function redOnMain(s, mainRuns) {
+  const view = join(s.dir, 'view.mjs')
+  const update = join(s.dir, 'update.sh')
+  const merged = join(s.dir, 'merged')
+  const red = join(s.dir, 'red')
+  writeFileSync(view, RED_VIEW)
+  writeFileSync(update, GITHUB_UPDATE)
+  writeFileSync(red, '')
+  writeFileSync(s.rulesFile, JSON.stringify([
+    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
+    { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged} ${red}` },
+    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: 'false\n' },
+    { args: 'api repos/{owner}/{repo}/actions/jobs/5/logs', stdout: NOT_YOURS_LOG },
+    ...mainRuns.map(stdout => ({ args: 'api repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main', once: true, stdout })),
+    { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `rm ${red} && sh ${update} ${s.remote} ''` },
+    { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
+  ]))
+  s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
+}
+
+test('a PR red only on failures main also has waits for main, refreshes the branch once main is green, and merges', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  redOnMain(s, [mainRun('failure', 'a8bbe4f'), mainRun('failure', 'a8bbe4f'), mainRun('success', 'b1c2d3e')])
+  mainGains(s, 'docs/FIX.md', 'fix(app): the fix on main (#700)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.includes("main    not this change's failure: every failing test also fails on main at a8bbe4f. Waiting for main to turn green (1/2, up to 60 min)"), r.text)
+  assert.ok(r.lines.includes("update  main is green at b1c2d3e; updating the branch so a fresh ci run tests it with main's fix"), r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.remoteHead('feat/land')])
+})
+
+test('land stops red and says so when main stays red past the wait', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  redOnMain(s, [mainRun('failure', 'a8bbe4f'), mainRun('failure', 'a8bbe4f'), mainRun('failure', 'a8bbe4f')])
+  const r = await s.land([], { LEGAN_LAND_MAIN_WAIT_MS: '1' }, { follow: true })
+  assert.equal(r.code, 1)
+  assert.equal(r.lines.at(-1), 'main stayed red for 0 min. The failure is not this change\'s: run node ci/dev.mjs land again once main is green.')
+  assert.ok(!s.ghCalls().some(c => c.includes('PUT')))
+  assert.ok(r.lines.includes('--- compared with main'))
 })

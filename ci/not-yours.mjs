@@ -57,7 +57,7 @@ export function note(here, main) {
     return {
       all,
       lines,
-      headline: `${MARK}: every failing test also fails on main at ${short(main.sha)}. If main turns green again on ${short(main.sha)}, this run's failed jobs rerun by themselves. If a fix commit turns it green, run node ci/dev.mjs land again: it updates this branch so CI tests the fix.`,
+      headline: `${MARK}: every failing test also fails on main at ${short(main.sha)}. If main turns green again on ${short(main.sha)}, this run's failed jobs rerun by themselves. If a fix commit turns it green, node ci/dev.mjs land --follow waits for that and updates this branch so CI tests the fix.`,
     }
   }
   const shared = rows.filter(row => row.onMain).length

@@ -24,7 +24,7 @@ test('a run whose every failure was also failing on main at that time says it is
     assert.equal(markOf(result.headline), recorded[name].mainSha, name)
     assert.ok(result.lines.slice(1).every(line => line.startsWith('  also on main  ')), name)
   }
-  assert.equal(note(side(recorded.storyOnMain.pr), mainOf('storyOnMain')).headline, `${MARK}: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves. If a fix commit turns it green, run node ci/dev.mjs land again: it updates this branch so CI tests the fix.`)
+  assert.equal(note(side(recorded.storyOnMain.pr), mainOf('storyOnMain')).headline, `${MARK}: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves. If a fix commit turns it green, node ci/dev.mjs land --follow waits for that and updates this branch so CI tests the fix.`)
 })
 
 test('a run that fails its own tests, some of them, an unnamed job or its description is this change', () => {
