@@ -7,6 +7,7 @@ import { waitForPreview } from '../../app/scripts/story-probe.mjs'
 import { openBrowser } from '../verify/core/browser.mjs'
 import { layout, measureScript, svgOf, widthOfFrom, widthsFor } from '../verify/core/annotate.mjs'
 import { busyBoxes, compare, decode, describeDifference } from './png.mjs'
+import { lineOf } from './body.mjs'
 import { HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
 
 const SCALE = 2
@@ -65,21 +66,24 @@ async function settle(page) {
 }
 
 async function capture(page, target, { storybook, demo }, file) {
+  let played = null
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: target.width, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false })
   await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }] })
   await page.go('about:blank')
   if (target.story) {
     const url = new URL('/iframe.html', storybook)
-    url.search = new URLSearchParams({ id: target.story, viewMode: 'story', globals: `theme:${target.theme}`, embed: 'true' })
+    url.search = new URLSearchParams({ id: target.story, viewMode: 'story', globals: `theme:${target.theme}`, ...(target.played ? {} : { embed: 'true' }) })
     await page.go(url.href)
     const preview = await waitForPreview(page.js, { id: target.story, type: 'story' }, { timeout: 30000, settle: 300 })
     if (preview?.error || preview?.timeout) throw new Error(`story ${target.story}: ${preview.error ?? 'it did not render in 30 s'}`)
+    if (preview?.play) played = preview.play.split('\n')[0]
   } else {
     await page.go(`file://${join(demo, 'index.html')}?in#${target.route}`)
     await page.js(`new Promise((ok, no) => { const end = Date.now() + 20000; const look = () => document.querySelector('main')?.textContent.trim() ? ok(true) : Date.now() > end ? no(new Error('the route ${target.route.replace(/'/g, '')} drew no main region')) : setTimeout(look, 50); look() })`)
   }
   await settle(page)
   await page.screenshot(file)
+  return played
 }
 
 async function shootPages(targets, sides, out) {
@@ -102,7 +106,8 @@ async function shootPages(targets, sides, out) {
       for (const side of ['before', 'after']) {
         files[side] = join(out, `${side}-${slug}.png`)
         try {
-          await capture(page, target, where[side], files[side])
+          const play = await capture(page, target, where[side], files[side])
+          if (play) files[`${side}Play`] = play
         } catch (error) {
           files[side] = null
           files[`${side}Error`] = error.message.split('\n')[0]
@@ -165,7 +170,7 @@ export function areaItems(areas, scale) {
     const height = (area.bottom - area.top + 1) / scale
     const shown = { width: Math.max(width, MIN_AREA), height: Math.max(height, MIN_AREA) }
     const box = { x: area.left / scale - (shown.width - width) / 2, y: area.top / scale - (shown.height - height) / 2, ...shown }
-    return { kind: 'mark', box, target: { role: 'area', name: String(i + 1) }, note: `Changed, ${area.right - area.left + 1} by ${area.bottom - area.top + 1} picture px` }
+    return { kind: 'mark', box, target: { role: 'area', name: String(i + 1) }, note: `Changed, ${area.right - area.left + 1}x${area.bottom - area.top + 1} picture px` }
   })
 }
 
@@ -239,6 +244,8 @@ export async function shoot({ targets, root, out }) {
       after: entry.after && entry.after.slice(out.length + 1),
       ...(entry.beforeError ? { beforeError: entry.beforeError } : {}),
       ...(entry.afterError ? { afterError: entry.afterError } : {}),
+      ...(entry.beforePlay ? { beforePlay: entry.beforePlay } : {}),
+      ...(entry.afterPlay ? { afterPlay: entry.afterPlay } : {}),
       identical: difference?.identical ?? false,
       difference: difference ? describeDifference(difference) : null,
       ...(difference?.small ? { areas: difference.areas } : {}),
@@ -248,6 +255,6 @@ export async function shoot({ targets, root, out }) {
   if (small.length) await markAll(small, out)
   const manifest = { format: 'legan-proof/1', base, head, viewport: { height: HEIGHT, scale: SCALE }, pairs }
   writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  for (const pair of pairs) console.log(`${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}${pair.marked ? `; marked in ${pair.marked}` : ''}`)
+  for (const pair of pairs) console.log(lineOf(pair))
   return manifest
 }
