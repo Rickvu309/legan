@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
+import { downloadsIn, freshDownload } from './downloads.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
@@ -51,13 +52,14 @@ export function agentCallsSince(scratch, since, runner = null) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000 }) {
+export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
   const began = new Date().toISOString()
   let baseline = null
   let runsSeen = null
   let shotCount = 0
   let marks = []
   let downloadDir = null
+  let downloadedBefore = new Map()
   let liveRunner = null
   const pairedRunner = async () => {
     if (liveRunner) return liveRunner
@@ -344,11 +346,16 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'moved': return film.moved(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'still': return film.still(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'steady': return film.steady(step, await onScreen(step.role, step.name, timeout, step.scope))
-      case 'downloads': downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex')); await page.allowDownloads(downloadDir); return { into: downloadDir }
+      case 'downloads':
+        downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex'))
+        await page.allowDownloads(downloadDir)
+        downloadedBefore = downloadsIn(downloadDir)
+        return { into: downloadDir }
       case 'see-download': {
         if (!downloadDir) throw new Error('run the downloads step first')
         let found
-        await waitFor(() => (found = existsSync(downloadDir) && readdirSync(downloadDir).find(f => f.endsWith(`.${step.ext}`))), `a .${step.ext} download`, Math.max(timeout, 30_000))
+        await waitFor(() => (found = freshDownload(downloadDir, step.ext, downloadedBefore)), `a new .${step.ext} download`, Math.max(timeout, downloadWait))
+        downloadedBefore = downloadsIn(downloadDir)
         return { file: join(downloadDir, found) }
       }
       case 'connect-computer': {
