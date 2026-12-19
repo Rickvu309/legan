@@ -219,7 +219,8 @@ export function buildGraph(root) {
   }
   const reached = new Set([...everyStory, ...docsPage, ...appReach, ...[...storyReach.values()].flatMap(r => [...r])])
   const unresolved = [...reached].flatMap(p => modules.get(p)?.unresolved ?? [])
-  return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs }
+  const reachOf = path => modules.has(path) || files.has(path) ? reach(path) : new Set()
+  return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs, reachOf }
 }
 
 function csf(root, path) {

@@ -12,6 +12,16 @@ Many agents work on Legan at once on one shared machine. Every change lands thro
 
 `main` has no merge queue. One ran for 41 minutes on 2026-12-19 and was switched off: it ran every check a second time, about 4 minutes on each merge, and `main` still went red from shaky tests. `land` still follows a base branch that has a queue. There, `gh pr merge <n> --disable-auto` does not take a queued PR out; `node ci/dev.mjs queue --remove <n>` does.
 
+`land --follow` updates a PR's branch only for a commit on `main` that can interact with it, because each update restarts the PR's whole `ci` run. `ci/dev/land/areas.mjs` holds the rule, and the `update` line names the reason. Two changes are related when:
+
+- both change the same file;
+- in `app/`, one changed file imports the other through any chain, in either direction. The import graph is the one `ci/stories.mjs` builds, read from the merge of `main` and the PR head. A file every story loads, or a path that runs every story, relates to every app change; a graph that fails to build or cannot follow an import relates every app pair; a file the graph does not know falls back to the shared lanes of `ci/changes.mjs`;
+- under `ci/` and `.agents/`, one file imports the other, or one test imports or names both, or a test sits in the folder of either. A data file no test names, such as a journey's `.steps`, relates to the code in its nearest folder that holds code. A repository check (`ci/comments.mjs`, `ci/checks.mjs`, `ci/checks/`, `ci/seams.mjs`) relates to every change, and a workflow under `.github/` to every `ci/` change;
+- in `server/`, both are in one module under `server/src/modules/`, or one is shared server code; `runner/` relates to `server/`, and `app/src/lib/remote` and the files the lane map gives both the server and the stories relate to the server;
+- anything else shares a lane in `ci/changes.mjs`.
+
+Two changes to different files that a third, unchanged file composes are not related. The full run on `main` after each merge catches that case.
+
 CI is the default place for heavy work: Chrome, Storybook, accessibility, parity, the full server suite, Docker and verify stacks. CI is free for this public repository, and each local run loads the machine every other agent works on. Locally, run the fast preflight and the unit tests you touched, then push and read CI.
 
 A heavy command started here does not run unless you say why it must run locally, in the same command: `LEGAN_LOCAL="<why, 12 characters or more>" <command>`. Give a reason only to iterate on a failure CI already showed. A reason that repeats a test is refused: repeat it with `remote --repeat`. Without one the command exits 77 at once with `Not started: "<check>" is a heavy check, and heavy checks run on CI` and the commands that get it from CI. That message means: commit, then run the check on CI with `node ci/dev.mjs remote <lane>`, or land the branch and read CI. Do not invent a reason to get past it.
