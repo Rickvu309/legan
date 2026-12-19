@@ -190,7 +190,10 @@ export const NoPinsNoCard = {
     await expect(c.queryByRole('button', { name: 'Choose documents' })).toBeNull()
     await expect(c.queryByText(/most at the top/)).toBeNull()
     const first = list.querySelector('[role=row][data-doc]')
-    await userEvent.hover(first)
+    if (!matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      for (const pin of list.querySelectorAll('.wx-pin:not(.is-pinned)')) await expect(getComputedStyle(pin).opacity).toBe('0')
+    }
+    first.querySelector('.wx-n a').focus()
     const pin = within(first).getByRole('button', { name: 'Pin' })
     await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('1'))
     const title = first.querySelector('.wx-n a').getBoundingClientRect()
