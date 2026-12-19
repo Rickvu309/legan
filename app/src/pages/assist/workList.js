@@ -33,7 +33,7 @@ function sessionItem(s, issues, agentRuns, decks, computers) {
   const state = sessionState(s)
   const status = waiting || checking ? 'waiting' : sessionMark(s)
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? waitingForComputer(checking) : statusLine(s, waiting), status,
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? waitingForComputer(checking, { short: true }) : statusLine(s, waiting), status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
     unread: isUnread(s) || !!s.markedUnread, icon: named ? (decks?.has(named) ? 'deck' : 'documents') : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
