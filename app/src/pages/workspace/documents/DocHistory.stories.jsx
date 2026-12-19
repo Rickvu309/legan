@@ -383,7 +383,13 @@ export const DeckChanged = {
   },
 }
 
-function addHistoryThread(open) {
+const OLD_TAB_SLIDE = 'Delivery moves to the January 20 window'
+const withKept = (deck, by, at) => ({
+  ...deck,
+  versions: [{ n: (deck.versions[0]?.n ?? 0) + 1, at, by, note: '', applied: false, slides: [...deck.slides, slideFrom({ layout: 'action', title: OLD_TAB_SLIDE, body: 'Typed in a tab that was offline' }, 'kept-slide')] }, ...deck.versions],
+})
+
+function addHistoryThread(open, { kept = false, view = null } = {}) {
   addServerDocuments()
   const me = getState().session.me
   const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString()
@@ -392,7 +398,8 @@ function addHistoryThread(open) {
       if (d.id === 'deck-run-1') {
         const first = { ...d, ...withVersion(d, { note: '', by: 'legan', at: ago(30) }) }
         const slides = first.slides.map((slide, i) => i === 0 ? { ...slide, title: 'Launch review, January' } : slide)
-        return { ...first, slides, ...withVersion({ ...first, slides }, { note: '', by: 'legan', at: ago(5) }) }
+        const deck = { ...first, slides, ...withVersion({ ...first, slides }, { note: '', by: 'legan', at: ago(5) }) }
+        return kept ? withKept(deck, me, ago(1)) : deck
       }
       if (d.id === 'doc-run-1') {
         const before = [block('h1', 'Launch email plan'), block('p', 'Send the launch email on Jan 15.')]
@@ -403,6 +410,8 @@ function addHistoryThread(open) {
       }
       return d
     }),
+    ...(kept && { keptEdits: { 'deck-run-1': 3 } }),
+    ...(view && { documentView: view }),
     agentSessions: [{
       id: 'story-history', issue: null, document: open, documents: ['doc-run-1', 'deck-run-1'], project: null, title: 'Prepare the launch review',
       creator: me, createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: 'story-history', plan: null, folder: 'work-story-history',
@@ -452,5 +461,104 @@ export const PaneDocumentHistory = {
     await userEvent.click(await screen.findByRole('button', { name: /Open document history/ }))
     await backOneLevel('Launch email plan')
     await expect(p.getByRole('textbox', { name: 'Title' })).toBeVisible()
+  },
+}
+
+const deckKept = view => () => {
+  addDeckHistory()
+  const me = getState().session.me
+  update(s => ({
+    documents: s.documents.map(d => d.id === DECK ? withKept(d, me, '2027-01-15T10:30:00') : d),
+    keptEdits: { [DECK]: 3 },
+    documentView: { deck: view },
+  }))
+}
+const deckNote = c => c.findByText(/Your last edits weren’t applied because this deck changed elsewhere/)
+const leftOf = el => Math.round(el.getBoundingClientRect().left)
+const onTitleEdge = async (root, title) => {
+  await waitFor(() => expect(Math.abs(leftOf(root.querySelector('.ws-kept .banner-icon')) - leftOf(title))).toBeLessThanOrEqual(1))
+}
+const oneRowBar = async root => {
+  const bar = within(root).getByRole('radiogroup', { name: 'View' }).parentElement
+  const middles = [...bar.children].map(el => el.getBoundingClientRect()).filter(r => r.height >= 16).map(r => r.top + r.height / 2)
+  await expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(4)
+}
+async function compareKept(c, versionCount) {
+  await userEvent.click(c.getByRole('button', { name: 'Compare' }))
+  const d = within(await deckDialog())
+  await expect(option(d, versionCount)).toHaveAttribute('aria-selected', 'true')
+  await waitFor(() => expect(d.getByText('Compared with the current deck')).toBeVisible())
+  await waitFor(() => expect(d.getByText('Restoring version 3 brings back 1 slide.')).toBeVisible())
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+  await expect(c.queryByText(/this deck changed elsewhere/)).toBeNull()
+}
+
+export const DeckOldTabNote = {
+  ...page(`/document/${DECK}`, { setup: deckKept('reading') }),
+  name: 'Deck old tab note, Reading',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await deckNote(c)).toHaveTextContent('They’re kept as version 3.')
+    await onTitleEdge(canvasElement, c.getByRole('textbox', { name: 'Title' }))
+    await oneRowBar(canvasElement)
+    await compareKept(c, 3)
+  },
+}
+
+export const DeckOldTabNoteLayout = {
+  ...page(`/document/${DECK}`, { setup: deckKept('layout') }),
+  name: 'Deck old tab note, Layout',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await deckNote(c)
+    await onTitleEdge(canvasElement, c.getByRole('textbox', { name: 'Title' }))
+    await oneRowBar(canvasElement)
+    const note = canvasElement.querySelector('.ws-kept .banner').getBoundingClientRect()
+    const head = canvasElement.querySelector('.dk-head').getBoundingClientRect()
+    const title = c.getByRole('textbox', { name: 'Title' }).getBoundingClientRect()
+    await expect(note.top).toBeGreaterThanOrEqual(head.top)
+    await expect(note.bottom).toBeLessThanOrEqual(head.bottom)
+    await expect(note.top >= title.bottom - 2 || note.top <= title.top).toBe(true)
+    for (const control of [...canvasElement.querySelectorAll('.dk-stage button')].filter(el => !el.closest('.dk-head'))) {
+      const r = control.getBoundingClientRect()
+      if (r.height && r.top < note.bottom && r.bottom > note.top && r.left < note.right && r.right > note.left) await expect(control).toBeNull()
+    }
+    const canvas = () => canvasElement.querySelector('.dk-canvas-wrap').getBoundingClientRect()
+    const before = canvas()
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(c.queryByText(/this deck changed elsewhere/)).toBeNull())
+    await expect([canvas().top, canvas().height]).toEqual([before.top, before.height])
+  },
+}
+
+const SPLIT = 'legan.split.work-session'
+
+export const PaneDeckOldTabNote = {
+  ...page('/workbench', { setup: () => { localStorage.removeItem(SPLIT); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'reading' } }) } }),
+  name: 'Deck old tab note in a Work thread',
+  play: async () => {
+    const pane = await paneOf()
+    const p = within(pane)
+    await within(pane).findByText(/this deck changed elsewhere/)
+    await onTitleEdge(pane, p.getByRole('textbox', { name: 'Title' }))
+    await oneRowBar(pane)
+    await userEvent.click(p.getByRole('button', { name: 'Compare' }))
+    const d = within(await historyOf('Launch review deck'))
+    await expect(option(d, 3)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Launch review deck' })).toBeNull())
+    await waitFor(() => expect(pane).toBeVisible())
+  },
+}
+
+export const PaneDeckOldTabNoteNarrow = {
+  ...page('/workbench', { setup: () => { localStorage.setItem(SPLIT, '5000'); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'layout' } }) } }),
+  name: 'Deck old tab note in a narrow Work thread pane',
+  play: async () => {
+    const pane = await paneOf()
+    await within(pane).findByText(/this deck changed elsewhere/)
+    await oneRowBar(pane)
+    await expect(pane.querySelector('.ws-kept .banner-text').getBoundingClientRect().height).toBeGreaterThan(0)
   },
 }
