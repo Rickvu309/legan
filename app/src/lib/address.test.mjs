@@ -15,3 +15,11 @@ test('a deep link under a hyphenated address is kept whole', () => {
   assert.equal(safeNext('/harbor-roast/issue/ISS-1?tab=activity', 'https://legan.test'), '/harbor-roast/issue/ISS-1?tab=activity')
   assert.equal(workspaceAddress('harbor-roast', { pathname: '/harborroast/issue/ISS-1' }), '/harbor-roast/issue/ISS-1')
 })
+
+test('slugText turns any name into lower-case words joined by one hyphen', async () => {
+  const { slugText } = await import('./address.js')
+  assert.equal(slugText('Đối tác'), 'doi-tac')
+  assert.equal(slugText('UI'), 'ui')
+  assert.equal(slugText('  Q3 -- Launch!! '), 'q3-launch')
+  assert.equal(slugText('!!!'), '')
+})
