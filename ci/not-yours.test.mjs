@@ -12,6 +12,8 @@ test('a recorded run is named per failing test, a story by its id and a server t
   assert.deepEqual(side(recorded.storyOnMain.pr).tests.sort(), ['a11y: pages--initiative-description-fits', 'parity: pages--initiative-description-fits', 'stories: pages--initiative-description-fits'])
   assert.deepEqual(side(recorded.serverOnMain.pr).tests, ['server: every server table has one owning module, its prefix, and no other module names it'])
   assert.ok(side(recorded.commentsOnMain.pr).tests.some(t => t.startsWith('comments: .agents/skills/show-legan/bin/show-legan.mjs:7  part')))
+  const journey = ['fail  journeys   40.1s  node ci/journeys.mjs "$LEGAN_ONLY"', '      FAIL email-reply [stand-in:report] Plan for 120 cups a day.', '      FAIL acceptance-channels in 6 s (17 steps passed)', '      1 of 1 journeys failed: acceptance-channels in 9 s'].join('\n')
+  assert.deepEqual(testsOf('journeys (acceptance-channels)', journey), ['journeys: acceptance-channels'])
   assert.ok(side(recorded.commentsOnMain.pr).tests.every(t => !/ of \d+ checks failed|^comments: pass /.test(t)))
 })
 

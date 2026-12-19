@@ -8,6 +8,7 @@ const FINISHED = ['success', 'failure', 'timed_out']
 const STORY = /^([a-z0-9]+(?:-[a-z0-9]+)*--[a-z0-9]+(?:-[a-z0-9]+)*)(?::| \[|$)/
 const NODE_TEST = /^✖ (.+?) \([\d.]+m?s\)$/
 const TAP = /^not ok \d+ - (.+)$/
+const JOURNEY = /^FAIL (\S+) in [\d.]+ m?s\b/
 const TYPE_ERROR = /error TS\d+/
 const RERUN_WINDOW_MS = 6 * 60 * 60 * 1000
 
@@ -16,7 +17,7 @@ export const laneOf = job => job.replace(/ \(.*\)$/, '')
 const namesIn = lines => {
   const names = []
   for (const line of lines) {
-    const match = STORY.exec(line) ?? NODE_TEST.exec(line) ?? TAP.exec(line)
+    const match = STORY.exec(line) ?? NODE_TEST.exec(line) ?? TAP.exec(line) ?? JOURNEY.exec(line)
     if (match) names.push(match[1])
     else if (TYPE_ERROR.test(line)) names.push(line)
   }
@@ -78,8 +79,12 @@ export function markOf(message) {
   return match ? match[1] : null
 }
 
+const ESCAPES = '--allow-escape-sequences'
+
 export const gh = (...args) => {
-  const r = spawnSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 2 ** 28 })
+  const call = extra => spawnSync('gh', ['api', ...extra, ...args], { encoding: 'utf8', maxBuffer: 2 ** 28 })
+  let r = call([])
+  if (r.status !== 0 && (r.stderr ?? '').includes(ESCAPES)) r = call([ESCAPES])
   if (r.status !== 0) throw new Error(`gh api ${args.join(' ')} failed: ${(r.stderr ?? '').trim().split('\n')[0]}`)
   return r.stdout
 }
