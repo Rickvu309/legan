@@ -1191,6 +1191,7 @@ test('Save version on an autosave that already holds every edit keeps that versi
   assert.deepEqual([nowKept?.data?.['n'], nowKept?.data?.['reason'], nowKept?.data?.['kept']], [2, 'saved', true])
   assert.deepEqual((await s.versions(browser, 'doc-m')).map(v => [v.n, v.kept]), [[2, true], [1, false]])
   assert.equal((await s.doc(browser.accountId, 'doc-m')).rev, 2)
+})
 
 test('a person can save a chart that has no data yet, and the deck keeps it', async () => {
   const s = await setup()
@@ -1200,4 +1201,30 @@ test('a person can save a chart that has no data yet, and the deck keeps it', as
   const saved = await s.save(browser, 'deck-empty', { requestId: 'empty-chart', baseRev: 1, slides: [...SLIDES, empty] })
   assert.equal(saved.status, 'saved')
   assert.deepEqual((await s.doc(browser.accountId, 'deck-empty')).data['slides'], [...SLIDES, empty])
+})
+
+test('Legan can edit a deck that holds a person’s empty chart, but cannot hand back a new or changed empty chart', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const empty = { id: 's2', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } }
+  await s.newDocument(browser, 'deck-empty', { kind: 'deck', title: 'Kế hoạch', body: [], slides: [...SLIDES, empty] })
+
+  await s.ask(browser, 'deck-empty')
+  const kept = await runner.claim()
+  const given = JSON.parse(await runner.input(kept, 'deck.json')) as { slides: unknown[] }
+  await runner.finish(kept, { 'deck.json': JSON.stringify({ slides: [...given.slides, { layout: 'section', title: 'Phần mới' }] }) })
+  const now = await s.doc(browser.accountId, 'deck-empty')
+  assert.equal(now.data['updatedBy'], 'legan')
+  assert.deepEqual((now.data['slides'] as Array<{ id: string }>).slice(0, 2), [...SLIDES, empty])
+
+  for (const slides of [
+    [...SLIDES, empty, { layout: 'chart', title: 'Mới', chart: { label: 'x', unit: '', series: [] } }],
+    [...SLIDES, { ...empty, chart: { label: 'Lợi nhuận', unit: 'tỷ', series: [] } }],
+  ]) {
+    const rev = (await s.doc(browser.accountId, 'deck-empty')).rev
+    await s.ask(browser, 'deck-empty')
+    await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides }) })
+    assert.equal((await s.doc(browser.accountId, 'deck-empty')).rev, rev)
+  }
 })
