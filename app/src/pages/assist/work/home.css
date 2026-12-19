@@ -4,8 +4,6 @@
   .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
   .as-hero-composer .as-model-caret { margin-left: auto; }
 }
-.as-watermark { position: absolute; left: 50%; top: 0; width: min(336px, 100%); transform: translate(-50%, calc(-64% - 20px)); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 20%, transparent 64%); mask-image: linear-gradient(to bottom, currentColor 20%, transparent 64%); }
-.as-watermark svg { display: block; width: 100%; height: auto; }
 .as-hero-composer { position: relative; gap: 10px; }
 .as-hero-composer .composer-modes-row { gap: 3px; padding-left: 2px; }
 .as-hero-composer .composer-modes-divider { margin: 0 4px; }
@@ -27,16 +25,19 @@
 .as-hero-composer .composer-send:not(:disabled, [aria-disabled=true]):hover { background: var(--accent-hover); }
 .as-hero-composer .composer-card .as-sources { margin-inline: 2px; padding-inline: 0; --scroll-fade-bg: var(--panel); }
 
-.as-hero-composer .composer-modes-row > .as-computer.btn { gap: 6px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--separator); }
+.as-hero-composer .composer-modes-row .as-computer.btn { min-width: 0; max-width: 220px; height: 24px; padding: 0 var(--space-2); gap: 6px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--separator); }
+.as-hero-composer .composer-modes-row .as-computer.btn > :not(.ico) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-hero-composer .composer-card > .composer-foot { margin-top: auto; }
 .as-computer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .as-computer-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status-backlog); }
 .as-computer-dot[data-state=checking] { background: var(--pending); animation: as-computer-pulse 1s var(--ease-in-out) infinite alternate; }
 @keyframes as-computer-pulse { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .as-computer-dot[data-state=checking] { animation: none; } }
-.as-hero-composer .composer-modes-row > .as-computer.btn:is(.is-add, [aria-expanded=true]) { color: var(--heading); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
-.as-hero-composer .composer-modes-row > .as-computer.btn.is-add:hover { background: var(--hover-raised); }
-.as-hero-composer .composer-modes-row > .as-computer.is-add .ico { color: var(--accent-text); }
+.as-hero-composer .composer-modes-row .as-computer.btn:is(.is-add, [aria-expanded=true]) { color: var(--heading); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.as-hero-composer .composer-modes-row .as-computer.btn.is-add:hover { background: var(--hover-raised); }
+.as-hero-composer .composer-modes-row .as-computer.is-add .ico { color: var(--accent-text); }
+.as-hero-composer .composer-modes-row .as-computer.btn.is-folded { flex: none; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: var(--r-pill); }
+.as-computer.is-folded .as-computer-label { display: none; }
 
 .as-issue-card.ni-body { min-height: var(--as-card-h); padding-bottom: 12px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); transition: box-shadow var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out); }
 .as-issue-card.ni-body:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }

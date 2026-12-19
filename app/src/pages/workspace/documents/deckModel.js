@@ -43,8 +43,13 @@ export function setSlides(id, slides) {
   writeDeck(id, { slides, ...title, updatedAt: nowIso(), ...(available('localDocuments') ? { updatedBy: getState().session.me } : {}) })
 }
 
+const keepsAutosave = deck => {
+  const top = versionsOf(deck)[0]
+  return top?.kept === false && slidesKey(top.slides) === slidesKey(deck.slides)
+}
+
 export function saveVersion(id, note, by = getState().session.me) {
-  writeDeck(id, d => withVersion(d, { note, by, at: nowIso() }))
+  writeDeck(id, d => keepsAutosave(d) ? { versions: [{ ...versionsOf(d)[0], kept: true, note }, ...versionsOf(d).slice(1)] } : withVersion(d, { note, by, at: nowIso() }))
   return versionsOf(getDeck(id))[0].n
 }
 
@@ -118,7 +123,10 @@ function editSlide(slide, prompt, scope) {
   }
   if (/chart|biểu đồ/.test(p) && slide.layout === 'action') {
     const lines = slide.body.split('\n').filter(Boolean)
-    const series = lines.map((line, i) => ({ label: short(line).split(' ').slice(0, 3).join(' '), value: Number(line.match(/\d+(?:[.,]\d+)?/)?.[0].replace(',', '.')) || (i + 1) * 10 }))
+    const series = lines.flatMap(line => {
+      const number = line.match(/\d+(?:[.,]\d+)?/)?.[0]
+      return number ? [{ label: short(line).split(' ').slice(0, 3).join(' '), value: Number(number.replace(',', '.')) }] : []
+    })
     return { ...next, layout: 'chart', body: lines[0] || '', chart: { label: 'Giá trị theo từng ý chính', unit: '', series } }
   }
   if (SHARPER[slide.id]) next.title = SHARPER[slide.id]

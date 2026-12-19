@@ -4,6 +4,7 @@ layer: design
 public:
   runtime: [index.js]
   signin: [signin.js]
+  boot: [frameSizes.js]
   docs: [docs/Composition.jsx, docs/Guide.jsx, docs/Specimens.jsx]
   tooling: [foundations/brand.js, foundations/motion.js, icons/icons.js, tokens/contrast.js, tokens/palette.js]
   testing: [testing/motion.js]
