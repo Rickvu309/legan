@@ -348,7 +348,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     dropPending(entry)
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'applied') {
-      setServer(outcome.record)
+      const known = revOf(outcome.record.collection, outcome.record.id)
+      if (setServer(outcome.record) && outcome.record.rev > known + 1) markDirty(entry.key)
       saveCache()
       wake()
       return
