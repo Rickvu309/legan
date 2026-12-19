@@ -96,8 +96,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
   const keepCurrent = async (tx: Tx, accountId: AccountId, doc: DocState): Promise<{ n: number; kept: boolean; summary: VersionSummary }> => {
     const current = await versions.latest(tx, accountId, doc.id, { applied: true })
     if (current && (current.rev === doc.rev || (await versions.matches(tx, accountId, doc.id, current.n, { title: doc.title, content: doc.content })))) {
-      const { openedAt: _openedAt, kept, ...summary } = current
-      return { n: current.n, kept, summary }
+      const { openedAt: _openedAt, ...summary } = current
+      return { n: current.n, kept: current.kept, summary }
     }
     const by = str(doc.data['updatedBy']) || null
     const summary = await versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'saved', by, rev: doc.rev, title: doc.title, content: doc.content })
@@ -107,8 +107,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
   const commit: Store['commit'] = async (tx, accountId, doc, next, how) => {
     const current = await keepCurrent(tx, accountId, doc)
     if (how.reason === 'saved' && (await versions.matches(tx, accountId, doc.id, current.n, { title: how.title ?? doc.title, content: next }))) {
-      if (how.kept && !current.kept) await versions.keep(tx, accountId, doc.id, current.n)
-      return { status: 'applied', rev: doc.rev, version: current.summary }
+      const version = how.kept && !current.kept ? await versions.keep(tx, accountId, doc.id, current.n) : current.summary
+      return { status: 'applied', rev: doc.rev, version }
     }
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()

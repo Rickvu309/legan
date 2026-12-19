@@ -1448,6 +1448,41 @@ const asIf = async (state, run) => {
   }
 }
 
+const askNotice = () => update(s => ({ inbox: [{ id: 'brief', session: 'brief', issue: null, who: 'legan', kind: 'agent', outcome: 'waiting_input', line: 'Legan needs your input', at: new Date().toISOString(), read: false, archived: false, snoozed: null }, ...s.inbox.filter(n => n.id !== 'brief')] }))
+const settleFrames = () => new Promise(ok => setTimeout(ok, 300))
+
+export const QuestionNoticeStaysUnreadInThread = {
+  ...page('/workbench/brief'),
+  name: 'A question notice stays unread while its thread is open',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
+    await asIf({ visible: true, focused: true }, async () => {
+      askNotice()
+      await settleFrames()
+      await expect(noticeRead()).toBe(false)
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await settleFrames()
+      await expect(noticeRead()).toBe(false)
+    })
+  },
+}
+
+export const QuestionNoticeReadOnceAnswered = {
+  ...replyStory('A question notice is read once answered in the thread', async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
+    await asIf({ visible: true, focused: true }, async () => {
+      askNotice()
+      await settleFrames()
+      await expect(noticeRead()).toBe(false)
+      await typeReply(canvasElement)
+      await expect(noticeRead()).toBe(false)
+      replies.settle.ok({ run: { id: 'run-story-reply', requestId: replies.calls[0].requestId, state: 'queued' } })
+      await waitFor(() => expect(noticeRead()).toBe(true))
+    })
+  }),
+}
+
 export const NoticeForTheThreadOnScreenIsRead = {
   ...page('/workbench/brief'),
   name: 'A notice for the thread on screen arrives read',
