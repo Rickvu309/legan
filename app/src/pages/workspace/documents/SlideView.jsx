@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { Button, ContextMenu, Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
@@ -21,7 +21,10 @@ function useSlideScale() {
   return frame
 }
 
-export function SlideView({ slide, number, section, onChange, label, className = '' }) {
+const Skeleton = createContext(false)
+const Bar = ({ className = '' }) => <span className={'dk-skel ' + className} aria-hidden="true" />
+
+export function SlideView({ slide, number, section, onChange, label, className = '', skeleton = false }) {
   const frame = useSlideScale()
   const editable = !!onChange
   const set = changes => onChange?.(changes)
@@ -32,7 +35,9 @@ export function SlideView({ slide, number, section, onChange, label, className =
       <div className="dk-slide-canvas">
         <div className="dk-slide-page">
           {slide.layout !== 'title' && slide.layout !== 'section' && <span className="dk-slide-tracker" aria-hidden="true" />}
-          <Body slide={slide} editable={editable} set={set} section={section} />
+          <Skeleton.Provider value={skeleton && !editable}>
+            <Body slide={slide} editable={editable} set={set} section={section} />
+          </Skeleton.Provider>
           {slide.layout !== 'title' && (
             <footer className="dk-slide-foot">
               {editable
@@ -51,7 +56,11 @@ export function SlideView({ slide, number, section, onChange, label, className =
 const TITLE_HINTS = { title: 'Deck title', section: 'Section name' }
 
 function Title({ slide, editable, set, className = 'dk-slide-title' }) {
-  if (!editable) return <h2 className={className}>{slide.title}</h2>
+  const skeleton = useContext(Skeleton)
+  if (!editable) {
+    if (slide.title) return <h2 className={className}>{slide.title}</h2>
+    return skeleton ? <div className={className}><Bar className="dk-skel-title" /></div> : null
+  }
   return (
     <Textarea bare autoSize rows={1} className={className} value={slide.title} placeholder={TITLE_HINTS[slide.layout] || 'Write the message of this slide'}
       aria-label="Slide title" onChange={e => set({ title: e.target.value.replace(/\n/g, ' ') })}
@@ -60,8 +69,10 @@ function Title({ slide, editable, set, className = 'dk-slide-title' }) {
 }
 
 function Lines({ text, editable, onChange, label, className, placeholder }) {
+  const skeleton = useContext(Skeleton)
   if (!editable) {
-    return <div className={className}>{text.split('\n').filter(Boolean).map((line, i) => <p key={i}>{line}</p>)}</div>
+    const shown = text.split('\n').filter(Boolean)
+    return <div className={className}>{shown.length ? shown.map((line, i) => <p key={i}>{line}</p>) : skeleton && <Bar />}</div>
   }
   return <Textarea bare autoSize rows={1} className={className} value={text} placeholder={placeholder} aria-label={label}
     onChange={e => onChange(e.target.value)} />
@@ -71,6 +82,7 @@ export function Bullets({ text, editable, onChange, label = 'Point', className =
   const list = useRef(null)
   const next = useRef(null)
   const lines = text ? text.split('\n') : ['']
+  const skeleton = useContext(Skeleton)
   useLayoutEffect(() => {
     if (!next.current) return
     const field = list.current?.querySelectorAll('textarea')[next.current.index]
@@ -79,7 +91,9 @@ export function Bullets({ text, editable, onChange, label = 'Point', className =
     next.current = null
   })
   if (!editable) {
-    return <ul className={className}>{lines.filter(Boolean).map((line, i) => <li key={i}>{line}</li>)}</ul>
+    const shown = lines.filter(Boolean)
+    if (!shown.length && skeleton) return <ul className={className}><li><Bar /></li><li><Bar className="dk-skel-short" /></li></ul>
+    return <ul className={className}>{shown.map((line, i) => <li key={i}>{line}</li>)}</ul>
   }
   const focus = (index, caret = 0) => { next.current = { index, caret } }
   const write = next => onChange(next.join('\n'))
@@ -195,6 +209,7 @@ function ChartBody({ slide, editable, set }) {
 }
 
 function ColumnsBody({ slide, editable, set }) {
+  const skeleton = useContext(Skeleton)
   const columns = slide.columns || []
   const setColumn = (i, changes) => set({ columns: withColumn(columns, i, changes) })
   return (
@@ -207,7 +222,7 @@ function ColumnsBody({ slide, editable, set }) {
             {editable
               ? <Input bare className="dk-slide-colhead" value={c.heading} aria-label={`Column ${i + 1} heading`} placeholder="Heading"
                 onChange={e => setColumn(i, { heading: e.target.value })} />
-              : <h3 className="dk-slide-colhead">{c.heading}</h3>}
+              : <h3 className="dk-slide-colhead">{c.heading || (skeleton && <Bar className="dk-skel-short" />)}</h3>}
             <Bullets text={c.text} editable={editable} label={`Column ${i + 1} point`} onChange={text => setColumn(i, { text })} />
           </section>
         ))}
@@ -221,8 +236,9 @@ function TableBody({ slide, editable, set }) {
   const { columns, rows } = table
   const numeric = numericColumns(table)
   const act = useTableActions(table, next => set({ table: next }), slide.id, editable)
+  const skeleton = useContext(Skeleton)
   const cell = (Tag, row, column, value, onValue, name, props) => {
-    if (!editable) return <Tag key={column} {...props}>{value}</Tag>
+    if (!editable) return <Tag key={column} {...props}>{value || (skeleton && <Bar />)}</Tag>
     return (
       <ContextMenu as={Tag} key={column} {...props} items={() => cellItems(table, act, row, column)}>
         <Input bare value={value} aria-label={name} data-cell={cellKey(row, column)} onChange={e => onValue(e.target.value)}
