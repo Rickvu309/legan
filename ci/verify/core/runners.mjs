@@ -123,6 +123,18 @@ function startRunner(home, env) {
   child.unref()
 }
 
+export function pickAccountRunner(runners, site, computerIds) {
+  const ids = new Set(computerIds)
+  const mine = runners.filter(r => r.live && !r.install && r.site === site && ids.has(r.machineId))
+  if (mine.length !== 1) throw new Error(`${mine.length} throwaway runners on this machine are paired to this account on ${site}; run connect-computer first`)
+  return mine[0]
+}
+
+export async function accountRunner({ site, token }) {
+  const ids = (await computers(client(site, token))).map(c => c.id)
+  return pickAccountRunner(knownRunners(), site, ids)
+}
+
 export async function runnerLose(id) {
   const record = findRunner(id)
   if (record.install) throw new Error(`runner ${id} came from the installer; stop it with node ci/verify.mjs runner down ${id}`)
