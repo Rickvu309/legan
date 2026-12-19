@@ -90,9 +90,16 @@ export function columnItems(table, act, row, column) {
 
 export const cellItems = (table, act, row, column) => [...rowItems(table, act, row, column), { separator: true }, ...columnItems(table, act, row, column)]
 
+export const oneLine = value => value.replace(/\r?\n/g, ' ')
+
+export function enterAddsNoLine(e) {
+  if (e.key === 'Enter' && !(e.nativeEvent ?? e).isComposing) e.preventDefault()
+}
+
 const rowMoveKey = e => e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')
 
 export function cellKeyDown(e, table, act, row, column) {
+  enterAddsNoLine(e)
   const last = row === table.rows.length - 1 && column === table.columns.length - 1
   if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && last && canAddRow(table)) {
     e.preventDefault()

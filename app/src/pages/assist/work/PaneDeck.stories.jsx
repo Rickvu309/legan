@@ -178,6 +178,90 @@ export const PaneDeckSlideFitsAt420 = {
   play: () => slideFillsStage(420),
 }
 
+const fades = body => {
+  const seen = []
+  const animate = body.animate
+  body.animate = (frames, options) => {
+    seen.push(frames)
+    return animate.call(body, frames, options)
+  }
+  return { seen, stop: () => { body.animate = animate } }
+}
+
+const dragTo = async (pane, wide) => {
+  const key = wide ? '{ArrowLeft}' : '{ArrowRight}'
+  for (let i = 0; i < 80 && (pane.getBoundingClientRect().width >= 520) !== wide; i++) await userEvent.keyboard(key)
+}
+
+export const PaneDeckViewFadesAt520 = {
+  ...page('/workbench', { setup: deckSession }),
+  name: 'Pane deck fades between Reading and Layout when a drag crosses 520px',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await shown(false)
+    const separator = screen.getByRole('separator', { name: 'Resize document pane' })
+    separator.focus()
+    await userEvent.keyboard('{End}')
+    const reading = within(pane).getByRole('radio', { name: 'Reading' })
+    const layout = within(pane).getByRole('radio', { name: 'Layout' })
+    await waitFor(() => expect(reading).toHaveAttribute('aria-checked', 'true'))
+    const spy = fades(part(pane, '.ds-body'))
+    try {
+      await dragTo(pane, true)
+      await waitFor(() => expect(layout, 'past 520px the pane shows Layout').toHaveAttribute('aria-checked', 'true'))
+      await waitFor(() => expect(spy.seen, 'the flip to Layout fades').toHaveLength(1))
+      await expect(spy.seen[0]).toEqual({ opacity: [0, 1] })
+      await dragTo(pane, false)
+      await waitFor(() => expect(reading, 'under 520px the pane shows Reading').toHaveAttribute('aria-checked', 'true'))
+      await waitFor(() => expect(spy.seen, 'the flip back to Reading fades').toHaveLength(2))
+      await userEvent.click(layout)
+      await waitFor(() => expect(layout).toHaveAttribute('aria-checked', 'true'))
+      await new Promise(ok => setTimeout(ok, 200))
+      await expect(spy.seen, 'a view picked by hand switches at once').toHaveLength(2)
+    } finally {
+      spy.stop()
+    }
+  },
+}
+
+const reducedMotion = () => {
+  const real = window.matchMedia
+  window.matchMedia = query => (query.includes('prefers-reduced-motion') ? { ...real.call(window, query), matches: true, media: query } : real.call(window, query))
+  return () => { window.matchMedia = real }
+}
+
+export const PaneDeckViewSwitchesAt520WithReducedMotion = {
+  ...page('/workbench', { setup: deckSession }),
+  name: 'Pane deck switches between Reading and Layout at once under reduced motion',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const restore = reducedMotion()
+    try {
+      const pane = await shown(false)
+      screen.getByRole('separator', { name: 'Resize document pane' }).focus()
+      await userEvent.keyboard('{End}')
+      const reading = within(pane).getByRole('radio', { name: 'Reading' })
+      const layout = within(pane).getByRole('radio', { name: 'Layout' })
+      await waitFor(() => expect(reading).toHaveAttribute('aria-checked', 'true'))
+      const body = part(pane, '.ds-body')
+      const spy = fades(body)
+      try {
+        await dragTo(pane, true)
+        await waitFor(() => expect(layout, 'past 520px the pane shows Layout').toHaveAttribute('aria-checked', 'true'))
+        await expect(body.getAnimations(), 'no animation runs on the flip to Layout').toHaveLength(0)
+        await dragTo(pane, false)
+        await waitFor(() => expect(reading, 'under 520px the pane shows Reading').toHaveAttribute('aria-checked', 'true'))
+        await expect(body.getAnimations(), 'no animation runs on the flip back').toHaveLength(0)
+        await expect(spy.seen, 'no fade starts under reduced motion').toHaveLength(0)
+      } finally {
+        spy.stop()
+      }
+    } finally {
+      restore()
+    }
+  },
+}
+
 export const PaneDeckSlideFitsAt640 = {
   ...page('/workbench', { setup: deckSession }),
   name: 'Pane deck slide fills the pane at 640px',
@@ -213,12 +297,13 @@ export const PaneDeckChartLabelEllipsis = {
 
 const ADDED = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: 'Pharmacy count by province\nLicensing time by province\nRent per square metre by province', source: '', notes: '' }
 
-function reviewedDeckSession() {
+function reviewedDeckSession({ retitle = false } = {}) {
   const to = deckSession()
   update(s => ({
     documents: s.documents.map(d => {
       if (d.id !== DECK) return d
-      const after = [...d.slides, ADDED]
+      const kept = retitle ? d.slides.map((slide, i) => (i === 1 ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide)) : d.slides
+      const after = [...kept, ADDED]
       const at = n => `2026-12-16T09:${10 + n}:00`
       return { ...d, slides: after, versions: [{ n: 3, at: at(3), by: 'legan', note: 'Legan added a slide', slides: after }, { n: 2, at: at(2), by: 'legan', note: 'Saved', slides: d.slides }, { n: 1, at: at(1), by: 'legan', note: 'Made the deck', slides: d.slides }] }
     }),
@@ -301,3 +386,30 @@ export const PaneDeckReviewEndAt520 = reviewStory('Pane deck in Review at 520px 
   await paneWidth(520)
   await reviewEndClear('pane at 520px')
 })
+
+export const PaneDeckReviewNextToLastAt420 = {
+  ...page('/workbench', { setup: () => reviewedDeckSession({ retitle: true }) }),
+  name: 'Pane deck Review Next reaches the last change clear of the step bar at 420px',
+  beforeEach: () => {
+    localStorage.removeItem('legan.reviewed.' + DECK)
+    return forgetSplit()
+  },
+  play: async () => {
+    await paneWidth(420)
+    const pane = await screen.findByRole('complementary', { name: 'Document pane' })
+    const bar = await within(pane).findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
+    const next = within(bar).getByRole('button', { name: 'Next change' })
+    await userEvent.click(next)
+    await waitFor(() => expect(bar).toHaveTextContent('2 of 2'))
+    await expect(next, 'Next stops at the last change').toBeDisabled()
+    const slide = part(pane, '.ws-reviewing .dr-slide[data-slide="run-last-slide"]')
+    const box = bar.closest('.ds-body, .panel-body')
+    await waitFor(() => {
+      const below = box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
+      expect(slide.getBoundingClientRect().top, 'the last change is in view after Next at 420px').toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+      expect(bar.getBoundingClientRect().top - slide.getBoundingClientRect().bottom, `the last change clears the step bar by its ${Math.round(below)}px below, after Next at 420px`).toBeGreaterThanOrEqual(below - 0.5)
+    }, { timeout: 3000 })
+    await settled(box)
+  },
+}
