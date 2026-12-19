@@ -337,10 +337,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (queued) void flush()
   }
 
-  function release(collection, id, sent, rev, hold) {
+  function release(collection, id, sent, rev, holdId) {
     const k = rk(collection, id)
+    const pin = pins.get(k)
+    const fields = Object.entries(sent ?? {})
+    if (pin && rev !== undefined && fields.length && fields.every(([f, value]) => f in pin.base && same(pin.base[f], value))) pin.madeOn = rev
     const entry = held.get(k)
-    if (!entry || (hold !== undefined && hold !== entry.hold)) return
+    if (!entry || (holdId !== undefined && holdId !== entry.hold)) return
     if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value)) delete entry.fields[f]
     if (!sent || !Object.keys(entry.fields).length) drop(k)
     else if (rev !== undefined && Object.keys(sent).some(f => f in entry.base)) {
@@ -661,12 +664,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!entry) return null
       return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])) }
     },
-    pin(collection, id) {
+    pin(collection, id, shown) {
       const k = rk(collection, id)
-      if (held.has(k) || pins.has(k)) return
+      if (pins.has(k)) return
       const data = pendingView(k)
       if (!data) return
-      const base = strictOf(collection, data)
+      const base = strictOf(collection, { ...data, ...shown })
       pins.set(k, { base, madeOn: revHolding(k, collection, base) })
     },
     unpin(collection, id) {

@@ -401,7 +401,7 @@ function useBodyEditing({ id, doc, newDocument }) {
   }
   const leave = () => flush(true)
   const onBody = body => {
-    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current)
+    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current, shown.current && { body: shown.current })
     pending.current = body
     shown.current = body
     clearTimeout(timer.current)

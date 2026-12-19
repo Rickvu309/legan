@@ -2085,3 +2085,119 @@ test('text typed while a draft left from an earlier visit is sent, with the page
   }, { waiting: { state: 'saving', unsaved: 1 }, kept: [['left behind']], body: ['B', 'D'], held: null })
   page.tab.client.stop()
 })
+
+function bodyEditor(tab, id) {
+  const stored = () => tab.store.getState().documents.find(d => d.id === id).body
+  let pending = null
+  let shown = stored()
+  return {
+    type(body) {
+      if (!pending) tab.client.pin('documents', id, { body: shown })
+      pending = body
+      shown = body
+    },
+    adopt() {
+      if (!pending) shown = stored()
+    },
+    flush() {
+      tab.edit(id, { body: pending })
+      pending = null
+      tab.client.unpin('documents', id)
+    },
+    get shown() {
+      return shown
+    },
+  }
+}
+
+test('text typed while a save is answered, then flushed after another writer changed the body, saves as a conflict and their body stays', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = await savingTab(server, slow.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['C'])
+  editor.flush()
+  await settled(tab.client)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saving = tab.saver.save('d')
+  await ticks()
+  await settled(tab.client)
+  editor.type(['C', 'D'])
+  answer.resolve()
+  assert.equal((await saving).status, 'saved')
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  await settled(tab.client)
+  assert.deepEqual({
+    sentBase: lastBase(route),
+    save: saved?.status ?? 'nothing sent',
+    body: bodyOf(server),
+    kept: realConflicts(route).map(v => v.content),
+    shown: editor.shown,
+  }, { sentBase: 2, save: 'conflict', body: ['B'], kept: [['C', 'D']], shown: ['C', 'D'] })
+  tab.client.stop()
+})
+
+test('a first keystroke on the text the editor still shows, after another writer’s body reached the page, saves as a conflict and their body stays', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.type(['A', 'D'])
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({
+    sentBase: lastBase(route),
+    save: saved?.status ?? 'nothing sent',
+    body: bodyOf(server),
+    kept: realConflicts(route).map(v => v.content),
+  }, { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+  tab.client.stop()
+})
+
+test('text typed while a save is answered saves with no conflict when the live update of that save is slow', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = open(server, undefined, { fetch: server.fetch })
+  await tab.client.start()
+  tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }] }))
+  await settled(tab.client)
+  tab.edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const saver = createSaver({ client: tab.client, api: slow.api, emit: () => {}, wait: () => Promise.resolve(), setTimer: () => 0, clearTimer: () => {}, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['C'])
+  editor.flush()
+  await settled(tab.client)
+  const speak = muteStream(server)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saving = saver.save('d')
+  await ticks()
+  editor.type(['C', 'D'])
+  answer.resolve()
+  assert.equal((await saving).status, 'saved')
+  editor.flush()
+  await ticks()
+  const saved = await saver.save('d')
+  await speak()
+  await settled(tab.client)
+  assert.deepEqual({
+    sentBase: lastBase(route),
+    save: saved?.status ?? 'nothing sent',
+    body: bodyOf(server),
+    conflicts: realConflicts(route).length,
+  }, { sentBase: 2, save: 'saved', body: ['C', 'D'], conflicts: 0 })
+  tab.client.stop()
+})
