@@ -69,6 +69,7 @@ export function useRunChanges(doc, n = null, { skipReviewed = false, onPage = tr
     count,
     marked,
     beforeContent: ready ? contentOf(kind, before.version) : null,
+    afterContent: ready && !live ? contentOf(kind, after.version) : null,
     failed,
     reviewed,
   }

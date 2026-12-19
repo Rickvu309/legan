@@ -15,7 +15,7 @@ export function runDocuments(docs, versions) {
     const first = Math.min(...mine.map(v => v.n))
     for (const v of mine) {
       if (!v.run) continue
-      const made = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false }
+      const made = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }) }
       const list = byRun.get(v.run) ?? []
       const at = list.findIndex(x => x.id === doc.id)
       if (at < 0) list.push(made)

@@ -461,7 +461,7 @@ function turnLine(item, changes, restorer) {
   const kind = KIND[item.kind].label
   if (item.n == null) return [kind, item.did]
   if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
-  if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
+  if (!item.applied) return [kind, `Kept as version ${item.n}`, !item.why && 'Not applied'].filter(Boolean)
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
 }
@@ -521,15 +521,23 @@ export function DocumentTurn({ item, open = false, onOpen }) {
     if (changes > 0) requestReview(item.id, item.n)
     onOpen(item.id)
   }
+  const compare = () => {
+    requestReview(item.id, item.n)
+    onOpen(item.id)
+  }
   return (
-    // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-    <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={choose}>
-      <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
-      <span className="ses-doc-main">
-        <span className="ses-doc-title">{item.title || 'Untitled'}</span>
-        <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
-      </span>
-    </button>
+    <>
+      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+      <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={choose}>
+        <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
+        <span className="ses-doc-main">
+          <span className="ses-doc-title">{item.title || 'Untitled'}</span>
+          <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
+          {!item.applied && item.why && <span className="ses-doc-why">{item.why}</span>}
+        </span>
+      </button>
+      {!item.applied && item.why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
+    </>
   )
 }
 
