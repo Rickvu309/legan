@@ -74,6 +74,7 @@ function Host({ children }) {
       const trigger = returnTarget()
       const replaces = item => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && item.tone === tone)
       setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, replaceKey, tone, duration, trigger }])
+      return () => setToasts(items => items.map(item => item.id === id ? { ...item, closing: true } : item))
     },
   }), [])
   const [hover, setHover] = useState(false)
@@ -128,6 +129,9 @@ function Toast({ item, paused, remove }) {
     if (box.current.contains(document.activeElement)) item.trigger?.focus({ preventScroll: true })
     setLeaving(true)
   }
+  const dismissed = useRef(dismiss)
+  dismissed.current = dismiss
+  useLayoutEffect(() => { if (item.closing) dismissed.current() }, [item.closing])
   return (
     <div ref={box} className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
       <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span>{item.message}</span>
