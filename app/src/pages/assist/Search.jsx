@@ -54,6 +54,9 @@ export function Search({ query }) {
   const live = typed ? (settled ? hits : held) : []
   const rows = typed ? live : recentRows
   const expanded = rows.length > 0
+  const said = !typed || !settled ? '' : hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : `No results for “${term}”`
+  const [announced, setAnnounced] = useState('')
+  useEffect(() => { if (!typed || settled) setAnnounced(said) }, [said, typed, settled])
   const missed = typed && settled && !hits.length && {
     all: type !== 'all',
     filters: filters.length > 0,
@@ -155,6 +158,7 @@ export function Search({ query }) {
         </Popover>
       )}
 
+      <p className="sr-only" role="status" aria-live="polite">{announced}</p>
       <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? (typed ? 'Search results' : 'Recent searches') : undefined}>
         {!typed && !rows.length && (
           <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + TYPES.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
