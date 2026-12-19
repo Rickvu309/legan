@@ -169,7 +169,9 @@ function Source({ slide, set, name }) {
 function Notes({ slide, set, name }) {
   const id = useId()
   const notes = slide.notes || ''
-  if (!set && !notes.trim()) return null
+  const written = useRef(false)
+  if (notes.trim()) written.current = true
+  if (!written.current || (!set && !notes.trim())) return null
   return (
     <div className="dr-notes" role="note" aria-label={`${name} speaker notes`}>
       {set
