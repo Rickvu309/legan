@@ -13,7 +13,7 @@ export function measure(options) {
     return { x: round(r.x), y: round(r.y), width: round(r.width), height: round(r.height) }
   }
   const SIDES = ['top', 'right', 'bottom', 'left']
-  const sides = (style, name) => SIDES.map(side => px(style.getPropertyValue(name.replace('*', side))))
+  const sides = (style, name) => SIDES.map(side => px(style.getPropertyValue(name.replaceAll('*', side))))
   const classes = node => [...node.classList].slice(0, 3)
   const tagOf = node => node.tagName.toLowerCase() + (node.classList.length ? '.' + [...node.classList].slice(0, 2).join('.') : '')
   const canvas = new view.OffscreenCanvas(1, 1).getContext('2d')
