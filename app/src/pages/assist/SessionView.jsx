@@ -148,6 +148,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
           ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} />] : []),
+          ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
@@ -466,7 +467,9 @@ function turnLine(item, changes, restorer) {
 }
 
 const isSaving = (run, made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
+const isNotKept = (run, made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const savingLine = computer => computer ? `Waiting for ${computer} to come back…` : 'Saving the result…'
+const NOT_SAVED = 'The result wasn’t saved as a document.'
 const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
 
 function useSavingOn(run) {
@@ -483,12 +486,23 @@ function SavingTurn({ run }) {
   )
 }
 
+function NotKeptTurn() {
+  return (
+    <div className="ses-doc is-not-kept">
+      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
+      <span className="ses-doc-main"><span className="ses-doc-title">{NOT_SAVED}</span></span>
+    </div>
+  )
+}
+
 function useSavingStatus(last, made) {
   const watched = useRef(null)
   const saving = isSaving(last, made)
+  const notKept = isNotKept(last, made)
   const computer = useSavingOn(saving ? last : null)
-  useEffect(() => { if (saving) watched.current = last.id })
+  useEffect(() => { if (saving || notKept) watched.current = last.id })
   if (saving) return savingLine(computer)
+  if (notKept) return NOT_SAVED
   const landed = last && watched.current === last.id ? made.byRun.get(last.id) ?? [] : []
   return landed.length ? `${savedList.format(landed.map(item => item.title || 'Untitled'))} saved` : ''
 }

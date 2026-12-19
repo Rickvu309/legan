@@ -1483,6 +1483,65 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
   await expect(live).toEqual([status])
 })
 
+const NOT_SAVED = 'The result wasn’t saved as a document.'
+
+function notKeptSession() {
+  const to = savingSession()
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: false, notKept: true } : r) } : x) }))
+  return to
+}
+
+const notKeptStory = (name, play) => ({
+  ...page('/workbench', { setup: () => notKeptSession() + '?pane=details' }),
+  name,
+  beforeEach: forgetSplit,
+  play,
+})
+
+const notKeptSlot = async canvasElement => {
+  await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-not-kept')).not.toBeNull())
+  return canvasElement.querySelector('.ses-doc.is-not-kept')
+}
+
+export const SessionResultNotSaved = notKeptStory('Session result not saved', async ({ canvasElement }) => {
+  const slot = await notKeptSlot(canvasElement)
+  await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(NOT_SAVED)
+  await expect(slot.closest('button')).toBeNull()
+  await expect(within(slot).queryByRole('button')).toBeNull()
+  await expect(slot.closest('.ses-seg')).toHaveTextContent('Use the word Appearance for the section')
+  await expect(threadStatus(canvasElement)).toHaveTextContent(NOT_SAVED)
+  await expect(slot.closest('[role="status"], [aria-live]')).toBeNull()
+  await savingGone(canvasElement)
+})
+
+export const SessionResultSavedLate = notKeptStory('Session result saved late takes the not-saved line’s place', async ({ canvasElement }) => {
+  const slot = await notKeptSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  const status = threadStatus(canvasElement)
+  const box = el => {
+    const r = el.getBoundingClientRect()
+    const above = el.closest('.ses-doc').previousElementSibling.getBoundingClientRect()
+    return { top: r.top - above.bottom, left: r.left, width: r.width, height: r.height }
+  }
+  const was = box(slot)
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, notKept: undefined } : r) } : x) }))
+  saved()
+  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  await expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull()
+  await expect(seg).not.toHaveTextContent(NOT_SAVED)
+  const now = box(card)
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
+  await expect(threadStatus(canvasElement)).toBe(status)
+})
+
+export const SessionResultSavingNotNotSaved = savingStory('Session result saving shows the waiting copy, not the not-saved line', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Saving the result…$/)
+  await expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull()
+  await expect(thread(canvasElement)).not.toHaveTextContent(NOT_SAVED)
+})
+
 export const SessionPaneDetailsOnly = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session pane with no document',
