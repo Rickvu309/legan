@@ -1351,6 +1351,6 @@ export const DiagFold = {
       const mutations = []
       return frame.dataset.w + ' [' + log.join(' | ') + ']'
     }))
-    await expect('\n' + out.join('\n') + '\n').toBe('DIAG')
+    throw new Error('DIAG\n' + out.reduce((a, s, i) => (i % 2 ? a[a.length - 1] += ' ## ' + s : a.push(s), a), []).join('\n'))
   },
 }
