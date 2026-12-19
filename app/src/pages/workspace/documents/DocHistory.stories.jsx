@@ -337,10 +337,10 @@ export const AutosavesAndVersions = {
     await expect(older).toHaveTextContent(LONG_NAME)
     await expect(option(d, 5)).toHaveTextContent('You')
     await expect(option(d, 3)).toHaveTextContent('Legan')
-    await waitFor(() => expect(d.getByText('What the autosave changed from version 5.')).toBeVisible())
+    await waitFor(() => expect(d.getByText('What the 12:40 PM autosave changed from version 5.')).toBeVisible())
     await expect(parseFloat(getComputedStyle(top.querySelector('b')).fontWeight)).toBeLessThan(parseFloat(getComputedStyle(option(d, 5).querySelector('b')).fontWeight))
     await userEvent.click(older)
-    await waitFor(() => expect(d.getByText(/^Restoring the autosave /)).toBeVisible())
+    await waitFor(() => expect(d.getByText(/^Restoring the 10:30 AM autosave /)).toBeVisible())
     await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
     await expect(getState().documents.find(x => x.id === ID).revisions[0]).toMatchObject({ n: 8, reason: 'restore', restoredFrom: 4 })
@@ -354,6 +354,11 @@ export const AutosaveRestoredRow = {
     const d = within(await dialog())
     await expect(titles(d)).toEqual(['Version 8', 'Autosaved', 'Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
     await expect(option(d, 8)).toHaveTextContent('Restored an autosave')
+    await userEvent.click(d.getAllByRole('option')[1])
+    await waitFor(() => expect(d.getByText(/^Restoring the 12:40 PM autosave /)).toBeVisible())
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'The 12:20 PM autosave' }))
+    await waitFor(() => expect(d.getByText('What the 12:40 PM autosave changed from the 12:20 PM autosave.')).toBeVisible())
   },
 }
 
@@ -408,7 +413,7 @@ export const DeckAutosavesAndVersions = {
     const top = d.getAllByRole('option')[0]
     await expect(top).toHaveTextContent('Current')
     await expect(top).not.toHaveTextContent('You')
-    await waitFor(() => expect(d.getByText('What the autosave changed from version 2.')).toBeVisible())
+    await waitFor(() => expect(d.getByText(/^What the \d+:40 [AP]M autosave changed from version 2\.$/)).toBeVisible())
     await userEvent.click(option(d, 2))
     await expect(within(d.getByRole('radiogroup', { name: 'Compare with' })).getByRole('radio', { name: 'Version 1' })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')

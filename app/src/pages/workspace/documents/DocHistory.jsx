@@ -189,6 +189,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
     return highlight ? list : list.filter(e => e.kind !== 'removed')
   }, [ready, mode, now, mine.body, before.body, prev, highlight, diff])
   const nameOf = id => people.find(p => p.id === id)?.name
+  const named = v => versionName(v, whenOf(v).time)
 
   const saveFirst = async () => {
     setSaving(true)
@@ -231,8 +232,8 @@ export function DocHistory({ doc, readOnly, onClose }) {
     }
   }
   const state = failed
-    ? <Callout tone="error" title={`Couldn’t load ${versionName(failed === mine ? rev : prev)}`}>{refusalText(failed.error, 'load it')} <Button kind="secondary" size="sm" onClick={failed.retry}>Try again</Button></Callout>
-    : !ready ? <Spinner size="sm" delayed label={`Loading ${versionName(rev)}`} /> : null
+    ? <Callout tone="error" title={`Couldn’t load ${named(failed === mine ? rev : prev)}`}>{refusalText(failed.error, 'load it')} <Button kind="secondary" size="sm" onClick={failed.retry}>Try again</Button></Callout>
+    : !ready ? <Spinner size="sm" delayed label={`Loading ${named(rev)}`} /> : null
   const days = versions.reduce((out, r) => {
     const label = whenOf(r).day
     if (out.at(-1)?.label !== label) out.push({ label, revs: [] })
@@ -252,7 +253,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
     <Button kind="primary" size="sm" disabled={rev.n === current || restoring || !ready} onClick={restore}
       aria-describedby={saysId} title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
   </>
-  const says = !ready ? '' : mode === 'current' ? restoreSentence(versionName(rev), effectOf(diff(now, mine.body)), deck ? 'slide' : 'block') : changedSentence(versionName(rev), prev && versionName(prev))
+  const says = !ready ? '' : mode === 'current' ? restoreSentence(named(rev), effectOf(diff(now, mine.body)), deck ? 'slide' : 'block') : changedSentence(named(rev), prev && named(prev))
   const head = (
     <div className="ws-vh-top">
       <div className="ws-vh-says">
@@ -263,7 +264,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
         ? <div className="ws-vh-compare">
             <span aria-hidden="true">Compare with</span>
             <SegmentedControl variant="pills" label="Compare with" value={mode} onChange={setCompare}
-              options={[{ id: 'current', label: deck ? 'Current deck' : 'Current text' }, { id: 'previous', label: versionTitle(prev) }]} />
+              options={[{ id: 'current', label: deck ? 'Current deck' : 'Current text' }, { id: 'previous', label: versionTitle(prev, whenOf(prev).time) }]} />
           </div>
         : mode === 'current' && <span className="ws-vh-compare">{deck ? 'Compared with the current deck' : 'Compared with the current text'}</span>}
     </div>
@@ -298,7 +299,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
   return (
     <HistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryView doc={doc} deck={deck} label={versionTitle(rev)} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
+        <HistoryView doc={doc} deck={deck} label={versionTitle(rev, whenOf(rev).time)} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
           head={head} bar={{ state, restore: restoreButton }} />
         {rail}
       </div>

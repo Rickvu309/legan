@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionNote } from './historyRows.js'
+import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionNote, versionTitle } from './historyRows.js'
 
 const people = { ln: 'Lan Nguyen' }
 const ctx = { me: 'mv', nameOf: id => people[id] }
@@ -104,6 +104,9 @@ test('an autosave row reads Autosaved, never as a numbered save by you, and name
   assert.equal(restoreSentence(versionName(v(7, { reason: 'saved', kept: false })), { takesOut: 1, bringsBack: 0, rewrites: 0 }), 'Restoring the autosave takes out 1 block you have now.')
   assert.equal(restoreSentence('the autosave', { takesOut: 0, bringsBack: 0, rewrites: 0 }), 'The autosave has the same text as the document now.')
   assert.equal(changedSentence('the autosave', 'version 5'), 'What the autosave changed from version 5.')
+  assert.equal(versionName(v(7, { reason: 'saved', kept: false }), '12:40 PM'), 'the 12:40 PM autosave')
+  assert.equal(versionName(v(5, { reason: 'saved' }), '11:50 AM'), 'version 5')
+  assert.equal(versionTitle(v(6, { reason: 'saved', kept: false }), '12:10 PM'), 'The 12:10 PM autosave')
   assert.equal(historyRow(v(8, { reason: 'restore', restoredFrom: 6 }), { ...ctx, autosaves: new Set([6]) }).note, 'Restored an autosave')
   assert.equal(historyRow(v(8, { reason: 'restore', restoredFrom: 5 }), { ...ctx, autosaves: new Set([6]) }).note, 'Restored version 5')
 })
@@ -127,4 +130,15 @@ test('history rows synced before the server sent kept stay numbered versions, an
   assert.deepEqual(foldAutosaves(list).map(v => historyRow(v, ctx).title), ['Version 7', 'Version 6', 'Version 5', 'Version 3', 'Version 1'])
   assert.deepEqual(foldAutosaves(list).map(v => historyRow(v, ctx).who), ['You', 'You', 'You', 'Legan', 'You'])
   assert.equal(versionName(old[0]), 'version 7')
+})
+
+test('two autosaves side by side are told apart by their time, in the sentence and the compare choice', () => {
+  const auto = (n, time) => ({ ...v(n, { reason: 'saved', kept: false }), time })
+  const rows = foldAutosaves([v(8, { reason: 'saved', kept: true }), auto(7, '12:40 PM'), auto(6, '12:10 PM'), v(2)])
+  assert.deepEqual(rows.map(r => r.n), [8, 7, 6, 2])
+  const [, newer, older, chosen] = rows
+  assert.equal(changedSentence(versionName(newer, newer.time), versionName(older, older.time)), 'What the 12:40 PM autosave changed from the 12:10 PM autosave.')
+  assert.equal(changedSentence(versionName(older, older.time), versionName(chosen, '9:00 AM')), 'What the 12:10 PM autosave changed from version 2.')
+  assert.equal(versionTitle(older, older.time), 'The 12:10 PM autosave')
+  assert.equal(restoreSentence(versionName(older, older.time), { takesOut: 0, bringsBack: 1, rewrites: 0 }), 'Restoring the 12:10 PM autosave brings back 1 block.')
 })

@@ -6,7 +6,7 @@ export function foldAutosaves(versions) {
   return run > 1 ? [versions[0], ...versions.slice(run)] : versions
 }
 
-export const versionName = v => (isAutosave(v) ? 'the autosave' : `version ${v.n}`)
+export const versionName = (v, time) => (!isAutosave(v) ? `version ${v.n}` : time ? `the ${time} autosave` : 'the autosave')
 
 const capital = text => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -68,5 +68,5 @@ export function restoreSentence(name, { takesOut, bringsBack, rewrites }, noun =
 
 export const changedSentence = (name, previous) => previous ? `What ${name} changed from ${previous}.` : `${capital(name)} is the first version.`
 
-export const versionTitle = v => capital(versionName(v))
+export const versionTitle = (v, time) => capital(versionName(v, time))
 
