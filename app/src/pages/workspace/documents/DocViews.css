@@ -3,7 +3,9 @@
 .ws-kept > .banner { width: calc(min(100%, 800px) + var(--space-3) + var(--space-1-5)); margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-1-5)); }
 .ws-kept.in-col { display: block; padding: 0; margin: 0 0 var(--space-4); }
 .dk-head:has(> .ws-kept) { position: relative; }
-.ws-kept.in-head { position: absolute; bottom: var(--space-1); inset-inline: 0; display: block; margin: 0; padding-inline: inherit; }
+.ws-kept.in-head { position: absolute; inset: var(--space-2) 0 var(--space-1); container-type: inline-size; align-items: flex-end; justify-content: flex-start; margin: 0; padding-inline: inherit; pointer-events: none; }
+.ws-kept.in-head > .banner { pointer-events: auto; }
+@container (max-width: 880px) { .ws-kept.in-head > .banner { align-self: stretch; } }
 .ws-doc-panel .panel-head { gap: 5px; }
 .ws-doc-panel .crumb, .ws-doc-panel .crumb-item { gap: 3px; }
 .ws-doc-panel .crumb-label { display: inline-flex; align-items: center; height: 24px; padding: 0 5px 0 4px; border-radius: var(--r-item); color: var(--body); }
