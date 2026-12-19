@@ -18,3 +18,9 @@ export function withTableColumn({ columns, rows }, at, heading = '', cells = [])
 }
 export const withoutTableColumn = ({ columns, rows }, at) => ({ columns: withoutRow(columns, at), rows: rows.map(r => withoutRow(r, at)) })
 export const movedTableColumn = ({ columns, rows }, from, to) => ({ columns: movedRow(columns, from, to), rows: rows.map(r => movedRow(r, from, to)) })
+
+export const rowsMore = n => `+${n} ${n === 1 ? 'row' : 'rows'}`
+
+export const rowsOver = n => n === 1
+  ? '1 row doesn’t fit on this slide. Remove it, or move it to a new slide.'
+  : `${n} rows don’t fit on this slide. Remove some, or move them to a new slide.`

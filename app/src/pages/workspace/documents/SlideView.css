@@ -48,15 +48,16 @@
 .dk-slide-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4.5cqw; }
 .dk-slide-colhead { font-size: 1.9cqw; font-weight: var(--weight-semibold); color: var(--accent); padding-bottom: 1cqw; margin-bottom: 1.8cqw; border-bottom: .3cqw solid var(--accent); }
 input.dk-slide-colhead { border-radius: 0; }
-.dk-slide-table { width: 100%; border-collapse: collapse; font-size: 1.6cqw; line-height: 1.35; }
-.dk-slide-table th { text-align: left; font-weight: var(--weight-semibold); font-size: 1.3cqw; color: var(--paper-caption); padding: 0 1.2cqw 1cqw; border-bottom: max(1px, .15cqw) solid var(--paper-ink); }
+.dk-slide-table { --dk-table-scale: 1; width: 100%; border-collapse: collapse; font-size: calc(1.6cqw * var(--dk-table-scale)); line-height: 1.35; }
+.dk-slide-table th { text-align: left; font-weight: var(--weight-semibold); font-size: calc(1.3cqw * var(--dk-table-scale)); color: var(--paper-caption); padding: 0 calc(1.2cqw * var(--dk-table-scale)) calc(1cqw * var(--dk-table-scale)); border-bottom: max(1px, .15cqw) solid var(--paper-ink); }
 .dk-slide-table :is(th, td) { vertical-align: top; }
 .dk-slide-table textarea { field-sizing: content; }
-.dk-slide-table td { padding: 1.25cqw 1.2cqw; border-bottom: max(1px, .1cqw) solid var(--paper-rule); }
+.dk-slide-table td { padding: calc(1.25cqw * var(--dk-table-scale)) calc(1.2cqw * var(--dk-table-scale)); border-bottom: max(1px, .1cqw) solid var(--paper-rule); }
 .dk-slide-table td:first-child { font-weight: var(--weight-semibold); }
 .dk-slide-table :is(th, td):first-child { padding-left: 0; }
 .dk-slide-table .num, .dk-slide-table .num :is(input, textarea) { text-align: right; font-feature-settings: var(--features-id); }
 .dk-slide-table tbody tr:last-child td { border-bottom: 0; }
+.dk-slide-table .dk-slide-more td { color: var(--paper-caption); font-weight: var(--weight-normal); }
 .dk-chart-empty .dk-chart-plot { align-items: center; justify-content: center; }
 .dk-chart-add { scale: calc(1 / var(--slide-scale, 1)); }
 .dk-skel { display: block; width: 60%; height: .6em; margin: .35em 0; border-radius: .3em; background: var(--paper-rule); }

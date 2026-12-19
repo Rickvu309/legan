@@ -36,3 +36,10 @@ test('a deleted row or column goes back with its cells into the table as it is n
   assert.deepEqual(edits.withTableColumn(narrow, 1, 'Plan', ['1000', '18%']), { columns: ['Item', 'Plan', 'Actual'], rows: [['Cups sold', '1000', '1240'], ['Margin', '18%', '22%']] })
   assert.deepEqual(edits.withTableColumn(narrow, 9, 'Note', ['a']), { columns: ['Item', 'Actual', 'Note'], rows: [['Cups sold', '1240', 'a'], ['Margin', '22%', '']] })
 })
+
+test('rows past a slide read as one row or many', () => {
+  assert.equal(edits.rowsMore(1), '+1 row')
+  assert.equal(edits.rowsMore(4), '+4 rows')
+  assert.equal(edits.rowsOver(1), '1 row doesn’t fit on this slide. Remove it, or move it to a new slide.')
+  assert.equal(edits.rowsOver(3), '3 rows don’t fit on this slide. Remove some, or move them to a new slide.')
+})

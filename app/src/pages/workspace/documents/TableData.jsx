@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { ActionMenu, Button, Icon } from '../../../design-system'
 import { columnItems, rowItems, useTableActions } from './tableActions.js'
-import { canAddColumn, canAddRow } from './tableEdits.js'
+import { canAddColumn, canAddRow, rowsOver } from './tableEdits.js'
 
 const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -20,7 +20,7 @@ function useFocusedCell() {
   return at
 }
 
-export function TableData({ slide, onChange }) {
+export function TableData({ slide, onChange, over = 0 }) {
   const id = useId()
   const table = slide.table
   const at = useFocusedCell()
@@ -44,6 +44,7 @@ export function TableData({ slide, onChange }) {
           <Button kind="ghost" size="sm">{columnName}<Icon name="caretDown" /></Button>
         </ActionMenu>
       </div>
+      <p className="dk-data-over" role="status">{over > 0 ? rowsOver(over) : ''}</p>
       <p className="dk-data-hint">Tab at the last cell adds a row. Alt and the up or down arrow move a row. Shift and F10 on a cell opens its menu.</p>
     </section>
   )
