@@ -1193,6 +1193,27 @@ export const SessionRequestedModel = {
   },
 }
 
+const BOTH_AGENTS = { id: 'mach-story-both', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.2.0', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null }] }
+
+export const SessionRecordedModelId = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession()
+      update(s => ({
+        computers: [BOTH_AGENTS],
+        agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, agent: 'codex', model: null, runs: x.runs.map(r => ({ ...r, agent: 'codex', model: 'gpt-5-codex-mini-2025-11' })) } : x),
+      }))
+      return to
+    },
+  }),
+  name: 'Session names the model its run recorded by full id',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Model: GPT-5 Codex mini' })).toBeVisible()
+  },
+}
+
 const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
 const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 

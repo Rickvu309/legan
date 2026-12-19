@@ -211,6 +211,7 @@ export function retryStart(id, message) {
 }
 
 export { pendingOf, pendingStarts }
+export { runModel } from './runModel.js'
 
 export function pendingSession(id, { input, at, error, sent = false, stopping, stoppedAt }) {
   const runId = id + '-start'
