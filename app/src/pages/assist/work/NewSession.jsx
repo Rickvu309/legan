@@ -25,6 +25,8 @@ const CHAT_MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action
 const ALL_MODES = [{ id: 'issue', label: 'Issue', icon: 'compose' }, ...CHAT_MODES]
 const NO_COMPUTER = {}
 const NO_PICK = {}
+const composers = new Set()
+export const focusNewChat = () => composers.forEach(focus => focus())
 export let sendOrigin = null
 export const takeSendOrigin = () => {
   const origin = sendOrigin
@@ -129,7 +131,12 @@ export function NewSession({ issue: linked = null }) {
     return () => document.removeEventListener('focusin', land)
   }, [])
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
-  useEffect(() => { focusText() }, [])
+  useEffect(() => {
+    const focus = () => wrap.current?.querySelector('.composer-input')?.focus()
+    focus()
+    composers.add(focus)
+    return () => { composers.delete(focus) }
+  }, [])
   const byKey = () => document.documentElement.dataset.input === 'key'
   const pickMode = id => {
     setMode(id)
