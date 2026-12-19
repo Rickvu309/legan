@@ -37,6 +37,7 @@
     ["   ", "m@x.io", "x-workspace"],
     ["", "", "your-workspace"],
     ["Admin", "n@example.com", "admin"],
+    ["Legan CI check", "ci@legan.test", "legan-ci-check"],
     ["  Harbor -- Roast!! ", "p@example.com", "harbor-roast"]
   ]
 }
