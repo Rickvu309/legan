@@ -12,7 +12,7 @@ import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
-import { me, stamp, dueFields, nextIssueId } from './lib.js'
+import { documentMark, me, stamp, dueFields, nextIssueId } from './lib.js'
 
 let isOpen = false
 
@@ -188,7 +188,7 @@ function IssueFields({ f }) {
   const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
   const issueChips = [
     ...f.fileChips,
-    ...d.links.map(l => ({ key: 'l' + l, label: l, icon: 'docLink', rm: () => f.toggleLink(l) })),
+    ...d.links.map(l => ({ key: 'l' + l, label: l, icon: documentMark(f.linkable.find(doc => doc.title === l)), rm: () => f.toggleLink(l) })),
   ]
   const labelObjs = labels.filter(l => d.labels.includes(l.id))
   const proj = projects.find(p => p.id === d.project)
@@ -281,7 +281,7 @@ function IssueMenus({ f }) {
       {pop?.kind === 'due' && <DueDateMenu anchor={pop.el} onClose={shut} value={d.due} onPick={v => set('due', v)} />}
       {pop?.kind === 'link' && (
         <Menu anchor={pop.el} onClose={shut} search width={272} label="Add link" placeholder="Link a document…"
-          items={linkable.length ? linkable.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', checked: d.links.includes(doc.title), onSelect: () => toggleLink(doc.title) }))
+          items={linkable.length ? linkable.map(doc => ({ id: doc.id, label: doc.title, icon: documentMark(doc), checked: d.links.includes(doc.title), onSelect: () => toggleLink(doc.title) }))
             : [{ id: 'none', label: 'No documents yet', disabled: true }]} />
       )}
       {pop?.kind === 'more' && (
@@ -356,7 +356,7 @@ function NewIssue({ opts, chosen, close }) {
   const toggleSource = id => setSources(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
   const ctxChips = [
     ...fileChips,
-    ...documents.filter(d => sources.includes(d.id)).map(d => ({ key: d.id, label: d.title, icon: 'docLink', rm: () => toggleSource(d.id) })),
+    ...documents.filter(d => sources.includes(d.id)).map(d => ({ key: d.id, label: d.title, icon: documentMark(d), rm: () => toggleSource(d.id) })),
     ...(mode === 'chat' && selectedConnection ? [{ key: 'conn', label: selectedConnection.name, icon: 'connection', rm: () => setConnection(null) }] : []),
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
@@ -439,7 +439,7 @@ function NewIssue({ opts, chosen, close }) {
       {pop?.kind === 'add' && (
         <Menu anchor={pop.el} onClose={shut} align="end" side="top" width={184} className="add-menu" items={[
           { id: 'file', label: 'File', icon: 'attach', onSelect: () => file.current?.click() },
-          { id: 'ctx', label: 'Context', icon: 'isAddContext', disabled: !documents.length, submenu: documents.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', checked: sources.includes(doc.id), onSelect: () => toggleSource(doc.id) })), submenuWidth: 240 },
+          { id: 'ctx', label: 'Context', icon: 'isAddContext', disabled: !documents.length, submenu: documents.map(doc => ({ id: doc.id, label: doc.title, icon: documentMark(doc), checked: sources.includes(doc.id), onSelect: () => toggleSource(doc.id) })), submenuWidth: 240 },
           ...(connectable ? [{ id: 'conn', label: 'Connections', icon: 'connection', disabled: !connections.length, submenu: connectionItems, submenuWidth: 200 }] : []),
         ]} />
       )}
