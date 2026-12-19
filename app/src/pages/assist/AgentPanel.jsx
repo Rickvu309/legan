@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
-import { getState, remove, uid, update, useStore } from '../../lib/store.js'
+import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
 import { canAgentRead } from '../../lib/issueFields.js'
@@ -9,7 +9,7 @@ import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 import { saveDraft, useDraft } from './drafts.js'
 import { replyDraftKey, useReplySending } from './replies.js'
-import { canStartWork, followUp, sessionOfIssue, startWork, stopRun } from './sessions.js'
+import { canStartWork, followUp, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.js'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -18,6 +18,8 @@ import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, promptTitle, withQuote } from './quote.js'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
+import { runModel } from './runModel.js'
+import { AGENTS, workTarget } from '../../lib/agent/computer.js'
 import { documentRun } from '../workspace/documents/index.js'
 
 export function contextIssue(context, strict) {
@@ -85,6 +87,33 @@ export function AgentPanel({ path }) {
     if (st && st.path !== path) closeAgentPanel()
   }, [st, path])
   return st?.path === path ? <PanelBody key={st.key} st={st} /> : null
+}
+
+const NO_COMPUTER = {}
+
+function useRunChoice(session, issueId) {
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
+  const listed = useStore(s => s.computers)
+  const { target, agentIds } = useMemo(() => workTarget(computer, listed), [computer, listed])
+  const runId = session ? latestRun(session)?.id : null
+  const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
+  const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
+  const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
+  const pick = useStore(s => s.workView?.runWith ?? null)
+  const choice = runModel({ target, agentIds, session, record, issue, issueSession, pick })
+  const ready = agentIds.includes(choice.agent)
+  const choose = value => {
+    if (session) return setSessionModel(session.id, value)
+    if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
+    update(s => ({ workView: { ...s.workView, runWith: { agent: choice.agent, model: value } } }))
+  }
+  const pill = ready ? {
+    value: choice.model,
+    placeholder: 'Default',
+    options: AGENTS[choice.agent].models.map(m => ({ value: m.value, label: m.short })),
+    onChange: choose,
+  } : undefined
+  return { ...choice, ready, pill }
 }
 
 const agentTrigger = () => [...document.querySelectorAll('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -158,6 +187,7 @@ function PanelBody({ st }) {
   const model = chat?.model || defaultModel || MODELS[0]
   const remote = !available('localRunner')
   const session = useSessionOrPending(sessionId)
+  const runChoice = useRunChoice(session, context.issue)
   const live = !!session && isLive(latestRun(session))
   const sending = useReplySending(session)
   const conv = useConversation(messages, next => {
@@ -219,8 +249,6 @@ function PanelBody({ st }) {
     { separator: true },
     copyChatItem(chat),
     { separator: true },
-    { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{model}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === model, onSelect: () => { update({ agentModel: m }); patchRun(chat.id, { model: m }) } })), submenuWidth: 200 },
-    { separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
   const draftItems = [
@@ -266,7 +294,7 @@ function PanelBody({ st }) {
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, sources, files: context.files }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, sources, files: context.files }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
@@ -340,7 +368,8 @@ function PanelBody({ st }) {
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
-          sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources} />
+          sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources}
+          model={remote || session ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, '') })), onChange: m => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       </div>
     </aside>
   )
