@@ -346,7 +346,14 @@ test('--status --json prints one object', async () => {
   const r = await s.land(['--status', '--json'])
   assert.equal(r.code, 0)
   assert.equal(r.lines.length, 1)
-  assert.deepEqual(JSON.parse(r.lines[0]), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', checks: [{ name: 'ci', state: 'pass' }], failures: [], verdict: 'Merged #7.' })
+  assert.deepEqual(JSON.parse(r.lines[0]), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', checks: [{ name: 'ci', state: 'pass' }], failures: [], shaky: [], verdict: 'Merged #7.' })
+})
+
+test('--status names each shaky story or test the ci check marked, on a green PR', async () => {
+  const marks = 'Shaky, not this PR: a11y pages--work failed, then passed when run once more. First failure: color-contrast (1)\n'
+  const s = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 5)]), { args: 'api repos/{owner}/{repo}/check-runs/5/annotations', stdout: marks }] })
+  const r = await s.land(['--status'])
+  assert.match(r.text, /^SHAKY Shaky, not this PR: a11y pages--work failed, then passed when run once more\. First failure: color-contrast \(1\)$/m)
 })
 
 test('--status with no PR asks for land, and a signed-out gh is a setup problem', async () => {

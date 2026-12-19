@@ -244,6 +244,14 @@ export function failuresOf(gh, checks) {
   })
 }
 
+export function shakyOf(gh, checks) {
+  const ci = checks.find(c => c.name === 'ci' && c.state !== 'wait')
+  const job = ci?.url?.match(/\/job\/(\d+)/)?.[1]
+  if (!job) return []
+  const r = gh('api', `repos/{owner}/{repo}/check-runs/${job}/annotations`, '--jq', '.[] | select(.title == "Shaky") | .message')
+  return r.ok ? [...new Set(r.stdout.split('\n').filter(Boolean))] : []
+}
+
 function verdictOf(pull, checks) {
   const count = state => checks.filter(c => c.state === state).length
   if (pull.state === 'MERGED') return { code: 0, done: true, line: `Merged #${pull.number}.` }
@@ -254,9 +262,9 @@ function verdictOf(pull, checks) {
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
 }
 
-function report(io, values, pull, checks, verdict, failures) {
+function report(io, values, pull, checks, verdict, failures, shaky = []) {
   if (values.json) {
-    io.out(JSON.stringify({ number: pull.number, url: pull.url, state: pull.state, checks: checks.map(({ name, state }) => ({ name, state })), failures, verdict: verdict.line }))
+    io.out(JSON.stringify({ number: pull.number, url: pull.url, state: pull.state, checks: checks.map(({ name, state }) => ({ name, state })), failures, shaky, verdict: verdict.line }))
     return
   }
   io.out(`#${pull.number} ${pull.title}`)
@@ -264,6 +272,7 @@ function report(io, values, pull, checks, verdict, failures) {
   for (const c of checks.filter(c => c.state !== 'skip')) io.out(`${c.state.padEnd(4)}  ${c.name}`)
   const skipped = checks.filter(c => c.state === 'skip').map(c => c.name)
   if (skipped.length) io.out(`skip  ${skipped.join(', ')}`)
+  for (const mark of shaky) io.out(`SHAKY ${mark}`)
   for (const f of failures) {
     io.out(`--- ${f.name}`)
     for (const line of f.lines) io.out(`    ${line}`)
@@ -282,7 +291,7 @@ async function status(values, io) {
     const checks = checksOf(pull.statusCheckRollup)
     const verdict = verdictOf(pull, checks)
     if (!values.wait || verdict.done) {
-      report(io, values, pull, checks, verdict, verdict.code === 1 ? failuresOf(gh, checks) : [])
+      report(io, values, pull, checks, verdict, verdict.code === 1 ? failuresOf(gh, checks) : [], shakyOf(gh, checks))
       return verdict
     }
     const now = `${checks.filter(c => c.state === 'pass').length} passed, ${checks.filter(c => c.state === 'wait').length} running: ${verdict.line}`

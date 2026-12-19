@@ -60,6 +60,12 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - run: node ci/run.mjs ui
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -114,6 +120,12 @@ jobs:
           name: storybook
           path: app/storybook-static
       - run: node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -146,6 +158,12 @@ jobs:
           name: storybook
           path: app/storybook-static
       - run: node ci/run.mjs a11y --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -178,6 +196,12 @@ jobs:
           name: storybook
           path: app/storybook-static
       - run: node ci/run.mjs parity --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -195,6 +219,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
       - run: node ci/run.mjs cli-unit
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
 
   cli:
     needs: changes
@@ -208,6 +238,12 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - run: node ci/run.mjs cli:stories
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
 
   server:
     needs: changes
@@ -225,6 +261,12 @@ jobs:
       - if: hashFiles('runner/package-lock.json') != ''
         run: npm ci --prefix runner
       - run: node ci/run.mjs server
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
 
   site:
     needs: changes
@@ -245,6 +287,12 @@ jobs:
         run: npm ci --prefix site
       - run: npm ci --prefix server
       - run: node ci/run.mjs site
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -391,12 +439,21 @@ jobs:
     needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: shaky-*
+          path: ci-shaky
       - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
           LANES: ${{ needs.changes.outputs.lanes }}
           RESULT_CHANGES: ${{ needs.changes.result }}
           RESULT_COMMENTS: ${{ needs.comments.result }}
@@ -417,3 +474,9 @@ jobs:
           RESULT_INSTALL: ${{ needs.install.result }}
           RESULT_WINDOWS: ${{ needs.windows.result }}
         run: node ci/verdict.mjs
+      - if: always() && hashFiles('shaky-run.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky
+          path: shaky-run.json
+          retention-days: 30
