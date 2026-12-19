@@ -11,7 +11,7 @@ import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSour
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
 import { DocumentPane } from './DocumentPane.jsx'
 import { DETAILS, paneHref, paneOf } from './paneQuery.js'
-import { itemFor, sessionName } from '../workList.js'
+import { isDeck, itemFor, sessionName } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
@@ -73,7 +73,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }) {
           {worked > 0 && <PropertyRow icon="server" label="Worked">Worked for {duration(worked)}</PropertyRow>}
           {issue && <PropertyRow icon={<StatusIcon status={issue.status} />} label="Work item" href={hrefTo('/issue/' + issue.id)}>{issue.id} {issue.title}</PropertyRow>}
           {project && <PropertyRow icon="projects" label="Project" href={hrefTo('/project/' + project.id)}>{project.name}</PropertyRow>}
-          {docs.map(doc => <PropertyRow key={doc.id} icon="documents" label="Document" onClick={() => onOpenDocument(doc.id)}>{doc.title?.trim() || 'Untitled'}</PropertyRow>)}
+          {docs.map(doc => <PropertyRow key={doc.id} icon={isDeck(doc) ? 'deck' : 'docRow'} label="Document" onClick={() => onOpenDocument(doc.id)}>{doc.title?.trim() || 'Untitled'}</PropertyRow>)}
         </PropertySection>
       </PropertyList>
       <SessionPlan plan={session.plan} />
@@ -195,7 +195,7 @@ export function SessionPage({ session }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
-      <span className="as-sess-mark">{starting || (live && !waiting && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? 'documents' : 'server'} />}</span>
+      <span className="as-sess-mark">{starting || (live && !waiting && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? (isDeck(docs.find(d => d.id === session.document) ?? docs.at(-1)) ? 'deck' : 'documents') : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
