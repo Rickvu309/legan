@@ -5,7 +5,8 @@ import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.js'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.js'
-import { AGENTS, AGENT_IDS, computersOf, modelName, modelOf, workTarget } from '../../../lib/agent/computer.js'
+import { runModel } from '../runModel.js'
+import { AGENTS, computersOf, modelName, workTarget } from '../../../lib/agent/computer.js'
 import { dayAt, duration, useMinute } from '../time.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
@@ -187,11 +188,10 @@ export function SessionPage({ session, back = null }) {
       follow.toEnd()
     }
   }
-  const agent = run?.agent ?? session.agent ?? [computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? AGENT_IDS[0]
-  const options = AGENTS[agent].models
-  const known = value => value && (options.find(m => m.value === value) ?? options.find(m => value.includes(m.value)))?.value
-  const model = agentIds.includes(agent) ? {
-    value: session.model ?? known(run?.model) ?? known(record?.requestedModel) ?? known(modelOf(target, agent).value),
+  const choice = runModel({ target, agentIds, session, record })
+  const options = AGENTS[choice.agent].models
+  const model = agentIds.includes(choice.agent) ? {
+    value: choice.model,
     placeholder: 'Default',
     options: options.map(m => ({ value: m.value, label: m.short })),
     onChange: value => setSessionModel(session.id, value),

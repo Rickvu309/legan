@@ -331,7 +331,10 @@ const narrowEditor = `(async () => {
   }
   for (const action of document.querySelectorAll('.panel-head button, .panel-tools button, .iss-tools button')) {
     const rect = action.getBoundingClientRect()
-    if (rect.width && (rect.left < 0 || rect.right > innerWidth)) issues.push('unreachable ' + action.getAttribute('aria-label'))
+    const page = action.closest('.iss-page')?.getBoundingClientRect()
+    const left = Math.max(0, page?.left ?? 0) - 0.5
+    const right = Math.min(innerWidth, page?.right ?? innerWidth) + 0.5
+    if (rect.width && (rect.left < left || rect.right > right)) issues.push('unreachable ' + (action.getAttribute('aria-label') || action.textContent.trim()))
   }
   return issues
 })()`
@@ -384,6 +387,7 @@ const TASKS = [
   { route: '/document/q1-brief', width: 1440, fresh: true, check: documentCheck },
   ...['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowEditor })),
+  { route: '/issue/MKT-1', width: 320, fresh: true, check: narrowEditor },
   ...['/settings/account', '/settings/labels', '/settings/teams', '/settings/members', '/settings/templates', '/members', '/teams', '/views', '/automations']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowTable })),
 ]
