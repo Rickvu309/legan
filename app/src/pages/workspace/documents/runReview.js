@@ -47,18 +47,19 @@ export function useRunChanges(doc, n = null, { skipReviewed = false, onPage = tr
   const span = useMemo(() => runSpan(versions, n), [versions, n])
   const kind = kindOf(doc)
   const live = onPage && !!span?.current
+  const keptLive = onPage && !!span?.kept
   const done = useReviewed(doc?.id)
   const reviewed = !!span && done >= span.after.n
   const wanted = span && !(skipReviewed && reviewed) ? span : null
   const before = useVersionContent(doc?.id, wanted?.before ?? undefined)
   const after = useVersionContent(doc?.id, wanted && !live ? wanted.after : undefined)
-  const shown = live ? (kind === 'deck' ? doc?.slides : doc?.body) : null
+  const shown = live || keptLive ? (kind === 'deck' ? doc?.slides : doc?.body) : null
   const ready = !!wanted?.before && before.status === 'ready' && (live || after.status === 'ready')
   const failed = before.status === 'error' ? before : after.status === 'error' ? after : null
   const entries = useMemo(() => {
     if (!ready) return null
-    return runEntries(kind, contentOf(kind, before.version), live ? shown ?? [] : contentOf(kind, after.version))
-  }, [ready, kind, before.version, after.version, live, shown])
+    return runEntries(kind, keptLive ? shown ?? [] : contentOf(kind, before.version), live ? shown ?? [] : contentOf(kind, after.version))
+  }, [ready, kind, before.version, after.version, live, keptLive, shown])
   const count = entries ? stepCount(entries) : null
   const marked = useMemo(() => markedIds(entries), [entries])
   return {
@@ -72,6 +73,7 @@ export function useRunChanges(doc, n = null, { skipReviewed = false, onPage = tr
     afterContent: ready && !live ? contentOf(kind, after.version) : null,
     failed,
     reviewed,
+    next: (versions[0]?.n ?? 0) + 1,
   }
 }
 
