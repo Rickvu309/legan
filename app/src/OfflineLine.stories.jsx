@@ -43,6 +43,20 @@ export const Offline = {
   },
 }
 
+export const OfflineOnANarrowScreen = {
+  render: () => <Page online={false} />,
+  play: async ({ canvasElement }) => {
+    const line = canvasElement.querySelector('.offline-line')
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-offline'))
+    line.style.width = '200px'
+    const text = line.querySelector('.offline-line-text')
+    await expect(text).toHaveTextContent(OFFLINE_TEXT)
+    await expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(line.getBoundingClientRect().right)
+    await expect(text.scrollWidth).toBeGreaterThan(text.clientWidth)
+    await expect(getComputedStyle(text).textOverflow).toBe('ellipsis')
+  },
+}
+
 export const Online = {
   render: () => <Page online />,
   play: async ({ canvasElement }) => {
