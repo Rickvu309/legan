@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { stamped, whenSort, whenText } from './when.js'
+import { recentText, stamped, whenSort, whenText } from './when.js'
 
 const now = new Date(2026, 11, 18, 15, 0)
 const at = (...parts) => new Date(...parts).toISOString()
@@ -38,4 +38,15 @@ test('old text still reads as it was written', () => {
 test('old text sorts before every ISO time and keeps its own order', () => {
   const values = [at(2026, 11, 18, 9, 0), 'Jan 15, 8:55 AM', at(2026, 11, 1, 9, 0), 'Dec 20', 'Jan 15, 9:10 AM', 'Jan 13']
   assert.deepEqual([...values].sort((a, b) => whenSort(a) - whenSort(b)), ['Dec 20', 'Jan 13', 'Jan 15, 8:55 AM', 'Jan 15, 9:10 AM', at(2026, 11, 1, 9, 0), at(2026, 11, 18, 9, 0)])
+})
+
+test('a recent time reads as how long ago, and an older one gives way', () => {
+  const ago = minutes => new Date(now.getTime() - minutes * 60000).toISOString()
+  assert.equal(recentText(ago(0.2), now), 'just now')
+  assert.equal(recentText(ago(1), now), '1 minute ago')
+  assert.equal(recentText(ago(2), now), '2 minutes ago')
+  assert.equal(recentText(ago(90), now), '1 hour ago')
+  assert.equal(recentText(ago(300), now), '5 hours ago')
+  assert.equal(recentText(ago(24 * 60), now), null)
+  assert.equal(recentText(null, now), null)
 })

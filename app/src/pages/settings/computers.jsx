@@ -1,23 +1,17 @@
 import { useStore } from '../../lib/store.js'
 import { api } from '../../lib/remote/index.js'
-import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, EmptyState, toast } from '../../design-system'
-import { Page, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
+import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system'
+import { Page, RowMenu, confirmDialog } from './kit.jsx'
 import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, setComputer, setDefaultAgent, setModel } from '../../lib/agent/computer.js'
 import { useDates } from './channels.js'
 import { openAddComputer } from './addComputer.jsx'
 import { Computer, Permissions } from './thisComputer.jsx'
+import { ComputerList, State, readiness } from './computerList.jsx'
+import { recentText } from '../../lib/when.js'
 import './computer.css'
 
 const NONE = []
-const PROBLEMS = { signed_out: 'not signed in', sandbox: 'can’t start its sandbox', outdated: 'needs an update', missing: 'not found' }
 const fieldPick = { variant: 'field', align: 'end' }
-
-function agentProblems(computer) {
-  const agents = computer.agents ?? NONE
-  if (!agents.some(a => AGENTS[a.id])) return 'No Claude Code or Codex found'
-  const problems = agents.filter(a => AGENTS[a.id] && a.problem).map(a => `${AGENTS[a.id].label} ${PROBLEMS[a.problem] ?? a.problem}`)
-  return problems.length ? problems.join(', ') : null
-}
 
 function removeComputer(computer) {
   confirmDialog({
@@ -34,15 +28,33 @@ function removeComputer(computer) {
   })
 }
 
+function rowNote(computer, d) {
+  if (computer.status === 'online') return (
+    <>
+      <span className="pc-line">{computer.os}</span>
+      {AGENT_IDS.map(id => {
+        const line = readiness(computer, id)
+        return <span key={id} className="pc-line pc-ready"><Badge dot tone={line.ok ? 'review' : 'pending'} /><span>{line.text}</span></span>
+      })}
+    </>
+  )
+  if (!computer.lastSeenAt) return <span className="pc-line">Not connected yet</span>
+  return (
+    <>
+      <span className="pc-line">Last seen {recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}</span>
+      <span className="pc-line">Wake it, or start Legan on it again.</span>
+    </>
+  )
+}
+
 function ComputerRow({ computer, chosen, many }) {
   const d = useDates()
   const online = computer.status === 'online'
-  const status = online ? 'Online' : computer.lastSeenAt ? `Last seen ${d.when(computer.lastSeenAt)}` : 'Not connected yet'
-  const problems = agentProblems(computer)
   const use = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (
-    <SettingsRow icon={<Icon name="computer" size={16} />} label={chosen && many ? <span className="pc-name">{computer.name}<Badge size="sm">Default</Badge></span> : computer.name}
-      description={<><span className={'s-live' + (online ? '' : ' off')} />{status}<MetaGap />{computer.os}{problems && <><MetaGap />{problems}</>}</>}>
+    <SettingsRow className="pc-row" icon={<Icon name="computer" size={16} />} label={chosen && many ? <span className="pc-name">{computer.name}<Badge size="sm">Default</Badge></span> : computer.name}
+      description={rowNote(computer, d)}>
+      {online ? <State tone="review">Online</State> : <State tone="neutral">Offline</State>}
       <RowMenu label={`Actions for ${computer.name}`} items={[
         ...(many ? [{ id: 'use', label: 'Make default', disabled: chosen, onSelect: use }] : []),
         { id: 'remove', label: 'Remove computer', icon: 'trash', danger: true, onSelect: () => removeComputer(computer) },
@@ -51,13 +63,16 @@ function ComputerRow({ computer, chosen, many }) {
   )
 }
 
-function ModelRow({ c, id }) {
+const hasAgent = (list, id) => list.some(c => c.agents?.some(a => a.id === id))
+
+function ModelRow({ c, id, off, list }) {
   const a = AGENTS[id]
   const model = modelOf(c, id)
   const options = a.models.includes(model) ? a.models : [model, ...a.models]
+  const none = !off && list.some(x => x.lastSeenAt) && !hasAgent(list, id)
   return (
-    <SettingsRow label={`${a.label} model`} description={model.description}>
-      <Select {...fieldPick} value={model.value} ariaLabel={`${a.label} model`} width={260} options={options}
+    <SettingsRow label={`${a.label} model`} description={none ? `No computer has ${a.label} yet.` : model.description} disabled={off || none}>
+      <Select {...fieldPick} value={model.value} ariaLabel={`${a.label} model`} width={260} options={options} disabled={off || none}
         onChange={(v, o) => {
           setModel(id, a.models.some(m => m.value === v) ? v : undefined)
           toast(`${a.label} uses ${o.label}`)
@@ -66,17 +81,17 @@ function ModelRow({ c, id }) {
   )
 }
 
-function Defaults() {
+function Defaults({ off, list }) {
   const c = useStore(s => s.computer)
   return (
-    <SettingsSection className="s-section" title="Agents" description="New work uses these unless you pick others when you start it">
+    <SettingsSection className="s-section" title="Agents" description={off ? 'Add a computer to choose its agent and models.' : 'New work uses these unless you pick others when you start it.'}>
       <SettingsCard flush>
-        <SettingsRow label="Default agent" description="Work you start with Legan uses this agent">
-          <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200}
+        <SettingsRow label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
+          <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}
             options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label }))}
             onChange={v => { setDefaultAgent(v); toast(`Legan uses ${AGENTS[v].label}`) }} />
         </SettingsRow>
-        {AGENT_IDS.map(id => <ModelRow key={id} c={c} id={id} />)}
+        {AGENT_IDS.map(id => <ModelRow key={id} c={c} id={id} off={off} list={list} />)}
       </SettingsCard>
     </SettingsSection>
   )
@@ -86,16 +101,11 @@ export function Computers() {
   const list = useStore(s => s.computers) ?? NONE
   const computer = useStore(s => s.computer)
   const chosen = chosenComputer(computer, list)
-  const add = <Button icon="plus" onClick={openAddComputer}>Add computer</Button>
   return (
-    <Page title="Computers" sub="Legan does your work on these computers, with Claude Code or Codex" actions={list.length > 0 && add}>
+    <Page title="Computers" sub="Legan does your work on these computers, with Claude Code or Codex." actions={<Button icon="plus" onClick={openAddComputer}>Add computer</Button>}>
       {list.length === 0 ? (
         <SettingsSection className="s-section">
-          <SettingsCard>
-            <EmptyState title="No computers yet" text="Add a computer with Claude Code or Codex. Legan does your work there, on your own plan.">
-              <Button kind="primary" icon="plus" onClick={openAddComputer}>Add computer</Button>
-            </EmptyState>
-          </SettingsCard>
+          <ComputerList empty="No computer yet" />
         </SettingsSection>
       ) : (
         <SettingsSection className="s-section">
@@ -104,7 +114,7 @@ export function Computers() {
           </SettingsCard>
         </SettingsSection>
       )}
-      <Defaults />
+      <Defaults off={list.length === 0} list={list} />
       <Permissions />
     </Page>
   )
