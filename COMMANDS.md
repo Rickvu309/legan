@@ -10,7 +10,7 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/ops.mjs drill` | Restores the newest dump into a scratch database and the newest files copy into a scratch folder, and checks both | Lead |
 | `node ci/ops.mjs runners list --root <folder>` | Lists throwaway runner homes under a folder, live or dead, with their size | Lead |
 | `node ci/ops.mjs runners sweep --root <folder>` | Uninstalls and deletes dead throwaway runners, asks before live ones, and names the computers to remove in Legan | Lead |
-| `node ci/checks.mjs` | Runs the repository rule checks in `ci/checks/`: merged migrations, destructive migrations, config variables, quoted commands. `node ci/run.mjs changed` runs it | Every agent, through `node ci/run.mjs changed`, and CI |
+| `node ci/checks.mjs` | Runs the repository rule checks in `ci/checks/`: merged migrations, destructive migrations, config variables, quoted commands, test files no lane runs. `node ci/run.mjs changed` runs it | Every agent, through `node ci/run.mjs changed`, and CI |
 | `node ci/shaky.mjs list` | Prints the shaky list: each story and test that failed in the `ci` workflow, then passed when run once more, in the last 30 days, with its lane, times, last seen and a run | Every agent, the release lead |
 | `node ci/shaky.mjs issue [--dry-run]` | Rewrites the issue "Shaky tests and stories" from the `shaky` artifact of each ci run | `.github/workflows/shaky.yml` |
 | `node ci/title.mjs "<title>"` | Checks a PR title against `type(scope): subject` and the types and scopes it lists | The `title` CI job, the `land` command of `ci/dev.mjs`, any agent before opening a PR |

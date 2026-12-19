@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { cpus, loadavg } from 'node:os'
 import { basename, join } from 'node:path'
 import { readState, repo } from './runs.mjs'
+import { liveRecords } from './signed.mjs'
+import { newestRun, writeStory } from './stack-story.mjs'
 
 export const FORMAT = 'legan-evidence/1'
 export const CTRF_VERSION = '0.3.0'
@@ -131,6 +133,8 @@ const stepsFromReport = report => (report.results?.tests ?? []).map(test => ({
   calls: [],
 }))
 
+const STORY_FILES = ['stack-run.json', 'stack-server.txt', 'stack-runner.txt', 'stack-agents.txt']
+
 const readJson = file => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null)
 
 export const isEvidenceFolder = dir => existsSync(join(dir, 'report.json')) || existsSync(join(dir, 'steps.json'))
@@ -206,6 +210,7 @@ function provenance(model) {
     ...(meta.fakes?.length ? [`- Stand-ins, so claim nothing they decided: ${meta.fakes.map(f => FAKES[f] ?? f).join(' ')}`] : ['- Stand-ins: none']),
     `- Ran ${meta.started} for ${seconds(Math.max(0, Date.parse(meta.finished ?? meta.started) - Date.parse(meta.started)))}${meta.machine ? `, machine load ${meta.machine.load} on ${meta.machine.cpus} cores` : ''}`,
     `- Network: ${calls.length} API calls logged, ${calls.filter(c => c.status >= 400).length} answered 400 or more`,
+    ...(existsSync(join(model.dir, 'stack-run.json')) ? [`- The stack when the step failed: ${STORY_FILES.filter(f => existsSync(join(model.dir, f))).map(f => `\`${f}\``).join(', ')}`] : []),
   ]
   return lines
 }
@@ -295,6 +300,29 @@ export function writeFolder(dir, { meta, steps, network }) {
   return verdictOf(model.steps)
 }
 
+const STORY_MS = 5000
+
+async function readStory(run, state) {
+  const problems = []
+  const story = state?.control
+    ? await fetch(`${state.control}/story`, { signal: AbortSignal.timeout(STORY_MS) }).then(res => res.json()).then(answer => {
+      if (answer.error) throw new Error(answer.error)
+      return answer
+    }).catch(error => {
+      problems.push(`the stack's logs: ${error.message}`)
+      return null
+    })
+    : null
+  if (!state?.control) problems.push("the stack's logs: the run names no control address")
+  const runRow = await Promise.race([liveRecords(run, 'agentRuns'), new Promise((_, no) => setTimeout(() => no(new Error(`no answer in ${STORY_MS} ms`)), STORY_MS).unref())])
+    .then(rows => newestRun(rows))
+    .catch(error => {
+      problems.push(`the newest run: ${error.message}`)
+      return null
+    })
+  return { story, run: runRow, problems }
+}
+
 export const STAND_IN_TAG = /\[stand-in:[a-z-]+\]/
 
 export function standInsOf({ live = false, state = null, runner = null, typed = [] } = {}) {
@@ -325,6 +353,7 @@ export async function startEvidence(dir, { run = null, site = null, live = false
       const firstFailed = steps.findIndex(s => s.status === 'failed')
       for (const name of planned.slice(ran)) steps.push({ name: String(name), status: 'skipped', ms: 0, message: firstFailed >= 0 ? `not run because step ${firstFailed + 1} failed` : 'not run', shots: [], calls: [] })
       const calls = network ? network.map(callOf).filter(Boolean) : steps.flatMap(s => s.calls)
+      if (run && !live && steps.some(s => s.status === 'failed')) writeStory(dir, await readStory(run, state))
       const meta = {
         format: FORMAT, kind, run, where: live ? 'live' : 'local', site: origin, tree, base: baseInfo,
         served: { before, after: await served(origin) },
