@@ -156,7 +156,7 @@ export function Permissions() {
         <SettingsRow label="Read and write files" description="Only inside the issue’s folder in ~/.legan/tasks"><Val strong>Allowed</Val></SettingsRow>
         <SettingsRow label="Search the web" description="For research, sources and citations"><Val strong>Allowed</Val></SettingsRow>
         <SettingsRow label="Run shell commands" description="Not allowed in the beta"><Val strong>Blocked</Val></SettingsRow>
-        <SettingsRow label="Open files outside the issue’s folder" description="Legan never reads the rest of your computer"><Val strong>Blocked</Val></SettingsRow>
+        <SettingsRow label="Open files outside the issue’s folder" description="Legan never reads the rest of your computer."><Val strong>Blocked</Val></SettingsRow>
       </SettingsCard>
     </SettingsSection>
   )

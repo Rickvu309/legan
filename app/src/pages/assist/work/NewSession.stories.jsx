@@ -605,7 +605,7 @@ export const WorkHomeComputerChecking = {
     await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
     update(state => ({ computers: state.computers.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
     await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
-    await waitFor(() => expect(dialog.getByText('Claude Code is ready')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
     await expect(dialog.queryByText(/^Checking /)).toBeNull()
   },
 }

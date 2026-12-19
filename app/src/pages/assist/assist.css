@@ -185,28 +185,15 @@ h2.ap-current { margin: 0 auto 0 0; padding: 0 var(--space-1-5); line-height: 28
 .ap-foot > .as-sources:has(+ .as-sources .reslink) { padding-inline-end: 0; margin-inline-end: calc(var(--space-1-5) - var(--space-1)); }
 .ap-model { margin-right: 2px; font-size: 12px; color: var(--caption); }
 .btn.as-agent-trigger[aria-expanded=true] { background: var(--pressed); color: var(--heading); box-shadow: inset 0 0 0 .5px var(--hairline); }
-.as-profile { container: agent-profile / inline-size; width: min(526px, 100% - var(--space-8)); margin: 0 auto; padding-block: min(100px, 12vh) var(--space-8); overflow-wrap: anywhere; }
+.as-profile { width: min(640px, 100% - var(--space-8)); margin: 0 auto; padding-block: min(100px, 12vh) var(--space-8); overflow-wrap: anywhere; }
 .as-profile-head { display: flex; align-items: center; gap: 18px; }
 .as-profile-mark { display: inline-flex; }
 .as-profile-head h1 { font-size: 26px; line-height: 31px; font-weight: 600; color: var(--heading); }
 .as-profile-desc { margin-top: 34px; font-size: 14px; line-height: 17px; font-weight: 400; color: var(--muted); }
-.as-profile h2 { margin-top: 37px; font-size: 15px; line-height: 19px; font-weight: 600; color: var(--heading); }
-.as-perms { margin-top: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
-.as-perm { display: flex; align-items: center; gap: 14px; min-height: 65px; padding: var(--space-2-5) var(--space-4) var(--space-2-5) 18px; position: relative; }
-a.as-perm:hover { background: var(--hover-raised); }
-.as-perm + .as-perm::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; border-top: .5px solid var(--rule); }
-.as-perm > .ico { color: var(--body); width: 14px; }
-.as-perm > div { flex: 1; min-width: 0; }
-.as-perm-title { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--heading); }
-.as-perm-text { margin-top: 2px; font-size: 12px; line-height: 15px; font-weight: 400; color: var(--muted); }
-.as-perm-value { font-size: 12px; font-weight: 400; color: var(--muted); }
 .as-gmail { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; margin-top: 22px; font-size: 13px; font-weight: 500; color: var(--muted); }
-@container agent-profile (max-width: 420px) {
-  .as-perm { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: var(--space-1) var(--space-2); padding-inline: var(--space-3); }
-  .as-perm-value { grid-column: 2; }
-}
 .as-gmail i { font-style: normal; margin: 0 8px; }
 .as-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.as-profile-actions + .as-section { margin-top: var(--space-10); }
 .as-search { container: search / inline-size; margin-left: 0; }
 .as-search .panel-head > .spacer { flex: none; }
 .as-search .panel-title { flex: 1; gap: 9px; }

@@ -9,5 +9,6 @@ dependencies:
   - app/src/lib/remote
   - app/src/lib/uploads
   - app/src/shell
+  - app/src/pages/settings
   - app/src/pages/workspace/documents
 max_public_names: 6
