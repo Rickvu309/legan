@@ -427,6 +427,95 @@ function addRunDeck(id = DECK) {
   }))
 }
 
+function addSlide3Deck(id) {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const next = { ...d, id, slides: d.slides.map((slide, i) => (i === 2 ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide)) }
+      return { ...next, ...withVersion(next, { note: 'Legan checked slide 3', by: 'legan', at: '2026-12-16T10:10:00' }) }
+    }),
+    documentVersions: [summary(id, 1, { kind: 'deck' }), summary(id, 2, { kind: 'deck' }), summary(id, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
+  }))
+}
+const LONG_LAST = 'Price the small cup and test it on Tuesdays and Thursdays only, from the third week of January.'
+function addLongRunNotes(id) {
+  const me = getState().session.me
+  let n = 0
+  const block = (type, text) => ({ id: 'long-' + ++n, type, text })
+  const before = [1, 2, 3].flatMap(round => NOTES.flatMap(([heading, ...lines]) => [block('h', `${heading}, week ${round}`), ...lines.map(line => block('p', line))]))
+  const after = [...before.slice(0, -1), { ...before.at(-1), text: LONG_LAST }]
+  update(s => ({
+    documents: [{
+      id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Marketing',
+      revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, { n: 1, who: me, date: 'Jan 15, 2027', body: before }], updated: 'Jan 16', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+    documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent', run: 'run-notes-1', by: 'legan' })],
+  }))
+}
+const stepBar = c => c.findByRole('toolbar', { name: 'Review changes' })
+async function markClearOfBar(canvasElement, label) {
+  const bar = await stepBar(within(canvasElement))
+  const mark = await waitFor(() => {
+    const found = canvasElement.querySelector('.ws-reviewing [data-changed]')
+    expect(found).not.toBeNull()
+    return found
+  })
+  await scrollSettled(mark.closest('.ds-body, .panel-body'))
+  const top = bar.getBoundingClientRect().top
+  await expect(mark.getBoundingClientRect().bottom, 'marked block above the step bar ' + label).toBeLessThanOrEqual(top)
+  await expect(mark.getBoundingClientRect().top, 'marked block in view ' + label).toBeGreaterThanOrEqual(mark.closest('.ds-body, .panel-body').getBoundingClientRect().top)
+}
+async function endClearOfBar(canvasElement, label) {
+  const bar = await stepBar(within(canvasElement))
+  const box = bar.closest('.ds-body, .panel-body')
+  box.scrollTop = box.scrollHeight
+  await scrollSettled(box)
+  const blocks = [...canvasElement.querySelectorAll('.ws-reviewing :is(.dr-slide, .ws-editor [data-block])')]
+  const last = blocks.at(-1)
+  await expect(last.getBoundingClientRect().bottom, 'last block clear of the step bar ' + label).toBeLessThanOrEqual(bar.getBoundingClientRect().top)
+}
+
+export const ReviewBarClearOfSlide3InPane = {
+  name: 'Review step bar clear of the only changed slide, pane width',
+  beforeEach: forget('deck-slide3-pane'),
+  render: () => <Start setup={() => { addSlide3Deck('deck-slide3-pane'); requestReview('deck-slide3-pane', 3) }}><Surface id="deck-slide3-pane" view="reading" width={420} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'at 420px')
+    await endClearOfBar(canvasElement, 'at 420px')
+  },
+}
+
+export const ReviewBarClearOfSlide3OnPage = {
+  name: 'Review step bar clear of the only changed slide on the page',
+  beforeEach: forget('deck-slide3-page'),
+  render: () => <OnPage id="deck-slide3-page" setup={() => { addSlide3Deck('deck-slide3-page'); requestReview('deck-slide3-page', 3) }} />,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'on the page')
+    await endClearOfBar(canvasElement, 'on the page')
+  },
+}
+
+export const ReviewBarClearOfLastLine = {
+  name: 'Review step bar clear of a change at the end of a long document',
+  beforeEach: forget('notes-long-review'),
+  render: () => <OnPage id="notes-long-review" setup={() => { addLongRunNotes('notes-long-review'); requestReview('notes-long-review', 2) }} />,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'on a long document')
+    await endClearOfBar(canvasElement, 'on a long document')
+  },
+}
+
+export const ReviewBarClearOfLastLineInPane = {
+  name: 'Review step bar clear of a change at the end of a long document, pane width',
+  beforeEach: forget('notes-long-pane'),
+  render: () => <Start setup={() => { addLongRunNotes('notes-long-pane'); requestReview('notes-long-pane', 2) }}><Surface id="notes-long-pane" width={420} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'at 420px')
+    await endClearOfBar(canvasElement, 'at 420px')
+  },
+}
+
 export const DeckChangesAfterRun = {
   name: 'Deck changes after a run',
   beforeEach: forget(DECK),
