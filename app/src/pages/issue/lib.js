@@ -4,6 +4,7 @@ import { nowIso } from '../../lib/feed.js'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
 
 import { dueFields, issueIdSource } from '../../lib/issueFields.js'
+import { labelId, projectId } from './creation.js'
 export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.js'
 export { useDraft } from '../../lib/drafts.js'
 
@@ -90,16 +91,13 @@ export function setDue(ids, iso) {
 
 export function createLabel(name) {
   const labels = getState().labels
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'label'
-  const id = labels.some(l => l.id === slug) ? uid('label') : slug
+  const id = labelId(name, labels)
   insert('labels', { id, name, color: LABEL_COLORS[labels.length % LABEL_COLORS.length] })
   return id
 }
 
 export function createProject(name, team) {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project'
-  const projects = getState().projects
-  const id = projects.some(p => p.id === slug) ? uid('project') : slug
+  const id = projectId(name, getState().projects)
   insert('projects', { id, name, team, health: 'On track', priority: 'none', lead: me(), creator: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
   return id
 }
