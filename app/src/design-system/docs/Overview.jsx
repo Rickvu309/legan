@@ -17,7 +17,7 @@ const layerOptions = [{ value: 'all', label: 'All layers' }, ...layers]
 const views = [{ id: 'components', label: 'Components' }, { id: 'foundations', label: 'Foundations' }, { id: 'pages', label: 'Pages' }]
 const foundations = [
   ['color', 'Color'], ['typography', 'Typography'], ['layout', 'Spacing'],
-  ['radius-and-elevation', 'Radius and elevation'], ['motion', 'Motion'], ['motion-lab', 'Motion lab'], ['icons', 'Icons'],
+  ['radius-and-elevation', 'Radius and elevation'], ['motion', 'Motion'], ['motion-lab', 'Motion lab'], ['escape-order', 'Escape order'], ['icons', 'Icons'],
 ]
 const pageIcons = {
   Workspace: 'home', Issues: 'issues', Documents: 'documents', Projects: 'projects', 'People and teams': 'members',
