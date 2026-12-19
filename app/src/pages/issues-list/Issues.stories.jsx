@@ -490,7 +490,7 @@ export const SavedViewFrame = {
       })
       await expect(tools.getByRole('button', { name: /^Filter/ })).toBeVisible()
       await expect(tools.getByRole('button', { name: 'Display options' })).toBeVisible()
-      await expect(c.getByRole('button', { name: 'Clear all' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Clear filters' })).toBeVisible()
       await expect(c.queryByRole('button', { name: /^Save/ }), view.id).toBeNull()
       await expect(c.queryByRole('tablist'), view.id).toBeNull()
       await expect(c.getByText('Shared with ' + view.shared)).toBeVisible()
