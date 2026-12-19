@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar, VirtualList } from '../../design-system'
+import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar, VirtualList, WorkSessionMark } from '../../design-system'
+import { SESSION_MARK } from '../../lib/agent/agentSession.js'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { navigate } from '../../lib/router.js'
@@ -49,6 +50,7 @@ export function Inbox({ params }) {
   const displayMenu = usePopover()
   const moreMenu = usePopover()
   const [ctx, setCtx] = useState(null)
+  const [returnTo, setReturnTo] = useState(null)
   const snoozeMenu = usePopover()
   const issueById = useMemo(() => firstById(issues), [issues])
   const projectById = useMemo(() => firstById(projects), [projects])
@@ -83,7 +85,7 @@ export function Inbox({ params }) {
   }, [kept, issueById, projectById, view, filters, params.id, t, now, prioritized])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
   const windowed = visible.length > VirtualList.threshold
-  const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id].filter(Boolean), [visible, ctx])
+  const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id, returnTo].filter(Boolean), [visible, ctx, returnTo])
 
   const selected = threadOf(visible, params.id)
   const index = selected ? visible.indexOf(selected) : -1
@@ -102,6 +104,12 @@ export function Inbox({ params }) {
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = th => navigate(th ? '/inbox/' + th.id : '/inbox', { replace: true })
+  const goBack = () => { setReturnTo(selected?.id ?? null); go(null) }
+  useEffect(() => {
+    if (selected || !returnTo) return
+    document.querySelector('.in-row[data-id="' + CSS.escape(returnTo) + '"]')?.focus({ preventScroll: true })
+    setReturnTo(null)
+  }, [selected, returnTo])
   const after = () => visible[index + 1] || visible[index - 1] || null
   const isOpen = th => th.id === selected?.id
 
@@ -137,8 +145,9 @@ export function Inbox({ params }) {
   useHotkey('u', () => toggleRead())
   useHotkey('f', () => filterMenu.show())
   useHotkey('b', () => actions.newIssue?.({ mode: 'chat' }))
-  useHotkey('escape', () => selected && go(null))
+  useHotkey('escape', () => selected && goBack())
 
+  const backButton = <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={goBack} />
   const snoozes = th => SNOOZES.map(label => ({ id: label, label: t(label), icon: 'clock', onSelect: () => snooze(label, th) }))
   const unSnooze = th => { const ids = idsOf(th); updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, snoozed: null } : x)) }
   const rowMenu = th => [
@@ -180,7 +189,7 @@ export function Inbox({ params }) {
 
   return (
     <>
-      <Sidebar id="inbox" label={t('Inbox')} className={'in-side' + (selected ? ' in-picked' : '')} initial={320} min={220} max={420}>
+      <Sidebar id="inbox" label={t('Inbox')} page className={'in-side' + (selected ? ' in-picked' : '')} initial={320} min={220} max={420}>
         <div className="side-head">
           <span className="side-title" style={{ flex: 'none', marginRight: 4 }}>{t('Inbox')}</span>
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />
@@ -244,7 +253,7 @@ export function Inbox({ params }) {
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
               <VirtualList className="in-rows" items={g.items} itemKey={noteKey} windowed={windowed} activeKey={selected?.id} keep={keepRows}
-                renderItem={(th, i, position) => <Row tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => go(th)}
+                renderItem={(th, i, position) => <Row id={th.id} tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => go(th)}
                   onContext={e => {
                     e.preventDefault()
                     const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
@@ -262,12 +271,12 @@ export function Inbox({ params }) {
       </Sidebar>
 
       {selected && !latest.issue && session ? (
-        <SessionPage key={session.id} session={session} />
+        <SessionPage key={session.id} session={session} back={backButton} />
       ) : selected ? (
         <div className="in-issue">
           <IssuePage params={{ id: latest.issue }} actions={<div className="in-tools">
             <LatestEvent events={history} />
-            <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={() => go(null)} />
+            {backButton}
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
           </div>} />
@@ -308,6 +317,8 @@ function ToggleRow({ label, checked, onChange }) {
 }
 
 const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
+
+const OUTCOME_STATE = { queued: 'pending', working: 'active', waiting_input: 'awaitingInput', done: 'complete', failed: 'error', stopped: 'stopped', interrupted: 'interrupted', lost: 'lost' }
 
 const noteKey = n => n.id
 
@@ -374,10 +385,11 @@ function Events({ events }) {
   )
 }
 
-function Row({ n, read, asleep, issue, session, selected, onClick, onContext, tabbable, position }) {
+function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext, tabbable, position }) {
   const badge = BADGES[n.kind]
+  const state = OUTCOME_STATE[n.outcome]
   return (
-    <div {...position} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
+    <div {...position} data-id={id} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
       onKeyDown={e => {
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onContext(e)
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() }
@@ -385,7 +397,8 @@ function Row({ n, read, asleep, issue, session, selected, onClick, onContext, ta
       {!read && <span className="as-unread" aria-label="Unread" />}
       <span className="in-av">
         <Avatar id={n.who} size={28} />
-        {badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
+        {state ? <span className="in-badge in-mark" aria-hidden="true"><WorkSessionMark status={SESSION_MARK[state]} done={state === 'complete'} /></span>
+          : badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
       </span>
       <div className="as-row-main">
         <div className="in-top">

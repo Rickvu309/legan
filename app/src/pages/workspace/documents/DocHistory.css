@@ -74,6 +74,7 @@
 .ws-vh-rev[aria-selected=true] { background: var(--pressed); }
 .ws-vh-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: 15px; color: var(--muted); }
 .ws-vh-when b { font-weight: var(--weight-medium); color: var(--heading); }
+.ws-vh-rev.is-autosave .ws-vh-when b { font-weight: var(--weight-regular); color: var(--muted); }
 .ws-vh-when > * { white-space: nowrap; }
 .ws-vh-when i { padding: 1px 6px; border-radius: 3px; font-style: normal; font-weight: var(--weight-medium); color: var(--heading); background: var(--pressed); box-shadow: inset 0 0 0 1px var(--key-edge); }
 .ws-vh-who { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: var(--text-sm); line-height: 18px; color: var(--heading); }
