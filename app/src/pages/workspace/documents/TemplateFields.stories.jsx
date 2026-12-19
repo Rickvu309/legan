@@ -1,7 +1,8 @@
-import { expect, waitFor } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
-import { update } from '../../../lib/store.js'
+import { getState, update } from '../../../lib/store.js'
 import { addCongVan } from './storySetups.js'
+import { demoDocs } from './documentTemplates.js'
 
 export default {
   title: 'Pages/Template fields',
@@ -53,8 +54,44 @@ const fieldsAt = width => ({
     const enter = isComposing => { const e = new doc.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing }); number.dispatchEvent(e); return e.defaultPrevented }
     await expect(enter(true), 'Enter that finishes an IME word is left to the IME').toBe(false)
     await expect(enter(false), 'a plain Enter adds no line to a one-line field').toBe(true)
+    await expect(doc.activeElement, 'Enter on Number moves to Place').toBe(doc.getElementById('tf-cong-van-gia-han-place'))
+    await expect(number.enterKeyHint).toBe('next')
+    await expect(doc.getElementById('tf-cong-van-gia-han-cc').hasAttribute('enterkeyhint'), 'a many-line field keeps the usual return key').toBe(false)
+    if (width === 320) {
+      const boxes = pairs.map(([, label, value]) => [label.getBoundingClientRect(), value.getBoundingClientRect()])
+      const within = Math.max(...boxes.map(([l, v]) => v.top - l.bottom))
+      const between = Math.min(...boxes.slice(1).map(([l], i) => l.top - boxes[i][1].bottom))
+      await expect(between, 'pairs sit further apart than a label sits from its value').toBeGreaterThanOrEqual(2 * within)
+    }
+    await expect(doc.getElementById('tf-cong-van-gia-han-parentOrg').placeholder, 'a placeholder that repeats its label reads Optional').toBe('Optional')
+    await expect(doc.getElementById('tf-cong-van-gia-han-number').placeholder, 'any other placeholder stays as written').toBe('01/2027/CV-AB')
     for (const [id, text] of Object.entries(LONG)) await expect(doc.getElementById('tf-cong-van-gia-han-' + id).value).toBe(text)
   },
 })
 export const TemplateFieldsAt320 = fieldsAt(320)
 export const TemplateFieldsAt390 = fieldsAt(390)
+
+const addMemo = () => {
+  const memo = demoDocs(Date.UTC(2026, 11, 16, 8)).find(d => d.id === 'lease-memo')
+  const me = getState().session.me
+  update(s => ({ documents: [{
+    id: memo.id, title: memo.title, owner: me, pinned: false, template: memo.template, fields: memo.fields, guidelines: memo.guidelines, body: memo.blocks,
+    project: 'q1-launch', team: 'mkt', visibility: 'Marketing', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body: memo.blocks }],
+    updated: 'Jan 15', group: 'week', touched: Date.now(),
+  }, ...s.documents] }))
+}
+
+export const TemplateFieldsLastField = {
+  ...page('/document/lease-memo', { setup: addMemo }),
+  name: 'Template fields, Enter on the last field finishes',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const subject = await c.findByRole('textbox', { name: 'Subject' })
+    await expect(c.getByRole('textbox', { name: 'To' })).toHaveAttribute('enterkeyhint', 'next')
+    await expect(subject).toHaveAttribute('enterkeyhint', 'done')
+    await userEvent.click(subject)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(subject).not.toHaveFocus())
+    await expect(subject.value).not.toMatch(/\n/)
+  },
+}
