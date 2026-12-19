@@ -16,6 +16,7 @@ const POLL_MS = 20000
 const QUEUE = { quiet: 160000, fast: 3000 }
 export const MAX_UPDATES = 5
 const MAX_REFUSALS = 3
+const MAX_FETCH_FAILURES = 5
 export const MAX_MAIN_WAITS = 2
 const MAIN_WAIT_MS = 60 * 60 * 1000
 const MAIN_POLL_MS = 60000
@@ -279,6 +280,7 @@ async function follow(io, { git, gh }, number) {
   const read = (...args) => git(...args).stdout.trim()
   let updates = 0
   let refusals = 0
+  let fetchFailures = 0
   let last = ''
   const lost = new Set()
   const say = line => {
@@ -302,7 +304,14 @@ async function follow(io, { git, gh }, number) {
     if (pull.mergeStateStatus === 'DIRTY') return { code: 1, line: `It conflicts with ${pull.baseRefName}. Run git fetch origin && git rebase origin/${pull.baseRefName}, resolve, then git push --force-with-lease and land again.` }
     queue ??= queueOn(gh, pull.baseRefName)
     const fetched = git('fetch', '-q', 'origin', `+refs/heads/main:refs/remotes/origin/main`, `+refs/heads/${pull.headRefName}:refs/remotes/origin/${pull.headRefName}`)
-    if (!fetched.ok) throw new Stop(2, `git fetch failed: ${firstLine(fetched.stderr)}`)
+    if (!fetched.ok) {
+      fetchFailures += 1
+      if (fetchFailures >= MAX_FETCH_FAILURES) throw new Stop(2, `git fetch failed ${MAX_FETCH_FAILURES} times in a row: ${firstLine(fetched.stderr)}. Run node ci/dev.mjs land --follow --pr ${number} again.`)
+      io.out(`wait    git fetch failed, likely another checkout fetching at the same moment (${firstLine(fetched.stderr)}); trying again (${fetchFailures}/${MAX_FETCH_FAILURES})`)
+      await wait()
+      continue
+    }
+    fetchFailures = 0
     const head = read('rev-parse', `refs/remotes/origin/${pull.headRefName}`)
     if (head !== pull.headRefOid) {
       say(`wait    GitHub does not show ${head.slice(0, 7)} as the head yet`)
