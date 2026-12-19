@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
@@ -410,13 +411,11 @@ function PanelBody({ st }) {
   }
   const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = prompt => {
-    setText(prompt)
-    requestAnimationFrame(() => {
-      const field = input.current
-      if (!field) return
-      field.focus({ preventScroll: true })
-      field.setSelectionRange(prompt.length, prompt.length)
-    })
+    flushSync(() => setText(prompt))
+    const field = input.current
+    if (!field) return
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(prompt.length, prompt.length)
   }
   const send = () => {
     const q = text.trim()

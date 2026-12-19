@@ -18,4 +18,4 @@ node ci/dev.mjs remote drive "sign-in" "go /workbench" "click button Add compute
 
 The drive writes `NN-windows.png` and `NN-windows.notes.md`, one line per annotation, numbered as the picture numbers them. The notes file is the text a person who cannot see the picture reads: use it as the leaf's `detail`. Open the picture: each ring, pointer and arrow sits on what its note names, and each note is true.
 
-For a before and after, run the same steps from a worktree of the base commit (`git worktree add <dir> origin/main`, then the same `remote drive` there) and on this change, and put the two pictures under one claim.
+For a before and after, run the same steps from a worktree of the base commit (`git worktree add <dir> origin/main`, then the same `remote drive` there) and on this change, and put the two pictures under one claim. `node ci/proof.mjs --ci` does both on CI and marks where a pair differs for you.
