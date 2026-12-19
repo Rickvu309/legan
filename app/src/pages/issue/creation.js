@@ -1,5 +1,4 @@
 import { slugText } from '../../lib/address.js'
-import { uid } from '../../lib/store.js'
 import { availableTeam } from '../../lib/teamState.js'
 
 export function issueDefaults(state, { path, query }, options = {}) {
@@ -25,8 +24,10 @@ export function issueDefaults(state, { path, query }, options = {}) {
 }
 
 const freshId = (name, taken, word) => {
-  const id = slugText(name) || word
-  return taken.some(r => r.id === id) ? uid(word) : id
+  const base = slugText(name) || word
+  let id = base, n = 2
+  while (taken.some(r => r.id === id)) id = base + '-' + n++
+  return id
 }
 
 export const labelId = (name, labels) => freshId(name, labels, 'label')
