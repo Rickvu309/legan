@@ -297,7 +297,7 @@ function PanelBody({ st }) {
   const [toldHeld, setToldHeld] = useState(false)
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
-    : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: onScreen.kind === 'deck' ? 'deck' : 'docLink' }
+    : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: onScreen.kind === 'deck' ? 'deck' : 'docRow' }
     : issue ? { id: issue.id, title: issue.id + ' ' + issue.title, icon: 'issues' }
     : pageProject ? { id: pageProject.id, title: pageProject.name, icon: 'project' } : null
   const context = {

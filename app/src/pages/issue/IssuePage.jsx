@@ -14,7 +14,7 @@ import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
-import { COMPUTER_LINK, buildInputs, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.js'
+import { COMPUTER_LINK, buildInputs, canStartWork, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -32,7 +32,7 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { FilePreview } from './FilePreview.jsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
+import { documentMark, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
 const FOLLOW = available('members')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
@@ -121,14 +121,8 @@ function IssueView({ issue, headerActions, as }) {
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const computer = useStore(s => s.computer)
   const runTarget = useRunTarget()
-  const lastRun = session ? latestRun(session) : null
-  const picked = issue.build && (!lastRun || (issue.build.at ?? '') > (lastRun.startedAt ?? '')) ? issue.build : null
-  const used = picked ?? (lastRun && { agent: lastRun.agent, model: session.model ?? lastRun.model })
-  const defaultAgent = runTarget.agentIds.includes(computer?.agent) ? computer.agent : runTarget.agentIds[0] ?? computer?.agent ?? 'claude'
-  const buildAgent = runTarget.agentIds.includes(used?.agent) ? used.agent : defaultAgent
-  const buildModel = used?.agent === buildAgent && used.model ? used.model : runTarget.picked(buildAgent)
+  const { agent: buildAgent, model: buildModel } = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session })
   const pickBuild = (agent, model) => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session) setSessionModel(session.id, model)
@@ -351,7 +345,7 @@ function IssueView({ issue, headerActions, as }) {
 
           {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
+              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name={documentMark(documents.find(d => d.title === l))} />{l}</Chip>)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
@@ -497,7 +491,7 @@ function withSessions(feed, sessions) {
 function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value || m.short === modelShortName(value)) ?? runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer

@@ -469,6 +469,19 @@ const UBUNTU = {
   agents: [ready[0], { id: 'codex', name: 'Codex', version: '0.71.0', model: null, problem: 'signed_out' }],
 }
 
+export const WorkHomePickForAgentGone = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]] }], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-5-codex-mini' } } })) }),
+  name: 'Work home, a pick for an agent that is no longer ready runs on the ready agent’s default',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    const chip = await c.findByRole('button', { name: /^Model: Claude/ })
+    const picked = chip.getAttribute('aria-label')
+    update(s => ({ workView: { ...s.workView, runWith: null } }))
+    await waitFor(() => expect(c.getByRole('button', { name: /^Model: / })).toHaveAttribute('aria-label', picked))
+  },
+}
+
 export const WorkHomeComputers = {
   ...page('/workbench', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
   name: 'Work home, two computers',
