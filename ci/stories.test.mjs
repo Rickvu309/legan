@@ -201,7 +201,7 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
   assert.equal(shardsFor('stories', PER_SHARD.stories), 1)
   assert.equal(shardsFor('stories', PER_SHARD.stories + 1), 2)
   assert.equal(shardsFor('parity', 147), 2)
-  assert.equal(shardsFor('a11y', 144), 2)
+  assert.equal(shardsFor('a11y', 100), 2)
   for (const [lane, full] of [['stories', 724], ['a11y', 290], ['parity', 211]]) assert.equal(shardsFor(lane, full), MAX_SHARDS[lane], lane)
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
@@ -292,7 +292,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     git('checkout', '-q', '--', '.')
     writeFileSync(join(root, 'app/src/design-system/tokens.css'), ':root { --ink: #111 }')
     const tokens = run()
-    assert.deepEqual(tokens.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3], parity: [1, 2, 3] })
+    assert.deepEqual(tokens.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3, 4, 5], parity: [1, 2, 3] })
     assert.ok(tokens.lanes.includes('parity'))
     assert.match(tokens.selection.reason, /tokens\.css changed and every story loads it/)
   } finally {
