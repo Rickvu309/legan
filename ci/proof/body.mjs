@@ -4,7 +4,7 @@ const HEADING = /^#{1,6}\s*Before\s*\/?\s*after\s*$/i
 const MACHINE = [/^\s*\|/, /^\s*!\[[^\]]*\]\([^)]*\)\s*$/, /^\s*No visible change:/i, /^\s*<img\b/i]
 
 const short = sha => String(sha).slice(0, 7)
-const cell = text => String(text).replace(/\|/g, '\\|').replace(/\s+/g, ' ')
+const cell = text => String(text).replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ')
 const stopped = (pair, side) => pair[`${side}Play`] ? `${side}: the play stopped at ${pair[`${side}Play`]}` : ''
 const stops = pair => ['before', 'after'].map(side => stopped(pair, side)).filter(Boolean)
 

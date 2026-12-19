@@ -207,11 +207,11 @@ test('a story is shot at rest unless the target asks for its played state', () =
 })
 
 test('a play that stops on one side keeps that side\'s picture and says where it stopped in the line and the body', () => {
-  const stuck = { ...changed, label: 'story components-menu--open, light, 1440px, played', beforePlay: 'Unable to find role="menu" | name "Sort"' }
-  assert.equal(lineOf(stuck), `${stuck.label}: ${changed.difference}; before: the play stopped at Unable to find role="menu" | name "Sort"`)
+  const stuck = { ...changed, label: 'story components-menu--open, light, 1440px, played', beforePlay: 'Unable to find role="menu" | name /Sort\\d/' }
+  assert.equal(lineOf(stuck), `${stuck.label}: ${changed.difference}; before: the play stopped at Unable to find role="menu" | name /Sort\\d/`)
   const block = blockOf(manifest([stuck]), urls)
-  assert.ok(block.includes(`| ![Before: ${stuck.label}](${url('pr-9-before-1.png')}) The play stopped at Unable to find role="menu" \\| name "Sort" | ![After: ${stuck.label}](${url('pr-9-after-2.png')}) |`), 'the table cell under the before picture names the stop')
-  assert.ok(block.includes('Before: the play stopped at Unable to find role="menu" | name "Sort"; the picture shows the page where it stopped.'))
+  assert.ok(block.includes(`| ![Before: ${stuck.label}](${url('pr-9-before-1.png')}) The play stopped at Unable to find role="menu" \\| name /Sort\\\\d/ | ![After: ${stuck.label}](${url('pr-9-after-2.png')}) |`), 'the table cell under the before picture names the stop, with its pipe and backslash escaped')
+  assert.ok(block.includes('Before: the play stopped at Unable to find role="menu" | name /Sort\\d/; the picture shows the page where it stopped.'))
   const same = { ...stuck, identical: true, difference: 'identical, pixel for pixel' }
   assert.doesNotMatch(blockOf(manifest([same]), urls), /No visible change/, 'a stopped play is never reported as no visible change')
 })
