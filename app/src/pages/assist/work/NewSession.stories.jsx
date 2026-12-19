@@ -10,6 +10,7 @@ import { api } from '../../../lib/remote/index.js'
 import { WorkFiles } from '../workFiles.jsx'
 import '../assist.css'
 import { saveDraft } from '../drafts.js'
+import { holdAnswers } from '../chat.jsx'
 
 export default {
   title: 'Pages/Work home',
@@ -21,6 +22,11 @@ export default {
 const settled = () => Promise.all(document.getAnimations()
   .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
   .map(a => a.finished.catch(() => null)))
+
+const whileWorking = () => {
+  holdAnswers(true)
+  return () => holdAnswers(false)
+}
 
 const home = async canvasElement => {
   const c = within(canvasElement)
@@ -172,6 +178,7 @@ export const WorkHomeModeByKeyboard = {
 export const WorkHomeStopKeepsFocus = {
   ...page('/workbench'),
   name: 'Work home, stop keeps the reply focused',
+  beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
@@ -194,6 +201,7 @@ const boxOf = el => {
 export const WorkHomeFollowUpWhileWorking = {
   ...page('/workbench'),
   name: 'Work home, follow-up while Legan works',
+  beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
