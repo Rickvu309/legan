@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { runRemote } from './dev/remote.mjs'
 import { repositoryOf } from './pr-body.mjs'
-import { blockOf, replaceSection } from './proof/body.mjs'
+import { blockOf, lineOf, replaceSection } from './proof/body.mjs'
 import { checkTargets, parseTarget } from './proof/targets.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -74,14 +74,15 @@ export function markdown({ before, after, alone }, urls) {
   return [...(pairs.length ? ['| Before | After |', '| --- | --- |', ...pairs] : []), ...rest].join('\n')
 }
 
-const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>]]... [--route <path>[:dark][:<width>]]... [--drive '<JSON list of steps ending in a shot>']... [--pr <number>] [--include-dirty]
+const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played]]... [--route <path>[:dark][:<width>]]... [--drive '<JSON list of steps ending in a shot>']... [--pr <number>] [--include-dirty]
 
 Builds the merge base with origin/main and this commit on a GitHub runner, captures each target on both at the same
 viewport (900 px high, 1440 px wide unless :<width>) and theme (light unless :dark), and says for each pair whether
 it is identical or how much differs. Then it puts the pictures on the proof release and prints the Before | After
 table. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
 and writes "No visible change:" with the measured reason when every pair is identical.
-A story is a Storybook story id. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
+A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
+shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
 
 export async function onCi(values, io) {
   let targets
@@ -131,8 +132,8 @@ export async function onCi(values, io) {
   }
   const folderPath = join(manifestFile, '..')
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
-  for (const pair of manifest.pairs) io.out(`pair    ${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`)
-  const pictures = manifest.pairs.every(pair => pair.identical) ? [] : manifest.pairs.flatMap(pair => [pair.before, pair.after].filter(Boolean))
+  for (const pair of manifest.pairs) io.out(`pair    ${lineOf(pair)}`)
+  const pictures = manifest.pairs.every(pair => pair.identical && !pair.beforePlay && !pair.afterPlay) ? [] : manifest.pairs.flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
   const urls = new Map()
   try {
     if (pictures.length) {

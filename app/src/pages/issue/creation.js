@@ -1,5 +1,4 @@
 import { slugText } from '../../lib/address.js'
-import { uid } from '../../lib/store.js'
 import { availableTeam } from '../../lib/teamState.js'
 
 export function issueDefaults(state, { path, query }, options = {}) {
@@ -15,8 +14,9 @@ export function issueDefaults(state, { path, query }, options = {}) {
   const issue = section === 'issue' && state.issues.find(i => i.id === id)
   const person = section === 'person' && state.people.find(p => p.id === id)
   const preferred = options.team || project?.team || team || issue?.team
+  const solo = state.people.length === 1 && state.people[0].id === state.session.me
   return {
-    assignee: assigned && tab === 'assigned' ? state.session.me : person?.id || null,
+    assignee: assigned && tab === 'assigned' ? state.session.me : person?.id || (solo ? state.session.me : null),
     status: teamIssues && tab === 'active' ? 'todo' : 'backlog',
     ...options,
     project: project?.id || null,
@@ -25,8 +25,10 @@ export function issueDefaults(state, { path, query }, options = {}) {
 }
 
 const freshId = (name, taken, word) => {
-  const id = slugText(name) || word
-  return taken.some(r => r.id === id) ? uid(word) : id
+  const base = slugText(name) || word
+  let id = base, n = 2
+  while (taken.some(r => r.id === id)) id = base + '-' + n++
+  return id
 }
 
 export const labelId = (name, labels) => freshId(name, labels, 'label')

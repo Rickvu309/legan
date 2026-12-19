@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { faults, images, noVisibleChange, repositoryOf, section, seen } from './pr-body.mjs'
+import { faults, images, missing, noVisibleChange, proofLinks, repositoryOf, section, seen } from './pr-body.mjs'
 
 const repository = 'Rickvu309/legan'
 const template = readFileSync(join(import.meta.dirname, '../.github/pull_request_template.md'), 'utf8')
@@ -105,6 +105,45 @@ test('images count from the proof release, its rollovers and GitHub uploads', ()
   assert.equal(images(released.replace('/proof/', '/v1.0/'), repository), 0)
   assert.equal(images(`<img width="600" src="${dropped.slice(9, -1)}">`, repository), 1)
   assert.equal(images(`| ${released} | ${released} |\n${dropped}`, repository), 3)
+})
+
+test('a picture address with a space, or a proof name proof never gives, fails', () => {
+  const root = `https://github.com/${repository}/releases/download/proof-3`
+  const spaced = `![The pilot table](${root}/pr-9-The pilot table in Present, 1440 px-9ac346961e.png)`
+  const encoded = `![The pilot table](${root}/pr-9-The%20pilot%20table%2C%201440%20px-9ac346961e.png)`
+  const unhashed = `![Before](${root}/pr-507-before-main-no-pins-no-card.png)`
+  const titled = `![Before: board](${root}/branch-x-board-0123456789.png "The board")`
+  const words = 'No visible change: only the check of the body changes here.'
+  const one = faults({ body: body(`${words}\n\n${spaced}`), repository, template })
+  assert.equal(one.length, 1)
+  assert.match(one[0], /^Line 8 shows an image whose address holds a space, so GitHub draws nothing: https:.*1440 px-9ac346961e\.png\. Paste the line node ci\/proof\.mjs printed/)
+  for (const bad of [encoded, unhashed]) {
+    const found = faults({ body: body(`${words}\n\n${bad}`), repository, template })
+    assert.equal(found.length, 1)
+    assert.match(found[0], /^Line 8 shows an image from the proof release under a name proof gives no file: pr-/)
+  }
+  assert.deepEqual(faults({ body: body(`${released} ${titled}\n${dropped}`), paths: page, repository, template }), [])
+  assert.deepEqual(faults({ body: body(`${words}\n\n\`\`\`\n${spaced}\n\`\`\``), repository, template }), [])
+  assert.deepEqual(faults({ body: body(`${words}\n\n![elsewhere](https://example.com/a,b.png)`), repository, template }), [])
+})
+
+test('a proof picture that answers 404 fails, and an unreachable GitHub does not', async () => {
+  const root = `https://github.com/${repository}/releases/download/proof`
+  const text = body(`${released} ![after](${root}/pr-1-gone-aaaaaaaaaa.png)\n${released}\n${dropped}\n![odd](${root}/no hash.png)`)
+  const links = proofLinks(text, repository)
+  assert.deepEqual(links, [`${root}/branch-x-board-0123456789.png`, `${root}/pr-1-gone-aaaaaaaaaa.png`])
+  const asked = []
+  const fetch = async (link, options) => {
+    asked.push([link, options.method, options.redirect])
+    return { status: link.includes('gone') ? 404 : 302 }
+  }
+  const found = await missing(links, { fetch })
+  assert.deepEqual(asked, links.map(link => [link, 'HEAD', 'manual']))
+  assert.equal(found.length, 1)
+  assert.match(found[0], /^The picture https:.*pr-1-gone-aaaaaaaaaa\.png answers 404: the proof release holds no such file/)
+  assert.deepEqual(await missing(links, { fetch: async () => { throw new Error('offline') } }), [])
+  assert.deepEqual(await missing(links, { fetch: async () => ({ status: 503 }) }), [])
+  assert.deepEqual(await missing([], { fetch }), [])
 })
 
 test('the repository comes from either form of origin', () => {
