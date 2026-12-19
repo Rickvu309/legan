@@ -37,14 +37,14 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set }) {
   const name = removed ? 'Removed slide' : `Slide ${number}`
   const Body = BODIES[slide.layout] || ActionText
   return (
-    <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined} data-removed={removed || undefined}>
+    <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined} data-removed={removed || undefined}
+      aria-description={changed ? CHANGED : undefined}>
       <div className="dr-meta">
         {onOpen
           ? <Tooltip label="Open in Layout"><Button kind="ghost" size="sm" className="dr-num" aria-label={`Open slide ${number} in Layout`}
             onClick={() => onOpen(slide.id)}>{name}</Button></Tooltip>
           : <span className="dr-num">{name}</span>}
         <span className="dr-layout">{layoutLabel(slide.layout)}</span>
-        {changed && <span className="sr-only">Changed</span>}
         {onAsk && <span className="dr-ask"><Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
       </div>
       <h2 className="dr-title">
@@ -61,6 +61,8 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set }) {
     </section>
   )
 }
+
+const CHANGED = 'Changed by Legan'
 
 const TITLE_HINTS = { title: 'Deck title', section: 'Section name' }
 

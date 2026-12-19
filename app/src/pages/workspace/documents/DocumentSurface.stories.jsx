@@ -353,7 +353,7 @@ export const DeckChangesAfterRun = {
     const group = await changesGroup(c)
     await expect(group).toHaveTextContent('7 changes')
     await waitFor(() => expect(canvasElement.querySelectorAll('.dr-slide[data-changed]')).toHaveLength(6))
-    await expect(c.getAllByText('Changed', { selector: '.dr-meta .sr-only' })).toHaveLength(6)
+    await expect(canvasElement.querySelectorAll('.dr-slide[aria-description="Changed by Legan"]')).toHaveLength(6)
     const slide = canvasElement.querySelector('.dr-slide[data-changed]')
     const ask = within(slide).getByRole('button', { name: /^Ask Legan about slide/ })
     await expect(ask.getBoundingClientRect().left).toBeGreaterThan(markRight(slide, '::before') + 2)
