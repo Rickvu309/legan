@@ -540,6 +540,27 @@ export const IssueOneFile = {
   },
 }
 
+const SIZELESS = [
+  { fileId: 'file_story_live', name: 'live-desc.csv', text: 'ok', lineCount: 12, truncated: false },
+  { fileId: 'file_story_zero', name: 'renewals.csv', size: 0, text: 'ok', lineCount: 8, truncated: false },
+  { fileId: 'file_story_null', name: 'quotes.csv', size: null, text: 'none', lineCount: 0, truncated: false },
+]
+
+export const IssueFilesWithoutSize = {
+  ...page('/issue/MKT-1', { setup: withIssueFiles(SIZELESS) }),
+  name: 'Files on a work item with no size',
+  play: async ({ canvasElement }) => {
+    const live = await fileRow('live-desc.csv')
+    await expect(live).toHaveAccessibleName('live-desc.csv')
+    await expect(await fileRow('renewals.csv')).toHaveAccessibleName('renewals.csv')
+    await expect(await fileRow('quotes.csv')).toHaveAccessibleName(`quotes.csv ${fileNote(SIZELESS[2]).text}`)
+    await expect(canvasElement.ownerDocument.body.textContent).not.toMatch(/NaN|undefined|null B/)
+    await userEvent.click(live)
+    const dialog = await screen.findByRole('dialog', { name: 'live-desc.csv' })
+    await expect(dialog.textContent).not.toMatch(/NaN|undefined/)
+  },
+}
+
 const LATE = 'act-in_story_late'
 const LATE_TEXT = 'One more thing: add the venue cost, $2k, to the budget.'
 const LATE_FILE = { fileId: 'file_story_venue', path: 'inputs/venue-quote.pdf', name: 'venue-quote.pdf' }
