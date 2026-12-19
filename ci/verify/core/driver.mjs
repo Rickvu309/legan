@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
+import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
@@ -195,7 +196,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
     return `${base}.png`
   }
-  const snapshot = () => page.js(`fetch('/api/sync/snapshot', { credentials: 'same-origin' }).then(async r => r.ok ? (await r.json()).records.filter(x => !x.deleted).map(x => ({ collection: x.collection, id: x.id, rev: x.rev, data: x.data })) : { status: r.status })`)
+  const snapshot = async () => serverSnapshot(site, await page.session(site))
   const revs = rows => new Map(rows.map(r => [`${r.collection}/${r.id}`, r.rev]))
   const takeBaseline = async () => {
     if (baseline) return
@@ -239,6 +240,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
 
   let clockShift = 0
+  let cut = false
+  const restore = async () => {
+    if (!cut) return
+    await page.network(true)
+    cut = false
+  }
 
   const run = async step => {
     picked = ''
@@ -255,6 +262,14 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'open': await page.go(`${site}${step.path}`); return
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
+      case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
+      case 'offline': {
+        cut = true
+        await page.network(false)
+        const online = await page.js('navigator.onLine')
+        return { online, picked: `navigator.onLine is ${online}` }
+      }
+      case 'online': await page.network(true); cut = false; return
       case 'click': await page.pointer(await onScreen(step.role, step.name, timeout, step.scope)); await page.quiet(); return
       case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
@@ -439,5 +454,5 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
   }
 
-  return { run, shot, nearby, signIn }
+  return { run, shot, nearby, signIn, restore }
 }
