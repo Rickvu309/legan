@@ -38,8 +38,16 @@ export const shakyAnnotation = text => `::warning title=Shaky::${escape(text)}`
 export const touches = (record, changed) =>
   record.files.some(file => changed.some(path => path === file || dirname(path) === dirname(file)))
 
+const JUDGED = new Set(['pull_request', 'merge_group'])
+
+export const prOf = env => {
+  if (env.GITHUB_EVENT_NAME === 'pull_request') return env.PR ? Number(env.PR) : null
+  if (env.GITHUB_EVENT_NAME === 'merge_group') return Number(String(env.GITHUB_REF ?? '').match(/\/pr-(\d+)-[0-9a-f]+$/)?.[1]) || null
+  return null
+}
+
 export function judge(records, { event, changed }) {
-  if (event !== 'pull_request') return { own: [], unrelated: records, unread: false }
+  if (!JUDGED.has(event)) return { own: [], unrelated: records, unread: false }
   if (!changed) return { own: records, unrelated: [], unread: true }
   return {
     own: records.filter(record => touches(record, changed)),
@@ -65,9 +73,10 @@ export function shakyReport({ own, unrelated, unread }) {
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 26 })
 
 export function changedFiles(env) {
-  if (env.GITHUB_EVENT_NAME !== 'pull_request') return null
+  const pr = prOf(env)
+  if (!pr) return null
   try {
-    return gh('api', `repos/${env.GITHUB_REPOSITORY}/pulls/${env.PR}/files`, '--paginate', '--jq', '.[] | .filename, (.previous_filename // empty)')
+    return gh('api', `repos/${env.GITHUB_REPOSITORY}/pulls/${pr}/files`, '--paginate', '--jq', '.[] | .filename, (.previous_filename // empty)')
       .split('\n').filter(Boolean)
   } catch {
     return null
@@ -79,7 +88,7 @@ export function runRecord(env, judged, now = new Date()) {
     run: Number(env.GITHUB_RUN_ID),
     url: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
     event: env.GITHUB_EVENT_NAME,
-    pr: env.PR ? Number(env.PR) : null,
+    pr: prOf(env),
     at: now.toISOString(),
     records: [
       ...judged.own.map(record => ({ lane: record.lane, name: record.name, error: record.error, own: true })),

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataOf, judge, merge, passedOnRetry, readShaky, render, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
+import { dataOf, judge, prOf, merge, passedOnRetry, readShaky, render, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
 import { verdict, JOBS, envName } from './verdict.mjs'
 
 const story = { lane: 'a11y', name: 'pages--toast-inside-agent-panel', files: ['app/src/pages/assist/Assist.stories.jsx'], error: 'color-contrast (1) at .toast' }
@@ -101,4 +101,12 @@ test('the issue counts each name across runs, skips a run it has seen and drops 
   assert.match(body, /\| `pages--toast-inside-agent-panel` \| a11y \| 2 \| 2026-12-19 09:00 UTC \| \[run\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/8\) \| color-contrast \(1\) at \.toast \|/)
   assert.deepEqual(dataOf(body), data)
   assert.deepEqual(dataOf('no data here'), { entries: {}, seen: {} })
+})
+
+test('a merge group is judged by the pull request its queue ref names, like that pull request', () => {
+  assert.equal(prOf({ GITHUB_EVENT_NAME: 'merge_group', GITHUB_REF: 'refs/heads/gh-readonly-queue/main/pr-634-445bb1cb0f6e2d1a' }), 634)
+  assert.equal(prOf({ GITHUB_EVENT_NAME: 'pull_request', PR: '12' }), 12)
+  assert.equal(prOf({ GITHUB_EVENT_NAME: 'push', PR: '' }), null)
+  assert.deepEqual(judge([story], { event: 'merge_group', changed: ['app/src/pages/assist/Assist.stories.jsx'] }).own, [story])
+  assert.deepEqual(judge([story], { event: 'merge_group', changed: ['server/src/app.ts'] }).unrelated, [story])
 })
