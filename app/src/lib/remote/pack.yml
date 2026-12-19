@@ -4,7 +4,7 @@ layer: platform
 public:
   runtime: [index.js]
   auth: [auth.js]
-  testing: [testing/records.js, testing/live.js, testing/liveScript.js, testing/channels.js]
+  testing: [testing/records.js, testing/live.js, testing/liveScript.js, testing/channels.js, testing/saveState.js]
 dependencies:
   - app/src/lib
 max_public_names: 20
