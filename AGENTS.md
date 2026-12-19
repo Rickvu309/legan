@@ -2,6 +2,8 @@
 
 Storybook is the current deliverable. Start with the [glossary map](GLOSSARY-MAP.md) and follow the [app guide](app/AGENTS.md) when changing pages or components.
 
+Find code with `node ci/dev.mjs find "<anything>"` first: words on screen, a name, route, story id, class, token, value, file or server collection. One call answers where it lives, who owns it and what touches it; use `grep` and `sed` for what that answer leaves out.
+
 The backend lives in `server/`. Read the [backend guide](server/AGENTS.md) before you change it, and the [Beta architecture](docs/LEGAN-BETA-ARCHITECTURE.md) before you change a decision.
 
 Comments are banned in every file. Name things so the code reads without one, and put the reason for a change in its commit message. `node ci/comments.mjs` enforces this, and `node ci/run.mjs changed` and CI run it.
