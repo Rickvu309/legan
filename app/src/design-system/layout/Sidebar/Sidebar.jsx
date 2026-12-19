@@ -16,16 +16,17 @@ export function Sidebar(props) {
   return <ResizableSidebar key={props.id} {...props} />
 }
 
-function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial, min = SIDEBAR_SIZE.min, max = SIDEBAR_SIZE.max, navigation = false, className = '' }) {
+function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial, min = SIDEBAR_SIZE.min, max = SIDEBAR_SIZE.max, navigation = false, page = false, className = '' }) {
   const wKey = sidebarKey(id), hKey = sidebarHiddenKey(id)
   const [width, setW] = useStoredSize(wKey, { initial, min, max })
   const [drag, setDrag] = useState(null)
   const start = useRef(null)
   const { size, hasRail, setControl } = useContext(SidebarContext) || {}
-  const compact = size === 'compact' || (navigation && size === 'narrow')
+  const fills = page && size === 'compact'
+  const compact = !fills && (size === 'compact' || (navigation && size === 'narrow'))
   const [collapsed, setCollapsed] = useState(() => load(hKey, false))
   const [peek, setPeek] = useState(false)
-  const hidden = !!setControl && (compact || collapsed)
+  const hidden = !!setControl && !fills && (compact || collapsed)
   const dock = value => {
     setCollapsed(!value)
     save(hKey, !value)
@@ -36,7 +37,7 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
     setControl({ compact, show: () => compact ? setPeek(true) : dock(true), peek: setPeek })
     return () => setControl(null)
   }, [hidden, compact, setControl, hKey])
-  useHotkey('[', () => compact ? setPeek(value => !value) : dock(hidden), { enabled: !!setControl, inOverlay: peek })
+  useHotkey('[', () => compact ? setPeek(value => !value) : dock(hidden), { enabled: !!setControl && !fills, inOverlay: peek })
 
   const down = e => {
     if (e.button !== 0) return
@@ -78,12 +79,12 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   const shown = drag || { w: width, closed: hidden }
   return (
     <>
-      <aside className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '')}
-        style={{ width: shown.w, marginLeft: shown.closed ? -shown.w : 0, transition: drag && !drag.closed && !drag.settling ? 'margin-left var(--duration-spring) var(--ease-spring)' : undefined }}
+      <aside className={'side scroll-fade ' + className + (shown.closed ? ' side-hidden' : '') + (fills ? ' side-page' : '')}
+        style={fills ? undefined : { width: shown.w, marginLeft: shown.closed ? -shown.w : 0, transition: drag && !drag.closed && !drag.settling ? 'margin-left var(--duration-spring) var(--ease-spring)' : undefined }}
         aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
         <div className="side-inner">{children}</div>
       </aside>
-      {!hidden && (
+      {!hidden && !fills && (
         <div className={'side-resize' + (drag ? ' dragging' : '') + (drag?.off ? ' off' : '')} role="separator" aria-orientation="vertical" aria-label={'Resize ' + (label || 'sidebar')}
           aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDoubleClick={() => setW(initial)} onKeyDown={key} />
