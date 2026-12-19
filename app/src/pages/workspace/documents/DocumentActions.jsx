@@ -175,9 +175,10 @@ export function documentActions(doc, { team, page } = {}) {
   const addTo = addToItems(doc, { skip: page ? undefined : team ? 'team' : 'documents' })
   const history = canShowHistory(doc, features)
   const items = [
+    ...(editable && page?.comparing === 'use' ? [{ id: 'use', label: 'Use Legan’s version', icon: 'docHistory', onSelect: () => page.useKept?.() }, { separator: true }] : []),
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
     editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
-    page && !deck && actions.canMakeDeckFrom?.(doc, state) && { id: 'deck', label: 'Make a deck from this', icon: 'deck', onSelect: () => { page.flush?.(); const now = getState(); actions.makeDeckFrom(doc, workOf(doc, now.agentSessions, now.issues)) } },
+    page && !deck && !page.comparing && actions.canMakeDeckFrom?.(doc, state) && { id: 'deck', label: 'Make a deck from this', icon: 'deck', onSelect: () => { page.flush?.(); const now = getState(); actions.makeDeckFrom(doc, workOf(doc, now.agentSessions, now.issues)) } },
     editable && !deck && !page?.comparing && { id: 'page', label: 'Add document page', icon: 'docAddPage', onSelect: () => (page?.addPage ? page.addPage() : addDocumentPage(doc.id)) },
     { separator: true },
     editable && !page?.comparing && { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => (page?.rename ? page.rename() : openDialog(close => <RenameDialog doc={doc} close={close} />)) },

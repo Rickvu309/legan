@@ -462,6 +462,7 @@ function turnLine(item, changes, restorer) {
   const kind = KIND[item.kind].label
   if (item.n == null) return [kind, item.did]
   if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
+  if (item.used) return [kind, 'Used', `${restorer} used version ${item.n}`]
   if (!item.applied) return [kind, `Kept as version ${item.n}`, !item.why && 'Not applied'].filter(Boolean)
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
@@ -511,8 +512,9 @@ export function DocumentTurn({ item, open = false, onOpen }) {
   const kind = KIND[item.kind]
   const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
   const restorer = useStore(s => {
-    if (!item.restored) return null
-    const { person, name } = personOf(item.restored.by, s.people, s.session.me)
+    const by = item.restored ?? item.used
+    if (!by) return null
+    const { person, name } = personOf(by.by, s.people, s.session.me)
     if (person && person.id === s.session.me) return 'You'
     return person ? name : 'A former member'
   })
@@ -533,10 +535,10 @@ export function DocumentTurn({ item, open = false, onOpen }) {
         <span className="ses-doc-main">
           <span className="ses-doc-title">{item.title || 'Untitled'}</span>
           <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
-          {!item.applied && item.why && <span className="ses-doc-why">{item.why}</span>}
+          {!item.applied && !item.used && item.why && <span className="ses-doc-why">{item.why}</span>}
         </span>
       </button>
-      {!item.applied && item.why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
+      {!item.applied && !item.used && item.why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
     </>
   )
 }
