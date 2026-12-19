@@ -52,6 +52,26 @@ export const Keyboard = {
   },
 }
 
+export const ReturnedFocus = {
+  name: 'Focus put back stays quiet, Tab shows it',
+  parameters: { controls: { disable: true } },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Assigned to me' })
+    await userEvent.tab()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Filter')
+    await userEvent.keyboard('{Escape}')
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    trigger.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    await new Promise(ok => setTimeout(ok, 600))
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await userEvent.tab()
+    await userEvent.tab({ shift: true })
+    await expect(trigger).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Filter')
+  },
+}
+
 const LINES = Array.from({ length: 40 }, (_, i) => 'Streamed line ' + (i + 1))
 
 export const ScrollElsewhere = {
