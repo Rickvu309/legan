@@ -489,7 +489,6 @@ function SavingTurn({ run }) {
 function NotKeptTurn() {
   return (
     <div className="ses-doc is-not-kept">
-      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
       <span className="ses-doc-main"><span className="ses-doc-title">{NOT_SAVED}</span></span>
     </div>
   )
