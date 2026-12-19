@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Rail } from '../../layout/Rail/Rail.jsx'
 import { SidebarContext } from '../../layout/Sidebar/Sidebar.jsx'
+import { FRAME_NARROW_FROM, FRAME_WIDE_FROM } from '../../frameSizes.js'
 import './Frame.css'
 
-const sizeOf = width => width < 760 ? 'compact' : width < 900 ? 'narrow' : 'wide'
+const sizeOf = width => width < FRAME_NARROW_FROM ? 'compact' : width < FRAME_WIDE_FROM ? 'narrow' : 'wide'
 
 export function Frame({ navigation, sidebar, children, className = '', ...props }) {
   const frame = useRef(null)

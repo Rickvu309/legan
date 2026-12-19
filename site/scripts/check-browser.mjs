@@ -668,6 +668,25 @@ async function checkDeploySkew() {
       if (pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of once`)
     }
 
+    const workspacePage = origin + '/ada1440studio/issues'
+    const recoverShown = kind => `${panel(kind)} && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('[data-recover="${kind}"]') !== null`
+    await fresh()
+    await cdp.open(workspacePage, { width: 1440, height: 900 })
+    const appEntry = await cdp.evaluate(`document.querySelector('script[type=module]').getAttribute('src')`)
+    if (!await cdp.evaluate(`!!document.querySelector('.boot')`)) fail('a workspace page', 'has no start-up shell to check the recover panels against')
+
+    where = 'a workspace page whose new script is missing, with the start-up shell drawn'
+    await fresh()
+    missing = path => path === appEntry
+    await cdp.open(workspacePage, { width: 1440, height: 900 })
+    if (await until(where, recoverShown('updating'), 5000) && !/^Updating Legan…/.test(await cdp.evaluate(panel('updating')))) fail(where, 'did not say it is updating')
+
+    where = 'a workspace page that loses the network, with the start-up shell drawn'
+    await fresh()
+    unreachable = path => path === appEntry || path === '/version.json'
+    await cdp.open(workspacePage, { width: 1440, height: 900 })
+    if (await until(where, recoverShown('offline'), 10000) && !(await cdp.evaluate(panel('offline'))).startsWith('Legan can’t be reached')) fail(where, 'did not say Legan can’t be reached')
+
     where = 'an open page whose lazy chunk is gone after a deploy'
     before = await fresh()
     await cdp.evaluate(`(import('/assets/app/gone-12345678.js'), true)`)

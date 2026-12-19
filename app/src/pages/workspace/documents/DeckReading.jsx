@@ -203,8 +203,10 @@ function TableText({ slide, set, name }) {
 const BODIES = { title: CoverText, section: SectionText, action: ActionText, chart: ChartText, twoColumn: ColumnsText, table: TableText }
 
 function Source({ slide, set, name, quiet }) {
+  const written = useRef(false)
+  if (slide.source?.trim()) written.current = true
   if (quiet && blank('source', slide.source)) return null
-  if (set) return <Input bare className="dr-source" value={slide.source} placeholder="Add a source" aria-label={`${name} source`} onChange={e => set({ source: e.target.value })} />
+  if (set && written.current) return <Input bare className="dr-source" value={slide.source} placeholder="Add a source" aria-label={`${name} source`} onChange={e => set({ source: e.target.value })} />
   return slide.source?.trim() ? <p className="dr-source">{slide.source}</p> : null
 }
 
