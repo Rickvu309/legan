@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { LANE_TASKS, LIMITS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
 import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepProblems, splitSteps } from '../remote/site.mjs'
 import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLine, tallyOf } from '../remote/repeat.mjs'
-import { noUiTest, uiTestsNamed } from '../ui-tests.mjs'
+import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
 import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { failuresOf } from './land.mjs'
 

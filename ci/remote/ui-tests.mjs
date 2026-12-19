@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-const root = resolve(import.meta.dirname, '..')
+const root = resolve(import.meta.dirname, '../..')
 export const UI_TEST_DIR = 'ci/verify/core'
 export const UI_TEST_FILES = `${UI_TEST_DIR}/*.ui-test.mjs`
 

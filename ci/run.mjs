@@ -12,7 +12,7 @@ import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { LANE as JOURNEYS } from './journeys-lane.mjs'
-import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './ui-tests.mjs'
+import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
