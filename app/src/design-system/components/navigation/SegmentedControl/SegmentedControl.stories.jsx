@@ -1,6 +1,7 @@
 import { useArgs } from 'storybook/preview-api'
 import { expect, waitFor, fn, userEvent, within } from 'storybook/test'
 import { SegmentedControl } from './SegmentedControl.jsx'
+import { Text } from '../../primitives/Text/Text.jsx'
 
 const VIEWS = [{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]
 
@@ -13,7 +14,9 @@ export default {
     value: { control: 'select', options: VIEWS.map(view => view.id), description: 'ID of the selected option.' },
     variant: { control: 'inline-radio', options: ['track', 'pills', 'inset'] },
     fill: { description: 'Stretch to the width of its container, with equal segments.' },
-    label: { description: 'Name for the group of related options.' },
+    label: { description: 'Name for the group of related options, when no visible label names it.' },
+    id: { control: false, table: { type: { summary: 'string' } }, description: 'Id for the group, for a page that points at it.' },
+    'aria-labelledby': { control: false, table: { type: { summary: 'string' } }, description: 'Id of a visible label that names the group. It replaces label.' },
     onChange: { description: 'Receives the ID selected with a click or arrow key.' },
   },
   render: function Render(args) {
@@ -102,5 +105,24 @@ export const FullWidthInsetKeyboard = {
     const windows = c.getByRole('radio', { name: 'Windows' })
     await waitFor(() => expect(windows).toBeChecked())
     await expect(windows).toHaveFocus()
+  },
+}
+
+export const NamedByVisibleLabel = {
+  render: function Render(args) {
+    const [, updateArgs] = useArgs()
+    return (
+      <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
+        <Text id="reading-mode-label" size="xs" weight="medium" tone="heading">Reading mode</Text>
+        <SegmentedControl {...args} label={undefined} id="reading-mode" aria-labelledby="reading-mode-label"
+          onChange={x => { updateArgs({ value: x }); args.onChange(x) }} />
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = c.getByRole('radiogroup', { name: 'Reading mode' })
+    await expect(group).toHaveAttribute('id', 'reading-mode')
+    await expect(group).not.toHaveAttribute('aria-label')
   },
 }
