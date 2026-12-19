@@ -1307,6 +1307,39 @@ export const SessionDetailsBare = {
   },
 }
 
+const kindIcon = row => row.querySelector('.wsess-item-kind .ico')?.innerHTML ?? null
+
+function deckAndReport() {
+  addServerDocuments()
+  update(s => ({
+    agentSessions: [['story-deck', 'deck-run-1', 'Review the launch deck'], ['story-report', 'doc-run-1', 'Tidy the launch email plan']].map(([id, doc, title], i) => ({
+      id, issue: null, document: doc, documents: [doc], project: null, title, creator: s.session.me, createdAt: ago(20 + i), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
+      runs: [{ id: id + '-r', state: 'done', startedAt: ago(20 + i), endedAt: ago(19 + i), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: id + '-ask', runId: id + '-r', at: ago(20 + i), type: 'prompt', body: title + '.' },
+        { id: id + '-end', runId: id + '-r', at: ago(19 + i), type: 'response', body: 'Done.' },
+      ],
+    })).concat(s.agentSessions),
+  }))
+  return '/workbench/story-deck'
+}
+
+export const SessionDeckAndReportIcons = {
+  ...page('/workbench', { setup: deckAndReport }),
+  name: 'Session deck and report threads, icons',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const deck = await sidebarRow(c, 'Review the launch deck')
+    const report = await sidebarRow(c, 'Tidy the launch email plan')
+    await waitFor(() => expect(kindIcon(deck)).not.toBeNull())
+    await expect(kindIcon(report)).not.toBeNull()
+    await expect(kindIcon(deck)).not.toBe(kindIcon(report))
+    await expect(canvasElement.querySelector('.as-sess-mark .ico').innerHTML).toBe(kindIcon(deck))
+  },
+}
+
+export const SessionDeckAndReportIconsDark = { ...SessionDeckAndReportIcons, name: 'Session deck and report threads, icons, dark', globals: { theme: 'dark' } }
+
 export const SessionPaneUnknownTab = {
   ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
   name: 'Session pane link to a missing document',
