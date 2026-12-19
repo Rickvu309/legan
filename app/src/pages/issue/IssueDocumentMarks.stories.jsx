@@ -19,11 +19,12 @@ const registered = name => {
 }
 const REPORT = 'Launch email plan'
 const DECK = 'Launch review deck'
+const GONE = 'Old launch notes'
 
 export const IssueDocumentMarksLinks = {
   ...page('/issue/MKT-1', { setup: () => {
     addServerDocuments()
-    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, links: [REPORT, DECK] } : i) }))
+    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, links: [REPORT, DECK, GONE] } : i) }))
     return '/issue/MKT-1'
   } }),
   name: 'Issue document marks, linked documents wear their kind',
@@ -31,6 +32,7 @@ export const IssueDocumentMarksLinks = {
     const c = within(canvasElement)
     await expect(drawing(await c.findByRole('button', { name: REPORT }))).toBe(registered('docRow'))
     await expect(drawing(c.getByRole('button', { name: DECK }))).toBe(registered('deck'))
+    await expect(drawing(c.getByRole('button', { name: GONE }))).toBe(registered('docLink'))
   },
 }
 

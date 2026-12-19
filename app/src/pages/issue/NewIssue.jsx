@@ -12,7 +12,8 @@ import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
-import { documentMark, me, stamp, dueFields, nextIssueId } from './lib.js'
+import { me, stamp, dueFields, nextIssueId } from './lib.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 let isOpen = false
 
@@ -188,7 +189,7 @@ function IssueFields({ f }) {
   const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
   const issueChips = [
     ...f.fileChips,
-    ...d.links.map(l => ({ key: 'l' + l, label: l, icon: documentMark(f.linkable.find(doc => doc.title === l)), rm: () => f.toggleLink(l) })),
+    ...d.links.map(l => { const doc = f.linkable.find(x => x.title === l); return { key: 'l' + l, label: l, icon: doc ? documentMark(doc) : 'docLink', rm: () => f.toggleLink(l) } }),
   ]
   const labelObjs = labels.filter(l => d.labels.includes(l.id))
   const proj = projects.find(p => p.id === d.project)
