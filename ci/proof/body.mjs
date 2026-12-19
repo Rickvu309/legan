@@ -4,6 +4,14 @@ const HEADING = /^#{1,6}\s*Before\s*\/?\s*after\s*$/i
 const MACHINE = [/^\s*\|/, /^\s*!\[[^\]]*\]\([^)]*\)\s*$/, /^\s*No visible change:/i, /^\s*<img\b/i]
 
 const short = sha => String(sha).slice(0, 7)
+const cell = text => String(text).replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ')
+const stopped = (pair, side) => pair[`${side}Play`] ? `${side}: the play stopped at ${pair[`${side}Play`]}` : ''
+const stops = pair => ['before', 'after'].map(side => stopped(pair, side)).filter(Boolean)
+
+export function lineOf(pair) {
+  const what = pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')
+  return [`${pair.label}: ${what}`, ...stops(pair), ...(pair.marked ? [`marked in ${pair.marked}`] : []), ...(pair.markedError ? [`could not mark it: ${pair.markedError}`] : [])].join('; ')
+}
 
 export function tableOf(pairs, urls) {
   const rows = []
@@ -11,23 +19,25 @@ export function tableOf(pairs, urls) {
   for (const pair of pairs) {
     const after = urls.get(pair.after)
     const before = urls.get(pair.before)
-    if (before && after) rows.push(`| ![Before: ${pair.label}](${before}) | ![After: ${pair.label}](${after}) |`)
-    else if (after) alone.push(`![After only: ${pair.label}](${after})`)
+    const caption = side => pair[`${side}Play`] ? ` The play stopped at ${cell(pair[`${side}Play`])}` : ''
+    if (before && after) rows.push(`| ![Before: ${pair.label}](${before})${caption('before')} | ![After: ${pair.label}](${after})${caption('after')} |`)
+    else if (after) alone.push(`![After only: ${pair.label}](${after})${caption('after')}`)
   }
   const marked = pairs.filter(pair => urls.get(pair.marked)).flatMap(pair => ['', `Where ${pair.label} differs, numbered as in the list below:`, '', `![Where it differs: ${pair.label}](${urls.get(pair.marked)})`])
   return [...(rows.length ? ['| Before | After |', '| --- | --- |', ...rows] : []), ...alone, ...marked]
 }
 
 export function noteOf(pair) {
-  if (pair.difference) return `- ${pair.label}: ${pair.difference}.${pair.marked ? ' The marked picture boxes and numbers each area on the after picture.' : ''}`
-  return `- ${pair.label}: ${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.`
+  const play = stops(pair).map(stop => ` ${stop[0].toUpperCase()}${stop.slice(1)}; the picture shows the page where it stopped.`).join('')
+  if (pair.difference) return `- ${pair.label}: ${pair.difference}.${play}${pair.marked ? ' The marked picture boxes and numbers each area on the after picture.' : ''}`
+  return `- ${pair.label}: ${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.${play}`
 }
 
 export function blockOf(manifest, urls) {
   const { base, head, pairs } = manifest
   const where = `on \`main\` at ${short(base)} and this branch at ${short(head)}`
   const lines = [START]
-  if (pairs.length && pairs.every(pair => pair.identical)) {
+  if (pairs.length && pairs.every(pair => pair.identical && !stops(pair).length)) {
     lines.push(`No visible change: CI captured ${pairs.map(pair => pair.label).join('; ')} ${where}, at the same viewport and theme, and every pair is identical, pixel for pixel.`)
   } else {
     lines.push(...tableOf(pairs, urls), '', `Captured by \`node ci/proof.mjs --ci\` ${where}, each pair at the same viewport and theme:`, '', ...pairs.map(noteOf))

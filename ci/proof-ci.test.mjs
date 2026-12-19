@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
-import { END, START, blockOf, replaceSection } from './proof/body.mjs'
+import { END, START, blockOf, lineOf, replaceSection } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
 import { areaItems, markedName } from './proof/shoot.mjs'
 import { checkTarget, checkTargets, labelOf, parseTarget, slugOf } from './proof/targets.mjs'
@@ -181,7 +181,7 @@ test('only a pair that differs a little, 3% of pixels or less, is small enough t
 
 test('the marked picture has its own name next to the untouched pair, and each area becomes a numbered mark in page pixels', () => {
   assert.equal(markedName('after-01-pages--inbox.png'), 'marked-01-pages--inbox.png')
-  assert.deepEqual(areaItems([{ left: 20, top: 40, right: 119, bottom: 59 }], 2), [{ kind: 'mark', box: { x: 10, y: 17, width: 50, height: 16 }, target: { role: 'area', name: '1' }, note: 'Changed, 100 by 20 picture px' }], 'a thin area is drawn at least 16 px tall, centred on it, and its note gives the measured size in picture pixels like the printed line')
+  assert.deepEqual(areaItems([{ left: 20, top: 40, right: 119, bottom: 59 }], 2), [{ kind: 'mark', box: { x: 10, y: 17, width: 50, height: 16 }, target: { role: 'area', name: '1' }, note: 'Changed, 100x20 picture px' }], 'a thin area is drawn at least 16 px tall, centred on it, and its note gives the measured size in picture pixels like the printed line')
   const busy = busyBoxes(decode(image(64, 32, paint([[3, 3, 5, 5], [40, 20, 60, 22]]))))
   assert.deepEqual(busy, [{ x: 0, y: 0, width: 16, height: 16 }, { x: 32, y: 16, width: 32, height: 16 }])
 })
@@ -194,4 +194,24 @@ test('the block shows the marked picture under the pair, and the notes name its 
   assert.ok(block.indexOf('marked-5') > block.indexOf('after-2'), 'the marked picture comes after the pair')
   assert.ok(block.includes(`- ${small.label}: 0.40% of pixels differ (5 of 10x10), 2 areas differ: 1. x 1 to 2, y 1 to 2; 2. x 7 to 8, y 7 to 8. The marked picture boxes and numbers each area on the after picture.`))
   assert.deepEqual(faults({ body: `**Now:** x.\n**Proof:** y.\n\n## Before / after\n\n${block}\n`, paths: ['app/src/pages/assist/Inbox.jsx'], repository: REPO }), [])
+})
+
+test('a story is shot at rest unless the target asks for its played state', () => {
+  assert.deepEqual(checkTarget(parseTarget('story', 'components-menu--open')).target, { story: 'components-menu--open', theme: 'light', width: 1440 }, 'today\'s targets stay at rest')
+  assert.deepEqual(checkTarget(parseTarget('story', 'components-menu--open:played:dark')).target, { story: 'components-menu--open', theme: 'dark', width: 1440, played: true })
+  assert.match(checkTarget({ story: 'a--b', played: 'yes' }).problem, /played is true or left out/)
+  assert.match(checkTarget({ route: '/inbox', played: true }).problem, /takes no played/)
+  assert.throws(() => parseTarget('route', '/inbox:played'), /not :played/)
+  assert.equal(labelOf({ story: 'components-menu--open', theme: 'light', width: 1440, played: true }), 'story components-menu--open, light, 1440px, played')
+  assert.equal(slugOf({ story: 'components-menu--open', theme: 'dark', width: 1440, played: true }, 1), '02-components-menu--open-dark-played')
+})
+
+test('a play that stops on one side keeps that side\'s picture and says where it stopped in the line and the body', () => {
+  const stuck = { ...changed, label: 'story components-menu--open, light, 1440px, played', beforePlay: 'Unable to find role="menu" | name /Sort\\d/' }
+  assert.equal(lineOf(stuck), `${stuck.label}: ${changed.difference}; before: the play stopped at Unable to find role="menu" | name /Sort\\d/`)
+  const block = blockOf(manifest([stuck]), urls)
+  assert.ok(block.includes(`| ![Before: ${stuck.label}](${url('pr-9-before-1.png')}) The play stopped at Unable to find role="menu" \\| name /Sort\\\\d/ | ![After: ${stuck.label}](${url('pr-9-after-2.png')}) |`), 'the table cell under the before picture names the stop, with its pipe and backslash escaped')
+  assert.ok(block.includes('Before: the play stopped at Unable to find role="menu" | name /Sort\\d/; the picture shows the page where it stopped.'))
+  const same = { ...stuck, identical: true, difference: 'identical, pixel for pixel' }
+  assert.doesNotMatch(blockOf(manifest([same]), urls), /No visible change/, 'a stopped play is never reported as no visible change')
 })
