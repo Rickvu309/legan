@@ -10,6 +10,7 @@ import { api } from '../../../lib/remote/index.js'
 import { WorkFiles } from '../workFiles.jsx'
 import '../assist.css'
 import { saveDraft } from '../drafts.js'
+import { holdAnswers } from '../chat.jsx'
 
 export default {
   title: 'Pages/Work home',
@@ -21,6 +22,11 @@ export default {
 const settled = () => Promise.all(document.getAnimations()
   .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
   .map(a => a.finished.catch(() => null)))
+
+const whileWorking = () => {
+  holdAnswers(true)
+  return () => holdAnswers(false)
+}
 
 const home = async canvasElement => {
   const c = within(canvasElement)
@@ -172,6 +178,7 @@ export const WorkHomeModeByKeyboard = {
 export const WorkHomeStopKeepsFocus = {
   ...page('/workbench'),
   name: 'Work home, stop keeps the reply focused',
+  beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
@@ -194,6 +201,7 @@ const boxOf = el => {
 export const WorkHomeFollowUpWhileWorking = {
   ...page('/workbench'),
   name: 'Work home, follow-up while Legan works',
+  beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
@@ -1274,5 +1282,40 @@ export const WorkHomeIssueChipWords = {
       .map(b => b.textContent.trim())
     await expect(words.slice(1, 6)).toEqual(['Backlog', 'Priority', 'Assignee', 'Project', 'Labels'])
     await expect(words.every(Boolean)).toBe(true)
+  },
+}
+const frames = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+const composerTopHolds = async canvasElement => {
+  const hero = canvasElement.querySelector('.as-hero')
+  const composer = canvasElement.querySelector('.as-hero-composer')
+  const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-10'))
+  const expected = Math.max(room, window.innerHeight / 2 - 185)
+  const top = composer.getBoundingClientRect().top - hero.getBoundingClientRect().top + hero.scrollTop
+  await expect(Math.abs(top - expected)).toBeLessThanOrEqual(1)
+}
+const nothingAbove = async canvasElement => {
+  const row = (await within(canvasElement).findByRole('radiogroup', { name: 'Mode' })).getBoundingClientRect()
+  const hero = canvasElement.querySelector('.as-hero')
+  const above = [...hero.querySelectorAll('*')].filter(el => {
+    const box = el.getBoundingClientRect()
+    return box.width > 0 && box.height > 0 && box.top < row.top - 1 && !el.contains(canvasElement.querySelector('.as-hero-composer'))
+  })
+  await expect(above.map(el => el.className.baseVal ?? el.className)).toEqual([])
+}
+export const WorkHomeNoMark = {
+  ...page('/workbench'),
+  name: 'Work home, nothing above the composer',
+  play: async ({ canvasElement }) => {
+    await home(canvasElement)
+    await nothingAbove(canvasElement)
+    await composerTopHolds(canvasElement)
+    const was = canvasElement.style.width
+    canvasElement.style.width = '768px'
+    await frames()
+    try {
+      await expect(canvasElement.querySelector('.as-hero').getBoundingClientRect().right).toBeLessThanOrEqual(769)
+      await nothingAbove(canvasElement)
+      await composerTopHolds(canvasElement)
+    } finally { canvasElement.style.width = was }
   },
 }

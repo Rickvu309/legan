@@ -7,7 +7,7 @@ export const SLUG_MAX: number = rules.maxLength
 const SHAPE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 
 export const clean = (text: string): string =>
-  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '')
+  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 function fit(base: string): string {
   const long = base.length < SLUG_MIN ? base + rules.shortSuffix : base
@@ -34,6 +34,6 @@ export function checkSlug(slug: string): SlugProblem | null {
 }
 
 export function numbered(slug: string, n: number): string {
-  const tail = String(n)
+  const tail = `-${n}`
   return slug.slice(0, SLUG_MAX - tail.length).replace(/-+$/, '') + tail
 }

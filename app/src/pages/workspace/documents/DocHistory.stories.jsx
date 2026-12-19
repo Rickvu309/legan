@@ -560,5 +560,56 @@ export const PaneDeckOldTabNoteNarrow = {
     await within(pane).findByText(/this deck changed elsewhere/)
     await oneRowBar(pane)
     await expect(pane.querySelector('.ws-kept .banner-text').getBoundingClientRect().height).toBeGreaterThan(0)
+    const box = pane.querySelector('.ws-kept .banner').getBoundingClientRect()
+    const column = pane.querySelector('.ws-kept').parentElement.getBoundingClientRect()
+    await expect(Math.round(box.left)).toBe(Math.round(column.left))
+    await expect(Math.round(box.right)).toBeLessThanOrEqual(Math.round(column.right))
+  },
+}
+
+const tipsAfter = () => {
+  const seen = []
+  const watch = new MutationObserver(() => { for (const tip of document.querySelectorAll('[role="tooltip"]')) seen.push(tip.textContent) })
+  watch.observe(document.body, { childList: true, subtree: true })
+  return { seen, stop: () => watch.disconnect() }
+}
+
+const escapeBack = async button => {
+  await deckDialog()
+  await userEvent.keyboard('{ArrowDown}')
+  const tips = tipsAfter()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+  await waitFor(() => expect(button).toHaveFocus())
+  button.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+  await new Promise(ok => setTimeout(ok, 700))
+  tips.stop()
+  await expect(tips.seen).toEqual([])
+  await expect(screen.queryByRole('tooltip')).toBeNull()
+}
+
+export const DeckHistoryEscapeNoTooltip = {
+  ...page(`/document/${DECK}`, { setup: addDeckHistory }),
+  name: 'Deck, Escape from history puts focus back without a tooltip, even when the window comes back',
+  play: async () => {
+    const button = await screen.findByRole('button', { name: 'Version history' })
+    await userEvent.click(button)
+    await escapeBack(button)
+  },
+}
+
+export const DeckHistoryTabShowsTooltip = {
+  ...page(`/document/${DECK}`, { setup: addDeckHistory }),
+  name: 'Deck, Tab onto history shows its tooltip, and Escape from history does not',
+  play: async () => {
+    const button = await screen.findByRole('button', { name: 'Version history' })
+    button.focus()
+    await userEvent.tab({ shift: true })
+    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Version history'))
+    await userEvent.keyboard('{Enter}')
+    await escapeBack(button)
   },
 }
