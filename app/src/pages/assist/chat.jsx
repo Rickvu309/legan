@@ -6,6 +6,7 @@ import { answer } from './match.js'
 import { clock } from './runs.js'
 import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
+import { WorkFiles } from './workFiles.jsx'
 import { orderSteps, toolSummary } from './toolSummary.js'
 import { duration, stampOf, useMinute } from './time.js'
 import { Markdown } from './Markdown.jsx'
@@ -434,10 +435,10 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, model }) {
-  const picker = useSources(sources, onSourcesChange ?? (() => {}))
-  const { tools, selected } = onSourcesChange ? picker : {}
-  const ready = value.trim().length > 0
+export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model }) {
+  const picker = useSources(sources, onSourcesChange ?? (() => {}), { onFiles: uploads?.add })
+  const { tools, selected, chips } = onSourcesChange ? picker : {}
+  const ready = value.trim().length > 0 && !uploads?.uploading
   const field = useRef(null)
   const setField = useCallback(node => {
     field.current = node
@@ -472,7 +473,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
   const thenType = action => () => { action?.(); field.current?.focus({ preventScroll: true }) }
   return (
     <>
-      {selected}
+      {uploads?.files.length ? <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips}</WorkFiles> : selected}
       <div className={'as-reply' + (busy ? ' busy' : '')} onMouseDown={focus}>
         <Textarea bare autoSize rows={1} ref={setField} value={value} placeholder={placeholder} aria-label={label} aria-describedby={heldId}
           onChange={e => onChange(e.target.value)}
@@ -480,7 +481,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
             if (busy) { if (ready) setHeld(true) }
-            else if (!sending) onSend()
+            else if (!sending && !uploads?.uploading) onSend()
           }} />
         <div className="as-reply-foot">
           <div className="as-reply-held" id={heldId} role="status">

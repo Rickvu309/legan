@@ -13,7 +13,7 @@ const DEFAULTS = {
   action: { title: 'State the message of this slide in one sentence', body: 'Supporting point' },
   chart: {
     title: 'Say what the chart shows', body: 'Takeaway',
-    chart: { label: 'Metric', unit: '', series: [{ label: '2024', value: 40 }, { label: '2025', value: 55 }, { label: '2026', value: 70 }] },
+    chart: { label: '', unit: '', series: [] },
   },
   twoColumn: { title: 'Compare two options in one sentence', columns: [{ heading: 'Option A', text: 'Point' }, { heading: 'Option B', text: 'Point' }] },
   table: { title: 'What the table proves', table: { columns: ['Item', 'Value', 'Note'], rows: [['', '', ''], ['', '', '']] } },
@@ -32,12 +32,15 @@ const linesOf = text => (text || '').split('\n').map(l => l.trim()).filter(Boole
 const AS_LINES = {
   body: s => linesOf(s.body),
   source: s => linesOf(s.source),
-  chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${p.value}${s.chart.unit || ''}`)].filter(Boolean) : [],
+  chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${chartValues(s)(p.value)}`)].filter(Boolean) : [],
   columns: s => (s.columns ?? []).flatMap(c => [c.heading, ...linesOf(c.text)]).filter(Boolean),
   table: s => s.table ? [s.table.columns, ...s.table.rows].filter(r => r.some(Boolean)).map(r => r.join(' | ')) : [],
 }
 const CLEARED = { body: '', source: '', chart: undefined, columns: undefined, table: undefined }
 const placeholder = (slide, field) => JSON.stringify(slide[field]) === JSON.stringify(DEFAULTS[slide.layout]?.[field])
+
+export const CHART_POINTS = 200
+export const chartPoints = chart => chart?.series ?? []
 
 function columnsFrom(lines) {
   const half = Math.ceil(lines.length / 2)
@@ -103,13 +106,34 @@ export const numericColumns = ({ columns, rows }) => columns.map((_, c) => rows.
 const slideText = s => [s.title, s.body, s.source, s.chart?.label, ...(s.columns ?? []).flatMap(c => [c.heading, c.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])]
 const count = (text, pattern) => text.match(pattern)?.length ?? 0
 
-export function chartNumbers(slide) {
+export function numberLocale(slide) {
   let dot = 0, comma = 0
   for (const text of slideText(slide)) {
     if (!text) continue
     dot += count(text, /\d\.\d{1,2}(?!\d)/g) + count(text, /\d,\d{3}(?!\d)/g)
     comma += count(text, /\d,\d{1,2}(?!\d)/g) + count(text, /\d\.\d{3}(?!\d)/g)
   }
-  const locale = dot > comma ? 'en-US' : 'vi-VN'
+  return dot > comma ? 'en-US' : 'vi-VN'
+}
+
+const UNIT_BEFORE = /^[$£€¥]$/
+const UNIT_HUGS = /^([%‰°]|[kKMB]$)/
+
+function withUnit(number, unit) {
+  const mark = (unit || '').trim()
+  if (!mark) return number
+  if (UNIT_BEFORE.test(mark)) return number.startsWith('-') ? '-' + mark + number.slice(1) : mark + number
+  return UNIT_HUGS.test(mark) ? number + mark : number + '\u00a0' + mark
+}
+
+export const chartValueText = (value, unit, locale) => withUnit(value.toLocaleString(locale), unit)
+
+export function chartValues(slide) {
+  const locale = numberLocale(slide)
+  return value => chartValueText(value, slide.chart?.unit, locale)
+}
+
+export function chartNumbers(slide) {
+  const locale = numberLocale(slide)
   return value => value.toLocaleString(locale)
 }

@@ -105,6 +105,23 @@ export const Playground = {
   render: args => <FullBoard args={args} />,
 }
 
+export const CardRhythm = {
+  name: 'Card rhythm',
+  render: args => <FullBoard args={args} />,
+  play: async ({ canvasElement }) => {
+    const todo = within(await within(canvasElement).findByRole('region', { name: 'Todo' }))
+    const head = todo.getByRole('button', { name: 'Todo column options' }).closest('.board-col-head').getBoundingClientRect()
+    const card = name => todo.getByRole('button', { name }).closest('.board-card').getBoundingClientRect()
+    const first = card('MKT-84 Prepare the audience survey')
+    const second = card('MKT-85 Prepare the webinar outline')
+    const between = second.top - first.bottom
+    await expect(between).toBe(8)
+    await expect(Math.abs(first.top - head.bottom - between)).toBeLessThanOrEqual(0.5)
+    await expect(Math.abs((first.left - head.left) - (head.right - first.right))).toBeLessThanOrEqual(0.5)
+    await expect(Math.abs(second.left - first.left)).toBeLessThanOrEqual(0.5)
+  },
+}
+
 function SelectedDemo(args) {
   const [selected, setSelected] = useState('MKT-1')
   return (
