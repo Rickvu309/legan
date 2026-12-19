@@ -1118,6 +1118,7 @@ export const IssueSessionWorking = {
 }
 
 const CHECKING = 'Waiting for Bàn làm việc to come back…'
+const CHECKING_ROW = 'Waiting for Bàn làm việc'
 
 export const SessionCheckingOnComputer = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
@@ -1132,7 +1133,9 @@ export const SessionCheckingOnComputer = {
     await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
     const row = await sidebarRow(c, 'Add a dark theme toggle')
     await waitFor(() => expect(row).toHaveClass('is-waiting'))
-    await expect(row).toHaveTextContent(CHECKING)
+    const sub = row.querySelector('.wsess-item-sub')
+    await expect(sub).toHaveTextContent(new RegExp(`^${CHECKING_ROW}$`))
+    await expect(sub.scrollWidth).toBeLessThanOrEqual(sub.clientWidth)
     await expect(c.queryByText(/Checking on/)).toBeNull()
     await expect(row.querySelector('.wsess-spinner')).toBeNull()
     const mark = canvasElement.querySelector('.as-sess-mark')
@@ -1444,12 +1447,12 @@ export const SessionResultSavingComputerOffline = {
     const c = within(canvasElement)
     const slot = await savingSlot(canvasElement)
     await expect(slot).toBeVisible()
-    await expect(within(await sidebarRow(c, 'Check the 248 active')).getByText(CHECKING)).toBeVisible()
+    await expect(within(await sidebarRow(c, 'Check the 248 active')).getByText(CHECKING_ROW)).toBeVisible()
     await expect(within(thread(canvasElement)).queryByText(/Checking on/)).toBeNull()
     await expect(c.queryByRole('button', { name: 'Stop responding' })).toBeNull()
     const row = await sidebarRow(c, 'Add a dark theme toggle')
     await expect(row).not.toHaveClass('is-waiting')
-    await expect(row).not.toHaveTextContent(CHECKING)
+    await expect(row).not.toHaveTextContent(CHECKING_ROW)
   },
 }
 
