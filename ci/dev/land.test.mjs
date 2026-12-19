@@ -153,7 +153,18 @@ test('land needs a body file for a new pull request', async () => {
   const s = setup({ rules: [NO_PR] })
   const r = await s.land([])
   assert.equal(r.code, 1)
+  assert.match(r.text, /node ci\/dev\.mjs body new/)
   assert.match(r.text, /--body-file/)
+})
+
+test('with no --body-file, a new pull request takes the body that body new wrote to .legan/pr-body.md', async () => {
+  const s = setup({ rules: [NO_PR] })
+  writeFileSync(join(s.work, '.git/info/exclude'), '.legan/\n')
+  mkdirSync(join(s.work, '.legan'))
+  writeFileSync(join(s.work, '.legan/pr-body.md'), '## Why\n\nBecause.\n')
+  const r = await s.land([], { STUB_BODY_EXIT: '1' })
+  assert.equal(r.code, 1)
+  assert.deepEqual(s.bodyChecks(), [`pr-body ${join(s.work, '.legan/pr-body.md')}`])
 })
 
 test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
