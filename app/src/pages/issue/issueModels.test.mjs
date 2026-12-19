@@ -91,8 +91,6 @@ test('a new label or project id keeps the words of its name, accents folded', as
   assert.equal(projectId('UI', []), 'ui')
   assert.equal(labelId('!!!', []), 'label')
   assert.equal(projectId('!!!', []), 'project')
-  assert.match(labelId('UI', [{ id: 'ui' }]), /^label-[a-z0-9]+$/)
-  assert.match(projectId('UI', [{ id: 'ui' }]), /^project-[a-z0-9]+$/)
 })
 
 test('an id made by the old rule stays as it is and a new one does not take it', async () => {
@@ -100,4 +98,14 @@ test('an id made by the old rule stays as it is and a new one does not take it',
   const old = [{ id: 'i-t-c', name: 'Đối tác' }]
   assert.equal(projectId('Đối tác', old), 'doi-tac')
   assert.deepEqual(old, [{ id: 'i-t-c', name: 'Đối tác' }])
+})
+
+test('a new label or project whose id is taken gets the next number, like teams', async () => {
+  const { labelId, projectId } = await import('./creation.js')
+  assert.equal(projectId('Q1 launch', [{ id: 'q1-launch' }]), 'q1-launch-2')
+  assert.equal(labelId('Q1 launch', [{ id: 'q1-launch' }]), 'q1-launch-2')
+  assert.equal(projectId('Q1 launch', [{ id: 'q1-launch' }, { id: 'q1-launch-2' }]), 'q1-launch-3')
+  assert.equal(labelId('Q1 launch', [{ id: 'q1-launch' }, { id: 'q1-launch-2' }]), 'q1-launch-3')
+  assert.equal(projectId('', [{ id: 'project' }]), 'project-2')
+  assert.equal(labelId('', [{ id: 'label' }]), 'label-2')
 })
