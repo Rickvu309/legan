@@ -1,36 +1,46 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { LANE_TASKS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
-import { journeyNames } from '../verify/core/steps.mjs'
+import { LANE_TASKS, LIMITS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
+import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepProblems, splitSteps } from '../remote/site.mjs'
+import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLine, tallyOf } from '../remote/repeat.mjs'
+import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
+import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { failuresOf } from './land.mjs'
+import { conditionalReader, pacer } from './poll.mjs'
 
 export const summary = 'Run one heavy check on CI from this commit, before a PR exists, and print its verdict; --status reads it later'
 
 export const UNREACHABLE = 3
 const POLL_MS = 15000
-const FIND_TRIES = 20
+const FIND_TRIES = 30
+const FIRST_QUIET_MS = 20000
 
 export const USAGE = `Usage:
-  node ci/dev.mjs remote <task> [options] [--include-dirty] [--no-wait] [--json]
+  node ci/dev.mjs remote <task> [options] [--repeat <n>] [--include-dirty] [--no-wait] [--json]
   node ci/dev.mjs remote --status [--wait] [--run <id>] [--json]
 
 Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the setup the ci workflow uses:
   ${LANE_TASKS.filter(t => !STORY_TASKS.includes(t) && t !== 'server').join(' | ')}      one lane of node ci/run.mjs
+  ui --only <test name pattern>           only the ci/verify/core/*.ui-test.mjs tests so named, such as the film tests
   stories | a11y | parity [--only <story id pattern>] [--shard k/n]   builds Storybook, then checks the stories
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
   drive <step>...                         node ci/verify.mjs drive with these steps on a fresh stack
+  drive --site <site> [--machines <n>] <step>...
+                                          the same steps on a public site, signed out and with no stack: ${PUBLIC_SITES.join(' or ')}.
+                                          The pages, each from an open step, spread over n runners, at most ${LIMITS.shards}; by default one per ${PAGES_PER_MACHINE} pages, at most ${AUTO_MACHINES}
   bench [--rounds <n>] [--issues <n>]     app/scripts/bench.mjs, this commit against its merge base with origin/main
 
 It pushes the commit to the scratch branch remote/<branch>/<task> on origin, starts the workflow there, waits,
 prints the failing lines of a red run, downloads the run's files (failure screenshots, evidence) into
 .legan/remote/<run id>/, and deletes the scratch branch. It never pushes to main or to your branch.
 
+  --repeat <n>     run n copies of the task side by side, each on its own runner, and print "k of n passed" with the
+                   failing lines of each failed copy. For an unreliable test, story, journey or drive. At most 50
   --include-dirty  run on HEAD plus your uncommitted and untracked files, as a scratch commit. Your tree and index stay as they are
   --no-wait        print the run URL and return; read it later with remote --status
   --status         read the newest remote run started from this worktree, or --run <id>; --wait follows it to the end
@@ -61,6 +71,12 @@ function tools(io) {
     const r = spawnSync('git', args, { cwd: root, env: { ...io.env, ...env }, encoding: 'utf8', maxBuffer: 2 ** 28 })
     return { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
   }
+  const gitLater = args => new Promise(done => {
+    const child = spawn('git', args, { cwd: root, env: io.env, stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', chunk => { stderr += chunk })
+    child.on('close', status => done({ ok: status === 0, stderr }))
+  })
   const gh = (...args) => {
     const r = spawnSync('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
     if (r.error?.code === 'ENOENT') throw new Stop(2, 'gh is not installed or not on PATH.')
@@ -73,7 +89,8 @@ function tools(io) {
     if (!r.ok && OFFLINE.test(r.stderr)) throw new Stop(UNREACHABLE, `GitHub could not be reached: ${firstLine(r.stderr)}`)
     return r
   }
-  return { root, git, gh, api }
+  const read = conditionalReader(api)
+  return { root, git, gitLater, gh, api, read }
 }
 
 export function taskFromArgs(positionals, values) {
@@ -88,10 +105,26 @@ export function taskFromArgs(positionals, values) {
   else if (task === 'journey') options.journey = rest.length === 1 ? rest[0] : undefined
   else if (task === 'drive') options.steps = rest
   else if (rest.length) throw new Stop(2, `${task} takes no ${rest.length === 1 ? 'argument' : 'arguments'} ${rest.join(' ')}.\n${USAGE}`)
+  if (values.machines !== undefined && values.site === undefined) throw new Stop(2, `--machines spreads a drive --site over runners; a stack drive runs on one.\n${USAGE}`)
+  if (values.site !== undefined && values.repeat !== undefined) throw new Stop(2, `--repeat goes with one test, story, journey or stack drive, not a drive --site.\n${USAGE}`)
+  if (values.site !== undefined) {
+    if (task !== 'drive') throw new Stop(2, `--site goes with drive, not ${task}.\n${USAGE}`)
+    return siteParts(rest, values)
+  }
+  if (task === 'ui' && options.only !== undefined && !uiTestsNamed(options.only).length) throw new Stop(2, noUiTest(options.only))
   if (task === 'journey' && options.journey === undefined) throw new Stop(2, `Name one journey: node ci/dev.mjs remote journey <name>. Journeys: ${journeyNames().join(', ')}.`)
   const checked = checkTask({ task, options, journeys: journeyNames() })
   if (checked.problems.length) throw new Stop(2, `Refused before pushing anything: ${checked.problems.join(' ')}`)
   return { task, options: checked.options }
+}
+
+function siteParts(steps, values) {
+  const machines = values.machines === undefined ? machinesFor(steps, LIMITS.steps) : Number(values.machines)
+  if (!Number.isInteger(machines) || machines < 1 || machines > LIMITS.shards) throw new Stop(2, `--machines is a whole number from 1 to ${LIMITS.shards}.`)
+  const parts = (steps.length ? splitSteps(steps, machines) : [[]]).map(part => checkTask({ task: 'drive', options: { site: values.site, steps: part } }))
+  const problems = [...new Set([...parts.flatMap(part => part.problems), ...siteStepProblems(steps, parseStep)])]
+  if (problems.length) throw new Stop(2, `Refused before pushing anything: ${problems.join(' ')}`)
+  return { task: 'drive', options: { site: parts[0].options.site, steps }, parts: parts.map(part => part.options) }
 }
 
 export const wireOptions = ({ task, options }) => {
@@ -155,12 +188,13 @@ function commitOf({ git }, includeDirty) {
   }
 }
 
-function dispatch({ api }, { ref, task, options, sha, request }) {
+function dispatch({ api }, { ref, task, options, sha, request, copies = 1 }) {
   const r = api('-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`,
     '-f', `ref=${ref}`, '-f', `inputs[task]=${task}`, '-f', `inputs[options]=${JSON.stringify(options)}`,
-    '-f', `inputs[sha]=${sha}`, '-f', `inputs[request]=${request}`)
+    '-f', `inputs[sha]=${sha}`, '-f', `inputs[request]=${request}`, '-F', 'return_run_details=true', ...(copies > 1 ? ['-f', `inputs[copies]=${copiesInput(copies)}`] : []))
   if (!r.ok) {
     if (/HTTP 404|Not Found/i.test(r.stderr)) throw new Stop(2, `GitHub has no workflow ${WORKFLOW} to start on ${ref}. A new workflow file starts only once it is on main.`)
+    if (copies > 1 && /HTTP 422/i.test(r.stderr) && /copies/i.test(r.stderr)) throw new Stop(2, `This commit's ${WORKFLOW} cannot run copies yet: ${firstLine(r.stderr)} Rebase on origin/main for --repeat.`)
     if (/HTTP 422/i.test(r.stderr)) throw new Stop(1, `GitHub refused the inputs: ${firstLine(r.stderr)}`)
     throw new Stop(UNREACHABLE, `Could not start the workflow: ${firstLine(r.stderr)}`)
   }
@@ -172,50 +206,74 @@ function dispatch({ api }, { ref, task, options, sha, request }) {
   }
 }
 
-async function locate({ api }, { ref, request }, poll) {
+async function locate({ api }, { ref, request }, wait) {
   for (let i = 0; i < FIND_TRIES; i++) {
     const r = api(`repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`)
     if (r.ok) {
       const found = findRun(JSON.parse(r.stdout).workflow_runs, request)
       if (found) return { id: found.id, url: found.html_url }
     }
-    await sleep(poll)
+    await wait()
   }
   throw new Stop(UNREACHABLE, `The workflow was started, but no run named ${request} showed up on ${ref}. Look at the Actions tab, then delete the scratch branch with git push origin --delete ${ref}.`)
 }
 
-function readRun({ api }, id) {
-  const r = api(`repos/{owner}/{repo}/actions/runs/${id}`)
+function readRun({ read }, id) {
+  const r = read(`repos/{owner}/{repo}/actions/runs/${id}`)
   if (!r.ok) throw new Stop(/HTTP 404|Not Found/i.test(r.stderr) ? 1 : UNREACHABLE, `Could not read run ${id}: ${firstLine(r.stderr)}`)
   return JSON.parse(r.stdout)
 }
 
-function failedJobs(tools, id) {
+function listJobs(tools, id) {
   const r = tools.api(`repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=100`)
-  if (!r.ok) return [{ name: 'jobs', lines: [`Could not list the jobs: ${firstLine(r.stderr)}`] }]
-  const red = JSON.parse(r.stdout).jobs.filter(job => DONE_RED.includes(job.conclusion))
-  return failuresOf(tools.gh, red.map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
+  return r.ok ? { jobs: JSON.parse(r.stdout).jobs } : { problem: `Could not list the jobs: ${firstLine(r.stderr)}` }
 }
 
-function download({ gh, root }, id) {
+const failuresOfJobs = (tools, jobs) => failuresOf(tools.gh, jobs.filter(job => DONE_RED.includes(job.conclusion)).map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
+
+function failedJobs(tools, id) {
+  const { jobs, problem } = listJobs(tools, id)
+  return problem ? [{ name: 'jobs', lines: [problem] }] : failuresOfJobs(tools, jobs)
+}
+
+function repeatOutcome(tools, record, verdict, seconds) {
+  const { jobs = [], problem } = listJobs(tools, record.id)
+  const tally = tallyOf(jobs, record.copies)
+  const red = tally.failed.length + tally.stopped.length + tally.missing.length > 0
+  const line = `${red ? 'Red' : 'Green'}: remote ${record.label} on ${String(record.sha).slice(0, 7)}, ${record.copies} copies side by side in ${duration(seconds)}: ${tallyLine(tally)}`
+  return {
+    tally,
+    code: red ? 1 : verdict.code,
+    verdict: problem ? `${verdict.line} ${problem}` : line,
+    failures: problem ? [] : groupFailures(failuresOfJobs(tools, jobs)),
+    artifacts: [...tally.failed, ...tally.stopped].map(copy => `remote-${record.task}-${copy}`),
+  }
+}
+
+function download({ gh, root }, id, only = []) {
   const dir = join(root, '.legan', 'remote', String(id))
   rmSync(dir, { recursive: true, force: true })
-  const r = gh('run', 'download', String(id), '--dir', dir)
-  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
+  const r = gh('run', 'download', String(id), '--dir', dir, ...only.flatMap(name => ['-n', name]))
+  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
   const names = existsSync(dir) ? readdirSync(dir) : []
   const report = names.map(name => join(dir, name, 'report.md')).find(existsSync)
   return { dir: relative(root, dir), names, note: names.length ? null : 'the run kept no files', report: report ? readFileSync(report, 'utf8').trimEnd() : null }
 }
 
-function dropRef({ git }, record) {
+async function dropRef({ gitLater }, record) {
   if (!record.ref || record.dropped) return null
-  const r = git(['push', '--quiet', `--force-with-lease=refs/heads/${record.ref}:${record.sha}`, 'origin', `:refs/heads/${record.ref}`])
+  const r = await gitLater(['push', '--quiet', `--force-with-lease=refs/heads/${record.ref}:${record.sha}`, 'origin', `:refs/heads/${record.ref}`])
   if (r.ok || /remote ref does not exist|unable to delete/i.test(r.stderr)) return `deleted the scratch branch ${record.ref}`
   return `kept the scratch branch ${record.ref}: it moved, so a newer remote run uses it`
 }
 
+export function quietFor(records, record) {
+  const seconds = records.filter(r => r.label === record.label && r.conclusion === 'success' && Number.isFinite(r.seconds)).slice(-5).map(r => r.seconds)
+  return seconds.length ? Math.min(...seconds) * 700 : FIRST_QUIET_MS
+}
+
 async function follow(t, io, values, record) {
-  const poll = Number(io.env.LEGAN_REMOTE_POLL_MS ?? POLL_MS)
+  const wait = pacer({ every: POLL_MS, knob: io.env.LEGAN_REMOTE_POLL_MS, quiet: quietFor(readRecords(t.root), record), since: Date.parse(record.started ?? '') || Date.now() })
   let last = ''
   for (;;) {
     const run = readRun(t, record.id)
@@ -225,20 +283,23 @@ async function follow(t, io, values, record) {
       const now = `wait    ${run.status.replace('_', ' ')}`
       if (now !== last && !values.json) io.out(now)
       last = now
-      await sleep(poll)
+      await wait()
       continue
     }
-    const result = { id: record.id, url: run.html_url ?? record.url, task: record.task, label: record.label, sha: record.sha, ref: record.ref, status: run.status, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failures: [], files: null }
+    const result = { id: record.id, url: run.html_url ?? record.url, task: record.task, label: record.label, sha: record.sha, ref: record.ref, status: run.status, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failures: [], files: null, ...(record.copies > 1 ? { copies: record.copies } : {}) }
     if (verdict.done) {
       result.seconds = seconds
-      if (verdict.code) result.failures = failedJobs(t, record.id)
-      const files = download(t, record.id)
+      const dropping = dropRef(t, record)
+      const repeat = record.copies > 1 ? repeatOutcome(t, record, verdict, seconds) : null
+      if (repeat) Object.assign(result, { code: repeat.code, verdict: repeat.verdict, failures: repeat.failures, tally: repeat.tally })
+      else if (verdict.code) result.failures = failedJobs(t, record.id)
+      const files = repeat && !repeat.artifacts.length ? { dir: null, names: [], note: 'every copy passed, so no files were kept' } : download(t, record.id, repeat?.artifacts)
       result.files = files.dir
       result.fileNames = files.names
       result.fileNote = files.note
       result.report = files.report
-      result.refNote = dropRef(t, record)
-      saveRecord(t.root, { ...record, dropped: true, conclusion: run.conclusion })
+      result.refNote = await dropping
+      saveRecord(t.root, { ...record, dropped: true, conclusion: run.conclusion, seconds })
     }
     return result
   }
@@ -262,36 +323,72 @@ function report(io, values, result) {
 }
 
 export async function runRemote(target, values, io) {
+  const copies = repeatOf(values.repeat)
+  if (!copies) throw new Stop(2, REPEAT_RULE)
   const t = tools(io)
   const { sha, dirty } = commitOf(t, values['include-dirty'])
   const branch = t.git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim()
-  const ref = scratchRef({ branch, task: target.task, sha })
   const label = describeTask(target)
+  const ref = scratchRef({ branch, task: copies > 1 ? repeatTask(target.task, label) : target.part ? `${target.task}-${target.part}` : target.task, sha })
   const request = `r-${randomBytes(4).toString('hex')}`
-  if (!values.json) io.out(`remote  ${label} on ${sha.slice(0, 7)}${dirty ? ` (HEAD plus ${dirty} uncommitted path${dirty === 1 ? '' : 's'})` : ''}`)
+  if (!values.json) io.out(`remote  ${label} on ${sha.slice(0, 7)}${copies > 1 ? `, ${copies} copies side by side` : ''}${dirty ? ` (HEAD plus ${dirty} uncommitted path${dirty === 1 ? '' : 's'})` : ''}`)
   const pushed = t.git(['push', '--quiet', '--force', 'origin', `${sha}:refs/heads/${ref}`])
   if (!pushed.ok) throw new Stop(UNREACHABLE, `Could not push the scratch branch ${ref} to origin: ${firstLine(pushed.stderr)}`)
   if (!values.json) io.out(`push    ${ref}`)
   const started = new Date().toISOString()
-  const poll = Number(io.env.LEGAN_REMOTE_POLL_MS ?? POLL_MS)
+  const wait = pacer({ every: POLL_MS, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(started) })
   let found
   try {
-    found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request }) ?? await locate(t, { ref, request }, poll)
+    found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request, copies }) ?? await locate(t, { ref, request }, wait)
   } catch (error) {
-    dropRef(t, { ref, sha })
+    await dropRef(t, { ref, sha })
     throw error
   }
   const { id } = found
   const url = found.url ?? readRun(t, id).html_url
-  const record = { id, url, task: target.task, label, sha, ref, branch, request, started }
+  const record = { id, url, task: target.task, label, sha, ref, branch, request, started, ...(copies > 1 ? { copies } : {}) }
   saveRecord(t.root, record)
   if (values['no-wait']) return { ...record, status: 'queued', code: 0, started: true }
   if (!values.json) io.out(`run     ${url}`)
   return { ...await follow(t, io, { ...values, wait: true }, record), root: t.root }
 }
 
+const picturesIn = dir => !existsSync(dir) ? 0 : readdirSync(dir, { recursive: true }).filter(name => String(name).endsWith('.png')).length
+
+async function startSite(target, values, io) {
+  const total = target.parts.length
+  const begun = Date.now()
+  if (!values.json) io.out(`remote  drive on ${new URL(target.options.site).host}: ${target.options.steps.length} steps on ${total} runner${total === 1 ? '' : 's'}`)
+  const settled = await Promise.allSettled(target.parts.map((options, at) => {
+    const tag = total === 1 ? '' : `[${at + 1}/${total}] `
+    const tagged = { ...io, out: line => io.out(`${tag}${line}`), err: line => io.err(`${tag}${line}`) }
+    return runRemote({ task: 'drive', options, part: total === 1 ? null : `${at + 1}of${total}` }, values, tagged).then(result => ({ result, tagged }))
+  }))
+  const seconds = Math.round((Date.now() - begun) / 1000)
+  const results = settled.map(one => one.status === 'fulfilled' ? one.value.result : { code: one.reason instanceof Stop ? one.reason.code : 1, error: one.reason.message })
+  const pictures = results.reduce((sum, result) => sum + (result.files ? picturesIn(join(result.root, result.files)) : 0), 0)
+  const code = Math.max(...results.map(result => result.code ?? 0))
+  if (values.json) {
+    io.out(JSON.stringify({ code, seconds, pictures, runs: results.map(({ root, ...result }) => result) }))
+    return code
+  }
+  settled.forEach((one, at) => {
+    if (one.status === 'rejected') io.err(`${total === 1 ? '' : `[${at + 1}/${total}] `}${one.reason.message}`)
+    else if (!one.value.result.started) report(one.value.tagged, values, one.value.result)
+  })
+  if (values['no-wait']) {
+    io.out(`Started ${results.filter(result => result.url).map(result => result.url).join(' ')}\nRead each later: node ci/dev.mjs remote --status --wait --run <id>`)
+    return code
+  }
+  for (const result of results.filter(result => result.id)) io.out(`fetch   gh run download ${result.id} --dir .legan/remote/${result.id}   (kept 7 days)`)
+  io.out(`${code === 0 ? 'Green' : 'Red'}: ${pictures} picture${pictures === 1 ? '' : 's'} from ${total} runner${total === 1 ? '' : 's'} in ${duration(seconds)}, in the evidence folders above.`)
+  return code
+}
+
 async function start(positionals, values, io) {
-  const result = await runRemote(taskFromArgs(positionals, values), values, io)
+  const target = taskFromArgs(positionals, values)
+  if (target.parts) return startSite(target, values, io)
+  const result = await runRemote(target, values, io)
   if (result.started) {
     if (values.json) io.out(JSON.stringify(result))
     else io.out(`Started ${result.url}\nRead it later: node ci/dev.mjs remote --status --wait`)
@@ -318,8 +415,8 @@ export async function run(argv, io) {
       args: argv,
       allowPositionals: true,
       options: {
-        only: { type: 'string' }, shard: { type: 'string' }, rounds: { type: 'string' }, issues: { type: 'string' },
-        'include-dirty': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' },
+        only: { type: 'string' }, shard: { type: 'string' }, site: { type: 'string' }, machines: { type: 'string' }, rounds: { type: 'string' }, issues: { type: 'string' },
+        repeat: { type: 'string' }, 'include-dirty': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' },
         status: { type: 'boolean' }, wait: { type: 'boolean' }, run: { type: 'string' }, help: { type: 'boolean' },
       },
     })

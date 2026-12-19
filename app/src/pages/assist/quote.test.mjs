@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askedText, promptTitle, splitQuote, withQuote } from './quote.js'
+import { askedText, promptTitle, splitQuote, titledBy, withQuote } from './quote.js'
 
 const SALES = { label: 'Sales by month', text: 'Revenue grew 12% in March.\n\nReturns fell.' }
 
@@ -54,4 +54,17 @@ test('a prompt with no quote is titled by its first line, cut at 60 characters',
   assert.equal(long.length, 60)
   assert.ok(long.endsWith('…'))
   assert.equal(askedText('plain'), 'plain')
+})
+
+test('a reply to a question sends the question once, as the label', () => {
+  const question = 'Which month should the report focus on?'
+  assert.equal(withQuote({ label: promptTitle(question), text: question }, 'The large one.'), '> **Which month should the report focus on?**\n\nThe large one.')
+})
+
+test('a quote titled by its own text is drawn once, whole', () => {
+  const long = 'Should the toggle sit under Appearance, next to the language picker, or on its own page?'
+  assert.equal(titledBy({ label: promptTitle(long), text: long }), true)
+  assert.equal(titledBy({ label: 'Which month should the report focus on?', text: 'Which month should the report focus on?' }), true)
+  assert.equal(titledBy(SALES), false)
+  assert.equal(titledBy({ label: 'Slide 4', text: '' }), false)
 })

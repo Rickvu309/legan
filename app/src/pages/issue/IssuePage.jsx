@@ -16,7 +16,7 @@ import { actions } from '../../shell/actions.js'
 import { agentDocument, canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
-import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
+import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
@@ -485,9 +485,10 @@ function withSessions(feed, sessions) {
 function BuildModel({ runTarget, agent, value, onPick }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value || m.short === modelShortName(value)) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
+  const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
   const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...AGENTS[id].models.map(m => ({
@@ -496,7 +497,7 @@ function BuildModel({ runTarget, agent, value, onPick }) {
     })),
   ]) : [
     { header: 'No agent ready on a computer' },
-    { id: 'computers', label: 'Set up a computer…', icon: 'arrowRight', onSelect: () => navigate(COMPUTER_LINK) },
+    { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer() : () => navigate(COMPUTER_LINK) },
   ]
   return (
     <>

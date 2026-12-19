@@ -560,6 +560,10 @@ export const PaneDeckOldTabNoteNarrow = {
     await within(pane).findByText(/this deck changed elsewhere/)
     await oneRowBar(pane)
     await expect(pane.querySelector('.ws-kept .banner-text').getBoundingClientRect().height).toBeGreaterThan(0)
+    const box = pane.querySelector('.ws-kept .banner').getBoundingClientRect()
+    const column = pane.querySelector('.ws-kept').parentElement.getBoundingClientRect()
+    await expect(Math.round(box.left)).toBe(Math.round(column.left))
+    await expect(Math.round(box.right)).toBeLessThanOrEqual(Math.round(column.right))
   },
 }
 
