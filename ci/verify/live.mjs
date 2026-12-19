@@ -13,7 +13,8 @@ export const summary = 'walk legan.app signed in as the CI check account and say
 
 export const LIVE_SITE = 'https://legan.app'
 export const WORKSPACE_NAME = 'Legan CI check'
-export const WORKSPACE_SLUG = 'legancicheck'
+export const WORKSPACE_SLUGS = ['legancicheck', 'legan-ci-check']
+const ADDRESSES = WORKSPACE_SLUGS.map(slug => `/${slug}`).join(' or ')
 export const SECRET = 'LEGAN_LIVE_SESSION'
 export const STEPS = join(import.meta.dirname, 'live', 'check.steps')
 export const SKIPPED = `skipped: ${SECRET} is not set, so nothing was checked. The lead mints it once with node ci/verify.mjs live mint and stores it as the ${SECRET} secret of the live-check environment.`
@@ -24,7 +25,7 @@ export const USAGE = `Usage:
 
 check walks ${LIVE_SITE} with the steps in ci/verify/live/check.steps, signed in with the session in the
 ${SECRET} environment variable, and prints pass or fail with the failing lines. It drives only a session whose
-workspace is "${WORKSPACE_NAME}" at /${WORKSPACE_SLUG}, and refuses any other. Without ${SECRET} it prints why it
+workspace is "${WORKSPACE_NAME}" at ${ADDRESSES}, and refuses any other. Without ${SECRET} it prints why it
 skipped and exits 0. --stack starts a fresh local stack instead, signs in a new account there with the workspace
 "${WORKSPACE_NAME}", and walks it the same way, so the check is proven with no secret. --out names the folder for
 summary.json and the evidence that passes node ci/verify.mjs evidence --check; nothing else is copied there.
@@ -32,7 +33,7 @@ The .github/workflows/live.yml workflow runs it; node ci/dev.mjs live starts tha
 
 mint is for the lead, once, and again only when a check says the session expired. It sends the sign-in code to
 <address>, asks for the code on the terminal, creates the workspace "${WORKSPACE_NAME}" when the account has none,
-refuses unless its address is /${WORKSPACE_SLUG}, and writes the session to <file> with mode 600.
+refuses unless its address is ${ADDRESSES}, and writes the session to <file> with mode 600.
 Neither command prints the session.`
 
 const OPTIONS = { stack: { type: 'boolean' }, out: { type: 'string' }, json: { type: 'boolean' }, site: { type: 'string' }, email: { type: 'string' }, help: { type: 'boolean' } }
@@ -62,8 +63,8 @@ export async function checkAccount(api) {
   if (status === 401) return { ok: false, code: 1, line: `the session is signed out or expired. It renews itself on every check, so it lapses only after 30 days without one. The lead mints a new one with node ci/verify.mjs live mint.` }
   if (status !== 200) return { ok: false, code: 1, line: `${api.site} answered ${status} to the session check` }
   const workspace = data?.workspace
-  if (workspace?.slug !== WORKSPACE_SLUG || workspace?.name !== WORKSPACE_NAME) {
-    return { ok: false, code: 2, line: `refused: the session does not sign in to the workspace "${WORKSPACE_NAME}" at /${WORKSPACE_SLUG}, so this check drives nothing with it. Store only the CI check account's session in ${SECRET}.` }
+  if (!WORKSPACE_SLUGS.includes(workspace?.slug) || workspace?.name !== WORKSPACE_NAME) {
+    return { ok: false, code: 2, line: `refused: the session does not sign in to the workspace "${WORKSPACE_NAME}" at ${ADDRESSES}, so this check drives nothing with it. Store only the CI check account's session in ${SECRET}.` }
   }
   return { ok: true, slug: workspace.slug }
 }
