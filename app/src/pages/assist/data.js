@@ -4,8 +4,8 @@ export const MODELS = AGENTS.claude.models.map(m => m.label)
 
 export { unreadCount } from '../../lib/inbox.js'
 
-function demoSessions() {
-  const at = minutesAgo => new Date(Date.now() - minutesAgo * 60000).toISOString()
+function demoSessions(now) {
+  const at = minutesAgo => new Date(now - minutesAgo * 60000).toISOString()
   const session = (id, fields) => ({ id, issue: null, document: null, project: null, creator: 'mv', agent: 'claude', sessionId: 'demo-' + id, plan: null, folder: 'work-demo-' + id, ...fields })
   const run = (id, startedAt, endedAt) => ({ id, state: endedAt ? 'done' : 'running', startedAt, ...(endedAt && { endedAt }), agent: 'claude', model: 'sonnet' })
   const prompt = (runId, at, body) => ({ id: runId + '-ask', runId, at, type: 'prompt', body })
@@ -57,7 +57,9 @@ function demoSessions() {
   ]
 }
 
-export const data = () => ({
+export const data = () => demoData(Date.now())
+
+const demoData = now => ({
   inbox: [
     {
       id: 'n1', issue: 'MKT-1', who: 'ln', kind: 'mention', line: 'Lan mentioned you', time: '2h', read: true, archived: false, snoozed: null,
@@ -98,7 +100,7 @@ export const data = () => ({
       status: 'ready',
       live: '2 items left before send',
       startedAt: '8:40 AM',
-      createdAt: new Date(Date.now() - 50 * 60000).toISOString(),
+      createdAt: new Date(now - 50 * 60000).toISOString(),
       messages: [
         { id: 'm1', role: 'user', text: 'What is blocking the Q1 launch before Jan 15?', time: '8:40 AM' },
         { id: 'm2', role: 'assistant', text: 'Two sub-issues on MKT-1 remain open: Lan is confirming the 248 active recipients in MKT-92, and final approval on revision 2 sits with you in MKT-93.', time: '8:40 AM', elapsed: 4, steps: [{ title: 'Checked Q1 launch project', detail: '8 issues, 25% complete' }] },
@@ -106,7 +108,7 @@ export const data = () => ({
       sources: [],
     },
   ],
-  agentSessions: demoSessions(),
+  agentSessions: demoSessions(now),
   workView: { collapseRunning: false, tip: true, ordering: 'activity', autoArchive: '1w', doneOpen: true },
   recents: ['launch email', 'invoice'],
   searchView: { order: 'relevance', done: true, filters: [] },
