@@ -32,6 +32,12 @@ export function passedOnRetry(state) {
     .map(([key, test]) => ({ name: test.name, file: key.replace(/:\d+:\d+$/, '') }))
 }
 
+export function firstFailureOf(output, name) {
+  const lines = String(output).split('\n').map(line => line.trim())
+  const at = lines.findLastIndex(line => line.startsWith(`✖ ${name} (`))
+  return (at === -1 ? null : lines.slice(at + 1).find(Boolean)) ?? 'the first run\'s log names it'
+}
+
 const escape = text => String(text).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
 export const shakyAnnotation = text => `::warning title=Shaky::${escape(text)}`
 

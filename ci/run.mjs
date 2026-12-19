@@ -15,7 +15,7 @@ import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { LANE as JOURNEYS } from './journeys-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
-import { SHAKY_DIR, passedOnRetry, readShaky, shakyAnnotation } from './shaky.mjs'
+import { SHAKY_DIR, firstFailureOf, passedOnRetry, readShaky, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -373,11 +373,8 @@ async function runTests(lane, step) {
   const second = await runOne(step, stepEnv)
   const ms = first.ms + second.ms
   if (!second.ok) return { ...first, ms, output: `${first.output.trimEnd()}\nRan the failed tests once more, and they failed again.\n` }
-  const lines = first.output.split('\n').map(line => line.trim())
   for (const test of passedOnRetry(JSON.parse(readFileSync(state, 'utf8')))) {
-    const at = lines.findIndex(line => line.startsWith(`✖ ${test.name} (`))
-    const error = at === -1 ? 'the first run\'s log names it' : lines.slice(at + 1).find(Boolean)
-    noteShaky({ lane, name: test.name, files: [join(step.tests, test.file)], error }, env)
+    noteShaky({ lane, name: test.name, files: [join(step.tests, test.file)], error: firstFailureOf(first.output, test.name) }, env)
   }
   return { ...second, ms }
 }

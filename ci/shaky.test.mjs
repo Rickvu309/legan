@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataOf, judge, prOf, merge, passedOnRetry, readShaky, render, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
+import { dataOf, firstFailureOf, judge, prOf, merge, passedOnRetry, readShaky, render, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
 import { verdict, JOBS, envName } from './verdict.mjs'
 
 const story = { lane: 'a11y', name: 'pages--toast-inside-agent-panel', files: ['app/src/pages/assist/Assist.stories.jsx'], error: 'color-contrast (1) at .toast' }
@@ -109,4 +109,10 @@ test('a merge group is judged by the pull request its queue ref names, like that
   assert.equal(prOf({ GITHUB_EVENT_NAME: 'push', PR: '' }), null)
   assert.deepEqual(judge([story], { event: 'merge_group', changed: ['app/src/pages/assist/Assist.stories.jsx'] }).own, [story])
   assert.deepEqual(judge([story], { event: 'merge_group', changed: ['server/src/app.ts'] }).unrelated, [story])
+})
+
+test('the first failure of a test is read from the failing tests list, not the summary', () => {
+  const output = ['✔ steady (1ms)', '✖ goes once (0.6ms)', 'ℹ tests 2', '', '✖ failing tests:', '', 'test at a.test.mjs:4:1', '✖ goes once (0.6ms)', '  Error: first', '      at TestContext'].join('\n')
+  assert.equal(firstFailureOf(output, 'goes once'), 'Error: first')
+  assert.equal(firstFailureOf(output, 'missing'), 'the first run\'s log names it')
 })
