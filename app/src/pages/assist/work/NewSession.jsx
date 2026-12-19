@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
+import { holdComposer } from './newChat.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { newRun, patchRun } from '../runs.js'
@@ -10,12 +11,13 @@ import { useSources } from '../Sources.jsx'
 import { WorkFiles } from '../workFiles.jsx'
 import { useUploads } from '../../../lib/uploads/uploads.js'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.js'
+import { runModel } from '../runModel.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { waitingOf } from '../waiting.js'
 import { useDraft } from '../drafts.js'
 import { sendReason } from './sendReason.js'
 import { useFileDrop } from '../fileDrop.js'
-import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, setComputer, workTarget } from '../../../lib/agent/computer.js'
+import { AGENTS, modelName, modelOf, modelShortName, setComputer, workTarget } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import { DockChip, ModelChip } from './ModelChip.jsx'
 import './home.css'
@@ -25,8 +27,6 @@ const CHAT_MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action
 const ALL_MODES = [{ id: 'issue', label: 'Issue', icon: 'compose' }, ...CHAT_MODES]
 const NO_COMPUTER = {}
 const NO_PICK = {}
-const composers = new Set()
-export const focusNewChat = () => composers.forEach(focus => focus())
 export let sendOrigin = null
 export const takeSendOrigin = () => {
   const origin = sendOrigin
@@ -163,8 +163,7 @@ export function NewSession({ issue: linked = null }) {
   useEffect(() => {
     const focus = () => wrap.current?.querySelector('.composer-input')?.focus()
     focus()
-    composers.add(focus)
-    return () => { composers.delete(focus) }
+    return holdComposer(focus)
   }, [])
   const byKey = () => document.documentElement.dataset.input === 'key'
   const pickMode = id => {
@@ -192,8 +191,9 @@ export function NewSession({ issue: linked = null }) {
     setSources(next.filter(id => id !== issueId))
   }
   const { tools, chips } = useSources(issueId ? [issueId, ...sources] : sources, onSources, { onFiles: remote ? uploads.add : undefined })
-  const runsWith = [agent, computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]
-  const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
+  const choice = runModel({ target, agentIds, pick: agent ? picked : null })
+  const runsWith = choice.agent
+  const runs = AGENTS[runsWith].models.find(m => m.value === choice.model) ?? modelOf(target, runsWith)
   const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
   const fallback = modelOf(target, runsWith)
   const known = AGENTS[runsWith].models.some(m => m.value === fallback.value)

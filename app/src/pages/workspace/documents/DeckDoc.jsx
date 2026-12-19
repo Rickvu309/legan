@@ -18,7 +18,7 @@ const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, radio: true, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
 }))
 
-function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly }) {
+function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly, railRef }) {
   const list = useRef(null)
   const [drag, setDrag] = useState(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
@@ -66,7 +66,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
   }
 
   return (
-    <nav className="dk-strip" aria-label="Slides">
+    <nav ref={railRef} className="dk-strip" aria-label="Slides">
       <div ref={list} className="dk-strip-list" role="listbox" aria-label="Slides" onKeyDown={keyDown}
         onDragOver={e => { if (drag) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); drop(drag?.over ?? slides.length) }}>
@@ -116,7 +116,7 @@ function AddSlideButton({ onAdd }) {
   )
 }
 
-export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
+export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railRef }) {
   const slides = doc.slides
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const slide = slides[index]
@@ -168,7 +168,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
 
   return (
     <div className="dk-doc">
-      <SlideStrip slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
+      <SlideStrip railRef={railRef} slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
         onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
       <div className="dk-stage">
         {head}
