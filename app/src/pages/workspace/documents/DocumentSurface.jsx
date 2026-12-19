@@ -576,7 +576,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
                 <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
-                  changed={review.marked ?? marks.marked} marksArrived={marks.arrived} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
+                  changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
                 {review.layer}
               </div>
             </div>
