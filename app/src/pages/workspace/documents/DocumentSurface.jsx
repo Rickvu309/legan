@@ -256,8 +256,9 @@ function ScopeChip({ icon, label, items, readOnly, className = '' }) {
 function DeckChips({ doc, readOnly, onOpenPage }) {
   const sessions = useStore(s => s.agentSessions)
   const issues = useStore(s => s.issues)
-  const { threads, items } = workOf(doc, sessions, issues)
-  const chat = !items.length && (threads.find(s => s.document === doc.id) ?? threads.at(-1))
+  const work = workOf(doc, sessions, issues)
+  const { items } = work
+  const chat = !items.length && work.chat
   const project = useStore(s => doc.project ? s.projects.find(p => p.id === doc.project) : undefined)
   const teamId = useStore(s => documentTeam(doc, s.projects))
   const team = useStore(s => s.teams.find(t => t.id === teamId && availableTeam(t)))
