@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deckTemplates } from './deckTemplates.js'
-import { LAYOUTS, changeLayout, chartNumbers, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
+import { LAYOUTS, changeLayout, chartNumbers, chartValues, slideFrom, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -95,7 +95,7 @@ const SHOWN = {
   title: s => [s.title, s.body],
   section: s => [s.title, s.body, s.source],
   action: s => [s.title, s.body, s.source],
-  chart: s => [s.title, s.body, s.source, s.chart?.label, ...(s.chart?.series ?? []).flatMap(p => [p.label, String(p.value)])],
+  chart: s => [s.title, s.body, s.source, s.chart?.label, ...(s.chart?.series ?? []).flatMap(p => [p.label, chartNumbers(s)(p.value)])],
   twoColumn: s => [s.title, s.source, ...(s.columns ?? []).flatMap(c => [c.heading, c.text])],
   table: s => [s.title, s.source, ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])],
 }
@@ -152,4 +152,17 @@ test('a slide the old switch hid text on gets that text back, without the placeh
   const back = changeLayout(hidden, 'action')
   assert.equal(back.body, 'Q1 revenue reached 431.1M VND')
   assert.equal(back.columns, undefined)
+})
+
+test('a chart value becomes text the way the slide shows it', () => {
+  const slide = slideFrom({ layout: 'chart', title: 'Sales', chart: { label: 'Sales', unit: 'million VND', series: [{ label: 'Q1', value: 1234.5 }] } }, 'u-2')
+  assert.equal(chartValues(slide)(1234.5), '1.234,5\u00a0million VND')
+  const en = { ...slide, title: 'Sales reached 12.5 million' }
+  assert.equal(chartValues(en)(1234.5), '1,234.5\u00a0million VND')
+})
+
+test('a chart switched to two columns keeps the space between a value and a word unit', () => {
+  const chart = slideFrom({ layout: 'chart', title: 'Revenue', body: '', chart: { label: 'Revenue', unit: 'million VND', series: [{ label: 'January', value: 131.2 }, { label: 'February', value: 140 }] } }, 'u-1')
+  const columns = changeLayout(chart, 'twoColumn').columns.flatMap(c => c.text.split('\n'))
+  assert.deepEqual(columns, ['Revenue', 'January: 131,2\u00a0million VND', 'February: 140\u00a0million VND'])
 })

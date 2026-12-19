@@ -38,6 +38,10 @@ Start with what needs no browser: the tests of what you changed and `node ci/run
 `ui` lane opens every main route in a real browser, the story lanes render every story, and the `journeys` lane drives the
 signed-in app and uploads its pictures. A local browser or build loads the machine every other agent works on.
 
+The `stories` lane also fails text painted below 0.9 scale (a transform such as a slide thumbnail's) without
+`text-rendering: geometricPrecision`, which Linux Chrome needs to keep small scaled letters evenly spaced. Put the property on
+the scaled layer. `SCALED_ALLOWED` in `scripts/scaled-text.mjs` lists layers not fixed yet, and it only shrinks.
+
 When you must look at a screen CI does not show yet, run this worktree's own app with
 `node ci/dev.mjs up --account you@legan.test`. It starts the real server, Postgres and the site Worker for this worktree,
 with Vite and hot reload behind the Worker, on free ports. Open the `open` URL it prints. The `--account` session is in

@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { LAYOUTS, layoutLabel, makeSlide } from './deckModel.js'
-import { chartNumbers, chartPoints, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
+import { chartPoints, chartValues, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { deckTemplates } from './deckTemplates.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
@@ -131,7 +131,7 @@ function ChartText({ slide, set, name, quiet, onOpen }) {
   const chart = slide.chart
   const points = chartPoints(chart)
   const max = Math.max(...points.map(p => p.value), 1)
-  const format = chartNumbers(slide)
+  const format = chartValues(slide)
   return (
     <>
       {points.length > 0 && (
@@ -142,7 +142,7 @@ function ChartText({ slide, set, name, quiet, onOpen }) {
               {points.map((p, i) => (
                 <tr key={i}>
                   <th scope="row">{p.label}</th>
-                  <td className="num">{format(p.value)}{chart.unit}</td>
+                  <td className="num">{format(p.value)}</td>
                   <td className="dr-chart-bar" aria-hidden="true">
                     <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={{ width: (p.value / max) * 100 + '%' }} />
                   </td>

@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { LANES, OPT_IN_LANES } from './changes.mjs'
 import { gh, noteFor } from './not-yours.mjs'
-import { RUN_FILE, SHAKY_DIR, changedFiles, judge, readShaky, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
+import { RUN_FILE, SHAKY_DIR, changedFiles, judgeRun, readList, readShaky, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
 
 export const JOBS = ['changes', 'comments', 'title', 'pr-body', 'storybook', ...LANES, ...OPT_IN_LANES]
 export const envName = job => `RESULT_${job.toUpperCase().replaceAll('-', '_')}`
@@ -53,7 +53,8 @@ const mainNote = env => {
 
 if (import.meta.main) {
   const records = readShaky(SHAKY_DIR)
-  const judged = judge(records, { event: process.env.GITHUB_EVENT_NAME, changed: records.length ? changedFiles(process.env) : [] })
+  const changed = records.length ? changedFiles(process.env) : []
+  const judged = judgeRun(records, { event: process.env.GITHUB_EVENT_NAME, changed, read: () => readList(process.env, { log: console.log }) })
   if (records.length) writeFileSync(RUN_FILE, JSON.stringify(runRecord(process.env, judged)))
   const { table, error, notes } = verdict(process.env, shakyReport(judged))
   for (const note of notes) console.log(shakyAnnotation(note))

@@ -2,6 +2,7 @@ import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sess
 import { checkingOn, waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 import { withRerun } from './rerun.js'
+import { sessionDocumentIds } from './sessionDocuments.js'
 
 export const MARK = SESSION_MARK
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
@@ -14,6 +15,11 @@ const activityAt = s => latest([s.activities.findLast(a => MEANINGFUL.has(a.type
 
 export const isDeck = doc => doc?.kind === 'deck'
 
+export function threadDocumentId(session) {
+  const ids = sessionDocumentIds(session)
+  return ids.includes(session.document) ? session.document : ids.at(-1) ?? null
+}
+
 export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled session'
 
 function sessionItem(s, issues, agentRuns, decks, computers) {
@@ -21,6 +27,7 @@ function sessionItem(s, issues, agentRuns, decks, computers) {
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
   const checking = !waiting && checkingOn(run, agentRuns, computers)
+  const named = threadDocumentId(s)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
   const state = sessionState(s)
@@ -28,7 +35,7 @@ function sessionItem(s, issues, agentRuns, decks, computers) {
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? `Checking on ${checking}…` : statusLine(s, waiting), status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
-    unread: isUnread(s) || !!s.markedUnread, icon: s.document ? (decks?.has(s.document) ? 'deck' : 'documents') : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
+    unread: isUnread(s) || !!s.markedUnread, icon: named ? (decks?.has(named) ? 'deck' : 'documents') : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [],
