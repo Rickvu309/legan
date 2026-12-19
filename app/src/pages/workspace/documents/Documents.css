@@ -2,5 +2,5 @@
 .ws-row:is(:hover, :focus-within, .focused) .wx-pin, .ws-row .wx-pin.is-pinned { opacity: 1; transition-duration: var(--speed-highlight-in); }
 .ws-row .wx-pin.is-pinned { color: var(--accent); }
 .ws-row .wx-pin.is-pinned svg path:first-child { fill: currentColor; }
-@media (hover: none) { .ws-row .wx-pin { opacity: 1; } }
+@media (hover: none) and (pointer: coarse) { .ws-row .wx-pin { opacity: 1; } }
 .ws-docs > .collapse .ws-dgrid { margin-inline: var(--space-4); }
