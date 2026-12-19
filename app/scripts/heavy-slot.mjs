@@ -24,6 +24,7 @@ export const CI_ROUTE = [
   'Get this one check from CI now, from your commit and before a PR exists:',
   '  node ci/dev.mjs remote <lane>   such as remote stories --only <story id pattern>, remote server <test file> or remote drive <step>...',
   '  node ci/dev.mjs remote <lane> --repeat <n>   runs an unreliable test n times at once on n machines and prints "k of n passed"',
+  '  node ci/dev.mjs remote drive --site https://design.legan.app <step>...   design audit pictures of the public design site or landing page, spread over runners',
   'Or land the branch so CI runs every lane: run node ci/run.mjs changed for the fast preflight, commit, then:',
   '  node ci/dev.mjs land --title "type(scope): subject" --body-file <file>   pushes and opens the PR',
   '  node ci/dev.mjs land --status --wait                                    follows CI and prints only the failing lines',
