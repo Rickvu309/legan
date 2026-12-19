@@ -17,6 +17,9 @@ export const GRAMMAR = [
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench'],
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
+  ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
+  ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
+  ['online', "give the page its network back"],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
   ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
@@ -116,6 +119,21 @@ const PARSERS = {
     return { route: rest }
   },
   reload: () => ({}),
+  width: rest => {
+    const found = /^(\d+)(px)?$/.exec(rest)
+    if (!found) refuse(`"width ${rest}" reads as width <px>, such as width 390`)
+    const px = Number(found[1])
+    if (px < 280 || px > 2560) refuse(`"width ${rest}": the width must be from 280 to 2560 pixels`)
+    return { px }
+  },
+  offline: rest => {
+    if (rest) refuse(`"offline" takes no words; it cuts the page's network until an online step`)
+    return {}
+  },
+  online: rest => {
+    if (rest) refuse(`"online" takes no words; it gives the page its network back`)
+    return {}
+  },
   drawn: rest => {
     if (rest) refuse(`"drawn" takes no words; it checks the page that is open`)
     return {}
