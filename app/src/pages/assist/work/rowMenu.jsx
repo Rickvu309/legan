@@ -11,6 +11,7 @@ import { pendingRerun } from '../rerun.js'
 import {
   archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
+import { documentMark } from '../../../lib/documentMark.js'
 
 export const openRename = id => {
   const x = itemOf(getState(), id)
@@ -75,7 +76,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
     },
     (record.issue || record.document || kind === 'session') && { separator: true },
     record.issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + record.issue) },
-    record.document && { id: 'document', label: 'Open document', icon: 'documents', onSelect: () => navigate('/document/' + record.document) },
+    record.document && { id: 'document', label: 'Open document', icon: documentMark(s.documents.find(d => d.id === record.document)), onSelect: () => navigate('/document/' + record.document) },
     kind === 'session' && !pendingRerun(record, s.rerunning?.[item.id]) && (live
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(item.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(item.id) }),

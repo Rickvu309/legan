@@ -20,5 +20,5 @@ export function buildSends(state, issueId, inputs = buildInputs(state, issueId))
   const known = knownFiles(state.projects, state.issues)
   const files = inputs.files.map(({ fileId }) => ({ fileId, name: known.get(fileId)?.name ?? fileId, unread: null, image: known.get(fileId)?.text === 'none' }))
   if (!docs.length && !files.length) return null
-  return { issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title, deck: d.kind === 'deck' })), files }
+  return { issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title, kind: d.kind })), files }
 }

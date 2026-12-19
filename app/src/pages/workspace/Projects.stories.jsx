@@ -1,7 +1,8 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { addDeck, addProjectFiles } from './documents/storySetups.js'
+import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.js'
 import { update } from '../../lib/store.js'
+import { icons } from '../../design-system'
 
 const LONG_NAME = 'Phân tích chiến lược thâm nhập thị trường Đông Nam Á cho giai đoạn 2027 đến 2030, bản sửa đổi lần thứ ba.docx'
 const file = (id, name, kind, size, more = {}) => ({ id, name, kind, size, addedAt: '2026-12-16', addedBy: 'me', usedByLegan: true, ...more })
@@ -339,3 +340,64 @@ export const ProjectOldIdLinkOpens = {
     await expect(c.queryByText(/not found/i)).toBeNull()
   },
 }
+
+const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
+const registered = name => {
+  const box = document.createElement('div')
+  box.innerHTML = icons[name] ?? '<svg></svg>'
+  return box.firstChild.innerHTML
+}
+
+export const ProjectDocumentMarksLink = {
+  ...page('/project/q1-launch', { setup: addServerDocuments }),
+  name: 'Project document marks, Link a document lists documents by kind',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add resource' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Link a document/ }))
+    await expect(drawing(await screen.findByRole('menuitem', { name: 'Launch email plan' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitem', { name: 'Launch review deck' }))).toBe(registered('deck'))
+  },
+}
+
+const linkedUpdate = () => {
+  addServerDocuments()
+  update(s => ({ updates: s.updates.map(u => u.id === 'u-1' ? { ...u, links: [{ type: 'doc', id: 'doc-run-1' }, { type: 'doc', id: 'deck-run-1' }] } : u) }))
+  return '/project/q1-launch?tab=activity'
+}
+const chipTo = id => document.querySelector(`.ws-upd-chips a[href$="/document/${id}"]`)
+
+export const ProjectDocumentMarksUpdates = {
+  ...page('/project/q1-launch?tab=activity', { setup: linkedUpdate }),
+  name: 'Project document marks, an update links documents by kind',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(chipTo('doc-run-1')).not.toBeNull())
+    await expect(drawing(chipTo('doc-run-1'))).toBe(registered('docRow'))
+    await expect(drawing(chipTo('deck-run-1'))).toBe(registered('deck'))
+    await userEvent.click(await within(canvasElement).findByRole('radio', { name: 'Comment' }))
+  },
+}
+
+export const ProjectDocumentMarksUpdateLink = {
+  ...page('/project/q1-launch?tab=activity&compose=update', { setup: addServerDocuments }),
+  name: 'Project document marks, linking in an update lists documents by kind',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Link an issue or document' }))
+    await expect(drawing(await screen.findByRole('menuitem', { name: 'Launch email plan' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitem', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(await within(canvasElement).findByRole('radio', { name: 'Comment' }))
+  },
+}
+
+export const ProjectDocumentMarksNewProject = {
+  ...page('/projects', { setup: addServerDocuments }),
+  name: 'Project document marks, a new project picks resources by kind',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New project' }))
+    await userEvent.click(await dialog.findByRole('button', { name: /^Resources/ }))
+    await expect(drawing(await screen.findByRole('menuitemcheckbox', { name: 'Launch email plan' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitemcheckbox', { name: 'Launch review deck' }))).toBe(registered('deck'))
+  },
+}
+
