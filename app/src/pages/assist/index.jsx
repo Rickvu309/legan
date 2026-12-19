@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { canStartWork, startWork, stopWork } from './sessions.js'
 import { actions } from '../../shell/actions.js'
-import { match, navigate, useRoute } from '../../lib/router.js'
+import { navigate, useRoute } from '../../lib/router.js'
 import { useHotkey } from '../../design-system'
 import './icons.js'
 import './assist.css'
@@ -37,8 +37,8 @@ export function Host() {
     return () => { actions.commandMenu = null }
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
+  useHotkey('mod+j', () => actions.askLegan?.(), { allowInInput: true, fallback: true })
   useHotkey('c', () => (path.startsWith('/workbench') ? navigate('/workbench') : actions.newIssue?.()))
-  useHotkey('j', () => openAgentPanel(), { enabled: !!match('/issue/:id', path) })
   return (
     <>
       <AgentPanel path={path} />
