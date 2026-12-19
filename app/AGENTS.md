@@ -30,13 +30,15 @@ changed for the session, and each screen looks like its design.
 
 ## Code map (shared, read but do not edit)
 
+Start every search with `node ci/dev.mjs find "<words on screen, name, route, story id, .class, --token or 13px>"`. One call prints where it is defined, the owner pack, the code there, its stories, style file, tests, journey lines and usages, and the tokens and parity roles for a class or value. Reach for `grep` or `sed` only for what its answer leaves out.
+
 - `src/design-system/`: the Legan design system. Import UI only from the entry: `import { Button, Menu, toast } from '../../design-system'`.
   Read `src/design-system/README.md` for the folder layout and how to add a part (one folder per part: `Name.jsx`, `Name.css`, `Name.stories.jsx`, exported from `index.js`).
   Do not work from a remembered list of parts. Ask the `legan-ds` CLI (`node cli <command>` from the repository root), which reads the live entry:
   - `node cli list --for <intent>` finds parts for a UI job (`--for kanban`, `--for modal`, `--for bulk`); `list [query]` searches by name and `--layer templates` lists one layer.
   - `node cli show <Part> --props` prints the props table; `show <Part>` also gives the import, stories, product usages and example, and `--code` prints only code you can paste.
-  - `node cli parity [query]` lists the classes the parity check holds to measured Linear values (`--check type|height|width|top`). A page built from these parts and `.type-*` classes is checked automatically; a page class that restyles one of them fails with the value to restore.
-  - `node cli tokens [query]` finds semantic tokens by name, role, value (`tokens 13px`) or `--category`. `node cli icons [query]` finds shared icon names. `node cli routes [query]` finds paths and the area that owns each.
+  - `node cli parity --check type|height|width|top` lists the classes the parity check holds to measured Linear values. A page built from these parts and `.type-*` classes is checked automatically; a page class that restyles one of them fails with the value to restore.
+  - `node cli tokens --category <name>` lists one family of semantic tokens, and `node cli icons [query]` finds shared icon names.
   - `node cli recipe [name]` shows copy-ready compositions for common Linear patterns. Start from one before you compose parts by hand.
 - Reach for these before you compose parts by hand. `node cli audit` warns when a page rebuilds one of them:
   - `DetailView` for a record page: a 610px reading column with `header`, children and `footer`, and a 363px `inspector` that folds behind a toggle when its container is under 900px wide.
@@ -154,7 +156,7 @@ Read the spread column first: it is how much the base's per-round medians move b
 | Tiny icon controls (status, priority) hover with a round pad under the icon: add `halo` (`halo sq` for square icons), never a background on the button itself | The `.halo` class in `src/design-system/` |
 | Row actions open from right-click (design 2.25); no hover buttons at the end of a row | Judgment |
 | One stated exception: "Mark as done" on a Work row is a hover button, made safe by an Undo toast and by holding the button back on a row that slid under a still pointer until the pointer moves | Judgment |
-| A new global class name must not reuse an existing one (`.ghost` and `.side` already mean something); search `src/` before adding one | Judgment |
+| A new global class name must not reuse an existing one (`.ghost` and `.side` already mean something); run `node ci/dev.mjs find .<name>` before adding one | Judgment |
 | An icon-only round control keeps its icon centered; scope parent rules with `>` so they don't reach icons inside child buttons | `check:ui` centered (fails on the old `.list-head .ico { margin-right: 10px }`) |
 | Monochrome icons darken to `--heading` on hover and to `--ink` while pressed; filled buttons (`.primary`, `.danger`, or add `on-fill`) keep white icons | The `:is(button, a, …):hover .ico` rules in `src/design-system/` |
 | A tooltip waits 0.5s before it appears, as in Linear; once one is open, neighbours open at once | `Tooltip` in `src/design-system/overlays/Tooltip/Tooltip.jsx` |
