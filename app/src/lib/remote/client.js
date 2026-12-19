@@ -296,7 +296,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const made = strictOf(collection, base)
     const entry = held.get(k) ?? { collection, id, fields: {}, ...(pin ?? { base: made, madeOn: revHolding(k, collection, made) }) }
     for (const [f, value] of Object.entries(fields)) {
-      if (same(entry.base[f], value)) delete entry.fields[f]
+      if (same(base?.[f], value)) delete entry.fields[f]
       else entry.fields[f] = value
     }
     if (Object.keys(entry.fields).length) held.set(k, entry)
@@ -342,7 +342,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!entry) return
     if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value)) delete entry.fields[f]
     if (!sent || !Object.keys(entry.fields).length) drop(k)
-    else if (rev !== undefined) {
+    else if (rev !== undefined && Object.keys(sent).some(f => f in entry.base)) {
       entry.madeOn = rev
       entry.base = { ...entry.base, ...sent }
     }

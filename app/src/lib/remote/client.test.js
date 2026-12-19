@@ -1748,3 +1748,85 @@ test('a document another writer replaced whole while it was open saves the next 
   assert.deepEqual({ sentBase: lastBase(route), save: saved.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
   tab.client.stop()
 })
+
+const bodyOf = server => server.records.get('documents/d').data.body
+
+test('undoing to the old text after a save reached the server but before it answered saves the undo, so the old text is what stays', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = await savingTab(server, slow.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
+  tab.edit('d', { body: ['C'] })
+  await settled(tab.client)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saving = tab.saver.save('d')
+  await ticks()
+  await settled(tab.client)
+  assert.deepEqual(bodyOf(server), ['C'])
+  tab.edit('d', { body: ['A'] })
+  await settled(tab.client)
+  answer.resolve()
+  const first = await saving
+  await settled(tab.client)
+  const second = await tab.saver.save('d')
+  await settled(tab.client)
+  const reopened = await savingTab(server, route.api, server.fetch, memoryStorage())
+  assert.deepEqual({
+    saves: [first.status, second?.status ?? 'nothing sent'],
+    body: bodyOf(server),
+    reopened: reopened.store.getState().documents.find(d => d.id === 'd').body,
+    conflicts: realConflicts(route).length,
+  }, { saves: ['saved', 'saved'], body: ['A'], reopened: ['A'], conflicts: 0 })
+  tab.client.stop()
+  reopened.client.stop()
+})
+
+test('undoing to the old text after another writer changed the body, then typing on, saves as a conflict and their body stays', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
+  tab.edit('d', { body: ['C'] })
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  tab.edit('d', { body: ['A'] })
+  await settled(tab.client)
+  tab.edit('d', { body: ['A', 'D'] })
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  await settled(tab.client)
+  assert.deepEqual({
+    sentBase: lastBase(route),
+    save: saved?.status ?? 'nothing sent',
+    body: bodyOf(server),
+    kept: realConflicts(route).map(v => v.content),
+  }, { sentBase: 1, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+  tab.client.stop()
+})
+
+test('a version saved with nothing typed and answered late leaves an edit typed after it on the body it was typed over', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = await savingTab(server, slow.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
+  const answer = deferred()
+  slow.gate.after = answer
+  const version = tab.saver.save('d', { newVersion: true })
+  await ticks()
+  await settled(tab.client)
+  const versionRev = tab.client.revOf('documents', 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: versionRev, data: { body: ['B'] } }])
+  await settled(tab.client)
+  const typedOn = tab.client.revOf('documents', 'd')
+  tab.edit('d', { body: ['B', 'D'] })
+  await settled(tab.client)
+  answer.resolve()
+  await version
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-2', op: 'patch', collection: 'documents', id: 'd', baseRev: typedOn, data: { body: ['E'] } }])
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ typedOn, sentBase: lastBase(route), save: saved.status, body: bodyOf(server) }, { typedOn: 3, sentBase: 3, save: 'conflict', body: ['E'] })
+  tab.client.stop()
+})
