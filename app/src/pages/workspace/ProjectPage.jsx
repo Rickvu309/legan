@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, useHotkey } from '../../design-system'
+import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, Tooltip, useCut, useHotkey } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
 import { uid, useStore } from '../../lib/store.js'
@@ -18,6 +18,11 @@ import { ProjectResources } from './ProjectResources.jsx'
 import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.jsx'
 import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.jsx'
+
+function PillTip({ name, children }) {
+  const [ref, cut] = useCut()
+  return <Tooltip label={cut && name ? name : ''}>{children(ref)}</Tooltip>
+}
 
 export function ProjectPage({ params, query }) {
   const p = useProjects().find(x => x.id === params.id)
@@ -270,21 +275,21 @@ function ProjectBody({ p, tab, compose }) {
       <PickButton className={'ws-pill' + (p.priority && p.priority !== 'none' ? '' : ' noval')} items={pick.priority} {...PRIORITY_MENU} label="Priority">
         <Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} />{PRIORITY_LABEL[p.priority] || 'No priority'}
       </PickButton>
-      <PickButton className={'ws-pill' + (lead ? '' : ' noval')} items={pick.lead} {...leadMenu} label="Lead">
-        {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}{lead?.name || 'Lead'}
-      </PickButton>
-      {available('members') && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
-        {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}{membersLabel || 'Members'}
-      </PickButton>}
+      <PillTip name={lead?.name}>{ref => <PickButton className={'ws-pill' + (lead ? '' : ' noval')} items={pick.lead} {...leadMenu} label="Lead">
+        {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}<span ref={ref} className="ws-pill-text">{lead?.name || 'Lead'}</span>
+      </PickButton>}</PillTip>
+      {available('members') && <PillTip name={membersLabel}>{ref => <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
+        {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}<span ref={ref} className="ws-pill-text">{membersLabel || 'Members'}</span>
+      </PickButton>}</PillTip>}
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
       <DateButton className={'ws-pill' + (p.target ? '' : ' noval')} value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>
-      <PickButton className="ws-pill" items={pick.teams} {...teamsMenu} label="Team"><Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'Team'}</PickButton>
-      {ini && <PickButton className="ws-pill" items={pick.initiatives} width={240} label="Initiative"><Icon name="initiative14" />{ini.name}</PickButton>}
+      <PillTip name={team?.name}>{ref => <PickButton className="ws-pill" items={pick.teams} {...teamsMenu} label="Team"><Icon name={teamIcon(team) || 'teamClient'} /><span ref={ref} className="ws-pill-text">{team?.name || 'Team'}</span></PickButton>}</PillTip>
+      {ini && <PillTip name={ini.name}>{ref => <PickButton className="ws-pill" items={pick.initiatives} width={240} label="Initiative"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></PickButton>}</PillTip>}
       {plabels.length > 0 && (
-        <PickButton className="ws-pill" items={pick.labels} {...labelsMenu} label="Labels">
+        <PillTip name={plabels.map(l => l.name).join(', ')}>{ref => <PickButton className="ws-pill" items={pick.labels} {...labelsMenu} label="Labels">
           <span className="ws-pill-dots">{plabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span>
-          {plabels.length === 1 ? plabels[0].name : `${plabels.length} labels`}
-        </PickButton>
+          <span ref={ref} className="ws-pill-text">{plabels.length === 1 ? plabels[0].name : `${plabels.length} labels`}</span>
+        </PickButton>}</PillTip>
       )}
       {plusItems.length > 0 && <span ref={plusRef} className="ws-pill-plus"><PickButton className="ws-pill wx-plus" width={200} label="Add property" items={plusItems}><Icon name="plus" /></PickButton></span>}
       {datePick && <StoryDatePopover anchor={plusRef.current} label="Start date" value={p[datePick]} onClose={() => setDatePick(null)} onChange={v => { setDate(datePick, v); setDatePick(null) }} />}
