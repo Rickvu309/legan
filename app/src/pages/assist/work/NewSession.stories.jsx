@@ -1314,6 +1314,7 @@ const probe = (doc, log) => {
   let last = null
   let frames = 0
   let start = null
+  let loadedAt = null
   return new Promise(done => {
     const tick = () => {
       const chip = [...doc.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
@@ -1326,13 +1327,14 @@ const probe = (doc, log) => {
         const room = Math.round(chip.offsetWidth + row.getBoundingClientRect().right - chip.getBoundingClientRect().right)
         const whole = folded ? null : chip.offsetWidth - label.clientWidth + label.scrollWidth
         const sibs = [...row.children].map(el => Math.round(el.getBoundingClientRect().width)).join('/')
-        const state = (folded ? 'F' : 'U') + (cut ? 'c' : '')
+        const state = (folded ? 'F' : 'U') + (cut ? 'c' : '') + (doc.fonts.status === 'loaded' ? '' : '~')
         if (state !== last) log.push((frames - start) + ':' + state + ' room=' + room + ' whole=' + whole + ' sibs=' + sibs + ' fonts=' + doc.fonts.status)
         last = state
-        if (frames - start >= 40) return done()
+        if (doc.fonts.status === 'loaded' && loadedAt === null) loadedAt = frames - start
+        if (loadedAt !== null && frames - start - loadedAt >= 40) { log.push('loadedAt=' + loadedAt + ' end=' + (frames - start)); return done() }
       }
       frames++
-      if (frames > 600) { log.push('never found'); return done() }
+      if (frames > 1200) { log.push('never found'); return done() }
       doc.defaultView.requestAnimationFrame(tick)
     }
     doc.defaultView.requestAnimationFrame(tick)
