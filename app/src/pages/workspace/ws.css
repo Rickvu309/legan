@@ -446,7 +446,8 @@
 .ws-ptile2:hover, .ws-ptile2[aria-expanded=true] { background: color-mix(in srgb, var(--tile) 20%, transparent); }
 
 .ws-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: var(--space-5) 0 0 -9px; }
-.ws-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: var(--r-pill); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline), var(--shadow-control); font-size: 12px; font-weight: 500; color: var(--body); white-space: nowrap; }
+.ws-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: var(--r-pill); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline), var(--shadow-control); font-size: 12px; font-weight: 500; color: var(--body); white-space: nowrap; max-width: 100%; }
+.ws-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ws-pill > .ico { flex: none; color: var(--muted); }
 .ws-pill > .ws-pstatus { flex: none; }
 .ws-pill.noval { color: var(--muted); }
