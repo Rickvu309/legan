@@ -214,7 +214,7 @@ const content = q => tokens(q).filter(t => !STOP.has(t) && t.length > 1)
 const cite = (kind, id, label, to) => ({ kind, id, label, to })
 const issueCite = i => cite('issue', i.id, i.id, '/issue/' + i.id)
 const projectCite = p => cite('project', p.id, p.name, '/project/' + p.id)
-const docCite = d => cite('doc', d.id, d.title, '/document/' + d.id)
+const docCite = d => ({ ...cite('doc', d.id, d.title, '/document/' + d.id), deck: d.kind === 'deck' })
 
 function scored(list, toks, fields) {
   return list.map(x => {
