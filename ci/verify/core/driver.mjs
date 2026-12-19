@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
-import { runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
+import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
 const PLACE = `function () {
@@ -59,6 +59,13 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   let marks = []
   let downloadDir = null
   let liveRunner = null
+  const pairedRunner = async () => {
+    if (liveRunner) return liveRunner
+    if (!account.session) throw new Error('no computer connected in this drive and no signed-in account to look one up for; run connect-computer first')
+    liveRunner = await accountRunner({ site, token: account.session })
+    note(`using throwaway runner ${liveRunner.id} (${liveRunner.name}), paired to this account in an earlier drive`)
+    return liveRunner
+  }
   const slug = () => {
     if (!account.slug) throw new Error('no workspace yet: start with sign-in, or pass --slug')
     return account.slug
@@ -357,12 +364,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'stop-computer': {
         if (!live) return ask('/runner/stop', {})
-        if (!liveRunner) throw new Error('no computer connected in this drive; run connect-computer first')
+        await pairedRunner()
         return runnerLose(liveRunner.id)
       }
       case 'start-computer': {
         if (!live) return ask('/runner/start', {})
-        if (!liveRunner) throw new Error('no computer connected in this drive; run connect-computer first')
+        await pairedRunner()
         return runnerBack(liveRunner.id)
       }
       case 'agent-started': {
