@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.js'
-import { Button } from '../../../design-system'
+import { Button, OverlayHost } from '../../../design-system'
 import { actions } from '../../../shell/actions.js'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocPage, DocumentSurface } from './index.js'
@@ -1238,6 +1238,97 @@ export const DeckBarOneRowInReview = {
 }
 
 const reviewedDeckPage = id => () => { addRunDeck(id); requestReview(id, 3) }
+
+const unsavedReviewedDeck = id => () => {
+  addRunDeck(id)
+  requestReview(id, 3)
+  update(s => ({ documents: s.documents.map(d => d.id !== id ? d : { ...d, slides: d.slides.map((slide, i) => (i === 1 ? { ...slide, notes: 'Open with the pharmacy count.' } : slide)) }) }))
+}
+
+async function thumbOnChecked(canvasElement, label) {
+  const group = canvasElement.querySelector('.ds-views')
+  await waitFor(() => {
+    const thumb = group.querySelector('.segment-thumb')
+    const checked = group.querySelector('[role=radio][aria-checked=true]')
+    expect(thumb, `${label}: the pill is drawn`).not.toBeNull()
+    const t = thumb.getBoundingClientRect()
+    const r = checked.getBoundingClientRect()
+    expect(Math.abs(t.width - r.width), `${label}: the pill is as wide as ${checked.textContent}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(t.left - r.left), `${label}: the pill sits on ${checked.textContent}`).toBeLessThanOrEqual(1)
+  })
+}
+
+export const DeckPageViewPillFollowsFold = {
+  name: 'Deck page view pill stays on the chosen view as the bar folds',
+  beforeEach: forget('deck-page-pill'),
+  render: () => <OnPage id="deck-page-pill" setup={reviewedDeckPage('deck-page-pill')} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    const page = canvasElement.querySelector('.story-page')
+    const was = page.style.flex
+    try {
+      for (const width of [320, 1392, 320]) {
+        page.style.flex = '0 0 ' + width + 'px'
+        await settle()
+        await settle()
+        await thumbOnChecked(canvasElement, `at ${width}px`)
+      }
+      await userEvent.click(c.getByRole('radio', { name: 'Layout' }))
+      await waitFor(() => expect(c.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
+      await thumbOnChecked(canvasElement, 'after choosing Layout at 320px')
+    } finally {
+      page.style.flex = was
+    }
+  },
+}
+
+async function saveVersionOnOneRow(canvasElement, tools, label) {
+  const c = within(canvasElement)
+  await expect(rowSpread(barControls(tools)), `bar rows ${label}`).toBeLessThanOrEqual(1)
+  await expect(insideBar(tools), `bar overflow ${label}`).toBeLessThanOrEqual(0.5)
+  const save = c.getByRole('button', { name: 'Save version' })
+  await expect(save).toBeVisible()
+  await userEvent.click(save)
+  const dialog = await screen.findByRole('dialog', { name: 'Save version' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save version' })).toBeNull())
+}
+
+export const DeckPageSaveVersionAt320 = {
+  name: 'Deck page bar with unsaved edits, Review and Ask keeps one row at 320px',
+  beforeEach: forget('deck-page-save-320'),
+  render: () => <OverlayHost><OnPage id="deck-page-save-320" setup={unsavedReviewedDeck('deck-page-save-320')} /></OverlayHost>,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    await c.findByRole('button', { name: 'Save version' })
+    await settle()
+    await settle()
+    await expect(c.getByRole('button', { name: /^(Ask Legan|Agent)$/ })).toBeVisible()
+    const more = c.getByRole('button', { name: 'More' })
+    await expect(c.getByRole('button', { name: 'Document options' })).toBeVisible()
+    more.focus()
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}')
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^More$/))
+    more.blur()
+    await saveVersionOnOneRow(canvasElement, canvasElement.querySelector('.panel-tools'), 'on the page at 320px')
+  }),
+}
+
+export const DeckPaneSaveVersionAt420 = {
+  name: 'Deck pane bar with unsaved edits and Review keeps one row at 420px',
+  beforeEach: forget('deck-pane-save-420'),
+  render: () => <OverlayHost><Start setup={unsavedReviewedDeck('deck-pane-save-420')}><Surface id="deck-pane-save-420" view="reading" width={420} ask={false} /></Start></OverlayHost>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    await c.findByRole('button', { name: 'Save version' })
+    await settle()
+    await settle()
+    await saveVersionOnOneRow(canvasElement, canvasElement.querySelector('.ds-tools'), 'in the pane at 420px')
+  },
+}
 
 async function scrollSettled(box) {
   let last = -1

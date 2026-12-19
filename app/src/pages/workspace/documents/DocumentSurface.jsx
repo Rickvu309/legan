@@ -113,7 +113,7 @@ function WorkingText() {
   )
 }
 
-const SHORTER = ['saved', 'present', 'ask', 'views', 'more', 'count']
+const SHORTER = ['saved', 'present', 'ask', 'views', 'more', 'count', 'tight']
 
 function rowItems(parent) {
   return [...parent.children].flatMap(el => {

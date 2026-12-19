@@ -113,3 +113,5 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 [data-fit~=views] .ds-views .segment { padding-inline: var(--space-1-5); }
 [data-fit~=more] :is(.ds-present, .ds-history) { display: none; }
 [data-fit~=more] .ds-more { display: inline-flex; }
+[data-fit~=tight] .ds-changes { margin-inline-start: 0; }
+[data-fit~=tight] .dk-save-controls .btn.secondary { margin: 0; }
