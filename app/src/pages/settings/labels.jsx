@@ -3,8 +3,7 @@ import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js
 import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, openDialog, toast } from '../../design-system'
 import { Page, FilterSearch, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
 import { stamped, whenText } from '../../lib/when.js'
-
-const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+import { slugText } from '../../lib/address.js'
 
 function usageOf(label, meta, issues) {
   const m = meta[label.id]
@@ -34,7 +33,7 @@ function LabelDialog({ close, label }) {
       update(s => ({ labelMeta: { ...s.labelMeta, [label.id]: { ...s.labelMeta[label.id], description: desc.trim() } } }))
       toast('Label updated')
     } else {
-      let id = slug(nm) || uid('label')
+      let id = slugText(nm) || uid('label')
       if (labels.some(l => l.id === id)) id = uid('label')
       insert('labels', { id, name: nm, color, group: group || undefined })
       const order = Math.max(0, ...Object.values(meta).map(m => m.order || 0)) + 1

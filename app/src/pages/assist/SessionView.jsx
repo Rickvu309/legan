@@ -5,6 +5,8 @@ import {
 import { hrefTo, navigate } from '../../lib/router.js'
 import { getState, useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
+import { feedTime } from '../../lib/feed.js'
+import { useTime } from '../../lib/presentation.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
@@ -130,13 +132,15 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         </div>
       )}
       {shown.map(({ key, run, activities }, i) => {
+        const rerunOf = j => j > 0 && shown[j]?.run && !shown[j].activities.some(a => a.type === 'prompt')
+        const folded = run && rerunOf(i + 1)
         if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
-        const kind = run && (!live || run !== last) ? endKind(run) : null
+        const kind = run && !folded && (!live || run !== last) ? endKind(run) : null
         const ending = run && seenLive.current.has(run.id)
         const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation')
-        const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote)
+        const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote && !(folded && (a.type === 'error' || a.signal)))
         const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
@@ -145,10 +149,14 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
-        const again = i > 0 && run && !activities.some(a => a.type === 'prompt') && (run.claimedAt ?? run.startedAt)
+        const again = rerunOf(i) && (run.claimedAt ?? run.startedAt)
+        let tries = 1
+        while (rerunOf(i - tries + 1) && i - tries >= 0) tries++
+        const before = again && shown[i - 1].run
+        const tried = before ? triedLine(before, shown[i - 1].activities.findLast(a => a.type === 'error' || (a.type === 'response' && a.signal)), tries - 1, machineOf(before)) + ' ' : ''
         return (
           <div key={again ? 'again:' + shown[i - 1].run?.id : key ?? keyOf(run)} className="ses-seg">
-            {again && <p className="ses-rerun">Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}</p>}
+            {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}{tried && '.'}</p>}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
@@ -224,6 +232,21 @@ function useComputerBack(run) {
     const own = id && list.find(c => c.id === id)
     return own ? own.status === 'online' : list.some(c => c.status === 'online')
   })
+}
+
+const ORDINAL = ['First', 'Second', 'Third', 'Fourth', 'Fifth']
+const tryName = n => ORDINAL[n - 1] ? ORDINAL[n - 1] + ' try' : 'Try ' + n
+
+function triedLine(run, end, n, machine) {
+  const at = timeOf(end?.at ?? run.endedAt ?? run.lostAt ?? run.startedAt)
+  const where = machine ?? 'its computer'
+  const kind = endKind(run)
+  if (kind === 'lost') return `${tryName(n)} lost contact with ${where} at ${at}.`
+  if (kind === 'failed' && (end?.reason ?? run.reason) === 'runner_restarted') return `${tryName(n)} stopped at ${at} when ${where} restarted.`
+  if (kind === 'failed') return `${tryName(n)} couldn’t finish at ${at}.`
+  if (kind === 'interrupted') return `${tryName(n)} stopped before finishing at ${at}.`
+  if (kind === 'stopped') return `You stopped the ${tryName(n).toLowerCase()} at ${at}.`
+  return `${tryName(n)} finished at ${at}.`
 }
 
 const againLabel = (kind, run, a) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
@@ -516,9 +539,18 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   )
 }
 
+export function useLatestTryTime(session, time) {
+  const format = useTime()
+  const last = session && latestRun(session)
+  const rerun = last && session.runs.length > 1 && !session.activities.some(a => a.type === 'prompt' && a.runId === last.id)
+  const at = rerun ? (isLive(last) ? null : last.endedAt ?? last.lostAt) ?? last.claimedAt ?? last.startedAt : null
+  return at ? format(feedTime({ at })) : time
+}
+
 export function SessionCard({ session, time }) {
+  const shown = useLatestTryTime(session, time)
   return (
-    <ActivityItem actor="legan" actorName="Legan" className="ses-card" time={time}
+    <ActivityItem actor="legan" actorName="Legan" className="ses-card" time={shown}
       action={<SessionState session={session} />}
       actions={<SessionMenu session={session} />}
       footer={<SessionReply session={session} />}>

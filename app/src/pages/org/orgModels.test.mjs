@@ -72,3 +72,16 @@ test('the overdue and this-month view rules count from the calendar day', () => 
   assert.deepEqual(matchingRows(rows, ['due:overdue'], 'me').map(r => r.id), ['late', 'dec'])
   assert.deepEqual(matchingRows(rows, ['due:month'], 'me').map(r => r.id), ['late', 'late-done', 'soon'])
 })
+
+test('a new team or automation id keeps the words of its name, accents folded', async () => {
+  const { teamId, automationId } = await import('./ids.js')
+  assert.equal(teamId('Đối tác', []), 'doi-tac')
+  assert.equal(automationId('Đối tác', []), 'doi-tac')
+  assert.equal(teamId('UI', []), 'ui')
+  assert.equal(automationId('UI', []), 'ui')
+  assert.equal(teamId('!!!', []), 'team')
+  assert.equal(automationId('!!!', []), 'automation')
+  assert.equal(teamId('UI', [{ id: 'ui' }, { id: 'ui-2' }]), 'ui-3')
+  assert.equal(automationId('UI', [{ id: 'ui' }]), 'ui-2')
+  assert.equal(teamId('Đối tác', [{ id: 'i-t-c' }]), 'doi-tac')
+})

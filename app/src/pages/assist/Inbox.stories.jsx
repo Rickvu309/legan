@@ -1,3 +1,4 @@
+import { expect, waitFor } from 'storybook/test'
 import { update } from '../../lib/store.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -25,3 +26,53 @@ export const InboxLongEvent = {
   })) }),
   name: 'Inbox long event',
 }
+
+export const InboxPhone = {
+  ...page('/inbox', { setup: prepend(notice('n-phone-chat', { issue: null, session: 'email', line: 'Legan needs your input' })) }),
+  name: 'Inbox at phone width',
+}
+
+const rowOf = (doc, text) => [...doc.querySelectorAll('.in-row')].find(row => row.textContent.includes(text))
+const shown = el => !!el && el.checkVisibility()
+const backOf = doc => [...doc.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Back to inbox' && shown(b))
+
+const atPhone = width => ({
+  render: () => <iframe title={'Inbox at ' + width + 'px'} src="iframe.html?id=pages--inbox-phone&viewMode=story" style={{ display: 'block', width, height: 700, border: 0 }} />,
+  name: 'Inbox at ' + width + 'px: the list is the page, an item opens full width, Back returns to its row',
+  play: async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector('iframe')
+    const doc = await waitFor(() => {
+      const found = frame.contentDocument
+      expect(found?.querySelector('.app .panel')).toBeTruthy()
+      return found
+    }, { timeout: 8000 })
+    const list = await waitFor(() => {
+      const found = doc.querySelector('[role=listbox][aria-label=Notifications]')
+      expect(shown(found), 'the notification list is on the page').toBe(true)
+      return found
+    }, { timeout: 3000 })
+    await expect(shown(doc.querySelector('.in-row .as-unread'))).toBe(true)
+    await expect(shown(doc.querySelector('.in-detail-empty'))).toBe(false)
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']]) {
+      const row = rowOf(doc, text)
+      await expect(shown(row), text).toBe(true)
+      row.click()
+      const back = await waitFor(() => {
+        const found = backOf(doc)
+        expect(found, text + ' back').toBeTruthy()
+        return found
+      })
+      await expect(shown(doc.querySelector(page)), text + ' page').toBe(true)
+      await expect(shown(list), text + ' list hidden').toBe(false)
+      await expect(doc.querySelector(page).getBoundingClientRect().width).toBeGreaterThan(width * 0.8)
+      back.click()
+      await waitFor(() => expect(shown(list)).toBe(true))
+      await waitFor(() => expect(doc.activeElement, text + ' focus').toBe(rowOf(doc, text)))
+    }
+    rowOf(doc, 'Follow up on invoice').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await waitFor(() => expect(backOf(doc)).toBeTruthy())
+  },
+})
+
+export const InboxAt320 = atPhone(320)
+export const InboxAt390 = atPhone(390)
