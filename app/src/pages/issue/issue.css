@@ -136,7 +136,8 @@
 .iss-desc { display: block; width: 100%; resize: none; overflow: hidden; margin-top: var(--space-6); color: var(--body); min-height: 1lh; }
 .iss-desc::placeholder { color: var(--caption); }
 .iss-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
-.iss-links .chip { font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-links .chip { max-width: 100%; min-width: 0; font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-links .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .iss-files { display: flex; flex-direction: column; margin-top: var(--space-6); }
 .iss-links + .iss-files { margin-top: var(--space-2); }
 .iss-file { display: flex; min-width: 0; }
@@ -148,9 +149,9 @@
 .iss-sub-toggle:hover { color: var(--heading); background: var(--hover-row); }
 .iss-sub-caret { color: var(--status); transition: transform .2s var(--ease-out); }
 .iss-subs { margin-top: 4px; }
-.iss-sub { display: flex; align-items: center; height: 36px; padding: 0 var(--space-5) 0 var(--space-2); margin: 0 -8px; border-radius: var(--r-item); font-size: 13px; font-weight: 500; }
+.iss-sub { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-5) 0 var(--space-2); margin: 0 -8px; border-radius: var(--r-item); font-size: 13px; font-weight: 500; }
 .iss-sub:hover { background: var(--hover-row); }
-.iss-sub-st { position: relative; width: 14px; height: 14px; margin: 0 12px 0 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.iss-sub-st { position: relative; width: 14px; height: 14px; margin: 0 4px 0 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .iss-sub-title { flex: 1; min-width: 0; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .iss-sub-title:hover { text-decoration: underline; }
 .iss-rule { height: 1px; background: var(--rule); margin-top: 14px; }

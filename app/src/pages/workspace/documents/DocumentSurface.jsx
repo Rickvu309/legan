@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ActionMenu, Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSessionMark, WorkSpinner, confirmDialog, reduced, usePopover } from '../../../design-system'
+import { ActionMenu, Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, Tooltip, WorkSessionMark, WorkSpinner, confirmDialog, reduced, useCut, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -299,12 +299,20 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }) {
   )
 }
 
+function CutTip({ name, whole = '', children }) {
+  const [ref, cut] = useCut()
+  return <Tooltip label={cut ? name : whole}>{children(ref)}</Tooltip>
+}
+
 function ScopeChip({ icon, label, items, readOnly, className = '' }) {
-  if (readOnly) return <span className="ws-chip"><Icon name={icon} />{label}</span>
   return (
-    <PickButton className={'ws-chip ' + className} items={items} width={216} search placeholder="Search…">
-      <Icon name={icon} />{label}
-    </PickButton>
+    <CutTip name={label}>
+      {ref => {
+        const inner = <><Icon name={icon} /><span ref={ref} className="ws-chip-cut">{label}</span></>
+        if (readOnly) return <span className="ws-chip">{inner}</span>
+        return <PickButton className={'ws-chip ' + className} items={items} width={216} search placeholder="Search…">{inner}</PickButton>
+      }}
+    </CutTip>
   )
 }
 
@@ -333,7 +341,7 @@ function DeckChips({ doc, readOnly, onOpenPage }) {
       <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
       {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
       {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
-      {chat && <a className="ws-chip" title={threadTitle(chat, issues)} href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat)} done={!!chat.doneAt} icon="server" /><span className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}
+      {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat)} done={!!chat.doneAt} icon="server" /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
     </div>
   )
 }
@@ -741,7 +749,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 {pages.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo('/document/' + d.id)} onClick={openLink('/document/' + d.id, onOpenPage)}><Icon name="docRow" />{d.title}</a>)}
               </div>
             )}
-            {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="template" />{template.name}</span></div>}
+            {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br />{template.standard}</span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
               <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={review.shows ?? doc?.body ?? []} incoming={review.shows ? undefined : editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}

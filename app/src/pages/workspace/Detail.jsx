@@ -102,8 +102,8 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
 
   const title = (
     <Crumbs items={[
-      { label: <span className="ws-crumb"><Icon name="initiatives" size={16} />Initiatives</span>, to: '/initiatives' },
-      { label: <span className="ws-crumb"><Icon name="initiative14" size={16} style={{ color: projectColor(ini) }} />{ini.name}</span> },
+      { label: <span className="ws-crumb"><Icon name="initiatives" size={16} /><span className="ws-crumb-name">Initiatives</span></span>, to: '/initiatives' },
+      { label: <span className="ws-crumb"><Icon name="initiative14" size={16} style={{ color: projectColor(ini) }} /><span className="ws-crumb-name">{ini.name}</span></span> },
     ]} after={
       <span className="ws-crumb-acts">
         <IconButton icon="star" label={ini.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!ini.starred} onClick={favorite} />

@@ -104,6 +104,7 @@ export { exitGhost, useExit } from './overlays/exit.js'
 
 export { useLayer } from './overlays/layers.js'
 export { useHotkey } from './hooks/useHotkey.js'
+export { useCut } from './hooks/useCut.js'
 export { useFlip } from './hooks/useFlip.js'
 export { useDelayedPending } from './hooks/useDelayedPending.js'
 export { useArrived } from './hooks/useArrived.js'

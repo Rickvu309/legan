@@ -295,6 +295,36 @@ export const PaneDeckChartLabelEllipsis = {
   },
 }
 
+const LONG_PROJECT = 'Northwind partner onboarding and regional pricing review'
+const LONG_TEAM = 'Customer success and partner marketing'
+function longScopeSession() {
+  const to = deckSession()
+  update(s => ({
+    projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name: LONG_PROJECT } : p),
+    teams: s.teams.map(t => t.id === 'mkt' ? { ...t, name: LONG_TEAM } : t),
+  }))
+  return to
+}
+
+export const PaneDeckLongScopeAt420 = {
+  ...page('/workbench', { setup: longScopeSession }),
+  name: 'Pane deck at 420 cuts a long project and team chip with an ellipsis inside the head',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(420)
+    const head = part(pane, '.dk-head').getBoundingClientRect()
+    for (const name of [LONG_PROJECT, LONG_TEAM]) {
+      const chip = within(pane).getByRole('button', { name: new RegExp(name) })
+      const box = chip.getBoundingClientRect()
+      await expect(box.left >= head.left - 1 && box.right <= head.right + 1, `${name} sits inside the head`).toBe(true)
+      const label = chip.querySelector('.ws-chip-cut')
+      await expect(label, `${name} has a label that can end in an ellipsis`).not.toBeNull()
+      await expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+      await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+    }
+  },
+}
+
 const ADDED = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: 'Pharmacy count by province\nLicensing time by province\nRent per square metre by province', source: '', notes: '' }
 
 function reviewedDeckSession({ retitle = false } = {}) {
