@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { after, test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import JSZip from 'jszip'
 import { type AccountId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
@@ -17,7 +17,7 @@ import type { SaveResult } from './store.ts'
 import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
 
 const closers: Array<() => Promise<void>> = []
-after(() => Promise.all(closers.map(close => close())))
+afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
 
