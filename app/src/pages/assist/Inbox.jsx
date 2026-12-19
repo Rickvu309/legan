@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar, VirtualList } from '../../design-system'
+import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar, VirtualList, WorkSessionMark } from '../../design-system'
+import { SESSION_MARK } from '../../lib/agent/agentSession.js'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { navigate } from '../../lib/router.js'
@@ -317,6 +318,8 @@ function ToggleRow({ label, checked, onChange }) {
 
 const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
 
+const OUTCOME_STATE = { queued: 'pending', working: 'active', waiting_input: 'awaitingInput', done: 'complete', failed: 'error', stopped: 'stopped', interrupted: 'interrupted', lost: 'lost' }
+
 const noteKey = n => n.id
 
 const idsOf = th => new Set(th.events.map(n => n.id))
@@ -384,6 +387,7 @@ function Events({ events }) {
 
 function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext, tabbable, position }) {
   const badge = BADGES[n.kind]
+  const state = OUTCOME_STATE[n.outcome]
   return (
     <div {...position} data-id={id} className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
       onKeyDown={e => {
@@ -393,7 +397,8 @@ function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext
       {!read && <span className="as-unread" aria-label="Unread" />}
       <span className="in-av">
         <Avatar id={n.who} size={28} />
-        {badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
+        {state ? <span className="in-badge in-mark" aria-hidden="true"><WorkSessionMark status={SESSION_MARK[state]} done={state === 'complete'} /></span>
+          : badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
       </span>
       <div className="as-row-main">
         <div className="in-top">

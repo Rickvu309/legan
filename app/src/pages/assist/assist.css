@@ -14,6 +14,12 @@ kbd { font-family: inherit; }
 .in-badge { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--heading); color: var(--raised); box-shadow: 0 0 0 1.5px var(--shell); display: inline-flex; align-items: center; justify-content: center; font-size: 8px; font-weight: 600; line-height: 1; }
 .in-badge .ico { color: var(--raised); }
 .in-row.selected .in-badge { box-shadow: 0 0 0 1.5px var(--current); }
+.in-mark { right: -4px; bottom: -4px; width: 14px; height: 14px; background: var(--shell); }
+.in-row.selected .in-mark { background: var(--current); }
+.in-mark:has(> .wsess-item-lead:empty) { display: none; }
+.in-mark .wsess-item-lead { width: 14px; height: 14px; }
+.in-mark .wsess-done { color: var(--muted); }
+.in-mark .ico { color: inherit; }
 .in-id { color: var(--muted); font-weight: 400; margin-right: 2px; }
 .in-top, .in-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .in-bottom { margin-top: 4px; }
