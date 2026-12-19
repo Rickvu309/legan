@@ -10,7 +10,7 @@ import { checkTarget, checkTargets, labelOf, parseTarget, slugOf } from './proof
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
 
 const REPO = 'rickvu309/legan'
-const url = name => `https://github.com/${REPO}/releases/download/proof/${name}`
+const url = name => `https://github.com/${REPO}/releases/download/proof/${name.replace(/\.png$/, '-0123456789.png')}`
 const image = (width, height, paint = () => [255, 255, 255, 255]) => {
   const data = Buffer.alloc(width * height * 4)
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4)
@@ -129,7 +129,7 @@ test('replacing the section keeps the author\'s sentence and every other section
   assert.equal(next.split('## Before / after')[0], BODY.split('## Before / after')[0])
   const again = replaceSection(next, blockOf(manifest([same]), new Map()))
   assert.ok(again.includes('Look at the first row: it is bold now.'))
-  assert.ok(!again.includes('pr-9-before-1.png'))
+  assert.ok(!again.includes(url('pr-9-before-1.png')))
   assert.equal(again.match(/<!-- proof:ci -->/g).length, 1)
   assert.equal(replaceSection(again, blockOf(manifest([same]), new Map())), again)
 })
