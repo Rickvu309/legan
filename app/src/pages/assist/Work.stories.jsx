@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { startWork } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -436,5 +436,47 @@ export const WorkFindInPlace = {
     await expect(head.queryByRole('textbox', { name: 'Find chat' })).toBeNull()
     await expect(head.getByRole('button', { name: /^Find chat/ })).toBeVisible()
     await expect(head.getByRole('button', { name: 'Work options' })).toBeVisible()
+  },
+}
+
+const noChats = () => update({ agentSessions: [], runs: [] })
+
+export const WorkSidebarEmpty = { ...page('/workbench', { setup: noChats }), name: 'Work sidebar empty' }
+
+export const WorkSidebarEmptyOffersNewChat = {
+  ...page('/workbench/gone', { setup: noChats }),
+  name: 'Work, an empty sidebar says what comes and offers New chat; find and archive keep their words',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    await expect(await nav.findByText('No chats yet')).toBeVisible()
+    await expect(nav.getByText('Chats you start with Legan show up here.')).toBeVisible()
+    const start = nav.getByRole('button', { name: 'New chat' })
+    await expect(getRoute().path).not.toBe('/workbench')
+    await userEvent.click(start)
+    await waitFor(() => expect(getRoute().path).toBe('/workbench'))
+    await waitFor(() => expect(canvasElement.querySelector('.composer-input')).toHaveFocus())
+    const head = within(canvasElement.querySelector('.as-work-head'))
+    await userEvent.click(head.getByRole('button', { name: /^Find chat/ }))
+    await userEvent.type(head.getByRole('textbox', { name: 'Find chat' }), 'brief')
+    await expect(await nav.findByText('No chats match “brief”')).toBeVisible()
+    await expect(nav.queryByRole('button', { name: 'New chat' })).toBeNull()
+    await userEvent.click(head.getByRole('button', { name: /^Close find/ }))
+    await userEvent.click(head.getByRole('button', { name: 'Work options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Open archive/ }))
+    const archive = within(await within(canvasElement).findByRole('navigation', { name: 'Archive' }))
+    await expect(archive.getByText('Nothing archived')).toBeVisible()
+    await expect(archive.queryByRole('button', { name: 'New chat' })).toBeNull()
+  },
+}
+
+export const WorkSidebarEmptyNewChatAtHome = {
+  ...page('/workbench', { setup: noChats }),
+  name: 'Work, New chat in an empty sidebar on Work home puts the cursor in the composer',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const start = await nav.findByRole('button', { name: 'New chat' })
+    await userEvent.click(start)
+    await expect(getRoute().path).toBe('/workbench')
+    await waitFor(() => expect(canvasElement.querySelector('.composer-input')).toHaveFocus())
   },
 }
