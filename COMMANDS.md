@@ -1,6 +1,6 @@
 # Commands
 
-Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands. Exit codes: 0 done or nothing to do, 1 the check failed or action is needed, 2 a setup problem, 75 no heavy-check slot is free, 77 a heavy command was started here without `LEGAN_LOCAL="<why>"`. Heavy commands run on CI; locally they need that reason and are for iterating on a failure CI already showed (Landing a change in [AGENTS.md](AGENTS.md)).
+Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands. Exit codes: 0 done or nothing to do, 1 the check failed or action is needed, 2 a setup problem, 75 no heavy-check slot is free, 77 a heavy command was started here without `LEGAN_LOCAL="<why>"`. Heavy commands run on CI; locally they need that reason and are for iterating on a failure CI already showed (Landing a change in [ci/AGENTS.md](ci/AGENTS.md)).
 
 | Command | What it does | Who runs it |
 | --- | --- | --- |

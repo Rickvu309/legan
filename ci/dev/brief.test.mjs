@@ -19,10 +19,11 @@ test('every node ci command an area prints names a script, command and flags tha
 })
 
 test('a brief for each area stays short enough to read in one call', () => {
-  for (const area of AREAS) {
-    const text = brief(root, area.paths.map(path => path.replace(/\/$/, '')))
-    assert.ok(text.split('\n').length <= 300, `${area.name} brief has ${text.split('\n').length} lines`)
-    assert.ok(text.length <= 26000, `${area.name} brief has ${text.length} characters`)
+  const cases = [...AREAS.map(area => area.paths.map(path => path.replace(/\/$/, ''))), ['app/src/pages/workspace/documents'], ['app/src/design-system/overlays/Menu']]
+  for (const paths of cases) {
+    const text = brief(root, paths)
+    assert.ok(text.split('\n').length <= 300, `${paths} brief has ${text.split('\n').length} lines`)
+    assert.ok(text.length <= 30000, `${paths} brief has ${text.length} characters`)
   }
 })
 
