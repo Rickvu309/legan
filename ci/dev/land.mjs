@@ -219,13 +219,18 @@ async function queued(io, gh, pull, head, poll) {
       if (line !== last) io.out(line)
       last = line
     } else if (state.removed && Date.parse(state.removed.createdAt) >= Date.parse(since)) {
-      const { run, failures } = groupFailures(gh, base, number)
+      let found = groupFailures(gh, base, number)
+      for (let tries = 1; tries < 4 && !found.failures.length; tries++) {
+        await sleep(poll)
+        found = groupFailures(gh, base, number)
+      }
+      const { run, failures } = found
       if (run) io.out(`group   ${run.url}`)
       for (const f of failures) {
         io.out(`--- ${f.name}`)
         for (const line of f.lines) io.out(`    ${line}`)
       }
-      return { code: 1, line: `Removed #${number} from the merge queue: ${state.removed.reason}. It fails on top of ${base} and the PRs queued ahead of it. Fix it on a fresh origin/${base}, commit, and run node ci/dev.mjs land again.` }
+      return { code: 1, line: `Removed #${number} from the merge queue: ${String(state.removed.reason).toLowerCase().replaceAll('_', ' ')}. It fails on top of ${base} and the PRs queued ahead of it. Fix it on a fresh origin/${base}, commit, and run node ci/dev.mjs land again.` }
     } else if (++missing >= 3) return { code: 1, line: `#${number} left the merge queue and GitHub gives no reason. Run node ci/dev.mjs land --follow again.` }
     await sleep(poll)
     state = queueState(gh, number)
@@ -281,7 +286,7 @@ async function follow(io, { git, gh }, number) {
     }
     const waiting = checks.filter(c => c.state === 'wait').length
     if (waiting || !checks.length) {
-      say(`wait    ${checks.filter(c => c.state === 'pass').length} passed, ${waiting} running on ${head.slice(0, 7)}`)
+      say(`wait    CI is running on ${head.slice(0, 7)}`)
       await sleep(poll)
       continue
     }

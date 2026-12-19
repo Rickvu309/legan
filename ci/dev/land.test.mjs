@@ -542,7 +542,8 @@ test('when the queue takes the PR out, land prints the failing lines of its merg
     queueView('OPEN', null),
     enqueued(s, head),
     queueView('OPEN', ENTRY('AWAITING_CHECKS')),
-    queueView('OPEN', null, { createdAt: new Date(Date.now() + 60000).toISOString(), reason: 'it failed required status checks' }),
+    queueView('OPEN', null, { createdAt: new Date(Date.now() + 60000).toISOString(), reason: 'FAILED_CHECKS' }),
+    { args: 'api repos/{owner}/{repo}/actions/runs?event=merge_group', once: true, stdout: 'null\n' },
     { args: 'api repos/{owner}/{repo}/actions/runs?event=merge_group', stdout: '{"id":42,"url":"https://github.com/o/r/actions/runs/42"}\n' },
     { args: 'api repos/{owner}/{repo}/actions/runs/42/jobs', stdout: JSON.stringify([{ name: 'server', url: 'https://github.com/o/r/actions/runs/42/job/153846212224' }]) },
     { args: 'api repos/{owner}/{repo}/actions/jobs/153846212224/logs', stdoutFile: join(fixtures, 'server-test.txt') },
@@ -554,7 +555,7 @@ test('when the queue takes the PR out, land prints the failing lines of its merg
   assert.ok(r.lines.includes('group   https://github.com/o/r/actions/runs/42'))
   assert.ok(r.lines.includes('--- server'))
   assert.ok(r.lines.includes('      test at src/modules/channels/export.test.ts:94:1'))
-  assert.equal(r.lines.at(-1), 'Removed #7 from the merge queue: it failed required status checks. It fails on top of main and the PRs queued ahead of it. Fix it on a fresh origin/main, commit, and run node ci/dev.mjs land again.')
+  assert.equal(r.lines.at(-1), 'Removed #7 from the merge queue: failed checks. It fails on top of main and the PRs queued ahead of it. Fix it on a fresh origin/main, commit, and run node ci/dev.mjs land again.')
 })
 
 test('land --follow only follows: it runs no check, pushes nothing, and resumes a PR already in the queue', async () => {
