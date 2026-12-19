@@ -12,6 +12,7 @@ export const summary = 'Check, push, open the PR, and merge it: through the merg
 
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
 const POLL_MS = 20000
+const QUEUE = { quiet: 160000, fast: 3000 }
 export const MAX_UPDATES = 5
 const MAX_REFUSALS = 3
 
@@ -196,7 +197,7 @@ export function groupFailures(gh, base, number) {
   return { run, failures: failuresOf(gh, red) }
 }
 
-async function queued(io, gh, pull, head, wait) {
+async function queued(io, gh, pull, head) {
   const { number } = pull
   const base = pull.baseRefName
   let state = queueState(gh, number)
@@ -208,6 +209,7 @@ async function queued(io, gh, pull, head, wait) {
     since = entry?.enqueuedAt ?? new Date().toISOString()
     io.out(`queue   handed ${head.slice(0, 7)} to the merge queue of ${base} at position ${entry?.position ?? '?'}: GitHub tests it on top of ${base} and the PRs ahead of it, and merges it when that is green`)
   } else if (state.entry) io.out(`queue   #${number} is already in the merge queue of ${base}`)
+  const wait = pacer({ every: POLL_MS, ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now() })
   let last = ''
   let missing = 0
   for (;;) {
@@ -290,7 +292,7 @@ async function follow(io, { git, gh }, number) {
       await wait()
       continue
     }
-    if (queue || queueOn(gh, pull.baseRefName)) return queued(io, gh, pull, head, wait)
+    if (queue || queueOn(gh, pull.baseRefName)) return queued(io, gh, pull, head)
     const merged = gh('pr', 'merge', String(number), '--squash', '--match-head-commit', head)
     if (merged.ok) {
       io.out(`merge   squashed ${head.slice(0, 7)}: green, and its base holds every newer commit on main in its area`)
