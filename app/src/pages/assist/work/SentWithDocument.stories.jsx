@@ -1,7 +1,7 @@
 import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../../lib/store.js'
 import { demoComputer } from '../../../lib/agent/computer.js'
-import { page, pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.js'
 
 export default {
@@ -63,5 +63,84 @@ export const SentWithDeckStill = {
     await expect(within(first).queryByRole('link', { name: 'Launch review deck' })).toBeNull()
     await expect(within(first).getByRole('button', { name: '1 file' })).toBeVisible()
     await expect(within(canvasElement).queryByText(/deck\.json|Launch email plan\.md/)).toBeNull()
+  },
+}
+
+const ROOM_ASK = 'Sum up the client call.'
+const LONG_NAME = 'Quarterly client summary for the northern region'
+
+const roomThread = title => () => {
+  update(s => {
+    const issue = s.issues.find(i => i.team === 'mkt' && !i.archived)
+    return {
+      computer: { ...demoComputer(), ...s.computer, status: 'online' },
+      documents: [{ id: 'doc-room', title, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: 'q1-launch', createdBy: 'legan', updatedAt: ago(30), updatedBy: 'legan', body: [] }, ...s.documents],
+      agentRuns: [{ id: 'run-room', session: 'story-room', state: 'done', issue: issue.id, document: null, sources: [], inputs: [
+        { fileId: 'file-room-copy', path: 'summary.md', document: 'doc-room' },
+        { fileId: 'f-room-1', path: 'inputs/Call notes.docx', text: 'ok' },
+        { fileId: 'f-room-2', path: 'inputs/Agenda.pdf', text: 'ok' },
+        { fileId: 'f-room-3', path: 'inputs/Budget.xlsx', text: 'ok' },
+      ] }, ...(s.agentRuns ?? [])],
+      agentSessions: [{
+        id: 'story-room', issue: issue.id, document: null, documents: [], project: null, title: 'Client call', creator: s.session.me,
+        createdAt: ago(30), seenAt: ago(1), agent: 'claude', sessionId: 'story-room', plan: null, folder: 'work-story-room',
+        runs: [{ id: 'run-room', state: 'done', startedAt: ago(30), endedAt: ago(25), agent: 'claude', model: 'sonnet' }],
+        activities: [
+          { id: 'run-room-ask', runId: 'run-room', at: ago(30), type: 'prompt', body: ROOM_ASK },
+          { id: 'run-room-end', runId: 'run-room', at: ago(25), type: 'response', body: 'The summary is ready.' },
+        ],
+      }, ...s.agentSessions],
+    }
+  })
+  return '/workbench/story-room'
+}
+
+export const SentWithChipRoom = { ...page('/workbench', { setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
+export const SentWithChipRoomLong = { ...page('/workbench', { setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
+
+const rowAt320 = async (canvasElement, base) => {
+  const { doc } = await frameReady(canvasElement, base, found => !!found.querySelector('.ses-sent'))
+  return waitFor(() => {
+    const row = [...doc.querySelectorAll('[role="group"][aria-label="Sent with"]')].find(g => g.closest('.ses-prompt')?.textContent.includes(ROOM_ASK))
+    expect(row, 'the Sent with row under the request').toBeTruthy()
+    expect(row.querySelector('.ses-sent-name'), 'the document chip').toBeTruthy()
+    return row
+  })
+}
+
+const fits = async row => {
+  const box = row.getBoundingClientRect()
+  await expect(row.scrollWidth, 'the row does not overflow').toBeLessThanOrEqual(row.clientWidth)
+  for (const chip of row.querySelectorAll('.btn')) {
+    const rect = chip.getBoundingClientRect()
+    await expect(rect.right, chip.textContent + ' stays inside the row').toBeLessThanOrEqual(box.right + 0.5)
+    await expect(chip.scrollWidth, chip.textContent + ' holds its content').toBeLessThanOrEqual(chip.clientWidth)
+  }
+}
+
+export const SentWithChipRoomAt320 = {
+  ...inFrame('pages--sent-with-chip-room', 320, 'Sent with at 320'),
+  name: 'Sent with at 320 shows a short document name whole',
+  play: async ({ canvasElement }) => {
+    const row = await rowAt320(canvasElement, 'pages--sent-with-chip-room')
+    const name = row.querySelector('.ses-sent-name')
+    await expect(name.textContent).toBe('Summary')
+    await expect(name.scrollWidth, 'Summary is not cut').toBeLessThanOrEqual(name.clientWidth)
+    await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
+    await fits(row)
+  },
+}
+
+export const SentWithChipRoomLongAt320 = {
+  ...inFrame('pages--sent-with-chip-room-long', 320, 'Sent with a long name at 320'),
+  name: 'Sent with at 320 ends a long document name in an ellipsis and keeps the file count',
+  play: async ({ canvasElement }) => {
+    const row = await rowAt320(canvasElement, 'pages--sent-with-chip-room-long')
+    const name = row.querySelector('.ses-sent-name')
+    await expect(name.textContent).toBe(LONG_NAME)
+    await expect(name.scrollWidth, 'the long name is cut').toBeGreaterThan(name.clientWidth)
+    await expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
+    await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
+    await fits(row)
   },
 }
