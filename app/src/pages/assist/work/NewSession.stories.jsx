@@ -1335,15 +1335,20 @@ const probe = (doc, log) => {
     last = state
   }
   const mo = new MutationObserver(() => check('m'))
+  const ro = new ResizeObserver(() => { check('r'); setTimeout(() => check('t'), 0) })
+  let watched = null
   mo.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-label'] })
   return new Promise(done => {
     const tick = () => {
       const chip = doc.querySelector('.as-computer')
       if (chip) {
         if (start === null) start = frames
+        const row = chip.closest('.composer-modes-row')
+        if (row && watched !== chip) { ro.disconnect(); ro.observe(row); ro.observe(chip); chip.querySelector('.as-computer-label') && ro.observe(chip.querySelector('.as-computer-label')); watched = chip }
         check('f')
+        setTimeout(() => check('t'), 0)
         if (doc.fonts.status === 'loaded' && loadedAt === null) loadedAt = frames - start
-        if (loadedAt !== null && frames - start - loadedAt >= 40) { mo.disconnect(); log.push('loadedAt=' + loadedAt + ' end=' + (frames - start)); return done() }
+        if (loadedAt !== null && frames - start - loadedAt >= 40) { mo.disconnect(); ro.disconnect(); log.push('loadedAt=' + loadedAt + ' end=' + (frames - start)); return done() }
       }
       frames++
       if (frames > 1200) { log.push('never found'); return done() }
