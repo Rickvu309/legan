@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ActionMenu, Button, Input, toast } from '../../../design-system'
 import { movedRow, numberFrom, numberText, withoutRow, withRow, withRowAt } from './rowEdits.js'
 import './DataRows.css'
@@ -31,28 +31,53 @@ function RowMenu({ index, count, noun, onMove, onRemove }) {
   )
 }
 
+let structure = 0
+let pending
+let ours = null
+const endUndo = () => {
+  structure += 1
+  pending?.()
+  pending = undefined
+}
+const sameRows = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
+
 export function DataRows({ rows, fields, onChange, blank, noun, max, label, locale }) {
   const list = useRef(null)
+  const latest = useRef(rows)
+  useLayoutEffect(() => {
+    if (rows !== latest.current && !sameRows(rows, ours)) endUndo()
+    latest.current = rows
+  })
+  useLayoutEffect(() => endUndo, [])
   const hint = useId()
   const first = fields[0].id
+  const save = next => {
+    ours = next
+    onChange(next)
+  }
+  const reshape = next => {
+    endUndo()
+    save(next)
+  }
   const add = at => {
     if (rows.length >= max) return
-    onChange(withRowAt(rows, at, blank()))
+    reshape(withRowAt(rows, at, blank()))
     focusLater(list, fieldAt(at, first))
   }
   const move = (from, to, field = first) => {
     if (to < 0 || to >= rows.length) return
-    onChange(movedRow(rows, from, to))
+    reshape(movedRow(rows, from, to))
     focusLater(list, fieldAt(to, field))
   }
   const remove = index => {
-    const before = rows
-    onChange(withoutRow(rows, index))
+    const removed = rows[index]
+    reshape(withoutRow(rows, index))
     focusLater(list, rows.length > 1 ? fieldAt(Math.min(index, rows.length - 2), first) : '[data-add]')
-    toast(`Deleted ${noun.toLowerCase()} ${index + 1}`, { replaceKey: 'dk-rows-delete', action: 'Undo', onAction: () => onChange(before) })
+    const stamp = structure
+    pending = toast(`Deleted ${noun.toLowerCase()} ${index + 1}`, { replaceKey: 'dk-rows-delete', action: 'Undo', onAction: () => stamp === structure && reshape(withRowAt(latest.current, Math.min(index, latest.current.length), removed)) })
   }
   const keyDown = (e, index, field) => {
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
       move(index, index + (e.key === 'ArrowUp' ? -1 : 1), field)
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -79,8 +104,8 @@ export function DataRows({ rows, fields, onChange, blank, noun, max, label, loca
                     placeholder: f.placeholder, className: f.number ? 'num' : undefined, onKeyDown: e => keyDown(e, i, f.id),
                   }
                   return f.number
-                    ? <NumberField key={f.id} {...shared} locale={locale} value={f.get(row)} onValue={v => onChange(withRow(rows, i, f.set(row, v)))} />
-                    : <Input key={f.id} size="sm" autoComplete="off" {...shared} value={f.get(row)} onChange={e => onChange(withRow(rows, i, f.set(row, e.target.value)))} />
+                    ? <NumberField key={f.id} {...shared} locale={locale} value={f.get(row)} onValue={v => save(withRow(rows, i, f.set(row, v)))} />
+                    : <Input key={f.id} size="sm" autoComplete="off" {...shared} value={f.get(row)} onChange={e => save(withRow(rows, i, f.set(row, e.target.value)))} />
                 })}
                 <RowMenu index={i} count={rows.length} noun={noun} onMove={move} onRemove={remove} />
               </li>
@@ -90,7 +115,7 @@ export function DataRows({ rows, fields, onChange, blank, noun, max, label, loca
       )}
       <div className="dk-rows-foot">
         <Button kind="ghost" size="sm" icon="plus" data-add disabled={rows.length >= max} onClick={() => add(rows.length)}>Add {noun.toLowerCase()}</Button>
-        <span id={hint} className="dk-rows-hint">Enter adds a {noun.toLowerCase()}. Alt and an arrow key move it.</span>
+        <span id={hint} className="dk-rows-hint">Enter adds a {noun.toLowerCase()}. Alt and the up or down arrow move it.</span>
       </div>
     </div>
   )
