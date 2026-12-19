@@ -498,7 +498,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, newDocument, stopInReply = false, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, stopInReply = false, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -524,6 +524,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       if (refocus) requestAnimationFrame(() => (host?.querySelector('.ds-changes [aria-pressed]') || host?.querySelector('[role=radiogroup] [aria-checked=true]'))?.focus())
     },
   })
+  const comparing = !!review.shows
+  useEffect(() => {
+    onComparing?.(comparing)
+    return () => onComparing?.(false)
+  }, [comparing, onComparing])
   const revealed = useRef(false)
   useEffect(() => {
     if (!marks.arrived || !marks.marked?.size || revealed.current) return
@@ -617,7 +622,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {viewSwitch}
         {note}
         {runLine}
-        <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
+        {!review.shows && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />}
         {historyButton(() => onHistoryChange?.(true))}
         <Button kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
         <ActionMenu className="ds-more" kind="secondary" label="More" width={180}
@@ -637,10 +642,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
               <div className="ws-doc-col" ref={reviewCol}>
                 <KeptNote doc={doc} onCompare={openHistory} className="in-col" />
                 <span className="ws-doc-icon" aria-hidden="true"><Icon name="deck" size={24} /></span>
-                <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
+                <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
-                <DeckReading slides={doc.slides} title={doc.title} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
+                <DeckReading slides={review.shows ?? doc.slides} title={doc.title} onChange={readOnly || review.shows ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
                 {review.layer}
               </div>
@@ -660,7 +665,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
           <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={rail} head={
             <div className="dk-head">
               <KeptNote doc={doc} onCompare={openHistory} className="in-head" />
-              <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
+              <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
               <DeckChips doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />
             </div>
@@ -677,7 +682,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {viewSwitch}
       {note}
       {runLine}
-      {doc && canHistory && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={openHistory} />}
+      {doc && canHistory && !review.shows && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={openHistory} />}
       {doc && historyButton(openHistory)}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {askButton}
@@ -712,9 +717,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
           <div className="ws-doc-col" ref={reviewCol}>
             <span className="ws-doc-icon" aria-hidden="true"><Icon name="docRow" size={24} /></span>
             <div className="ws-doc-titlerow">
-              <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={!id}
+              <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly || !!review.shows} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
-              {claim.editing && onOpenPage && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
+              {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
             </div>
             <div className="ws-doc-metarow">
               {doc ? <DocMeta doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
@@ -729,7 +734,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="template" />{template.name}</span></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
-              <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly}
+              <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={review.shows ?? doc?.body ?? []} incoming={review.shows ? undefined : editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
                 changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} />
             </div>
             {review.layer}
