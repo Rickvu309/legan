@@ -10,6 +10,7 @@ import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
+import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
 const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
@@ -454,6 +455,8 @@ const inventory = {
     .map(e => ({ id: e.id, name: e.name, group: e.title.split('/')[1] })),
 }
 
+let scaledChecked = 0
+const scaledAllowed = new Set()
 async function checkEntry(tab, entry) {
   const { id, type, title } = entry
   const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
@@ -487,6 +490,12 @@ async function checkEntry(tab, entry) {
     }
     await writeFile(capture, png)
     console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
+  }
+  if (!a11y && !capture && !r.error && !r.play && !r.timeout) {
+    const { checked, found } = await tab.evalJS(`(${measureScaledText})(${SCALED_BELOW},${JSON.stringify(SCALED_ALLOWED)})`)
+    scaledChecked += checked
+    for (const { allow } of found) if (allow) scaledAllowed.add(allow)
+    r.error = scaledTextFault(found.filter(f => !f.allow))
   }
   if (narrow && !r.error && !r.play && !r.timeout) {
     const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
@@ -549,6 +558,10 @@ const failed = results.filter(Boolean)
 for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs, 'documentation pages']]) {
   const count = failed.filter(f => f.type === type).length
   if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
+}
+if (!a11y && !capture) {
+  console.log(`Scaled text: ${scaledChecked} text elements checked`)
+  if (!shard && !filter && selected.length === candidates.length) for (const line of unusedAllowed(SCALED_ALLOWED, scaledAllowed)) console.log(line)
 }
 const brief = text => {
   const lines = String(text).split(/\n\s*(?:Ignored nodes:|<html|<body)/)[0].trimEnd().split('\n')
