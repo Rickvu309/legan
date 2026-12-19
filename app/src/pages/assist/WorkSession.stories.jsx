@@ -304,7 +304,7 @@ export const SessionRerun = {
   name: 'Session ran again',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    const line = await t.findByText(/^First try finished at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/)
     await expect(line).toBeVisible()
   },
 }
@@ -323,6 +323,7 @@ export const SessionRerunRefused = {
   },
 }
 const AGAIN_RUN = 'run-story-3'
+const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M( on .+)?\.$/
 const rerunRun = (at, fields) => update(s => ({
   agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
     ...x,
@@ -343,21 +344,23 @@ export const SessionRerunLineLive = {
   play: async ({ canvasElement }) => {
     const root = thread(canvasElement)
     const t = within(root)
-    const oldEnd = await t.findByText('The settings page could not be built.')
+    await t.findByText('The settings page could not be built.')
     await userEvent.click(await t.findByRole('button', { name: 'Try again' }))
     const line = await waitFor(() => { const el = root.querySelector('.ses-rerun'); expect(el).not.toBeNull(); return el })
     const text = line.textContent
-    const gap = () => line.getBoundingClientRect().top - oldEnd.getBoundingClientRect().top
+    const tried = line.closest('.ses-seg').previousElementSibling
+    const gap = () => line.getBoundingClientRect().top - tried.getBoundingClientRect().top
     const where = gap()
     const holds = async () => {
       await expect(root.querySelector('.ses-rerun')).toBe(line)
       await expect(line.isConnected).toBe(true)
+      await expect(tried.isConnected).toBe(true)
       await expect(line).toHaveTextContent(text)
       await expect(gap()).toBe(where)
-      await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      await expect(t.queryByText('The settings page could not be built.')).toBeNull()
       await expect(endActions(canvasElement)).toEqual([])
     }
-    await expect(text).toMatch(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await expect(text).toMatch(FOLDED)
     await holds()
     const at = getState().rerunning?.['story-theme']?.at ?? new Date().toISOString()
     SessionRerunLineLive.server.ok({ run: { id: AGAIN_RUN, state: 'queued' } })
@@ -385,9 +388,8 @@ export const SessionRerunPendingStill = {
   },
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    const oldEnd = await t.findByText('The settings page could not be built.')
-    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
-    await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await t.findByText(FOLDED)
+    await expect(t.queryByText('The settings page could not be built.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual([])
     const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
     await waitFor(() => expect(row).toHaveClass('is-running'))
@@ -405,14 +407,106 @@ export const SessionRerunRunningStill = {
   name: 'Session ran again, running, still',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    const line = await t.findByText(FOLDED)
     const first = await t.findByText('Read settings/Preferences.jsx')
     await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(t.queryByText('The settings page could not be built.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual([])
   },
 }
 
 export const SessionRerunRunningStillDark = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionRerunRunningStill = {
+  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
+  name: 'Issue session ran again, running, still',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is working')
+    const inside = within(card)
+    const run = getState().agentSessions.find(x => x.id === 'story-theme').runs.at(-1)
+    await expect((await inside.findAllByText(clockOf(run.claimedAt)))[0]).toBeVisible()
+    await inside.findByText(FOLDED)
+    await expect(inside.queryByText('The settings page could not be built.')).toBeNull()
+  },
+}
+
+export const IssueSessionRerunRunningStillDark = { ...IssueSessionRerunRunningStill, name: 'Issue session ran again, running, still, dark', globals: { theme: 'dark' } }
+
+const clockOf = at => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(at))
+const RECOVERED_END = 'The checklist has twenty steps now, each with a short reason.'
+
+function recovered({ issue = null, tries = ['restarted'] } = {}) {
+  const id = 'story-recovered'
+  const runs = []
+  const activities = [{ id: 'rec-1-ask', runId: 'rec-1', at: ago(30), type: 'prompt', body: 'Write the opening checklist for the shop.' }]
+  tries.forEach((how, n) => {
+    const run = 'rec-' + (n + 1)
+    const startedAt = ago(30 - n * 4)
+    const endedAt = ago(28 - n * 4)
+    runs.push({ id: run, state: how === 'lost' ? 'lost' : 'failed', startedAt, claimedAt: startedAt, ...(how === 'lost' ? { lostAt: endedAt } : { endedAt }), agent: 'claude', model: 'sonnet' })
+    activities.push(step(run, 1, 'Read opening notes', '', 'done'))
+    activities.push(how === 'lost'
+      ? { id: run + '-end', runId: run, at: endedAt, type: 'error', signal: 'lost', computer: 'Máy quầy', title: 'Lost contact with “Máy quầy”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' }
+      : { id: run + '-end', runId: run, at: endedAt, type: 'error', body: how === 'restarted' ? '“Máy quầy” restarted while Legan was working, so this did not finish.' : 'The checklist could not be written.', ...(how === 'restarted' && { reason: 'runner_restarted' }) })
+  })
+  const last = 'rec-' + (tries.length + 1)
+  runs.push({ id: last, state: 'done', startedAt: ago(10), claimedAt: ago(10), endedAt: ago(9), agent: 'claude', model: 'sonnet' })
+  activities.push(step(last, 1, 'Wrote checklist.md', '', 'done'), { id: last + '-end', runId: last, at: ago(9), type: 'response', body: RECOVERED_END })
+  update(s => ({
+    computers: [{ id: 'm-quay', name: 'Máy quầy', os: 'mac', status: 'online' }],
+    agentRuns: runs.map(r => ({ id: r.id, machine: 'm-quay', state: r.state })),
+    agentSessions: [{ id, issue, document: null, project: null, title: 'Write the opening checklist', creator: s.session.me, createdAt: ago(30), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id, runs, activities }, ...s.agentSessions],
+  }))
+  return issue ? '/issue/' + issue : '/workbench/' + id
+}
+
+const recoveredRuns = () => getState().agentSessions.find(x => x.id === 'story-recovered').runs
+const noFailure = scope => expect(within(scope).queryByText(/Legan couldn’t finish|could not be written|Lost contact with/)).toBeNull()
+
+export const SessionRecovered = {
+  ...page('/workbench', { setup: () => recovered() }),
+  name: 'Session ran again after a restart and finished',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText(RECOVERED_END)
+    const line = canvasElement.querySelector('.ses-rerun')
+    const [first, again] = recoveredRuns()
+    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again.claimedAt)} on Máy quầy.`)
+    await noFailure(thread(canvasElement))
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionRecoveredDark = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionRecovered = {
+  ...page('/workbench', { setup: () => recovered({ issue: 'MKT-84' }) }),
+  name: 'Issue session ran again after a restart and finished',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await issueCard(c, 'finished')
+    await within(card).findByText(RECOVERED_END)
+    await expect(within(card).getByText(clockOf(recoveredRuns().at(-1).endedAt))).toBeVisible()
+    await expect(card.querySelector('.ses-rerun')).toHaveTextContent(/^First try stopped at .+ when Máy quầy restarted\. Ran again at /)
+    await noFailure(card)
+  },
+}
+
+export const IssueSessionRecoveredDark = { ...IssueSessionRecovered, name: 'Issue session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
+
+export const SessionRecoveredThirdTry = {
+  ...page('/workbench', { setup: () => recovered({ tries: ['lost', 'failed'] }) }),
+  name: 'Session finished on its third try',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText(RECOVERED_END)
+    const lines = [...canvasElement.querySelectorAll('.ses-rerun')].map(l => l.textContent)
+    await expect(lines).toHaveLength(2)
+    await expect(lines[0]).toMatch(/^First try lost contact with Máy quầy at .+\. Ran again at /)
+    await expect(lines[1]).toMatch(/^Second try couldn’t finish at .+\. Ran again at /)
+    await noFailure(thread(canvasElement))
+  },
+}
 
 export const SessionFailed = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
