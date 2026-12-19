@@ -196,10 +196,40 @@ test('bad options are refused before anything is pushed', () => {
   assert.throws(() => taskFromArgs(['journey'], {}), /Name one journey/)
   assert.throws(() => taskFromArgs(['rm'], {}), /No task rm/)
   assert.deepEqual(taskFromArgs(['drive', 'sign-in', 'go /workbench'], {}), { task: 'drive', options: { steps: ['sign-in', 'go /workbench'] } })
+  const steps = Array.from({ length: 45 }, (_, at) => [`open /p${at}`, `shot p${at}`]).flat()
+  const site = taskFromArgs(['drive', ...steps], { site: 'design.legan.app' })
+  assert.equal(site.options.site, 'https://design.legan.app')
+  assert.equal(site.parts.length, 3)
+  assert.deepEqual(site.parts.flatMap(part => part.steps), steps)
+  assert.equal(taskFromArgs(['drive', ...steps.slice(0, 40)], { site: 'https://legan.app', machines: '1' }).parts.length, 1)
+  assert.throws(() => taskFromArgs(['drive', ...steps], { site: 'https://legan.app', machines: '1' }), /steps must be a list of 1 to 80/)
+  assert.throws(() => taskFromArgs(['drive', 'open /'], { site: 'https://example.com' }), /not a public Legan site/)
+  assert.throws(() => taskFromArgs(['drive', 'sign-in'], { site: 'https://legan.app' }), /needs a signed-in account/)
+  assert.throws(() => taskFromArgs(['drive', 'open /'], { machines: '2' }), /--machines spreads a drive --site/)
+  assert.throws(() => taskFromArgs(['stories'], { site: 'https://legan.app' }), /--site goes with drive/)
+  assert.throws(() => taskFromArgs(['drive', 'open /'], { site: 'https://legan.app', machines: '13' }), /--machines is a whole number from 1 to 12/)
 })
 
 test('a cancelled run is red and says why it most often happens', () => {
   const v = verdictOf({ status: 'completed', conclusion: 'cancelled' }, { label: 'ui', sha: 'abcdef123' }, 30)
   assert.equal(v.code, 1)
   assert.match(v.line, /^Cancelled: remote ui on abcdef1 in 30s was stopped, most often by a newer remote run/)
+})
+
+test('a site drive over two runners pushes one scratch branch per part, so neither cancels the other, and counts the pictures', async () => {
+  const s = setup([
+    { ...DISPATCH(61), once: true }, DISPATCH(62),
+    RUN(61, 'completed', 'success'), RUN(62, 'completed', 'success'),
+    { args: 'run download 61', mkdir: ['remote-drive'] }, { args: 'run download 62', mkdir: ['remote-drive'] },
+  ])
+  const r = await s.remote(['drive', '--site', 'https://design.legan.app', '--machines', '2', 'open /iframe.html?id=a--b', 'shot a', 'open /iframe.html?id=c--d', 'shot c'])
+  assert.equal(r.code, 0, r.text)
+  const sent = s.ghCalls().filter(c => c.includes('POST'))
+  assert.ok(sent[0].includes('ref=remote/feat/remote/drive-1of2'))
+  assert.ok(sent[1].includes('ref=remote/feat/remote/drive-2of2'))
+  assert.ok(sent[0].includes('inputs[options]={"steps":["open /iframe.html?id=a--b","shot a"],"site":"https://design.legan.app"}'))
+  assert.ok(r.lines.includes('remote  drive on design.legan.app: 4 steps on 2 runners'))
+  assert.ok(r.lines.includes('[2/2] files   .legan/remote/62/ (remote-drive)'))
+  assert.ok(r.lines.includes('fetch   gh run download 61 --dir .legan/remote/61   (kept 7 days)'))
+  assert.match(r.lines.at(-1), /^Green: 2 pictures from 2 runners in \d+s, in the evidence folders above\.$/)
 })
