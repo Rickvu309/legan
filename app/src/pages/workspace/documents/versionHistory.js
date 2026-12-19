@@ -1,4 +1,5 @@
 import { same } from '../../../lib/remote/index.js'
+import { isAutosave } from './historyRows.js'
 
 export const versionsFor = (records, documentId) =>
   (Array.isArray(records) ? records : []).filter(v => v && v.document === documentId && Number.isInteger(v.n)).toSorted((a, b) => b.n - a.n)
@@ -11,17 +12,23 @@ export const authorOf = (v, me) => (v.by === 'legan' ? 'legan' : v.by ? me : nul
 
 export const contentOf = (kind, version) => (kind === 'deck' ? version?.slides ?? [] : version?.body ?? [])
 
+export const newestChosen = versions => versions.find(v => v.applied && !isAutosave(v)) ?? null
+
 export function headerState(versions, newest, current) {
   const shown = newestApplied(versions)
   if (!shown) return null
-  if (!newest || newest.n !== shown.n) return { n: shown.n, edited: null }
+  const loaded = newest?.n === shown.n
+  if (isAutosave(shown)) return { n: newestChosen(versions)?.n ?? null, edited: !loaded || !same(current, newest.content), kept: false }
+  if (!loaded) return { n: shown.n, edited: null }
   return { n: shown.n, edited: !same(current, newest.content) }
 }
 
 export function saveStatus(header, readOnly) {
   if (header?.edited === null) return null
   if (!header) return readOnly ? null : { save: true }
+  if (readOnly && header.kept === false) return header.n ? { text: `Edited since version ${header.n}` } : null
   if (header.edited) return readOnly ? { text: `Edited since version ${header.n}` } : { save: true }
+  if (header.kept === false) return { text: 'Saved', save: true }
   return { text: `Version ${header.n} saved` }
 }
 

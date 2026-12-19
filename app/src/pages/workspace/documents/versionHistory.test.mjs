@@ -52,3 +52,37 @@ test('a deck shows one save control: the saved version as text, or a Save versio
   assert.deepEqual(saveStatus({ n: 3, edited: true }, true), { text: 'Edited since version 3' })
   assert.equal(saveStatus(null, true), null)
 })
+
+test('an autosave newest of all keeps Save version pressable, and the header names the newest chosen version', () => {
+  const slides = [{ id: 's1', layout: 'title', title: 'A', body: '', notes: '', source: '' }]
+  const typed = [{ ...slides[0], title: 'B' }]
+  const list = [v(4, { kept: false }), v(3, { reason: 'agent', by: 'legan', kept: false }), v(2, { kept: true })]
+  const header = headerState(list, { n: 4, content: slides }, typed)
+  assert.deepEqual(header, { n: 3, edited: true, kept: false })
+  assert.deepEqual(saveStatus(header, false), { save: true })
+  assert.deepEqual(saveStatus(header, true), { text: 'Edited since version 3' })
+  assert.deepEqual(headerState([v(5, { kept: false }), v(4, { reason: 'restore', restoredFrom: 2, kept: false })], null, slides), { n: 4, edited: true, kept: false })
+})
+
+test('an autosave with no chosen version before it still offers Save version and claims no number', () => {
+  const slides = [{ id: 's1', layout: 'title', title: 'A', body: '', notes: '', source: '' }]
+  const header = headerState([v(1, { kept: false })], { n: 1, content: slides }, slides)
+  assert.deepEqual(header, { n: null, edited: false, kept: false })
+  assert.deepEqual(saveStatus(header, false), { text: 'Saved', save: true })
+  assert.equal(saveStatus(header, true), null)
+})
+
+test('a kept save, or one the server sent without kept, is chosen, so nothing differing reads as saved', () => {
+  const slides = [{ id: 's1', layout: 'title', title: 'A', body: '', notes: '', source: '' }]
+  assert.deepEqual(saveStatus(headerState([v(3, { kept: true }), v(2)], { n: 3, content: slides }, slides), false), { text: 'Version 3 saved' })
+  assert.deepEqual(saveStatus(headerState([v(3), v(2)], { n: 3, content: slides }, slides), false), { text: 'Version 3 saved' })
+})
+
+test('an autosave that holds every edit can still be kept with Save version', () => {
+  const slides = [{ id: 's1', layout: 'title', title: 'A', body: '', notes: '', source: '' }]
+  const header = headerState([v(4, { reason: 'saved', kept: false }), v(3)], { n: 4, content: slides }, slides)
+  assert.deepEqual(header, { n: 3, edited: false, kept: false })
+  assert.deepEqual(saveStatus(header, false), { text: 'Saved', save: true })
+  assert.deepEqual(saveStatus(header, true), { text: 'Edited since version 3' })
+  assert.deepEqual(headerState([v(4, { reason: 'saved', kept: true })], { n: 4, content: slides }, slides), { n: 4, edited: false })
+})
