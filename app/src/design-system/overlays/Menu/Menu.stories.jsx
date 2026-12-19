@@ -418,3 +418,28 @@ export const FilterKeepsWidth = {
     await expect(args.onSelect).toHaveBeenCalledWith('move')
   },
 }
+
+const FILES = [
+  { id: 'old', label: 'Old ledger.xls', icon: 'attach', trail: <Text size="xs" tone="error">Couldn’t read</Text> },
+  { id: 'long', label: 'Northwind quarterly supplier reconciliation, March final.xlsx', icon: 'attach', trail: <Text size="xs" tone="error">Too large</Text> },
+  { id: 'plan', label: 'Launch plan.pdf', icon: 'attach', trail: 'PDF' },
+]
+const gapBefore = trail => trail.getBoundingClientRect().left - trail.previousElementSibling.getBoundingClientRect().right
+const trails = menu => [...menu.getElementsByClassName('trail')]
+const whole = el => el.scrollWidth <= el.clientWidth
+
+export const TrailKeepsRoom = {
+  name: 'Trail keeps its room',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'At the narrowest menu, a long label ends in an ellipsis first. The trail never shrinks, and at least 24px sits between them.' } } },
+  render: args => <div style={{ width: 229 }}><Menu inline label="Files" items={FILES.map(f => ({ ...f, onSelect: () => args.onSelect(f.id) }))} /></div>,
+  play: async ({ canvasElement }) => {
+    const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
+    await expect(menu.closest('.menu-inline').offsetWidth).toBe(229)
+    await expect(cut(menu)).toContain('Northwind quarterly supplier reconciliation, March final.xlsx')
+    await expect(cut(menu)).not.toContain('Launch plan.pdf')
+    for (const trail of trails(menu)) {
+      await expect(whole(trail)).toBe(true)
+      await expect(gapBefore(trail)).toBeGreaterThanOrEqual(24)
+    }
+  },
+}
