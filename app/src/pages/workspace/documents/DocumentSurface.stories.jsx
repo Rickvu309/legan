@@ -417,7 +417,7 @@ function addRunDeck(id = DECK) {
       if (d.id !== DECK) return d
       const edited = new Set([1, 2, 3].map(i => d.slides[i]?.id))
       const kept = d.slides.slice(0, -1).map(slide => (edited.has(slide.id) ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide))
-      const added = [1, 2, 3].map(n => ({ id: 'run-new-' + n, layout: 'action', title: `New evidence slide ${n}`, body: 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }))
+      const added = [1, 2, 3].map(n => ({ id: 'run-new-' + n, layout: 'action', title: `New evidence slide ${n}`, body: n === 3 ? '' : 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }))
       const next = { ...d, id, slides: [...kept, ...added] }
       return { ...next, ...withVersion(next, { note: 'Legan checked the numbers', by: 'legan', at: '2026-12-16T10:10:00' }) }
     }),
@@ -497,7 +497,7 @@ export const DeckReviewNoEmptyPrompts = {
     await expect(c.queryAllByText('Pharmacy count by province').length + c.queryAllByDisplayValue('Pharmacy count by province').length).toBeGreaterThan(0)
     await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
-    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a source'))
+    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a point'))
     await expect(starters(canvasElement)).toContain('Source: name the data and the year')
   },
 }
@@ -508,7 +508,7 @@ export const DeckReadingShowsEmptyPrompts = {
   render: () => <Start setup={() => addRunDeck('deck-review-off')}><Surface id="deck-review-off" view="reading" /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a source'))
+    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a point'))
     await expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull()
     await expect(c.getByRole('button', { name: 'Add slide' })).toBeVisible()
   },
@@ -678,6 +678,15 @@ const topBlock = root => {
   const edge = scrollerOf(root).getBoundingClientRect().top
   return [...root.querySelectorAll('.dr-meta')].find(m => m.getBoundingClientRect().top >= edge - 0.5)
 }
+const scrollTo = (scroller, top) => new Promise(resolve => {
+  const from = scroller.scrollTop
+  scroller.addEventListener('scroll', resolve, { once: true })
+  scroller.scrollTop = top
+  if (scroller.scrollTop === from) {
+    scroller.removeEventListener('scroll', resolve)
+    resolve()
+  }
+})
 const holds = async (root, act) => {
   const block = topBlock(root)
   const top = block.getBoundingClientRect().top
@@ -700,11 +709,11 @@ async function keepsScreenPlace(canvasElement, count) {
   await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
   await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
   const scroller = scrollerOf(canvasElement)
-  scroller.scrollTop = 0
+  await scrollTo(scroller, 0)
   await on()
   await off()
   const mark = firstMark(canvasElement)
-  scroller.scrollTop += mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40
+  await scrollTo(scroller, scroller.scrollTop + mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40)
   await waitFor(() => expect(topBlock(canvasElement).closest('.dr-slide')).toBe(mark))
   await on()
   await off()

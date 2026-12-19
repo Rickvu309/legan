@@ -153,7 +153,18 @@ test('land needs a body file for a new pull request', async () => {
   const s = setup({ rules: [NO_PR] })
   const r = await s.land([])
   assert.equal(r.code, 1)
+  assert.match(r.text, /node ci\/dev\.mjs body new/)
   assert.match(r.text, /--body-file/)
+})
+
+test('with no --body-file, a new pull request takes the body that body new wrote to .legan/pr-body.md', async () => {
+  const s = setup({ rules: [NO_PR] })
+  writeFileSync(join(s.work, '.git/info/exclude'), '.legan/\n')
+  mkdirSync(join(s.work, '.legan'))
+  writeFileSync(join(s.work, '.legan/pr-body.md'), '## Why\n\nBecause.\n')
+  const r = await s.land([], { STUB_BODY_EXIT: '1' })
+  assert.equal(r.code, 1)
+  assert.deepEqual(s.bodyChecks(), [`pr-body ${join(s.work, '.legan/pr-body.md')}`])
 })
 
 test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
@@ -166,7 +177,7 @@ test('land runs changed, pushes with upstream and opens the PR from the body fil
   const calls = s.ghCalls()
   assert.deepEqual(calls[1], ['pr', 'create', '--base', 'main', '--head', 'feat/land', '--title', 'feat(ci): land a pull request with one command', '--body-file', s.body])
   assert.ok(calls.flat().every(a => a !== '--admin' && a !== '--auto'))
-  assert.equal(r.lines.at(-1), 'Opened https://github.com/o/r/pull/7. Run node ci/dev.mjs land again to follow and merge it.')
+  assert.equal(r.lines.at(-1), 'Opened https://github.com/o/r/pull/7. Follow it to the merge in the background: node ci/dev.mjs land --follow')
 })
 
 test('a second land on the same branch pushes and reports without opening a second PR', async () => {
@@ -292,7 +303,31 @@ test('--status on a red PR prints only the failing lines of the failing lane, no
     '    Whole log: gh api repos/{owner}/{repo}/actions/jobs/153846212224/logs',
     'Red: server, ci. Fix it, commit, and run node ci/dev.mjs land again.',
   ])
-  assert.ok(!s.ghCalls().some(c => c[1]?.includes('/jobs/5/')))
+  assert.deepEqual(s.ghCalls().filter(c => c[1]?.includes('/jobs/5/')).length, 1)
+})
+
+test('--status says when every failing test also fails on main, per test, and to land again once main is green', async () => {
+  const ciLog = [
+    '2026-12-19T05:00:00.0000000Z Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
+    '2026-12-19T05:00:00.0000000Z   also on main  stories: pages--initiative-description-fits',
+    "2026-12-19T05:00:00.0000000Z ##[error]Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
+  ].join('\n')
+  const s = setup({
+    rules: [
+      view('OPEN', [check('stories (4/6)', 'FAILURE', 41), check('ci', 'FAILURE', 5)]),
+      { args: 'api repos/{owner}/{repo}/actions/jobs/41/logs', stdout: '2026-12-19T05:00:00.0000000Z fail  stories    9.0s  npm run -s check:stories\n2026-12-19T05:00:00.0000000Z     pages--initiative-description-fits: expected 14 to be less than or equal to 12\n' },
+      { args: 'api repos/{owner}/{repo}/actions/jobs/5/logs', stdout: ciLog },
+    ],
+  })
+  const r = await s.land(['--status'])
+  assert.equal(r.code, 1)
+  assert.deepEqual(r.lines.slice(-5), [
+    '--- compared with main',
+    "    Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
+    '    Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
+    '      also on main  stories: pages--initiative-description-fits',
+    "Red, and not this change's failure: every failing test also fails on main at a8bbe4f. node ci/dev.mjs land --follow waits for main to turn green and updates the branch.",
+  ])
 })
 
 test('--status keeps the newest run of a check that ran twice', async () => {
@@ -330,15 +365,23 @@ test('--status --wait stops at the first red check and exits 1', async () => {
   assert.ok(r.lines.includes('      - / at 320px: layout shift 0.0015 on load'))
 })
 
-test('--status says when every check passed and land should merge it, and when it conflicts', async () => {
+test('--status says when every check passed and land should merge it, when it conflicts, and when it is stacked', async () => {
   const green = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)])] })
   const r = await green.land(['--status'])
   assert.equal(r.code, 1)
   assert.match(r.lines.at(-1), /^Every check passed\. Run node ci\/dev\.mjs land to update it if main moved in its area, and merge it\.$/)
+  const queued = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)]), { args: 'api graphql -F number=7', stdout: JSON.stringify({ data: { repository: { pullRequest: { state: 'OPEN', mergeQueueEntry: { state: 'AWAITING_CHECKS', position: 2, enqueuedAt: '2026-12-19T10:00:00Z' }, timelineItems: { nodes: [] } } } } }) }] })
+  const q = await queued.land(['--status'])
+  assert.equal(q.code, 0)
+  assert.equal(q.lines.at(-1), 'Every check passed, and #7 is in the merge queue at position 2: ci is running on its merge group. Follow it: node ci/dev.mjs land --follow')
   const dirty = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { mergeStateStatus: 'DIRTY' })] })
   const d = await dirty.land(['--status'])
   assert.equal(d.code, 1)
   assert.match(d.lines.at(-1), /conflicts with main/)
+  const stacked = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { baseRefName: 'feat/base' })] })
+  const k = await stacked.land(['--status'])
+  assert.equal(k.code, 1)
+  assert.match(k.lines.at(-1), /^#7 is stacked on feat\/base, not main, so land does not merge it/)
 })
 
 test('--status --json prints one object', async () => {
@@ -346,7 +389,14 @@ test('--status --json prints one object', async () => {
   const r = await s.land(['--status', '--json'])
   assert.equal(r.code, 0)
   assert.equal(r.lines.length, 1)
-  assert.deepEqual(JSON.parse(r.lines[0]), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', checks: [{ name: 'ci', state: 'pass' }], failures: [], verdict: 'Merged #7.' })
+  assert.deepEqual(JSON.parse(r.lines[0]), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', checks: [{ name: 'ci', state: 'pass' }], failures: [], shaky: [], verdict: 'Merged #7.' })
+})
+
+test('--status names each shaky story or test the ci check marked, on a green PR', async () => {
+  const marks = 'Shaky, not this PR: a11y pages--work failed, then passed when run once more. First failure: color-contrast (1)\n'
+  const s = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 5)]), { args: 'api repos/{owner}/{repo}/check-runs/5/annotations', stdout: marks }] })
+  const r = await s.land(['--status'])
+  assert.match(r.text, /^SHAKY Shaky, not this PR: a11y pages--work failed, then passed when run once more\. First failure: color-contrast \(1\)$/m)
 })
 
 test('--status with no PR asks for land, and a signed-out gh is a setup problem', async () => {
@@ -363,13 +413,16 @@ test('a bad flag is a setup problem', async () => {
   const s = setup()
   assert.equal((await s.land(['--nope'])).code, 2)
   assert.equal((await s.land(['--wait'])).code, 2)
+  assert.equal((await s.land(['--pr', '7'])).code, 2)
+  assert.equal((await s.land(['--follow', '--status'])).code, 2)
+  assert.equal((await s.land(['--follow', '--title', 'feat(ci): x'], {}, { follow: true })).code, 2)
 })
 
 test('the dispatcher lists its commands with their summary and refuses an unknown one', () => {
   const dev = join(import.meta.dirname, '../dev.mjs')
   const help = spawnSync(process.execPath, [dev, '--help'], { encoding: 'utf8' })
   assert.equal(help.status, 0)
-  assert.match(help.stdout, /^ {2}land {5}Check, push, open the PR, update it when main moves in its area, and merge it/m)
+  assert.match(help.stdout, /^ {2}land {5}Check, push, open the PR, and merge it: through the merge queue when its base has one/m)
   assert.doesNotMatch(help.stdout, /test/)
   assert.equal(spawnSync(process.execPath, [dev], { encoding: 'utf8' }).status, 0)
   const unknown = spawnSync(process.execPath, [dev, 'nope'], { encoding: 'utf8' })
@@ -379,9 +432,9 @@ test('the dispatcher lists its commands with their summary and refuses an unknow
 
 const GITHUB_VIEW = `import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-const [remote, state] = process.argv.slice(2)
+const [remote, state, base] = process.argv.slice(2)
 const head = execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/feat/land'], { encoding: 'utf8' }).trim()
-console.log(JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
+console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', ...(base ? { baseRefName: base } : {}), headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
 `
 
 const GITHUB_UPDATE = `#!/bin/sh
@@ -414,6 +467,7 @@ function onGitHub(s, { rival = '' } = {}) {
   writeFileSync(s.rulesFile, JSON.stringify([
     { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
     { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged}` },
+    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: 'false\n' },
     { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `sh ${update} ${s.remote} '${rival}'` },
     { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
   ]))
@@ -481,4 +535,224 @@ test('land turns GitHub auto-merge off, so GitHub never merges a head that misse
   assert.equal(r.code, 0, r.text)
   assert.deepEqual(s.ghCalls().at(-1), ['pr', 'merge', '7', '--disable-auto'])
   assert.match(r.text, /turned GitHub auto-merge off/)
+})
+
+const RULES = queue => ({ args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: `${queue}\n` })
+const queueView = (state, entry, removed = null) => ({
+  args: 'api graphql -F number=7',
+  once: true,
+  stdout: JSON.stringify({ data: { repository: { pullRequest: { state, mergeQueueEntry: entry, timelineItems: { nodes: removed ? [removed] : [] } } } } }),
+})
+const ENTRY = state => ({ state, position: 1, enqueuedAt: '2026-12-19T10:00:00Z' })
+
+function onQueue(s, rules, { base = '' } = {}) {
+  const view = join(s.dir, 'view.mjs')
+  writeFileSync(view, GITHUB_VIEW)
+  writeFileSync(s.rulesFile, JSON.stringify([
+    { args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7' }) },
+    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
+    { args: 'pr view 7', run: `node ${view} ${s.remote} ${join(s.dir, 'never')} ${base}` },
+    ...rules,
+  ]))
+  s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
+}
+
+const enqueued = (s, head) => ({ args: `api graphql -f id=PR_7 -f head=${head}`, stdout: JSON.stringify({ data: { enqueuePullRequest: { mergeQueueEntry: { state: 'QUEUED', position: 2, enqueuedAt: new Date().toISOString() } } } }) })
+
+test('with a merge queue on main, land hands the green PR to the queue, never updates the branch, and follows it to the merge', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  const head = s.git('rev-parse', 'HEAD')
+  onQueue(s, [
+    RULES(true),
+    queueView('OPEN', null),
+    enqueued(s, head),
+    queueView('OPEN', ENTRY('QUEUED')),
+    queueView('OPEN', ENTRY('AWAITING_CHECKS')),
+    queueView('OPEN', ENTRY('AWAITING_CHECKS')),
+    queueView('MERGED', null),
+  ])
+  mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(!s.ghCalls().some(c => c.includes('PUT') || (c[0] === 'pr' && c[1] === 'merge')))
+  assert.ok(!r.lines.some(l => l.startsWith('update  ')))
+  const enqueue = s.ghCalls().find(c => c.includes('id=PR_7'))
+  assert.deepEqual(enqueue.slice(0, 6), ['api', 'graphql', '-f', 'id=PR_7', '-f', `head=${head}`])
+  assert.match(enqueue[7], /^query=mutation.*enqueuePullRequest\(input: \{ pullRequestId: \$id, expectedHeadOid: \$head \}\)/)
+  assert.match(r.text, new RegExp(`queue {3}handed ${head.slice(0, 7)} to the merge queue of main at position 2`))
+  assert.equal(r.lines.filter(l => l === 'queue   ci is running on its merge group').length, 1)
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue, \d+s after it was queued\.$/)
+})
+
+test('when the queue takes the PR out, land prints the failing lines of its merge group run and exits 1', async () => {
+  const s = setup()
+  const head = s.git('rev-parse', 'HEAD')
+  onQueue(s, [
+    RULES(true),
+    queueView('OPEN', null),
+    enqueued(s, head),
+    queueView('OPEN', ENTRY('AWAITING_CHECKS')),
+    queueView('OPEN', null, { createdAt: new Date(Date.now() + 60000).toISOString(), reason: 'FAILED_CHECKS' }),
+    { args: 'api repos/{owner}/{repo}/actions/runs?event=merge_group', once: true, stdout: 'null\n' },
+    { args: 'api repos/{owner}/{repo}/actions/runs?event=merge_group', stdout: '{"id":42,"url":"https://github.com/o/r/actions/runs/42"}\n' },
+    { args: 'api repos/{owner}/{repo}/actions/runs/42/jobs', stdout: JSON.stringify([{ name: 'server', url: 'https://github.com/o/r/actions/runs/42/job/153846212224' }]) },
+    { args: 'api repos/{owner}/{repo}/actions/jobs/153846212224/logs', stdoutFile: join(fixtures, 'server-test.txt') },
+  ])
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  const runs = s.ghCalls().find(c => c[1]?.startsWith('repos/{owner}/{repo}/actions/runs?event=merge_group'))
+  assert.match(runs[3], /startswith\("gh-readonly-queue\/main\/pr-7-"\)/)
+  assert.ok(r.lines.includes('group   https://github.com/o/r/actions/runs/42'))
+  assert.ok(r.lines.includes('--- server'))
+  assert.ok(r.lines.includes('      test at src/modules/channels/export.test.ts:94:1'))
+  assert.equal(r.lines.at(-1), 'Removed #7 from the merge queue: failed checks. It fails on top of main and the PRs queued ahead of it. Fix it on a fresh origin/main, commit, and run node ci/dev.mjs land again.')
+})
+
+test('land --follow only follows: it runs no check, pushes nothing, and resumes a PR already in the queue', async () => {
+  const s = setup()
+  onQueue(s, [RULES(true), queueView('OPEN', ENTRY('QUEUED')), queueView('OPEN', ENTRY('QUEUED')), queueView('MERGED', null)])
+  writeFileSync(join(s.work, 'thing.txt'), 'later\n')
+  s.git('commit', '-q', '-am', 'not pushed')
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.deepEqual(s.changedRuns(), [])
+  assert.notEqual(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
+  assert.ok(!s.ghCalls().some(c => c.includes('id=PR_7')))
+  assert.match(r.text, /#7 is already in the merge queue of main/)
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
+})
+
+test('a PR stacked on another branch is never merged: land names its base and how to point it at main', async () => {
+  const s = setup()
+  onQueue(s, [
+    { args: 'api repos/{owner}/{repo}/rules/branches/feat%2Fbase', stdout: 'false\n' },
+    { args: 'pr merge 7 --squash --match-head-commit', stdout: '' },
+  ], { base: 'feat/base' })
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.ok(!s.ghCalls().some(c => (c[0] === 'pr' && c[1] === 'merge') || c.includes('PUT') || c[1] === 'graphql'))
+  assert.equal(r.lines.at(-1), '#7 is stacked on feat/base, not main, so land does not merge it: that would squash it into feat/base. Land feat/base first, then point #7 at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/7" -f base=main and land again.')
+})
+
+test('a queue switched on while land follows is used for the merge instead of a direct merge', async () => {
+  const s = setup()
+  const head = s.git('rev-parse', 'HEAD')
+  onQueue(s, [
+    { ...RULES(false), once: true },
+    RULES(true),
+    queueView('OPEN', null),
+    enqueued(s, head),
+    queueView('MERGED', null),
+  ])
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(!s.ghCalls().some(c => c[0] === 'pr' && c[1] === 'merge'))
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
+})
+
+const later = reason => ({ createdAt: '2026-12-19T10:05:00Z', reason })
+
+test('a PR the queue removes with the reason merged is merged, even while GitHub still reads it open', async () => {
+  const s = setup()
+  const head = s.git('rev-parse', 'HEAD')
+  onQueue(s, [
+    RULES(true),
+    queueView('OPEN', null),
+    enqueued(s, head),
+    queueView('OPEN', ENTRY('MERGEABLE')),
+    queueView('OPEN', null, later('merged')),
+    queueView('OPEN', null, later('merged')),
+    queueView('MERGED', null, later('merged')),
+  ])
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue, \d+s after it was queued\.$/)
+  assert.ok(!s.ghCalls().some(c => c[1]?.includes('event=merge_group')))
+  assert.doesNotMatch(r.text, /Removed/)
+})
+
+test('a merged removal that GitHub never shows as merged ends with a line to check it, not as a failure of the change', async () => {
+  const s = setup()
+  onQueue(s, [RULES(true), queueView('OPEN', ENTRY('MERGEABLE')), { ...queueView('OPEN', null, later('MERGED')), once: false }])
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 1)
+  assert.equal(r.lines.at(-1), 'GitHub says #7 left the merge queue by merging, but the PR still reads open. Check it: gh pr view 7')
+})
+
+test('each other removal reason ends on its own next step', async () => {
+  const cases = [
+    ['manual', /^#7 was taken out of the merge queue by hand\. When it should merge, queue it again: node ci\/dev\.mjs land --follow --pr 7$/],
+    ['MERGE_CONFLICT', /^Removed #7 from the merge queue: merge conflict\. It conflicts with main .*git rebase origin\/main/],
+    ['queue_cleared', /^Removed #7 from the merge queue: queue cleared, so nothing in it failed\. Queue it again/],
+    ['branch_protections', /^Removed #7 from the merge queue: branch protections\. GitHub names no failing line\. Fix what the reason names, commit, and run node ci\/dev\.mjs land again\.$/],
+    [null, /^Removed #7 from the merge queue: no reason given\. GitHub names no failing line/],
+  ]
+  for (const [reason, line] of cases) {
+    const s = setup()
+    onQueue(s, [
+      RULES(true),
+      queueView('OPEN', ENTRY('AWAITING_CHECKS')),
+      queueView('OPEN', null, later(reason)),
+      { args: 'api repos/{owner}/{repo}/actions/runs?event=merge_group', stdout: 'null\n' },
+    ])
+    const r = await s.land(['--follow'], {}, { follow: true })
+    assert.equal(r.code, 1, `${reason}: ${r.text}`)
+    assert.match(r.lines.at(-1), line, String(reason))
+  }
+})
+
+const RED_VIEW = `import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+const [remote, merged, red] = process.argv.slice(2)
+const head = execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/feat/land'], { encoding: 'utf8' }).trim()
+const ci = existsSync(red) ? 'FAILURE' : 'SUCCESS'
+console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(merged) ? 'MERGED' : 'OPEN', baseRefName: 'main', headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: ci, startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/5' }] }))
+`
+const NOT_YOURS_LOG = [
+  '2026-12-19T05:00:00.0000000Z Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
+  '2026-12-19T05:00:00.0000000Z   also on main  stories: pages--initiative-description-fits',
+  "2026-12-19T05:00:00.0000000Z ##[error]Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
+].join('\n')
+const mainRun = (conclusion, sha) => JSON.stringify({ workflow_runs: [{ id: 9, conclusion, head_sha: sha.padEnd(40, '0') }] })
+
+function redOnMain(s, mainRuns) {
+  const view = join(s.dir, 'view.mjs')
+  const update = join(s.dir, 'update.sh')
+  const merged = join(s.dir, 'merged')
+  const red = join(s.dir, 'red')
+  writeFileSync(view, RED_VIEW)
+  writeFileSync(update, GITHUB_UPDATE)
+  writeFileSync(red, '')
+  writeFileSync(s.rulesFile, JSON.stringify([
+    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
+    { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged} ${red}` },
+    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: 'false\n' },
+    { args: 'api repos/{owner}/{repo}/actions/jobs/5/logs', stdout: NOT_YOURS_LOG },
+    ...mainRuns.map(stdout => ({ args: 'api repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main', once: true, stdout })),
+    { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `rm ${red} && sh ${update} ${s.remote} ''` },
+    { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
+  ]))
+  s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
+}
+
+test('a PR red only on failures main also has waits for main, refreshes the branch once main is green, and merges', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  redOnMain(s, [mainRun('failure', 'a8bbe4f'), mainRun('failure', 'a8bbe4f'), mainRun('success', 'b1c2d3e')])
+  mainGains(s, 'docs/FIX.md', 'fix(app): the fix on main (#700)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.includes("main    not this change's failure: every failing test also fails on main at a8bbe4f. Waiting for main to turn green (1/2, up to 60 min)"), r.text)
+  assert.ok(r.lines.includes("update  main is green at b1c2d3e; updating the branch so a fresh ci run tests it with main's fix"), r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('PUT')).length, 1)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', s.remoteHead('feat/land')])
+})
+
+test('land stops red and says so when main stays red past the wait', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  redOnMain(s, [mainRun('failure', 'a8bbe4f'), mainRun('failure', 'a8bbe4f'), mainRun('failure', 'a8bbe4f')])
+  const r = await s.land([], { LEGAN_LAND_MAIN_WAIT_MS: '1' }, { follow: true })
+  assert.equal(r.code, 1)
+  assert.equal(r.lines.at(-1), 'main stayed red for 0 min. The failure is not this change\'s: run node ci/dev.mjs land again once main is green.')
+  assert.ok(!s.ghCalls().some(c => c.includes('PUT')))
+  assert.ok(r.lines.includes('--- compared with main'))
 })

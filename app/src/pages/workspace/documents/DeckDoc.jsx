@@ -14,7 +14,7 @@ import { getState, patch } from '../../../lib/store.js'
 import { timeNow, todayLong } from './documentDates.js'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
-  id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
+  id: l.id, label: l.label, icon: l.icon, radio: true, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
 }))
 
 function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly }) {

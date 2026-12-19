@@ -18,6 +18,14 @@ node ci/dev.mjs remote drive "sign-in" "go /workbench" "drawn" "shot workbench"
 node ci/dev.mjs remote journey start-work
 ```
 
+Design audit pictures of a public site run on CI too, signed out and with no stack:
+
+```sh
+node ci/dev.mjs remote drive --site https://design.legan.app "open /iframe.html?id=pages--inbox&viewMode=story" "see Inbox" "shot inbox"
+```
+
+`--site` takes only `https://design.legan.app` and `https://legan.app`, and refuses steps that need an account (`sign-in`, `go`, `server`, mail, Telegram). Each page starts at an `open` step (`&globals=theme:dark` for dark), and the pages spread over runners, one per 20 by default, or `--machines <n>`. The pictures land in `.legan/remote/<run id>/`, and the command prints their count and the `gh run download` line to fetch them again.
+
 On a PR, the `journeys` lane (Journeys below) drives the kept journeys and uploads their evidence folders, so put the steps that prove your change in a journey. Launch a local stack only to iterate on what CI already showed, or for steps CI cannot run, and say why:
 
 ```sh
@@ -58,10 +66,15 @@ A step is a few words. `node ci/verify.mjs drive --help` lists them all. All ste
 - `see <text>`, `see-no <text>`, `find <role> <name>` and `url <text>` wait up to 8 seconds (`--timeout <ms>`). There are no time waits: `wait <ms>` and `sleep` are refused. `wait run settled` waits until a run made or changed since the drive's first page, or since the last `wait run settled`, is done, failed, stopped or waiting for an answer, and prints its id. When no step started one it fails with "no new run was started" instead of passing on an older run.
 - `value <role> <name> = <text>` waits until a field holds exactly that text, and `!=` until it does not. `see` reads the page's text, which leaves out what is typed in text boxes, so a fix like "typed text survives a reload" needs `value` to fail on the base and pass on the change.
 - `drawn` waits until the page's main region shows content, then fails on any uncaught error or `console.error` since the page loaded, and on the app's "Page not found" page, naming the route. Put it after every `go` whose page must draw. `go` alone passes on a wrong route.
-- `server <collection> has <words>` and `server <collection> has no <words>` wait for the server copy, read with the page's own session. It is the second view inside the drive: `server computers has Verify computer`. The `ok` line says how many records match and one id. `server new <collection> has <words>` looks only at records made or changed since the drive's first page; use it when older records on the account could hold the same words, such as `server new agentRuns has "state":"done"`.
+- `server <collection> has <words>` and `server <collection> has no <words>` wait for the server copy, read from the driver with the page's own session cookie, so they keep working after `offline`. It is the second view inside the drive: `server computers has Verify computer`. The `ok` line says how many records match and one id. `server new <collection> has <words>` looks only at records made or changed since the drive's first page; use it when older records on the account could hold the same words, such as `server new agentRuns has "state":"done"`.
 - `agent-started with model <model> [and file <name>]` reads how the newest agent since the drive began was started on the local stack: the `--model` it got and the files in its folder. A live drive cannot see that and says so; check `server new agentRuns has "requestedModel":"sonnet"` there.
 - `clock +2d` (or `+3h`, `+30m`) moves the page's clock forward and reloads, for anything the browser decides by time, such as a snoozed Inbox row waking. The server keeps its own time, so prove server timers in server tests instead.
 - `shot <name>` saves a picture and an ARIA snapshot. `shot <name> of dialog Add computer` crops to that control, and `of heading Computers and button Actions for Verify computer` crops around both. Pictures are 2x. `mark <role> <name> = <note>` puts a numbered callout on a control for the next shot.
+- `look <role> <name>` measures a control without touching the page and prints about 20 lines: box, gaps to its neighbours and its container's edges, alignment, font, text and background colour named by design token or flagged `raw`, contrast, radius, cut or covered text, the focus ring it already has, and the difference from the measured reference values. A region, such as `look toolbar View`, also lists its children with the gaps between them. A second `look` at the same control in the same drive prints only what changed, so a look before and after `width 390` says what moved. `node ci/verify.mjs look <a.look.json> <b.look.json>` compares two saved looks.
+- To judge spacing, alignment, colour or size, look first and read the numbers. Open the 1x `.look.png` only to see something, and take a `shot` when a person must see it. A look never scrolls or focuses: an off-screen control says so and gets no picture.
+- A look on a live account names that account's controls and their children, which is its page text. Keep it as local evidence: never paste it into a PR body or comment, and never use its picture as a PR picture.
+- `width 390` makes the window 390 pixels wide for the steps after it, keeping the height, so later shots are that wide; a second `width` changes it again. It takes 280 to 2560, such as `width 320` for the narrowest phone.
+- `offline` cuts the page's network: its requests fail as on a dropped connection and `navigator.onLine` reads false. `online` gives it back. `server` and `wait run settled` still reach the server while the page is offline, and the drive ends online even when a step fails.
 - `upload <file>` (or `upload <file> to <label>` for the file input with that aria-label), `downloads` then `see-download docx`, `connect-computer`, `email <subject> = <text>`, `telegram-start <link name>`, `telegram <text>` reach the runner and the channel stand-ins.
 
 A failed step prints what it looked for, the closest controls on screen, and a picture, then exits 1. Read the picture before you change the step.
@@ -125,7 +138,7 @@ node ci/verify.mjs journey <run> hidden-pages --base 8d8b936^
 node ci/verify.mjs drive <run> --base "sign-in" "go /settings/billing" "url /issues"
 ```
 
-`--base [<ref>]` (origin/main when no commit follows) starts a stack from that commit with `stack up --ref`, runs the same steps there and on `<run>`, both signed out, and stops the base stack. It prints one row per step, `pass`, `fail` or `not run` on each side, and says `fixed` when a step fails on the base and passes on the change. That row is the proof of the fix. `no difference` means the steps prove nothing about the change. A first base build takes a few minutes, longer when the base's `package-lock.json` differs and needs `npm ci`. To drive one base many times, start it yourself with `node ci/verify.mjs stack up --ref <commit>` and pass `--base-run <run>`.
+`--base [<ref>]` (origin/main when no commit follows) starts a stack from that commit with `stack up --ref`, runs the same steps there and on `<run>`, both signed out, and stops the base stack. It prints one row per step, `pass`, `fail` or `not run` on each side, and says `fixed` when a step fails on the base and passes on the change. That row is the proof of the fix. Drives never retry, and a story or test that passes only when the `ci` workflow runs it once more is shaky, never proof. `no difference` means the steps prove nothing about the change. A first base build takes a few minutes, longer when the base's `package-lock.json` differs and needs `npm ci`. To drive one base many times, start it yourself with `node ci/verify.mjs stack up --ref <commit>` and pass `--base-run <run>`.
 
 ## Evidence
 
