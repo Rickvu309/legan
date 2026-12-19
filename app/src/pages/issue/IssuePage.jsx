@@ -18,7 +18,7 @@ import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, setSessionMod
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
-import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { feedTime, placeByTime } from '../../lib/feed.js'
@@ -689,6 +689,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const session = useStore(s => thread && sessionById(s, thread.id))
+  const threadTime = useLatestTryTime(session, thread && time(feedTime(thread)))
   const replies = c.replies || []
   const [editing, setEditing] = useState(null)
   const options = usePopover()
@@ -759,7 +760,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(feedTime(thread))}</span>
+              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
               <SessionBody session={session} skipFirstPrompt />
             </div>
