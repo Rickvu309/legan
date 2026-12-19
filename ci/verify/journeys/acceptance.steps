@@ -1,0 +1,288 @@
+sign-in
+note VII.a: a fresh account in a new workspace opens Work and connects this computer from the Add computer dialog
+go /workbench
+drawn
+click button Add computer
+find dialog Add computer
+shot a-add-computer of dialog Add computer
+connect-computer
+see Claude Code is ready
+shot a-connected of dialog Add computer
+click button Done
+find-no dialog Add computer
+server computers has Verify computer
+note VII.b: make a project, upload the three sample sources, read the text Legan reads from each
+go /projects
+drawn
+click button New project
+fill textbox Project name = Q1 coffee shop review
+click button Create project
+url /project/
+drawn
+click button Add resource
+click menuitem Upload files…
+upload ci/verify/fixtures/acceptance/sales-q1.csv, ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/acceptance/q1-targets.docx
+find button ~sales-q1.csv 222 B
+find button ~customer-notes.md 325 B
+find button ~q1-targets.docx 2 KB
+server projects has q1-targets.docx
+shot b-sources
+click button ~sales-q1.csv 222 B
+find dialog sales-q1.csv
+see March,Cold brew,1720,68800000
+shot b-csv-text of dialog sales-q1.csv
+click button Done
+click button ~customer-notes.md 325 B
+find dialog customer-notes.md
+see Cold brew sold out on 14 days in March
+click button Done
+click button ~q1-targets.docx 2 KB
+find dialog q1-targets.docx
+see Revenue target for the quarter: 420 million VND.
+shot b-docx-text of dialog q1-targets.docx
+click button Done
+note VII.c: hand Legan the report on a work item in the project, on Haiku, and answer its question
+click button New issue
+find dialog New issue
+in dialog New issue: find button ~Q1 coffee shop review
+fill textbox Issue title = Q1 review report
+fill textbox Description = {stand-in:ask} Write a short report, under 300 words, on how the coffee shop did in Q1, from the project files sales-q1.csv, customer-notes.md and q1-targets.docx. Start report.md with the heading "# Summary". Before you write anything, ask me which month the report should focus on, and wait for my answer.
+click button Create issue
+find-no dialog New issue
+click tab Issues
+click button Q1 review report
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+find button Build model: Claude Haiku
+click button Build
+wait run settled waiting_input
+agent-started with model haiku and file sales-q1.csv
+see Legan needs your input
+find textbox Reply to Legan…
+shot c-question
+fill textbox Reply to Legan… = {stand-in:report} Focus on March, and compare the quarter with the revenue target.
+click button Reply
+wait run settled done
+server new documents has Summary
+{real} server new documents has 420
+{real} server new documents has March
+find button ~Created Version 1
+shot c-report-card
+note VII.d: open the report, edit it by hand, ask Legan to edit, restore the hand-edited version, export Word
+click button ~Created Version 1
+url /document/
+drawn
+see Summary
+shot d-report
+click textbox Title
+press End
+press Enter
+type Edited by hand in the browser.
+press Enter
+server documents has Edited by hand in the browser.
+shot d-hand-edit
+click button Agent
+find complementary Agent
+fill textbox Ask Legan = {stand-in:edit-report} Add a section titled "Next steps" at the end of the report with three short bullet points.
+press Enter
+wait run settled done
+server documents has Next steps
+see Edited by hand in the browser.
+shot d-agent-edit
+click button Document options
+click menuitem Version history
+find listbox Versions
+click option ~Version 2
+shot d-history
+click button Restore version
+server documents has no Next steps
+server documents has Edited by hand in the browser.
+shot d-restored
+reload
+drawn
+see Edited by hand in the browser.
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download docx
+note VII.đ: make the deck on its own work item, edit content and layout, ask Legan to edit, save a version, restore, export PowerPoint
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Q1 review deck
+fill textbox Description = {stand-in:deck} Make a slide deck of 4 to 6 slides that presents the Q1 results to the shop owner, from the project files. Title the first slide "Q1 in numbers". Do not ask me any questions.
+click button Create issue
+find-no dialog New issue
+click tab Issues
+click button Q1 review deck
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+find button Build model: Claude Haiku
+click button Build
+wait run settled done
+find button ~Deck Created Version 1
+shot e-deck-card
+click button ~Deck Created Version 1
+url /document/
+drawn
+find option ~Slide 2,
+shot e-deck
+click option ~Slide 1,
+fill textbox Slide title = Q1 at a glance
+find option ~Q1 at a glance
+click option ~Slide 2,
+click button ~Layout:
+click menuitemcheckbox Two columns
+find button Layout: Two columns
+shot e-hand-edit
+click button Save version
+see Version 2 saved
+click button Ask Legan
+find dialog Ask Legan to build or revise this deck
+fill textbox Request = {stand-in:deck-edit} Add one last slide titled "Next steps" with three short points.
+click button ~Start
+wait run settled done
+find option ~Next steps
+find option ~Q1 at a glance
+shot e-agent-edit
+click button Version history
+find listbox Versions
+click option ~Version 1 ,
+shot e-history
+click button Restore version
+find-no dialog History for Q1 in numbers
+see Version 4 saved
+find option ~Slide 1,
+find-no option ~Q1 at a glance
+find-no option ~Next steps
+shot e-restored-first
+click button Version history
+find listbox Versions
+click option ~Version 2 ,
+click button Restore version
+find-no dialog History for Q1 in numbers
+see Version 5 saved
+find option ~Q1 at a glance
+find-no option ~Next steps
+shot e-restored-saved
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as PowerPoint
+see-download pptx
+note VII.g: stop a run and run it again, then lose the computer mid-run, bring it back and run again
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Q1 appendix
+fill textbox Description = {stand-in:wait-once} Write appendix.md with one detailed section per month of Q1, at least 800 words, from the project files.
+click button Create issue
+find-no dialog New issue
+click tab Issues
+click button Q1 appendix
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+click button Build
+find button Stop
+shot g-running
+click button Stop
+wait run settled stopped
+see Stopped
+shot g-stopped
+click button Session options
+click menuitem Run again
+wait run settled done
+shot g-run-again
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Q1 checklist
+fill textbox Description = {stand-in:wait-once} Write checklist.md with a twenty-step opening checklist for the shop, each step with a short reason, from the project files.
+click button Create issue
+find-no dialog New issue
+click tab Issues
+click button Q1 checklist
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+click button Build
+find button Stop
+stop-computer
+wait run settled lost
+shot g-lost
+go /settings/agents/computer
+drawn
+shot g-computer-offline
+start-computer
+server computers has "status":"online"
+go /projects
+drawn
+click cell Q1 coffee shop review
+click tab Issues
+click button Q1 checklist
+url /issue/
+drawn
+shot g-computer-back
+click button Session options
+click menuitem Run again
+wait run settled done
+shot g-recovered
+note VII.h: reload and reopen the work items, the report, the deck and their saved versions
+reload
+drawn
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click tab Issues
+find button Q1 review report
+find button Q1 review deck
+find button Q1 appendix
+find button Q1 checklist
+click button Q1 review report
+url /issue/
+drawn
+see Focus on March
+find button ~Summary
+shot h-report-issue
+click button ~Summary
+url /document/
+drawn
+see Edited by hand in the browser.
+click button Document options
+click menuitem Version history
+find listbox Versions
+shot h-report-history
+go /documents
+drawn
+click link Q1 in numbers
+url /document/
+drawn
+find option ~Q1 at a glance
+find-no option ~Next steps
+click button Version history
+find listbox Versions
+find option ~Version 2 ,
+find option ~Version 5 ,
+shot h-deck-history
