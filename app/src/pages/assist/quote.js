@@ -4,8 +4,9 @@ const safeLabel = label => String(label).replace(/\s+/g, ' ').replace(/\*{2,}/g,
 
 export function withQuote(quote, message) {
   if (!quote?.label) return message
-  const lines = (quote.text || '').split('\n').map(line => (line ? '> ' + line : '>'))
-  return [`> **${safeLabel(quote.label)}**`, ...(quote.text ? lines : []), '', message].join('\n')
+  const text = quote.text && quote.text.trim() !== safeLabel(quote.label) ? quote.text : ''
+  const lines = text.split('\n').map(line => (line ? '> ' + line : '>'))
+  return [`> **${safeLabel(quote.label)}**`, ...(text ? lines : []), '', message].join('\n')
 }
 
 export function splitQuote(body) {
@@ -28,6 +29,8 @@ export function splitQuote(body) {
 export const askedText = body => splitQuote(body)?.message ?? body
 
 const TITLE_LIMIT = 60
+
+export const titledBy = quote => !!quote.text && promptTitle(quote.text) === quote.label
 
 export function promptTitle(text = '') {
   const line = askedText(text).split('\n')[0].trim().replace(/\s+/g, ' ')
