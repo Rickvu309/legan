@@ -40,6 +40,7 @@ export const GRAMMAR = [
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
+  ['look <role> <name>', 'measure that control without touching the page: its box, gaps to its neighbours and container, alignment, font, colours by design token with contrast, radius, clipping, cover, the focus ring it already has, and the difference from a measured reference; a region also lists its children; writes NN-look-….look.txt, .look.json and a 1x .look.png, and a second look at the same control prints what changed'],
   ['film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>', 'hold every animation the step starts at time 0, sample it at 8 points to its end, and write NN-name.png (a strip of labelled frames) and NN-name.json (what animated, its timing and geometry, and what moved around it); reduced motion is off for the film, or on with reduced; the step is a click, press, fill, type, go, open or reload, or an in … : step'],
   ['moved <role> <name> = <property> [<duration> [<easing>]]', 'in the last film, an animation on or inside that control changed the property, with that duration and easing; --tokens resolve from the page, such as moved dialog Display options = opacity 160ms --ease-out'],
   ['still <role> <name>', 'in the last film, nothing on or inside that control animated or moved from script'],
@@ -188,6 +189,7 @@ const PARSERS = {
     return { ...control('mark', target), note }
   },
   shot: rest => shotOf(rest),
+  look: rest => control('look', rest),
   film: rest => {
     const colon = rest.indexOf(': ')
     if (colon < 0) refuse(`"film ${rest}" reads as film <name> [of <role> <name>] [reduced]: <step>, such as film menu of menu Display options: click button Display options`)
