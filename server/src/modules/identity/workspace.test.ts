@@ -56,12 +56,12 @@ test('a new account has no workspace until it names one, in both the verify answ
 
   const made = await create(headers, { name: 'Phòng khám Đức Hạnh' })
   assert.equal(made.status, 201)
-  assert.deepEqual(await made.json(), { account: answer.account, workspace: { slug: 'phongkhamduchanh', name: 'Phòng khám Đức Hạnh' } })
-  assert.deepEqual((await session(headers)).workspace, { slug: 'phongkhamduchanh', name: 'Phòng khám Đức Hạnh' })
+  assert.deepEqual(await made.json(), { account: answer.account, workspace: { slug: 'phong-kham-duc-hanh', name: 'Phòng khám Đức Hạnh' } })
+  assert.deepEqual((await session(headers)).workspace, { slug: 'phong-kham-duc-hanh', name: 'Phòng khám Đức Hạnh' })
 
   platform.clock.advance(61_000)
   const again = await testSignIn(app, platform, email)
-  assert.deepEqual((await session(again.headers)).workspace, { slug: 'phongkhamduchanh', name: 'Phòng khám Đức Hạnh' })
+  assert.deepEqual((await session(again.headers)).workspace, { slug: 'phong-kham-duc-hanh', name: 'Phòng khám Đức Hạnh' })
 })
 
 test('the slug made from a name follows the shared rule for every vector', async () => {
@@ -73,12 +73,12 @@ test('the slug made from a name follows the shared rule for every vector', async
     if (rules.reserved.includes(expected)) {
       assert.equal(res.status, 400, name)
       assert.equal(body.error.code, 'slug_reserved')
-      assert.equal(body.error.suggestion, expected + '2')
+      assert.equal(body.error.suggestion, expected + '-2')
       continue
     }
     if (res.status === 409) {
       assert.equal(body.error.code, 'slug_taken', name)
-      assert.match(body.error.suggestion ?? '', new RegExp(`^${expected.slice(0, 30)}\\d+$`))
+      assert.match(body.error.suggestion ?? '', new RegExp(`^${expected.slice(0, 29).replace(/-+$/, '')}-\\d+$`))
       continue
     }
     assert.equal(res.status, 201, `${name}: ${JSON.stringify(body)}`)
@@ -95,22 +95,22 @@ test('a blank or very long name is refused, and a name falls back to the email d
   }
   const res = await create(person.headers, { name: '株式会社' })
   assert.equal(res.status, 201)
-  assert.equal(((await res.json()) as Answer).workspace?.slug, 'saigondental')
+  assert.equal(((await res.json()) as Answer).workspace?.slug, 'saigon-dental')
 })
 
 test('a malformed or reserved slug is refused by name, with a suggestion', async () => {
   const person = await signIn()
   const cases: [string, number, string, string | null][] = [
     ['zq', 400, 'slug_invalid', 'zq-workspace'],
-    ['Has Space', 400, 'slug_invalid', 'hasspace'],
+    ['Has Space', 400, 'slug_invalid', 'has-space'],
     ['-qrs', 400, 'slug_invalid', 'qrs'],
     ['qrs-', 400, 'slug_invalid', 'qrs'],
-    ['q.r.s', 400, 'slug_invalid', 'qrs'],
+    ['q.r.s', 400, 'slug_invalid', 'q-r-s'],
     ['x'.repeat(33), 400, 'slug_invalid', 'x'.repeat(32)],
     ['___', 400, 'slug_invalid', null],
-    ['login', 400, 'slug_reserved', 'login2'],
-    ['API', 400, 'slug_reserved', 'api2'],
-    ['assets', 400, 'slug_reserved', 'assets2'],
+    ['login', 400, 'slug_reserved', 'login-2'],
+    ['API', 400, 'slug_reserved', 'api-2'],
+    ['assets', 400, 'slug_reserved', 'assets-2'],
   ]
   for (const [slug, status, code, suggestion] of cases) {
     const res = await create(person.headers, { name: 'Anything', slug })
@@ -131,14 +131,64 @@ test('a taken slug is refused with the next free number, never picked silently',
   assert.equal(refused.status, 409)
   const body = (await refused.json()) as Refusal
   assert.equal(body.error.code, 'slug_taken')
-  assert.equal(body.error.suggestion, 'acmelaw2')
-  assert.equal(body.error.message, 'legan.app/acmelaw is taken. Try legan.app/acmelaw2.')
+  assert.equal(body.error.suggestion, 'acme-law-2')
+  assert.equal(body.error.message, 'legan.app/acme-law is taken. Try legan.app/acme-law-2.')
   assert.equal(JSON.stringify(body).includes(first.accountId), false)
   assert.equal((await session(second.headers)).workspace, null)
 
   const third = await signIn()
-  assert.equal((await create(second.headers, { name: 'Acme Law', slug: 'acmelaw2' })).status, 201)
-  assert.equal(((await (await create(third.headers, { name: 'Acme Law' })).json()) as Refusal).error.suggestion, 'acmelaw3')
+  assert.equal((await create(second.headers, { name: 'Acme Law', slug: 'acme-law-2' })).status, 201)
+  assert.equal(((await (await create(third.headers, { name: 'Acme Law' })).json()) as Refusal).error.suggestion, 'acme-law-3')
+})
+
+test('a new address keeps the words of a name apart, and an address made before still resolves and still counts as taken', async () => {
+  const earlier = await signIn()
+  assert.equal((await create(earlier.headers, { name: 'Harbor Roast Co', slug: 'harborroastco' })).status, 201)
+  assert.deepEqual((await session(earlier.headers)).workspace, { slug: 'harborroastco', name: 'Harbor Roast Co' })
+
+  const first = await signIn()
+  const made = await create(first.headers, { name: 'Harbor Roast Co' })
+  assert.equal(made.status, 201)
+  assert.deepEqual(((await made.json()) as Answer).workspace, { slug: 'harbor-roast-co', name: 'Harbor Roast Co' })
+  assert.deepEqual((await session(earlier.headers)).workspace, { slug: 'harborroastco', name: 'Harbor Roast Co' })
+
+  const second = await signIn()
+  const refused = await create(second.headers, { name: 'Harbor  Roast, Co!' })
+  assert.equal(refused.status, 409)
+  const body = (await refused.json()) as Refusal
+  assert.deepEqual([body.error.code, body.error.suggestion], ['slug_taken', 'harbor-roast-co-2'])
+  assert.equal(body.error.message, 'legan.app/harbor-roast-co is taken. Try legan.app/harbor-roast-co-2.')
+  const squat = await create(second.headers, { name: 'Harbor Roast Co', slug: 'harborroastco' })
+  assert.equal(((await squat.json()) as Refusal).error.code, 'slug_taken')
+  assert.equal((await create(second.headers, { name: 'Harbor Roast Co', slug: 'harbor-roast-co-2' })).status, 201)
+  assert.deepEqual(await holders(['harborroastco', 'harbor-roast-co', 'harbor-roast-co-2']), ['harbor-roast-co', 'harbor-roast-co-2', 'harborroastco'])
+})
+
+test('a suggested address puts a hyphen before its number, for every shared clash', async () => {
+  for (const [name, suggestions] of rules.clashes as [string, string[]][]) {
+    assert.equal((await create((await signIn()).headers, { name })).status, 201, name)
+    for (const expected of suggestions) {
+      const person = await signIn()
+      const refused = await create(person.headers, { name })
+      assert.equal(refused.status, 409, name)
+      const body = (await refused.json()) as Refusal
+      assert.equal(body.error.suggestion, expected, name)
+      assert.ok(expected.length <= rules.maxLength, expected)
+      assert.equal((await create(person.headers, { name, slug: expected })).status, 201, expected)
+    }
+  }
+})
+
+test('an address stored with a number and no hyphen still resolves and still counts as taken', async () => {
+  const earlier = await signIn()
+  assert.equal((await create(earlier.headers, { name: 'Ironbark', slug: 'ironbark2' })).status, 201)
+  assert.deepEqual((await session(earlier.headers)).workspace, { slug: 'ironbark2', name: 'Ironbark' })
+  const later = await signIn()
+  const squat = await create(later.headers, { name: 'Ironbark', slug: 'ironbark2' })
+  assert.equal(squat.status, 409)
+  assert.equal(((await squat.json()) as Refusal).error.suggestion, 'ironbark2-2')
+  assert.equal((await create(later.headers, { name: 'Ironbark' })).status, 201)
+  assert.deepEqual((await session(later.headers)).workspace, { slug: 'ironbark', name: 'Ironbark' })
 })
 
 test('two sign-ups racing for one slug end with one workspace and one "taken" answer', async () => {
@@ -171,7 +221,7 @@ test('changing the slug keeps the old one for its owner and never gives it to an
 
   const renamed = await change(owner.headers, { name: 'New Name' })
   assert.equal(renamed.status, 200)
-  assert.deepEqual(((await renamed.json()) as Answer).workspace, { slug: 'oldname', name: 'New Name' })
+  assert.deepEqual(((await renamed.json()) as Answer).workspace, { slug: 'old-name', name: 'New Name' })
 
   const moved = await change(owner.headers, { slug: 'new-name' })
   assert.equal(moved.status, 200)
@@ -182,7 +232,7 @@ test('changing the slug keeps the old one for its owner and never gives it to an
   assert.equal(squat.status, 409)
   assert.equal(((await squat.json()) as Refusal).error.code, 'slug_taken')
   await create(other.headers, { name: 'Other', slug: 'other-place' })
-  const squatLater = await change(other.headers, { slug: 'oldname' })
+  const squatLater = await change(other.headers, { slug: 'old-name' })
   assert.equal(squatLater.status, 409)
   const takeCurrent = await change(other.headers, { slug: 'new-name' })
   assert.equal(takeCurrent.status, 409)
@@ -190,10 +240,10 @@ test('changing the slug keeps the old one for its owner and never gives it to an
   assert.equal(((await change(other.headers, { slug: 'no' })).status), 400)
   assert.equal(((await change(other.headers, {})).status), 400)
 
-  const back = await change(owner.headers, { slug: 'oldname' })
+  const back = await change(owner.headers, { slug: 'old-name' })
   assert.equal(back.status, 200)
-  assert.equal((await session(owner.headers)).workspace?.slug, 'oldname')
-  assert.equal((await change(owner.headers, { slug: 'oldname' })).status, 200)
+  assert.equal((await session(owner.headers)).workspace?.slug, 'old-name')
+  assert.equal((await change(owner.headers, { slug: 'old-name' })).status, 200)
 })
 
 test('the workspace routes need a session and a browser origin', async () => {
@@ -214,7 +264,7 @@ test('the identity handle gives other modules the account with its own workspace
   await app.request(`/api/reader/${a.accountId}`)
   await app.request(`/api/reader/${b.accountId}`)
   await app.request(`/api/reader/acct_missing`)
-  assert.deepEqual(seen[0]?.account?.workspace, { slug: 'alphaclinic', name: 'Alpha Clinic' })
+  assert.deepEqual(seen[0]?.account?.workspace, { slug: 'alpha-clinic', name: 'Alpha Clinic' })
   assert.deepEqual(seen[0]?.byEmail, seen[0]?.account)
   assert.equal(seen[1]?.account?.workspace, null)
   assert.equal(seen[2]?.account, null)
@@ -227,7 +277,7 @@ const holders = async (slugs: string[]) =>
   (await platform.db.query<{ slug: string }>(`select slug from identity_slugs where slug = any($1) order by slug`, [slugs])).rows.map(row => row.slug)
 
 test('a first workspace named like a page is refused as reserved, with a free suggestion that works', async () => {
-  for (const [name, expected] of [['Settings', 'settings2'], ['Inbox', 'inbox2'], ['Design', 'design2']] as const) {
+  for (const [name, expected] of [['Settings', 'settings-2'], ['Inbox', 'inbox-2'], ['Design', 'design-2']] as const) {
     const person = await signIn()
     const res = await create(person.headers, { name })
     const body = (await res.json()) as Refusal
@@ -249,10 +299,10 @@ test('a rename to a reserved address is refused like a taken one, and a normal r
     const body = (await res.json()) as Refusal
     assert.equal(res.status, 400, slug)
     assert.equal(body.error.code, 'slug_reserved', slug)
-    assert.match(body.error.suggestion ?? '', new RegExp(`^${slug}\\d+$`))
+    assert.match(body.error.suggestion ?? '', new RegExp(`^${slug}-\\d+$`))
     assert.ok(!rules.reserved.includes(body.error.suggestion ?? ''))
   }
-  assert.equal((await session(person.headers)).workspace?.slug, 'renamerco')
+  assert.equal((await session(person.headers)).workspace?.slug, 'renamer-co')
   assert.equal((await change(person.headers, { slug: 'renamer-two' })).status, 200)
   assert.equal((await session(person.headers)).workspace?.slug, 'renamer-two')
 })
@@ -273,9 +323,9 @@ test('the release migration frees old reserved addresses and moves a workspace o
 
   assert.deepEqual(await holders(['library', 'reviews']), [])
   assert.deepEqual((await session(current.headers)).workspace, { slug: 'library3', name: 'Held Library' })
-  assert.deepEqual((await session(old.headers)).workspace, { slug: 'heldreviews', name: 'Held Reviews' })
+  assert.deepEqual((await session(old.headers)).workspace, { slug: 'held-reviews', name: 'Held Reviews' })
   assert.deepEqual((await session(neighbour.headers)).workspace, { slug: 'library2', name: 'Library Two' })
-  assert.deepEqual(await holders(['heldlibrary', 'library3']), ['heldlibrary', 'library3'])
+  assert.deepEqual(await holders(['held-library', 'library3']), ['held-library', 'library3'])
 
   const back = await change(old.headers, { slug: 'reviews' })
   assert.equal(back.status, 400)
@@ -283,9 +333,9 @@ test('the release migration frees old reserved addresses and moves a workspace o
   const stranger = await signIn()
   const refused = await create(stranger.headers, { name: 'Library' })
   const suggestion = ((await refused.json()) as Refusal).error.suggestion ?? ''
-  assert.equal(suggestion, 'library4')
+  assert.equal(suggestion, 'library-2')
   assert.equal((await create(stranger.headers, { name: 'Library', slug: suggestion })).status, 201)
-  assert.equal((await change(current.headers, { slug: 'heldlibrary' })).status, 200)
+  assert.equal((await change(current.headers, { slug: 'held-library' })).status, 200)
 })
 
 test('every reserved word is released by an identity migration, so adding a word means adding a migration', () => {
