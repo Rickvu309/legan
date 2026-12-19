@@ -23,6 +23,7 @@ import { Markdown } from './Markdown.jsx'
 import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
 import './session.css'
+import { documentMark } from '../../lib/documentMark.js'
 
 const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopping: 'neutral', stopped: 'neutral', lost: 'pending', interrupted: 'neutral' }
 
@@ -424,7 +425,7 @@ export function SessionSources({ session }) {
   const state = { settings, people, session: me, teams, projects }
   const items = (session.sources ?? []).map(id => {
     const doc = documents.find(d => d.id === id && agentDocument(state, d))
-    if (doc) return { id, title: doc.title, icon: doc.kind === 'deck' ? 'deck' : 'docRow', to: '/document/' + id }
+    if (doc) return { id, title: doc.title, icon: documentMark(doc), to: '/document/' + id }
     const issue = issues.find(i => i.id === id && agentIssue(state, i))
     return issue && { id, title: issue.id + ' ' + issue.title, icon: 'issues', to: '/issue/' + id }
   }).filter(Boolean)
@@ -489,7 +490,6 @@ function SavingTurn({ run }) {
 function NotKeptTurn() {
   return (
     <div className="ses-doc is-not-kept">
-      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
       <span className="ses-doc-main"><span className="ses-doc-title">{NOT_SAVED}</span></span>
     </div>
   )

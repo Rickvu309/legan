@@ -10,7 +10,7 @@ import { sortBy } from '../kit/lists.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { actions } from '../../../shell/actions.js'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.jsx'
-import { activityTime, documentIcon, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
+import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
 import { docUrl, useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
 import { useNewDocumentItems } from './NewDocumentMenu.jsx'
@@ -18,6 +18,7 @@ import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFie
 import { ago, createStamp, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.js'
 import { filterDocuments, withParents } from './documentFilters.js'
 import './Documents.css'
+import { documentMark } from '../../../lib/documentMark.js'
 
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
@@ -349,7 +350,7 @@ export function Documents({ query, path }) {
                 onToggle={() => set({ closed: flip(closed, s.id) })} />}
               <Collapse open={!closed.includes(s.id)}><VirtualList items={s.items} itemKey={docKey} windowed={windowed} activeKey={focusId} keep={rowMenu ? [rowMenu.doc.id] : undefined}
                 renderItem={(d, i) => {
-                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'template' : 'docRow') : documentIcon(d)
+                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'template' : 'docRow') : documentMark(d)
                 const state = [focusId === d.id && 'focused', selected.has(d.id) && 'selected', rowMenu?.doc.id === d.id && 'menu-open', context.has(d.id) && 'context'].filter(Boolean)
                 return (
                   <div key={d.id} data-doc={d.id} role="row" aria-rowindex={windowed ? firstRow[sectionIndex] + i : undefined} aria-selected={selected.has(d.id)} className={['ws-row', 'skip-offscreen', ...state].join(' ')}
@@ -429,7 +430,7 @@ export function DeletedDocuments() {
           const place = placeOf(entry.doc, state)
           return (
             <li key={entry.doc.id}>
-              <span className="wx-ico"><Icon name={documentIcon(entry.doc)} size={16} /></span>
+              <span className="wx-ico"><Icon name={documentMark(entry.doc)} size={16} /></span>
               <span className="ws-deleted-name" title={entry.doc.title}>{entry.doc.title}</span>
               {place && <span className="ws-deleted-place"><span aria-hidden="true">›</span><Icon name={place.icon} size={16} /><span>{place.label}</span></span>}
               <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry, i)}>Restore</Button>

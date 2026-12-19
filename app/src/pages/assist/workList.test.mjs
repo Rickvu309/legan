@@ -32,7 +32,7 @@ test('open sessions group under their project, the rest follow, and only work ma
   assert.equal(c.unread, true)
   assert.equal(chat.icon, null)
   assert.equal(list.loose[0].status, 'needs-review')
-  assert.equal(list.loose[0].icon, 'documents')
+  assert.equal(list.loose[0].icon, 'docRow')
   assert.equal(list.loose[0].subtitle, 'Which date?')
   assert.equal(list.live, 1)
 })
@@ -356,9 +356,9 @@ test('the demo data seeds the same unread rows on every build, never one that is
 })
 
 test('a thread working on a deck draws a deck, and one on a report draws a document', () => {
-  const list = workList({ sessions: [finished('deck', { document: 'deck-1' }), finished('report', { document: 'doc-1' }), finished('plain')], decks: new Set(['deck-1']), now: NOW })
+  const list = workList({ sessions: [finished('deck', { document: 'deck-1' }), finished('report', { document: 'doc-1' }), finished('plain')], decks: new Map([['deck-1', { id: 'deck-1', kind: 'deck' }]]), now: NOW })
   const icon = id => [...list.loose, ...list.done].find(i => i.id === id).icon
-  assert.deepEqual([icon('deck'), icon('report'), icon('plain')], ['deck', 'documents', 'server'])
+  assert.deepEqual([icon('deck'), icon('report'), icon('plain')], ['deck', 'docRow', 'server'])
 })
 
 test('a running session whose computer is offline waits without a spinner, and runs again once it is back', () => {
@@ -366,14 +366,14 @@ test('a running session whose computer is offline waits without a spinner, and r
   const agentRuns = [{ id: 'a-r', machine: 'm-quay', state: 'running' }]
   const away = workList({ sessions: [session], agentRuns, computers: [{ id: 'm-quay', name: 'Máy quầy', status: 'offline' }] }).loose[0]
   assert.equal(away.status, 'waiting')
-  assert.equal(away.subtitle, 'Waiting for Máy quầy to come back…')
+  assert.equal(away.subtitle, 'Waiting for Máy quầy')
   const back = workList({ sessions: [session], agentRuns, computers: [{ id: 'm-quay', name: 'Máy quầy', status: 'online' }] }).loose[0]
   assert.equal(back.status, 'running')
-  assert.notEqual(back.subtitle, 'Waiting for Máy quầy to come back…')
+  assert.notEqual(back.subtitle, 'Waiting for Máy quầy')
 })
 
 test('a thread is named by its own document when it has one, and by the last document to join the thread when not', () => {
-  const decks = new Set(['deck-1'])
+  const decks = new Map([['deck-1', { id: 'deck-1', kind: 'deck' }]])
   const list = workList({
     sessions: [
       finished('picked', { document: 'doc-1', documents: ['doc-1', 'deck-1'] }),
@@ -383,5 +383,5 @@ test('a thread is named by its own document when it has one, and by the last doc
     decks, now: NOW,
   })
   const icon = id => [...list.loose, ...list.done].find(i => i.id === id).icon
-  assert.deepEqual([icon('picked'), icon('loose'), icon('gone')], ['documents', 'deck', 'deck'])
+  assert.deepEqual([icon('picked'), icon('loose'), icon('gone')], ['docRow', 'deck', 'deck'])
 })
