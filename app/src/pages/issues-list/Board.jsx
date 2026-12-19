@@ -51,6 +51,10 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   )
 }
 
+const columnId = (grouping, g) => grouping + ':' + g.key
+export const columnShown = (grouping, g, cols) => !cols.hide.includes(columnId(grouping, g)) && (g.count > 0 || cols.show.includes(columnId(grouping, g)))
+export const inHiddenColumns = (groups, grouping, cols) => groups.reduce((n, g) => columnShown(grouping, g, cols) ? n : n + g.count, 0)
+
 export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }) {
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
@@ -79,8 +83,8 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })
     })
   })
-  const id = g => grouping + ':' + g.key
-  const visible = g => !cols.hide.includes(id(g)) && (g.count > 0 || cols.show.includes(id(g)))
+  const id = g => columnId(grouping, g)
+  const visible = g => columnShown(grouping, g, cols)
   const shownGroups = groups.filter(visible)
   const hiddenGroups = groups.filter(g => !visible(g))
   const hide = g => onCols({ show: cols.show.filter(k => k !== id(g)), hide: [...cols.hide, id(g)] })

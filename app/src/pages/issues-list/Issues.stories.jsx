@@ -701,8 +701,10 @@ export const HiddenCountOnDisplay = {
     await userEvent.hover(display)
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('2 issues hidden by display options')
     await userEvent.unhover(display)
-    await userEvent.click(display)
-    await expect(await screen.findByRole('dialog', { name: 'Display options' })).toBeVisible()
+    update(st => ({ issues: st.issues.map(i => i.id === 'MKT-84' ? { ...i, status: 'done' } : i) }))
+    await c.findByRole('button', { name: 'Display options, 3 hidden' })
+    await userEvent.click(c.getByRole('button', { name: 'Display options, 3 hidden' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Display options' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
@@ -714,5 +716,22 @@ export const HiddenCountOnBoard = {
     const c = within(canvasElement)
     await c.findByRole('button', { name: 'Display options, 2 hidden' })
     await expect(c.queryByText(/hidden by display options/)).toBeNull()
+  },
+}
+
+const hideTodoColumn = () => {
+  hideCompleted()
+  update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'team:mkt': { ...s.issuesList.prefs['team:mkt'], boardHide: ['status:todo'] } } } }))
+}
+
+export const HiddenCountWithHiddenColumn = {
+  ...page('/team/mkt/issues?view=board', { setup: hideTodoColumn }),
+  name: 'Hidden count includes a hidden board column',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const display = await c.findByRole('button', { name: 'Display options, 5 hidden' })
+    await userEvent.hover(display)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('5 issues hidden by display options')
+    await userEvent.unhover(display)
   },
 }

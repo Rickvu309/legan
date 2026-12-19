@@ -24,7 +24,7 @@ import { DisplayMenu } from './DisplayMenu.jsx'
 import { barFiltersOf, issueFilterFields, toggleIn } from './filterFields.jsx'
 import { openViewDialog } from './ViewDialog.jsx'
 import { Insights, Details } from './SidePanels.jsx'
-import { Board } from './Board.jsx'
+import { Board, columnShown, inHiddenColumns } from './Board.jsx'
 import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.jsx'
 
 const EMPTY = []
@@ -102,11 +102,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const grouping = activityTab ? 'activity' : board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(todayISO())) : groupIssues(listed, grouping, ctx, { board }),
     [notes, board, listed, grouping, ctx])
+  const cols = useMemo(() => ({ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }), [prefs.boardShow, prefs.boardHide])
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
-    const hide = prefs.boardHide || EMPTY, show = prefs.boardShow || EMPTY
-    return groups.filter(g => { const k = grouping + ':' + g.key; return !hide.includes(k) && (g.count > 0 || show.includes(k)) }).flatMap(g => g.items)
-  }, [board, groups, grouping, prefs.boardHide, prefs.boardShow])
+    return groups.filter(g => columnShown(grouping, g, cols)).flatMap(g => g.items)
+  }, [board, groups, grouping, cols])
+  const hiddenTotal = hiddenCount + (board ? inHiddenColumns(groups, grouping, cols) : 0)
 
   const [sel, setSel] = useState(() => new Set())
   const [focusId, setFocusId] = useState(null)
@@ -405,7 +406,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (board) {
       return (
         <Board groups={groups} grouping={grouping} props={prefs.props}
-          cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
+          cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
           onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
           focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
@@ -439,8 +440,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const tools = (
     <>
       <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" aria-haspopup="menu" aria-expanded={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
-      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" count={hiddenCount} countLabel="hidden"
-        tooltip={hiddenCount > 0 ? `${hiddenCount} ${hiddenCount === 1 ? 'issue' : 'issues'} hidden by display options` : undefined} aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
+      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" count={hiddenTotal} countLabel="hidden"
+        tooltip={hiddenTotal > 0 ? `${hiddenTotal} ${hiddenTotal === 1 ? 'issue' : 'issues'} hidden by display options` : undefined} aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
       {!activityTab && <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />}
       <IconButton icon="details" label="Details" kind="secondary" pressed={panel === 'details'} onClick={() => setPanel(p => p === 'details' ? null : 'details')} />
       <AgentButton className="il-agent" context={mode === 'team' ? { team: teamId } : { type: 'issues' }} />
