@@ -749,7 +749,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 {pages.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo('/document/' + d.id)} onClick={openLink('/document/' + d.id, onOpenPage)}><Icon name="docRow" />{d.title}</a>)}
               </div>
             )}
-            {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br />{template.standard}</span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
+            {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
               <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={review.shows ?? doc?.body ?? []} incoming={review.shows ? undefined : editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
