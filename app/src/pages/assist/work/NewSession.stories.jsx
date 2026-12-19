@@ -1319,3 +1319,25 @@ export const WorkHomeNoMark = {
     } finally { canvasElement.style.width = was }
   },
 }
+
+export const WorkHomeNoComputerNarrow = { ...page('/workbench', { setup: () => demoState('not_connected') }), name: 'Work home, no computer, still' }
+
+const chipAt = width => ({
+  render: () => <div style={{ width, height: 640, overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  name: 'Work home at ' + width + 'px, the Add computer chip shows its whole label or folds to its icon',
+  play: async ({ canvasElement }) => {
+    const chip = await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    const row = chip.closest('.composer-modes-row')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+    const words = [...chip.children].filter(el => !el.matches('.ico, svg') && el.checkVisibility())
+    for (const label of words) await expect(label.scrollWidth, 'label "' + label.textContent + '" is cut').toBeLessThanOrEqual(label.clientWidth)
+    if (!words.length) await expect(chip.getBoundingClientRect().width).toBeLessThanOrEqual(chip.getBoundingClientRect().height + 1)
+    const folded = chip.classList.contains('is-folded')
+    await frames()
+    await expect(chip.classList.contains('is-folded'), 'the chip keeps its fold two frames later').toBe(folded)
+  },
+})
+
+export const WorkHomeAddComputerAt360 = chipAt(360)
+export const WorkHomeAddComputerAt390 = chipAt(390)
+export const WorkHomeAddComputerAt420 = chipAt(420)
