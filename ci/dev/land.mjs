@@ -165,6 +165,8 @@ async function followOnly(values, io) {
   return follow(io, { git, gh }, pull.number)
 }
 
+const stackedLine = pull => `#${pull.number} is stacked on ${pull.baseRefName}, not main, so land does not merge it: that would squash it into ${pull.baseRefName}. Land ${pull.baseRefName} first, then point #${pull.number} at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pull.number}" -f base=main and land again.`
+
 const FOLLOW_FIELDS = 'id,number,url,title,state,baseRefName,headRefName,headRefOid,mergeStateStatus,statusCheckRollup'
 
 export function queueOn(gh, base) {
@@ -296,6 +298,7 @@ async function follow(io, { git, gh }, number) {
     pull.baseRefName ??= 'main'
     if (pull.state === 'MERGED') return { code: 0, line: `Merged #${number}.` }
     if (pull.state === 'CLOSED') return { code: 1, line: `#${number} was closed without merging.` }
+    if (pull.baseRefName !== 'main') return { code: 1, line: stackedLine(pull) }
     if (pull.mergeStateStatus === 'DIRTY') return { code: 1, line: `It conflicts with ${pull.baseRefName}. Run git fetch origin && git rebase origin/${pull.baseRefName}, resolve, then git push --force-with-lease and land again.` }
     queue ??= queueOn(gh, pull.baseRefName)
     const fetched = git('fetch', '-q', 'origin', `+refs/heads/main:refs/remotes/origin/main`, `+refs/heads/${pull.headRefName}:refs/remotes/origin/${pull.headRefName}`)
@@ -366,7 +369,7 @@ async function follow(io, { git, gh }, number) {
   }
 }
 
-const FIELDS = 'number,url,title,state,mergeStateStatus,statusCheckRollup'
+const FIELDS = 'number,url,title,state,baseRefName,mergeStateStatus,statusCheckRollup'
 
 const checkState = c => {
   if (c.__typename === 'StatusContext') return { name: c.context, state: { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail' }[c.state] ?? 'wait', url: c.targetUrl }
@@ -429,6 +432,7 @@ function verdictOf(pull, checks, entry = null) {
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
   if (count('wait') || !checks.length) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
   if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
+  if ((pull.baseRefName ?? 'main') !== 'main') return { code: 1, done: true, line: stackedLine(pull) }
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
 }
 
