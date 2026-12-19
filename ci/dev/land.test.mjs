@@ -629,3 +629,54 @@ test('a queue switched on while land follows is used for the merge instead of a 
   assert.ok(!s.ghCalls().some(c => c[0] === 'pr' && c[1] === 'merge'))
   assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
 })
+
+const later = reason => ({ createdAt: '2026-12-19T10:05:00Z', reason })
+
+test('a PR the queue removes with the reason merged is merged, even while GitHub still reads it open', async () => {
+  const s = setup()
+  const head = s.git('rev-parse', 'HEAD')
+  onQueue(s, [
+    RULES(true),
+    queueView('OPEN', null),
+    enqueued(s, head),
+    queueView('OPEN', ENTRY('MERGEABLE')),
+    queueView('OPEN', null, later('merged')),
+    queueView('OPEN', null, later('merged')),
+    queueView('MERGED', null, later('merged')),
+  ])
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue, \d+s after it was queued\.$/)
+  assert.ok(!s.ghCalls().some(c => c[1]?.includes('event=merge_group')))
+  assert.doesNotMatch(r.text, /Removed/)
+})
+
+test('a merged removal that GitHub never shows as merged ends with a line to check it, not as a failure of the change', async () => {
+  const s = setup()
+  onQueue(s, [RULES(true), queueView('OPEN', ENTRY('MERGEABLE')), { ...queueView('OPEN', null, later('MERGED')), once: false }])
+  const r = await s.land(['--follow'], {}, { follow: true })
+  assert.equal(r.code, 1)
+  assert.equal(r.lines.at(-1), 'GitHub says #7 left the merge queue by merging, but the PR still reads open. Check it: gh pr view 7')
+})
+
+test('each other removal reason ends on its own next step', async () => {
+  const cases = [
+    ['manual', /^#7 was taken out of the merge queue by hand\. When it should merge, queue it again: node ci\/dev\.mjs land --follow --pr 7$/],
+    ['MERGE_CONFLICT', /^Removed #7 from the merge queue: merge conflict\. It conflicts with main .*git rebase origin\/main/],
+    ['queue_cleared', /^Removed #7 from the merge queue: queue cleared, so nothing in it failed\. Queue it again/],
+    ['branch_protections', /^Removed #7 from the merge queue: branch protections\. GitHub names no failing line\. Fix what the reason names, commit, and run node ci\/dev\.mjs land again\.$/],
+    [null, /^Removed #7 from the merge queue: no reason given\. GitHub names no failing line/],
+  ]
+  for (const [reason, line] of cases) {
+    const s = setup()
+    onQueue(s, [
+      RULES(true),
+      queueView('OPEN', ENTRY('AWAITING_CHECKS')),
+      queueView('OPEN', null, later(reason)),
+      { args: 'api repos/{owner}/{repo}/actions/runs?event=merge_group', stdout: 'null\n' },
+    ])
+    const r = await s.land(['--follow'], {}, { follow: true })
+    assert.equal(r.code, 1, `${reason}: ${r.text}`)
+    assert.match(r.lines.at(-1), line, String(reason))
+  }
+})
