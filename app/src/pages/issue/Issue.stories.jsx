@@ -305,6 +305,83 @@ export const BuildModelNoComputerOpened = {
   },
 }
 
+const insideAndClear = (el, area, title) => {
+  const r = box(el)
+  return r.left >= box(area).left - 0.5 && r.right <= box(area).right + 0.5 && !overlaps(r, box(title))
+}
+
+export const BuildSendsInlineKeepsBuildReachable = {
+  ...page('/issue/MKT-1'),
+  name: 'With the agent panel open, Build sends leaves Build, its menu and the model chip on the page',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const model = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    await waitFor(() => expect(model.closest('.iss-tools')).not.toBeNull())
+    const area = model.closest('.iss-page')
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    const sends = await screen.findByRole('group', { name: 'Build sends' })
+    const out = [screen.getByRole('button', { name: 'Build' }), screen.getByRole('button', { name: 'More build actions' }), model]
+      .filter(el => !insideAndClear(el, area, title)).map(el => el.textContent.trim() || el.getAttribute('aria-label'))
+    expect(out.join(', ')).toBe('')
+    expect(sends.closest('.iss-tools')).toBeNull()
+    expect(sends.closest('.iss-main')).not.toBeNull()
+    for (const chip of sends.querySelectorAll('.btn')) expect(overlaps(box(chip), box(title))).toBe(false)
+  },
+}
+
+const settleFrames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+const toolsAt = async width => {
+  const page = document.querySelector('.iss-page')
+  page.style.flex = '0 0 ' + width + 'px'
+  page.style.width = width + 'px'
+  await settleFrames()
+  await waitFor(() => expect(page.querySelector('.iss-tools .iss-build')).not.toBeNull())
+  await settleFrames()
+  const room = box(page)
+  const cut = [...page.querySelectorAll('.iss-tools button')]
+    .filter(el => { const r = box(el); return r.width > 0 && (r.left < room.left || r.right > room.right) })
+    .map(el => el.getAttribute('aria-label') || el.textContent.trim())
+  return { width, cut: cut.join(', ') }
+}
+
+const titleTop = () => Math.round(box(screen.getByRole('textbox', { name: 'Title' })).top - box(document.querySelector('.iss-page')).top)
+
+export const IssueToolsFitNarrow = {
+  ...page('/issue/MKT-1'),
+  name: 'The issue toolbar fits whole at the room 320px and 390px leave',
+  play: async () => {
+    await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy issue ID' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agent' })).toHaveTextContent('Agent')
+    const page = document.querySelector('.iss-page')
+    const wide = titleTop()
+    try {
+      await toolsAt(700)
+      expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+      const unfolded = titleTop()
+      expect([await toolsAt(272), await toolsAt(342)]).toEqual([{ width: 272, cut: '' }, { width: 342, cut: '' }])
+      expect(screen.queryByRole('button', { name: 'Copy issue URL' })).toBeNull()
+      expect(titleTop()).toBe(unfolded)
+      const model = screen.getByRole('button', { name: 'Build model: Claude Opus' })
+      model.focus()
+      await toolsAt(272)
+      expect(model).not.toHaveTextContent('Opus')
+      expect(titleTop()).toBe(unfolded)
+      expect(document.activeElement === model && model.isConnected).toBe(true)
+      expect(screen.getByRole('button', { name: 'Agent' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Build' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'More build actions' })).toBeInTheDocument()
+    } finally {
+      page.style.flex = ''
+      page.style.width = ''
+      await settleFrames()
+    }
+    await waitFor(() => expect(titleTop()).toBe(wide))
+    expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+  },
+}
+
 export const BuildModelWithAgentOpen = {
   ...page('/issue/MKT-1'),
   name: 'Build model beside Build with the agent panel open',
@@ -437,6 +514,142 @@ export const BuildSendsWorkDocuments = {
   },
 }
 
+const BUILD_FILES = [
+  { fileId: 'file_story_data', name: 'report-data.csv', size: 4096, text: 'ok', lineCount: 80, truncated: false },
+  { fileId: 'file_story_quote', name: 'venue-quote.pdf', size: 20480, text: 'ok', lineCount: 12, truncated: false },
+]
+const withBuildInputs = () => update(s => ({
+  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }],
+  projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'story-report', name: 'Launch report', resources: ['doc-story-voice'] }],
+  issues: s.issues.map(i => i.id === 'MKT-87' ? { ...i, project: 'story-report', files: BUILD_FILES } : i),
+  documents: [
+    { ...WORK_DOCS, id: 'doc-story-outline', title: 'Report outline', project: null, issue: 'MKT-87' },
+    { ...WORK_DOCS, id: 'doc-story-voice', title: 'Brand voice guide', project: null, issue: null },
+    ...s.documents,
+  ],
+}))
+const BUILD_LIST = ['MKT-87', 'Report outline', 'Brand voice guide', '2 files']
+const BUILD_FILE_NAMES = ['report-data.csv', 'venue-quote.pdf']
+const listed = async name => {
+  const group = await screen.findByRole('group', { name })
+  const names = [...within(group).queryAllByRole('link'), ...within(group).queryAllByRole('button')].map(el => el.textContent.trim())
+  await userEvent.click(within(group).getByRole('button', { name: '2 files' }))
+  const menu = await screen.findByRole('menu')
+  const files = within(menu).getAllByRole('menuitem').map(item => item.textContent.trim())
+  await userEvent.keyboard('{Escape}')
+  return { names: [...names].sort(), files: [...files].sort() }
+}
+const BUILT = { sessionId: 'ses-story-build', issueId: 'MKT-87', title: 'Share the launch report', sources: ['doc-story-outline', 'doc-story-voice'], files: BUILD_FILES.map(f => ({ fileId: f.fileId })) }
+const serverRecords = (sources = BUILT.sources) => update(s => {
+  const run = { id: 'run-story-build', state: 'done', agent: 'claude', startedAt: at(9, 0), endedAt: at(9, 2) }
+  const names = new Map(BUILD_FILES.map(f => [f.fileId, f.name]))
+  return {
+    agentRuns: [...(s.agentRuns ?? []), { id: run.id, session: BUILT.sessionId, state: 'done', issue: BUILT.issueId, document: null, sources, inputs: BUILT.files.map(f => ({ fileId: f.fileId, path: 'inputs/' + names.get(f.fileId), text: 'ok' })) }],
+    agentSessions: [{ id: BUILT.sessionId, issue: BUILT.issueId, title: BUILT.title, agent: 'claude', createdAt: run.startedAt, sessionId: null, plan: null, runs: [run], sources,
+      activities: [{ id: run.id + '-end', runId: run.id, at: run.endedAt, type: 'response', body: 'The launch report is ready.' }] }, ...s.agentSessions],
+  }
+})
+
+export const BuildListsInputs = {
+  ...page('/issue/MKT-87', { setup: withBuildInputs }),
+  name: 'Before Build, the issue lists what Legan will get',
+  play: async () => {
+    expect(await listed('Build sends')).toEqual({ names: [...BUILD_LIST].sort(), files: BUILD_FILE_NAMES })
+    expect(screen.queryByText(/Couldn’t read/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Build' }))
+    await waitFor(() => expect(getState().agentSessions.find(x => x.issue === 'MKT-87')).toBeTruthy())
+    expect([...getState().agentSessions.find(x => x.issue === 'MKT-87').sources].sort()).toEqual([...BUILT.sources].sort())
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Build sends' })).toBeNull())
+  },
+}
+
+export const SentWithMatchesBuildList = {
+  ...page('/issue/MKT-87', { setup: () => { withBuildInputs(); serverRecords() } }),
+  name: 'After Build, Sent with names what the list before Build named',
+  play: async () => {
+    expect(await listed('Sent with')).toEqual({ names: [...BUILD_LIST].sort(), files: BUILD_FILE_NAMES })
+    const group = screen.getByRole('group', { name: 'Sent with' })
+    for (const chip of within(group).getAllByRole('link')) expect(getComputedStyle(chip).textDecorationLine).toBe('none')
+  },
+}
+
+const LONG_TITLES = [
+  'Northwind launch report outline with every section, owner and due date',
+  'Brand voice guide for partner newsletters and the spring webinar series',
+  'Customer interview notes from the December research sprint',
+  'Pricing page copy, second draft with legal comments',
+  'Regional launch timeline for the APAC and EMEA offices',
+]
+const OUTLINE_LONG = LONG_TITLES[0] + ', with the appendix'
+const SEVEN_IDS = ['doc-story-long-0', 'doc-story-long-1', 'doc-story-long-2', 'doc-story-long-3', 'doc-story-long-4', 'doc-story-outline', 'doc-story-voice']
+const SEVEN_TITLES = [...LONG_TITLES, OUTLINE_LONG, 'Brand voice guide']
+const withManyInputs = () => {
+  withBuildInputs()
+  update(s => ({
+    projects: s.projects.map(p => p.id === 'story-report' ? { ...p, resources: ['doc-story-voice', 'doc-story-long-0', 'doc-story-long-1', 'doc-story-long-2'] } : p),
+    documents: [
+      ...LONG_TITLES.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-long-' + n, title, project: null, issue: n > 2 ? 'MKT-87' : null })),
+      ...s.documents.map(d => d.id === 'doc-story-outline' ? { ...d, title: OUTLINE_LONG } : d),
+    ],
+  }))
+}
+const chipsOf = group => [...group.querySelectorAll('.btn')]
+const expectCapped = async name => {
+  const group = await screen.findByRole('group', { name })
+  const docLinks = within(group).getAllByRole('link').filter(a => a.getAttribute('href')?.includes('/document/'))
+  expect(docLinks.map(a => a.textContent.trim())).toEqual(SEVEN_TITLES.slice(0, 3))
+  const more = within(group).getByRole('button', { name: '4 more documents' })
+  expect(more.textContent.trim()).toBe('+4')
+  const buttons = within(group).getAllByRole('button')
+  expect(buttons.indexOf(more)).toBeLessThan(buttons.indexOf(within(group).getByRole('button', { name: '2 files' })))
+  await userEvent.click(more)
+  const menu = await screen.findByRole('menu', { name: '4 more documents' })
+  expect(within(menu).getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(SEVEN_TITLES.slice(3))
+  await userEvent.keyboard('{Escape}')
+  return group
+}
+
+export const BuildListsManyInputs = {
+  ...page('/issue/MKT-87', { setup: withManyInputs }),
+  name: 'Build sends shows three documents and folds the rest into +4',
+  play: async () => {
+    const group = await expectCapped('Build sends')
+    const chips = chipsOf(group)
+    const first = box(chips[0])
+    const later = chips.map(box).filter(r => r.top > first.bottom - 1)
+    for (const r of later) expect(r.left).toBeGreaterThanOrEqual(first.left - 0.5)
+    if (later.length) expect(Math.min(...later.map(r => r.left))).toBeCloseTo(first.left, 0)
+    const side = group.closest('.iss-side')
+    for (const chip of chips) expect(box(chip).right).toBeLessThanOrEqual(box(side).right + 0.5)
+    const label = within(group).getByText('Build sends')
+    expect(box(label).left).toBeCloseTo(box(side.querySelector('.proplist-icon')).left, 0)
+    const docs = within(group).getAllByRole('link').filter(a => a.getAttribute('href')?.includes('/document/'))
+    const more = box(within(group).getByRole('button', { name: '4 more documents' }))
+    expect(Math.abs(more.left - box(docs[0]).left)).toBeLessThanOrEqual(1)
+    expect(more.top).toBeGreaterThanOrEqual(box(docs[2]).bottom)
+    const properties = () => box(within(side).getByText('Properties')).top
+    const withSeven = properties()
+    update(s => ({ documents: s.documents.filter(d => !SEVEN_IDS.slice(3).includes(d.id)) }))
+    await waitFor(() => expect(within(group).queryByRole('button', { name: /more documents?$/ })).toBeNull())
+    expect(withSeven - properties()).toBeLessThanOrEqual(28)
+  },
+}
+
+export const SentWithCapsDocuments = {
+  ...page('/issue/MKT-87', { setup: () => { withManyInputs(); serverRecords(SEVEN_IDS) } }),
+  name: 'Sent with shows three documents and folds the rest into +4, as Build sends does',
+  play: async () => {
+    await expectCapped('Sent with')
+  },
+}
+
+export const BuildListsManyInputsStill = { ...page('/issue/MKT-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still' }
+export const BuildListsManyInputsStillDark = { ...page('/issue/MKT-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still, dark', globals: { theme: 'dark' } }
+
+const buildListStill = { ...page('/issue/MKT-87', { setup: withBuildInputs }) }
+export const BuildListsInputsStill = { ...buildListStill, name: 'Build lists what Legan will get, still' }
+export const BuildListsInputsStillDark = { ...buildListStill, name: 'Build lists what Legan will get, still, dark', globals: { theme: 'dark' } }
+
 export const ReplySendsWorkDocuments = {
   ...page('/issue/MKT-87', { setup: withWorkDocs }),
   name: 'Asking Legan in Activity sends the work item and project documents',
@@ -537,6 +750,27 @@ export const IssueOneFile = {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
     await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
+  },
+}
+
+const SIZELESS = [
+  { fileId: 'file_story_live', name: 'live-desc.csv', text: 'ok', lineCount: 12, truncated: false },
+  { fileId: 'file_story_zero', name: 'renewals.csv', size: 0, text: 'ok', lineCount: 8, truncated: false },
+  { fileId: 'file_story_null', name: 'quotes.csv', size: null, text: 'none', lineCount: 0, truncated: false },
+]
+
+export const IssueFilesWithoutSize = {
+  ...page('/issue/MKT-1', { setup: withIssueFiles(SIZELESS) }),
+  name: 'Files on a work item with no size',
+  play: async ({ canvasElement }) => {
+    const live = await fileRow('live-desc.csv')
+    await expect(live).toHaveAccessibleName('live-desc.csv')
+    await expect(await fileRow('renewals.csv')).toHaveAccessibleName('renewals.csv')
+    await expect(await fileRow('quotes.csv')).toHaveAccessibleName(`quotes.csv ${fileNote(SIZELESS[2]).text}`)
+    await expect(canvasElement.ownerDocument.body.textContent).not.toMatch(/NaN|undefined|null B/)
+    await userEvent.click(live)
+    const dialog = await screen.findByRole('dialog', { name: 'live-desc.csv' })
+    await expect(dialog.textContent).not.toMatch(/NaN|undefined/)
   },
 }
 

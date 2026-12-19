@@ -239,9 +239,10 @@ async function planIssue(canvasElement) {
   await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Agent' }))
-  await expect(await drawer.findByRole('button', { name: 'MKT-1 Plan the steps, chat history' })).toBeVisible()
+  const current = await drawer.findByRole('button', { name: 'MKT-1 Plan the steps, chat history' })
+  await waitFor(() => expect(current).toBeVisible())
   await expect(drawer.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus()
-  await expect(drawer.getByRole('link', { name: 'Open in Work' })).toBeVisible()
+  await waitFor(() => expect(drawer.getByRole('link', { name: 'Open in Work' })).toBeVisible())
   return drawer
 }
 

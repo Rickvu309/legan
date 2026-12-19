@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
+import { flushSync } from 'react-dom'
+import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -82,12 +83,134 @@ function showChat(chat) {
 
 export const closeAgentPanel = () => update({ agentPanel: null })
 
+let keyedAt = -Infinity
+if (typeof window !== 'undefined') window.addEventListener('keydown', () => { keyedAt = performance.now() }, true)
+const fromKeyboard = () => performance.now() - keyedAt < 120
+
+function triggerCorner() {
+  const box = agentTrigger()?.getBoundingClientRect()
+  return box ? `${Math.round(box.right)}px ${Math.round(box.bottom)}px` : undefined
+}
+
+const PAGE_MIN = 400
+const ROOM_GAP = 0
+const LISTS = 'ul, ol, table, [role=list], [role=listbox], [role=grid], [role=table], [role=tree]'
+const pageOf = () => agentTrigger()?.closest('main.panel') ?? document.querySelector('main.panel')
+
+function placed(body) {
+  const width = body.clientWidth
+  const found = []
+  const walk = (el, depth) => {
+    for (const child of el.children) {
+      const box = child.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      if (box.width < width - 1 && box.width >= 160) found.push([child, box])
+      else if (depth < 4 && !child.matches(LISTS)) walk(child, depth + 1)
+    }
+  }
+  walk(body, 0)
+  return found.slice(0, 40)
+}
+
+function glide(found, duration) {
+  for (const [el, was] of found) {
+    if (!el.isConnected || getComputedStyle(el).transform !== 'none') continue
+    const now = el.getBoundingClientRect()
+    if (!now.width || !now.height) continue
+    const scale = Math.abs(was.width / was.height - now.width / now.height) < .01 ? was.width / now.width : 1
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(scale - 1) < .005) continue
+    el.animate([{ transformOrigin: 'left top', transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transformOrigin: 'left top', transform: 'none' }], { duration, easing: EASE.out })
+  }
+}
+
+function usePageInert(open) {
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const app = document.querySelector('.app')
+    const sheet = matchMedia('(max-width: 480px)')
+    const apply = () => app?.toggleAttribute('inert', sheet.matches)
+    apply()
+    sheet.addEventListener('change', apply)
+    return () => {
+      sheet.removeEventListener('change', apply)
+      app?.removeAttribute('inert')
+    }
+  }, [open])
+}
+
+function usePageRoom(open, instant) {
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const apply = moving => {
+      const page = pageOf()
+      const body = page?.querySelector(':scope > .panel-body')
+      const box = page?.getBoundingClientRect()
+      const right = agentTrigger()?.getBoundingClientRect().right ?? innerWidth - 8
+      const room = box ? Math.round(box.right - right + Math.min(388, innerWidth - 16) + ROOM_GAP) : 0
+      const on = open && !!box && box.width - room >= PAGE_MIN
+      const value = on ? `${room}px` : ''
+      if (on === root.hasAttribute('data-agent-room') && root.style.getPropertyValue('--ap-room') === value) return page
+      const found = moving && body && !page.hasAttribute('data-drawer') ? placed(body) : null
+      if (value) root.style.setProperty('--ap-room', value)
+      else root.style.removeProperty('--ap-room')
+      root.toggleAttribute('data-agent-room', on)
+      if (found) glide(found, open ? DURATION.medium : DURATION.base)
+      return page
+    }
+    let watched = apply(!instant && !reduced())
+    if (!open) return undefined
+    const observer = new ResizeObserver(() => apply(false))
+    if (watched) observer.observe(watched)
+    const look = () => {
+      const page = apply(false)
+      if (page === watched) return
+      if (watched) observer.unobserve(watched)
+      watched = page
+      if (page) observer.observe(page)
+    }
+    const timer = setInterval(look, 250)
+    window.addEventListener('resize', look)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('resize', look)
+      observer.disconnect()
+    }
+  }, [open, instant])
+  useLayoutEffect(() => () => {
+    document.documentElement.removeAttribute('data-agent-room')
+    document.documentElement.style.removeProperty('--ap-room')
+  }, [])
+}
+
 export function AgentPanel({ path }) {
   const st = useStore(s => s.agentPanel)
+  const [shown, setShown] = useState(st)
+  const [motion, setMotion] = useState({ instant: false, origin: undefined, enter: false })
+  if (st && st !== shown) {
+    if (!shown) setMotion({ instant: fromKeyboard(), origin: triggerCorner(), enter: true })
+    setShown(st)
+  }
+  const leaving = !st && !!shown
+  if (leaving && !motion.closing) setMotion(m => ({ ...m, closing: true, instant: fromKeyboard() }))
+  if (!leaving && motion.closing) setMotion(m => ({ ...m, closing: false }))
   useEffect(() => {
     if (st && st.path !== path) closeAgentPanel()
   }, [st, path])
-  return st?.path === path ? <PanelBody key={st.key} st={st} /> : null
+  useEffect(() => {
+    if (!leaving) return undefined
+    const timer = setTimeout(() => setShown(null), motion.instant || reduced() ? 0 : DURATION.base)
+    return () => clearTimeout(timer)
+  }, [leaving, motion.instant])
+  usePageRoom(!!shown && !leaving && shown.path === path, motion.instant)
+  usePageInert(!!shown && !leaving && shown.path === path)
+  if (shown?.path !== path) return null
+  return (
+    <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
+      <PanelBody key={shown.key} st={shown} />
+    </div>
+  )
 }
 
 const NO_COMPUTER = {}
@@ -304,13 +427,11 @@ function PanelBody({ st }) {
   }
   const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = prompt => {
-    setText(prompt)
-    requestAnimationFrame(() => {
-      const field = input.current
-      if (!field) return
-      field.focus({ preventScroll: true })
-      field.setSelectionRange(prompt.length, prompt.length)
-    })
+    flushSync(() => setText(prompt))
+    const field = input.current
+    if (!field) return
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(prompt.length, prompt.length)
   }
   const send = () => {
     const q = text.trim()
@@ -324,7 +445,7 @@ function PanelBody({ st }) {
   }
 
   return (
-    <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
+    <aside id="legan-agent" className="ap" style={{ '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">
         {started || historyItems.length > 1 ? (
           <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}

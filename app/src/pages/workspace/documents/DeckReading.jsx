@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { LAYOUTS, layoutLabel, makeSlide } from './deckModel.js'
-import { chartNumbers, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
+import { chartPoints, chartValues, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { deckTemplates } from './deckTemplates.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
@@ -74,7 +74,7 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, qui
             onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
           : slide.title.trim() || <span className="dr-empty">Untitled</span>}
       </h2>}
-      <Body slide={slide} set={set} name={name} quiet={quiet} />
+      <Body slide={slide} set={set} name={name} quiet={quiet} onOpen={onOpen} />
       {slide.layout !== 'title' && <Source slide={slide} set={set} name={name} quiet={quiet} />}
       <Notes slide={slide} set={set} name={name} quiet={quiet} />
     </section>
@@ -127,21 +127,22 @@ function ActionText({ slide, set, name, quiet }) {
   return <Points quiet={quiet} text={slide.body} set={set && (body => set({ body }))} label={`${name} point`} />
 }
 
-function ChartText({ slide, set, name, quiet }) {
+function ChartText({ slide, set, name, quiet, onOpen }) {
   const chart = slide.chart
-  const max = Math.max(...(chart?.series || []).map(p => p.value), 1)
-  const format = chartNumbers(slide)
+  const points = chartPoints(chart)
+  const max = Math.max(...points.map(p => p.value), 1)
+  const format = chartValues(slide)
   return (
     <>
-      {chart?.series?.length > 0 && (
+      {points.length > 0 && (
         <div className="dr-table-scroll">
           <table className="dr-table dr-chart">
             <caption>{chart.label}</caption>
             <tbody>
-              {chart.series.map((p, i) => (
+              {points.map((p, i) => (
                 <tr key={i}>
                   <th scope="row">{p.label}</th>
-                  <td className="num">{format(p.value)}{chart.unit}</td>
+                  <td className="num">{format(p.value)}</td>
                   <td className="dr-chart-bar" aria-hidden="true">
                     <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={{ width: (p.value / max) * 100 + '%' }} />
                   </td>
@@ -149,6 +150,12 @@ function ChartText({ slide, set, name, quiet }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {!points.length && !quiet && (
+        <div className="dr-chart-none">
+          <span>{chart?.label ? `${chart.label}: no data yet` : 'Chart with no data yet'}</span>
+          {set && onOpen && <Button kind="secondary" size="sm" icon="plus" aria-label={`Add data to the ${name.toLowerCase()} chart in Layout`} onClick={() => onOpen(slide.id)}>Add data</Button>}
         </div>
       )}
       <Text quiet={quiet} value={slide.body} set={set && (body => set({ body }))} label={`${name} takeaway`} placeholder="One-line takeaway" />

@@ -18,7 +18,7 @@ export default {
     min: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '180' } } },
     max: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '360' } } },
     navigation: { control: 'boolean', table: { defaultValue: { summary: 'false' } }, description: 'Marks the app\'s main navigation. Like Linear\'s, it becomes a drawer below 900px; other sidebars wait until 760px.' },
-    page: { control: 'boolean', table: { defaultValue: { summary: 'false' } }, description: 'Marks a list that is the page itself, like the Inbox. Below 760px it fills the frame in place instead of becoming a drawer, so there is no toggle and [ does nothing; the page decides when to hide it for an open item.' },
+    page: { control: 'boolean', table: { type: { summary: 'boolean | number' }, defaultValue: { summary: 'false' } }, description: 'Marks a list that is the page itself, like the Inbox. Set to true, it fills the frame below 760px; set to a width such as 1100, it fills below that window width. While it fills, it sits in place instead of becoming a drawer, carries the side-page class, and is the main landmark of the page, so there is no toggle, no resize edge, and [ does nothing. The page decides when to hide it for an open item, and hides its own Panel while the list shows.' },
     children: { control: false, table: { type: { summary: 'ReactNode' } } },
   },
   parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: hovering the right edge shows a faint line with a dark band that follows the pointer. Drag the edge to resize (200 to 480px): it follows the pointer and stops at either limit. Keep dragging toward the rail and, once the width you ask for falls under 48px, the sidebar slides away under the rail; drag back out and it slides in again. Letting go keeps what you see. Or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; a section head never fills on hover, its label and caret only darken. The header stays put while the list scrolls; its 8px fade appears only once the list has scrolled under it, so the first row is drawn whole at the top. Below 760px every sidebar becomes a drawer, unless it is marked page; a navigation sidebar does so below 900px. The drawer is 330px wide and runs the full height beside the rail.' } } },
@@ -74,11 +74,12 @@ export const FirstRow = {
 export const PageAtCompactWidth = {
   render: args => <SidebarDemo {...args} width={360} alone />,
   args: { id: 'story-page', label: 'Inbox', page: true },
-  parameters: { docs: { description: { story: 'A sidebar marked page, in a 360px frame: it fills the frame in place of a drawer, with no toggle and no resize edge. The page hides it when an item opens.' } } },
+  parameters: { docs: { description: { story: 'A sidebar marked page, in a 360px frame: it fills the frame in place of a drawer, with no toggle and no resize edge, and it is the main landmark rather than a complementary one. The page hides it when an item opens.' } } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const side = await c.findByRole('complementary', { name: 'Inbox' })
+    const side = await c.findByRole('main', { name: 'Inbox' })
     await expect(side).toBeVisible()
+    await expect(c.queryByRole('complementary', { name: 'Inbox' })).toBeNull()
     await expect(side.getBoundingClientRect().width).toBeGreaterThan(300)
     await expect(c.queryByRole('button', { name: 'Expand navigation sidebar' })).toBeNull()
     await expect(c.queryByRole('separator', { name: 'Resize Inbox' })).toBeNull()

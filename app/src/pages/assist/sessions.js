@@ -14,6 +14,7 @@ import { blockLines } from '../workspace/documents/documentBlocks.js'
 import { flushOpenEdits } from '../workspace/documents/index.js'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
+export { buildInputs, workSources } from './buildInputs.js'
 import { promptTitle, withQuote } from './quote.js'
 import { followUpInput } from './followUpInput.js'
 import { available } from '../../lib/available.js'
@@ -322,7 +323,7 @@ export function followUp(id, text, { documentId, quote = null, sources = [], fil
     return true
   }
   if (!session || !ask) return false
-  if (hostedRuns()) return followUpRemote(session, ask, documentId ?? session.document ?? null, quote, { sources, files })
+  if (hostedRuns()) return followUpRemote(session, ask, documentId === undefined ? session.document ?? null : documentId, quote, { sources, files })
   if (isLive(latestRun(session))) return false
   Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
   return true

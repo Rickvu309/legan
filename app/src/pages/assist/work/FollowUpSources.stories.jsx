@@ -6,6 +6,7 @@ import { api } from '../../../lib/remote/index.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.js'
 import { scriptRuns } from '../replies.js'
+import { icons } from '../../../design-system'
 
 export default {
   title: 'Pages/Follow-up sources',
@@ -168,3 +169,33 @@ export const FollowUpSourcesPanelStill = followStory('Follow-up sources, agent p
   update({ agentPanel: { key: 'panel-follow', path: '/projects', session: ID } })
   return '/projects'
 }, [Story => <AddedStill scope="#legan-agent"><Story /></AddedStill>])
+
+const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
+const registered = name => {
+  const box = document.createElement('div')
+  box.innerHTML = icons[name] ?? '<svg></svg>'
+  return box.firstChild.innerHTML
+}
+
+export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck wears the deck mark', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await userEvent.click(pill.getByRole('button', { name: 'Add to chat' }))
+  const menu = within(await screen.findByRole('menu'))
+  const deck = menu.getByRole('menuitemcheckbox', { name: /Launch review deck/ })
+  await expect(drawing(deck)).toBe(registered('deck'))
+  await expect(drawing(menu.getByRole('menuitemcheckbox', { name: /Launch email plan/ }))).toBe(registered('docLink'))
+  await userEvent.click(deck)
+  await userEvent.keyboard('{Escape}')
+  const chip = (await pill.findByText('Launch review deck')).closest('.reslink')
+  await expect(drawing(chip)).toBe(registered('deck'))
+}, () => { followSession()(); return '/workbench/' + ID })
+
+function MenuOpenStill({ scope, children }) {
+  useEffect(() => whenFound(() => document.querySelector(scope + ' [aria-label="Add to chat"]:not([disabled])'), button => button.click()), [scope])
+  return children
+}
+
+export const FollowUpSourcesMenuStill = followStory('Follow-up sources, Work thread, Add to chat open, still', '/workbench', undefined,
+  () => { followSession()(); return '/workbench/' + ID }, [Story => <MenuOpenStill scope=".as-session"><Story /></MenuOpenStill>])

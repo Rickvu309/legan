@@ -12,6 +12,7 @@ import { requestReview } from '../workspace/documents/index.js'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
 import { SessionActivities } from './SessionView.jsx'
+import { openAgentPanel } from './AgentPanel.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
@@ -1220,6 +1221,7 @@ const forgetSplit = () => {
   localStorage.removeItem(SPLIT)
 }
 const pane = () => screen.findByRole('complementary', { name: 'Document pane' })
+const paneArrived = async () => Promise.all((await pane()).closest('.split-pane').getAnimations().map(a => a.finished))
 const splitMode = canvasElement => canvasElement.querySelector('.split.as-session')?.dataset.mode
 const openFromCard = async (canvasElement, title) => {
   const c = within(canvasElement)
@@ -1266,6 +1268,33 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await expect(getRoute().path).toBe('/workbench/story-theme')
 }, { query: '?pane=doc-run-1' })
 
+const restoreOne = (by = getState().session.me) => update(s => ({
+  documentVersions: [...s.documentVersions, { document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Launch email plan', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) }],
+}))
+
+export const SessionCardAfterRestore = docStory('Session card says a restore replaced its change', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  restoreOne()
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+  await expect(card).not.toHaveTextContent(/Updated|change/)
+  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
+  update(s => ({ documentVersions: [...s.documentVersions, { ...s.documentVersions.at(-1), id: 'ver_doc-run-1_4', n: 4, restoredFrom: 2 }] }))
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+})
+
+const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
+
+export const SessionCardAfterRestoreBySomeoneElse = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(someoneElse().id); return to } }),
+  name: 'Session card names who restored over its change',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: new RegExp('^Launch email plan.*Replaced.*' + someoneElse().name + ' restored version 1') })
+    await expect(card).not.toHaveTextContent(/Updated/)
+  },
+}
+
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
@@ -1284,6 +1313,95 @@ export const SessionCardsInTheirRun = docStory('Session cards stay in their run 
     await expect(Math.abs(card.getBoundingClientRect().width - column)).toBeLessThan(1)
   }
 })
+
+function savingSession(computer = null) {
+  addServerDocuments()
+  const to = codeSession({ runs: 2, computer })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: true } : r) } : x) }))
+  return to
+}
+
+const saved = ({ document = true } = {}) => update(s => ({
+  ...(document && { documentVersions: [{ id: 'ver_doc-run-1_1', document: 'doc-run-1', kind: 'document', by: 'legan', applied: true, title: 'Launch email plan', bytes: 1200, restoredFrom: null, n: 1, reason: 'agent', run: 'run-story-2', rev: 1, at: ago(27) }] }),
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    ...(document && { document: 'doc-run-1', documents: ['doc-run-1'] }),
+    runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: false } : r),
+  } : x),
+}))
+
+const savingSlot = async canvasElement => {
+  const slot = await within(canvasElement).findByText('Saving…')
+  return slot.closest('.ses-doc')
+}
+
+const savingStory = (name, play) => ({
+  ...page('/workbench', { setup: () => savingSession() + '?pane=details' }),
+  name,
+  beforeEach: forgetSplit,
+  play,
+})
+
+export const SessionResultSaving = savingStory('Session result saving', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  await expect(seg).toHaveTextContent('Use the word Appearance for the section')
+  const answer = within(seg).getByText(/^The section is called/).closest('.ses-response')
+  await expect(slot.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await expect(slot.querySelector('.ses-doc-icon svg')).not.toBeNull()
+  await expect(slot.closest('button')).toBeNull()
+  await expect(within(slot).queryByRole('progressbar')).toBeNull()
+  await expect(slot).not.toHaveTextContent(/%/)
+  await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(1)
+})
+
+export const SessionResultSavedInPlace = savingStory('Session result saved in place', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  const box = el => {
+    const r = el.getBoundingClientRect()
+    const above = el.closest('.ses-doc').previousElementSibling.getBoundingClientRect()
+    const column = seg.querySelector('.ses-work').getBoundingClientRect()
+    return { top: r.top - above.bottom, left: r.left - column.left, width: r.width, height: r.height }
+  }
+  const was = box(slot)
+  const pad = getComputedStyle(slot).padding
+  const icon = box(slot.querySelector('.ses-doc-icon'))
+  saved()
+  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  await expect(within(canvasElement).queryByText('Saving…')).toBeNull()
+  await expect(card.closest('.ses-seg')).toBe(seg)
+  const now = box(card)
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await expect(getComputedStyle(card).padding).toBe(pad)
+  const placed = box(card.querySelector('.ses-doc-icon'))
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(placed[key] - icon[key]) < 1 || `${icon[key]} to ${placed[key]}`]).toEqual([key, true])
+})
+
+export const SessionResultSavingEnds = savingStory('Session result saving ends with no document', async ({ canvasElement }) => {
+  const seg = (await savingSlot(canvasElement)).closest('.ses-seg')
+  saved({ document: false })
+  await waitFor(() => expect(within(canvasElement).queryByText('Saving…')).toBeNull())
+  await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(0)
+  await expect(within(seg).getByText(/^The section is called/)).toBeVisible()
+})
+
+export const SessionResultSavingComputerOffline = {
+  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  name: 'Session result saving, its computer offline',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const slot = await savingSlot(canvasElement)
+    await expect(slot).toBeVisible()
+    await expect(within(await sidebarRow(c, 'Check the 248 active')).getByText(CHECKING)).toBeVisible()
+    await expect(within(thread(canvasElement)).queryByText(/Checking on/)).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Stop responding' })).toBeNull()
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await expect(row).not.toHaveClass('is-waiting')
+    await expect(row).not.toHaveTextContent(CHECKING)
+  },
+}
 
 export const SessionPaneDetailsOnly = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
@@ -1346,7 +1464,7 @@ export const SessionDetailsFull = {
     await opensElsewhere(project)
     await expect(p.queryByRole('link', { name: /^Document: / })).toBeNull()
     await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
-    await userEvent.click(p.getByRole('button', { name: /^Document: Launch review deck/ }))
+    await userEvent.click(p.getByRole('button', { name: /^Deck: Launch review deck/ }))
     await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
   },
 }
@@ -1363,7 +1481,7 @@ export const SessionDetailsBare = {
     await waitFor(() => expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible())
     await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1).at)}`)).toBeVisible()
     await expect(p.getByText(/^Worked for /)).toBeVisible()
-    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document): / })).toBeNull()
+    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document|Deck): / })).toBeNull()
     await expect(p.queryByRole('link', { name: /^(Work item|Project): / })).toBeNull()
   },
 }
@@ -1400,6 +1518,31 @@ export const SessionDeckAndReportIcons = {
 }
 
 export const SessionDeckAndReportIconsDark = { ...SessionDeckAndReportIcons, name: 'Session deck and report threads, icons, dark', globals: { theme: 'dark' } }
+
+export const SessionDeckDetails = {
+  ...page('/workbench', {
+    setup: () => {
+      docSession({ docs: ['doc-run-1', 'deck-run-1'] })
+      update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, document: null } : x) }))
+      return '/workbench/story-theme?pane=details'
+    },
+  }),
+  name: 'Session details on a deck thread',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const p = await detailsPane()
+    await waitFor(() => expect(p.getByRole('button', { name: /^Deck: Launch review deck/ })).toBeVisible())
+    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^Document: Launch review deck/ })).toBeNull()
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    const mark = canvasElement.querySelector('.as-sess-mark .ico').innerHTML
+    await waitFor(() => expect(kindIcon(row)).toBe(mark))
+    const other = await sidebarRow(within(canvasElement), 'Draft the Q1 launch ema')
+    await expect(kindIcon(row)).not.toBe(kindIcon(other))
+  },
+}
+
+export const SessionDeckDetailsDark = { ...SessionDeckDetails, name: 'Session details on a deck thread, dark', globals: { theme: 'dark' } }
 
 export const SessionPaneUnknownTab = {
   ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
@@ -1648,6 +1791,129 @@ export const SessionPaneReviewOpen = {
     await expect(bar.closest('.panel-body, .ds-body').scrollTop).toBe(0)
     const scroll = bar.closest('.panel-body, .ds-body').getBoundingClientRect()
     await expect(Math.abs(scroll.bottom - bar.getBoundingClientRect().bottom - 20)).toBeLessThanOrEqual(1)
+  },
+}
+
+const onDocument = () => getRoute().path === '/document/doc-run-1'
+const reviewBar = () => screen.queryByRole('toolbar', { name: 'Review changes' })
+const reviewedPage = () => page('/document/doc-run-1', { setup: () => { docSession(); withRunBodies(); requestReview('doc-run-1', 2); return '/document/doc-run-1' } })
+const escapeEndsReviewThenLeaves = async () => {
+  await screen.findByRole('toolbar', { name: 'Review changes' })
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(reviewBar()).toBeNull())
+  await expect(onDocument()).toBe(true)
+  const toggle = await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await waitFor(() => expect(document.activeElement, 'focus returns to the Review toggle').toBe(toggle))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(onDocument()).toBe(false))
+}
+const editorOf = () => document.querySelector('.ws-doc-body [contenteditable=true]')
+
+export const DocumentEscapeEndsReviewFirst = {
+  ...reviewedPage(),
+  name: 'Document page, Escape ends Review before leaving',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: escapeEndsReviewThenLeaves,
+}
+
+export const DocumentEscapeEndsReviewFromBlank = {
+  ...reviewedPage(),
+  name: 'Document page, Escape ends Review with nothing focused',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    document.activeElement?.blur()
+    await expect(document.activeElement).toBe(document.body)
+    await escapeEndsReviewThenLeaves()
+  },
+}
+
+export const DocumentEscapeClosesContentsFirst = {
+  ...page('/document/doc-run-1', {
+    setup: () => {
+      docSession()
+      update(s => ({ documents: s.documents.map(d => (d.id !== 'doc-run-1' ? d : { ...d, body: [...d.body, { id: 'esc-h-1', type: 'h', text: 'Who gets it' }, { id: 'esc-p-1', type: 'p', text: 'Everyone on the launch list.' }, { id: 'esc-h-2', type: 'h', text: 'When it goes' }, { id: 'esc-p-2', type: 'p', text: 'Jan 15, before noon.' }] })) }))
+      return '/document/doc-run-1'
+    },
+  }),
+  name: 'Document page, Escape closes the contents before leaving',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Open table of contents' }))
+    const rail = screen.getByRole('navigation', { name: 'Document outline' })
+    await waitFor(() => expect(rail).toHaveClass('open'))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(rail).not.toHaveClass('open'))
+    await expect(document.activeElement, 'focus returns to the contents trigger').toBe(screen.getByRole('button', { name: 'Open table of contents' }))
+    await expect(onDocument()).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(onDocument()).toBe(false))
+  },
+}
+
+export const DocumentEscapeLeavesEditorThenEndsReview = {
+  ...reviewedPage(),
+  name: 'Document page, Escape in the editor leaves the field, then ends Review',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    editorOf().focus()
+    await expect(editorOf()).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement?.isContentEditable).toBe(false))
+    await expect(reviewBar(), 'Review stays on after leaving the field').not.toBeNull()
+    await expect(onDocument()).toBe(true)
+    await escapeEndsReviewThenLeaves()
+  },
+}
+
+export const DocumentTypingEndsReview = {
+  ...reviewedPage(),
+  name: 'Document page, typing in the editor ends Review, Escape then leaves the field',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    editorOf().focus()
+    await userEvent.keyboard('x')
+    await waitFor(() => expect(reviewBar(), 'typing ends Review').toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement?.isContentEditable).toBe(false))
+    await expect(onDocument(), 'the first Escape after typing only leaves the field').toBe(true)
+  },
+}
+
+export const SessionPaneEscapeSparesReviewWithFocusInAgent = {
+  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  name: 'Session pane, Escape with focus in the Agent panel keeps Review on',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async () => {
+    await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
+    await paneArrived()
+    openAgentPanel(undefined, { type: 'document', id: 'doc-run-1' })
+    const agent = await screen.findByRole('complementary', { name: 'Agent' })
+    const control = within(agent).getAllByRole('button').find(el => !el.closest('input, textarea, [contenteditable=true]'))
+    control.focus()
+    await expect(control).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+    await expect(reviewBar(), 'Review stays on while focus was in the Agent panel').not.toBeNull()
+    await expect(await pane()).toBeVisible()
+  },
+}
+
+export const SessionPaneEscapeEndsReviewFirst = {
+  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  name: 'Session pane, Escape ends Review before closing the pane',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async () => {
+    await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
+    await paneArrived()
+    document.activeElement?.blur()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(reviewBar()).toBeNull())
+    await expect(await pane()).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Document pane' })).toBeNull())
   },
 }
 

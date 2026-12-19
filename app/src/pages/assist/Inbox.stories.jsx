@@ -1,5 +1,6 @@
-import { expect, waitFor } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.js'
+import { navigate } from '../../lib/router.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {
@@ -76,3 +77,119 @@ const atPhone = width => ({
 
 export const InboxAt320 = atPhone(320)
 export const InboxAt390 = atPhone(390)
+
+const OUTCOMES = [
+  ['waiting_input', 'om-asked', 'Pick the webinar list', 'Legan needs your input', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-asked-q', runId: run.id, at: run.endedAt, type: 'elicitation', body: 'Which list should get the invite?' }] })],
+  ['done', 'om-done', 'Draft the bakery newsletter', 'Legan finished working on this', (run, ask) => ({ runs: [run], doneAt: run.endedAt, activities: [ask, { id: 'om-done-r', runId: run.id, at: run.endedAt, type: 'response', body: 'The draft is ready.' }] })],
+  ['failed', 'om-failed', 'Rebuild the pricing table', 'Legan couldn’t finish', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-failed-e', runId: run.id, at: run.endedAt, type: 'error', body: 'The pricing table could not be built.' }] })],
+  ['lost', 'om-lost', 'Sort the supplier receipts', 'Legan lost contact with “Studio laptop”', (run, ask) => ({ runs: [{ ...run, state: 'lost' }], activities: [ask] })],
+  ['stopped', 'om-stopped', 'Check the lease dates', 'You stopped Legan', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-stopped-r', runId: run.id, at: run.endedAt, type: 'response', body: 'Stopped.', signal: 'stop' }] })],
+]
+
+const outcomeSession = (s, [, id, title, , change]) => {
+  const email = s.agentSessions.find(x => x.id === 'email')
+  const run = { ...email.runs.at(-1), id: id + '-r' }
+  const ask = { id: id + '-ask', runId: run.id, at: run.startedAt, type: 'prompt', body: title }
+  return { ...email, id, title, parent: null, project: null, issue: null, doneAt: null, pinned: false, seenAt: '2999-01-01T00:00:00.000Z', ...change(run, ask) }
+}
+
+const withOutcomes = () => update(s => ({
+  agentSessions: [...s.agentSessions, ...OUTCOMES.map(o => outcomeSession(s, o))],
+  inbox: [
+    ...OUTCOMES.map(([outcome, id, , line], i) => notice('n-' + id, { issue: null, session: id, outcome, line, read: outcome === 'stopped', at: new Date(Date.now() - i * 60e3).toISOString() })),
+    ...s.inbox,
+  ],
+}))
+
+const markOf = lead => {
+  const shown = lead?.firstElementChild
+  const kind = shown ? shown.getAttribute('class').replace(' fade-in', '') : 'none'
+  return kind === 'wsess-item-kind' ? 'none' : kind
+}
+
+export const InboxOutcomeMarks = { ...page('/inbox', { setup: withOutcomes }), name: 'Inbox outcome marks' }
+
+export const InboxOutcomeMarksMatchWork = {
+  ...page('/inbox', { setup: withOutcomes }),
+  name: 'Inbox, each outcome wears the Work sidebar’s mark',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('listbox', { name: 'Notifications' }))
+    const inbox = {}
+    for (const [outcome, , title, line] of OUTCOMES) {
+      const row = (await list.findByText(title)).closest('.in-row')
+      await expect(row).toHaveTextContent(line)
+      await expect(row.querySelector('.in-badge:not(.in-mark)'), outcome + ' sparkle').toBeNull()
+      const mark = row.querySelector('.in-mark')
+      await expect(mark, outcome + ' mark').not.toBeNull()
+      await expect(mark).toHaveAttribute('aria-hidden', 'true')
+      inbox[outcome] = markOf(mark.querySelector('.wsess-item-lead'))
+      await expect(!!row.querySelector('.as-unread'), outcome + ' unread dot').toBe(outcome !== 'stopped')
+    }
+    const plain = ['waiting_input', 'done', 'failed', 'stopped'].map(o => inbox[o])
+    await expect(new Set(plain).size, JSON.stringify(inbox)).toBe(plain.length)
+    await expect(inbox.lost).toBe(inbox.failed)
+    navigate('/workbench/email')
+    await within(canvasElement).findByRole('navigation', { name: 'Chats' })
+    const work = within(canvasElement)
+    for (const [outcome, , title] of OUTCOMES) {
+      const lead = (await work.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item').querySelector('.wsess-item-lead')
+      await waitFor(() => expect(markOf(lead), outcome).toBe(inbox[outcome]))
+    }
+  },
+}
+
+const exposed = el => el.checkVisibility({ visibilityProperty: true }) && !el.closest('[aria-hidden=true], [inert]')
+const mainsOf = doc => [...doc.querySelectorAll('main, [role=main]')].filter(exposed)
+const oneMain = async (doc, when) => {
+  const mains = mainsOf(doc)
+  await expect(mains.length, 'exposed main landmarks ' + when).toBe(1)
+  return mains[0]
+}
+
+const landmarksAt = width => ({
+  render: () => <iframe title={'Inbox landmarks at ' + width + 'px'} src="iframe.html?id=pages--inbox-phone&viewMode=story" style={{ display: 'block', width, height: 700, border: 0 }} />,
+  name: 'Inbox at ' + width + 'px: the list is the main landmark, and so is the item it opens',
+  play: async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector('iframe')
+    const doc = await waitFor(() => {
+      const found = frame.contentDocument
+      expect(shown(found?.querySelector('[role=listbox][aria-label=Notifications]')), 'the notification list').toBe(true)
+      return found
+    }, { timeout: 8000 })
+    const list = doc.querySelector('[role=listbox][aria-label=Notifications]')
+    await expect((await oneMain(doc, 'on the list')).contains(list), 'main holds the Notifications list').toBe(true)
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']]) {
+      rowOf(doc, text).click()
+      const back = await waitFor(() => {
+        const found = backOf(doc)
+        expect(found, text + ' back').toBeTruthy()
+        return found
+      })
+      const item = await oneMain(doc, 'on ' + text)
+      await expect(item.contains(back) && !!(item.closest(page) || item.querySelector(page)), 'main holds ' + text).toBe(true)
+      await expect(item.contains(list), 'the list is out of main on ' + text).toBe(false)
+      back.click()
+      await waitFor(() => expect(shown(list)).toBe(true))
+      await expect((await oneMain(doc, 'back from ' + text)).contains(list), 'main holds the list again after ' + text).toBe(true)
+    }
+  },
+})
+
+export const InboxLandmarksAt320 = landmarksAt(320)
+export const InboxLandmarksAt390 = landmarksAt(390)
+export const InboxLandmarksAt900 = landmarksAt(900)
+export const InboxLandmarksAt1000 = landmarksAt(1000)
+
+export const InboxLandmarksWide = {
+  ...page('/inbox'),
+  name: 'Inbox at full width: the list is a complementary sidebar beside main',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('listbox', { name: 'Notifications' })
+    const side = c.getByRole('complementary', { name: 'Inbox' })
+    await expect(side.contains(list)).toBe(true)
+    const main = await oneMain(document, 'at full width')
+    await expect(main.contains(list)).toBe(false)
+    await expect(main.getBoundingClientRect().left).toBeGreaterThanOrEqual(side.getBoundingClientRect().right - 1)
+  },
+}
