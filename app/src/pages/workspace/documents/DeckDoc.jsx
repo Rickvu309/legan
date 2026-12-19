@@ -9,7 +9,7 @@ import { TableData } from './TableData.jsx'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
-import { contentOf, headerState, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
+import { contentOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
 import { getState, patch } from '../../../lib/store.js'
@@ -260,28 +260,22 @@ function ServerSave({ doc, readOnly, onOpenHistory }) {
   return <DeckSaveControl status={fresh ? { text: `Version ${savedAs.n} saved` } : saveStatus(header, readOnly)} saving={saving} onSave={save} />
 }
 
-function localHeader(doc) {
-  const saved = versionsOf(doc)
+export function localHeader(doc) {
+  const saved = versionsOf(doc).filter(v => v.applied !== false)
   const versions = localDeckVersions(saved)
-  if (!isAutosave(versions[0])) return { n: saved[0]?.n || 1, edited: isDirty(doc) }
+  if (!isAutosave(versions[0])) return { n: saved[0]?.n || 1, edited: isDirty({ ...doc, versions: saved }) }
   return headerState(versions, { n: saved[0].n, content: saved[0].slides }, doc.slides)
 }
 
-function localDocumentHeader(doc) {
-  const revisions = doc.revisions ?? []
-  const versions = localVersions(revisions)
-  if (!isAutosave(versions[0])) return { n: revisions[0]?.n || 1, edited: blocksKey(revisions[0]?.body) !== blocksKey(doc.body) }
-  return headerState(versions, { n: revisions[0].n, content: revisions[0].body }, doc.body)
-}
-
-function saveLocalDocument(doc) {
+export function saveLocalDocument(doc) {
   const [top, ...rest] = doc.revisions ?? []
   if (top && isAutosave(localVersions([top])[0]) && blocksKey(top.body) === blocksKey(doc.body)) {
     patch('documents', doc.id, { revisions: [{ ...top, kept: true }, ...rest] })
-    return
+    return top.n
   }
   const n = (top?.n ?? 0) + 1
   patch('documents', doc.id, { revision: n, revisions: [{ n, who: getState().session.me, date: todayLong(), time: timeNow(), body: structuredClone(doc.body ?? []) }, ...doc.revisions ?? []] })
+  return n
 }
 
 export function SaveVersionControls({ doc, readOnly, onOpenHistory }) {

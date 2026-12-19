@@ -2085,7 +2085,7 @@ function withKeptVersion(why, same = false) {
       const [title, line] = d.body
       const before = [title, { ...line, text: 'Send the launch email to 200 recipients on Jan 14.' }]
       const kept = [title, line, { id: 'run-line-2', type: 'p', text: 'Leave out anyone who unsubscribed in 2026.' }]
-      return { ...d, body: before, revisions: [{ n: 2, who: 'legan', date: 'Dec 16, 2026', body: same ? before : kept }, { n: 1, who: 'legan', date: 'Dec 16, 2026', body: before }] }
+      return { ...d, body: before, revisions: [{ n: 2, who: 'legan', date: 'Dec 16, 2026', applied: false, body: same ? before : kept }, { n: 1, who: 'legan', date: 'Dec 16, 2026', body: before }] }
     }),
     documentVersions: s.documentVersions.map(v => v.id === 'ver_doc-run-1_2' ? { ...v, applied: false, reason: 'agent_not_applied', why } : v),
   }))
@@ -2140,7 +2140,7 @@ export const SessionKeptReviewHidesSave = keptStory('Session kept version on sho
   await waitFor(() => expect(p.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
   await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly'))
   await expect(await p.findByRole('button', { name: 'Add page' })).toBeVisible()
-  await expect(await p.findByRole('button', { name: 'Save version' })).toBeVisible()
+  await expect(await p.findByText('Version 1 saved')).toBeVisible()
 })
 
 const docMenuItems = async () => {
@@ -2155,14 +2155,16 @@ const docMenuItems = async () => {
 
 export const DocumentKeptCompareMenuReadOnly = {
   ...page('/document/doc-run-1', { setup: () => { docSession(); withKeptVersion(KEPT_WHY); requestReview('doc-run-1', 2); return '/document/doc-run-1' } }),
-  name: 'Document page, a kept compare leaves Add page and Rename out of its menu',
+  name: 'Document page, a kept compare leads its menu with Use Legan’s version and leaves out what would change the text',
   beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
   play: async () => {
     const bar = await screen.findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(screen.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
     const during = await docMenuItems()
+    await expect(during[0]).toMatch(/^Use Legan’s version/)
     await expect(during.some(label => /Add document page/.test(label))).toBe(false)
     await expect(during.some(label => /Rename/.test(label))).toBe(false)
+    await expect(during.some(label => /Make a deck from this/.test(label))).toBe(false)
     await expect(during.some(label => /Duplicate/.test(label))).toBe(true)
     document.activeElement?.blur()
     await userEvent.keyboard('{Shift>}R{/Shift}')
@@ -2170,13 +2172,143 @@ export const DocumentKeptCompareMenuReadOnly = {
     await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
     const after = await docMenuItems()
+    await expect(after.some(label => /Use Legan’s version/.test(label))).toBe(false)
     await expect(after.some(label => /Add document page/.test(label))).toBe(true)
     await expect(after.some(label => /Rename/.test(label))).toBe(true)
+    await expect(after.some(label => /Make a deck from this/.test(label))).toBe(true)
     document.activeElement?.blur()
     await userEvent.keyboard('{Shift>}R{/Shift}')
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveFocus())
   },
 }
+
+const KEPT_DECK_TITLES = ['Send to 248 people on Jan 15', 'Leave out anyone who unsubscribed in 2026']
+
+function withKeptDeck() {
+  update(s => {
+    const deck = s.documents.find(d => d.id === 'deck-run-1')
+    const kept = deck.slides.map((slide, i) => (i === 1 || i === 2 ? { ...slide, title: KEPT_DECK_TITLES[i - 1] } : slide))
+    const base = s.documentVersions.find(v => v.document === 'deck-run-1')
+    return {
+      documents: s.documents.map(d => d.id !== 'deck-run-1' ? d : { ...d, versions: [
+        { n: 2, at: ago(27), by: 'legan', note: '', applied: false, slides: kept },
+        { n: 1, at: ago(31), by: 'legan', note: '', slides: d.slides },
+      ] }),
+      documentVersions: [...s.documentVersions, { ...base, id: 'ver_deck-run-1_2', n: 2, run: 'run-story-2', rev: 2, at: ago(27), applied: false, reason: 'agent_not_applied', why: '“Launch review deck” was edited while Legan worked, so this version was not applied.' }],
+    }
+  })
+}
+
+const keptPage = (id, name, play, extra = () => {}) => ({
+  ...page('/document/' + id, { setup: () => { docSession({ docs: ['doc-run-1', 'deck-run-1'] }); withKeptVersion(KEPT_WHY); withKeptDeck(); extra(); requestReview(id, 2); return '/document/' + id } }),
+  name,
+  beforeEach: () => { localStorage.removeItem('legan.reviewed.doc-run-1'); localStorage.removeItem('legan.reviewed.deck-run-1') },
+  play,
+})
+
+const keptBar = () => screen.findByRole('toolbar', { name: 'Review changes' })
+const noKeptBar = () => waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+const docOf = id => getState().documents.find(d => d.id === id)
+const saveBack = () => waitFor(() => expect(screen.queryByRole('button', { name: 'Save version' }) ?? screen.queryByText(/^Version \d+ saved$/)).toBeVisible())
+const editDoc = (id, change) => update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...change(d) } : d)) }))
+
+export const DocumentKeptLayoutSideStep = keptPage('doc-run-1', 'Document page, Layout steps out of a kept compare and Reading resumes it against the edited text', async () => {
+  await waitFor(async () => expect(await keptBar()).toHaveTextContent('1 of 2'))
+  await userEvent.click(screen.getByRole('radio', { name: 'Layout' }))
+  await noKeptBar()
+  await saveBack()
+  await waitFor(() => expect(screen.getByText('Send the launch email to 200 recipients on Jan 14.')).toBeVisible())
+  await expect(screen.queryByText('Leave out anyone who unsubscribed in 2026.')).toBeNull()
+  editDoc('doc-run-1', d => ({ body: d.body.map((b, i) => (i === 1 ? { ...b, text: 'Send the launch email to 248 recipients on Jan 15.' } : b)) }))
+  await userEvent.click(screen.getByRole('radio', { name: 'Reading' }))
+  const bar = await keptBar()
+  await waitFor(() => expect(bar).toHaveTextContent('1 of 1'))
+  await expect(within(bar).getByRole('button', { name: 'Done' })).toBeVisible()
+  await expect(screen.getByText('Send the launch email to 248 recipients on Jan 15.').closest('[data-changed]')).toBeNull()
+  await expect(screen.getByText('Leave out anyone who unsubscribed in 2026.').closest('[data-changed]')).not.toBeNull()
+})
+
+export const DocumentKeptDeckLayoutSideStep = keptPage('deck-run-1', 'Deck page, Layout steps out of a kept compare and Reading resumes it against the edited slides', async () => {
+  await waitFor(async () => expect(await keptBar()).toHaveTextContent('1 of 2'))
+  await userEvent.click(screen.getByRole('radio', { name: 'Layout' }))
+  await noKeptBar()
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly'))
+  await saveBack()
+  editDoc('deck-run-1', d => ({ slides: d.slides.map((slide, i) => (i === 1 ? { ...slide, title: KEPT_DECK_TITLES[0] } : slide)) }))
+  await userEvent.click(screen.getByRole('radio', { name: 'Reading' }))
+  const bar = await keptBar()
+  await waitFor(() => expect(bar).toHaveTextContent('1 of 1'))
+  await expect(within(bar).getByRole('button', { name: 'Done' })).toBeVisible()
+})
+
+export const DocumentKeptSaveLine = {
+  ...page('/document/doc-run-1', { setup: () => { docSession(); withKeptVersion(KEPT_WHY); return '/document/doc-run-1' } }),
+  name: 'Document page, a kept version Legan did not apply is not called saved',
+  play: async () => {
+    await waitFor(() => expect(screen.getByText('Version 1 saved')).toBeVisible())
+    await expect(screen.queryByText('Version 2 saved')).toBeNull()
+  },
+}
+
+const useLegans = async (n, body) => {
+  const bar = await keptBar()
+  await userEvent.click(await within(bar).findByRole('button', { name: 'Use Legan’s version' }))
+  const dialog = await screen.findByRole('dialog', { name: `Replace the current text with Legan’s version ${n}?` })
+  await expect(dialog).toHaveTextContent(body)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Use Legan’s version' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await noKeptBar()
+}
+
+export const DocumentKeptUse = keptPage('doc-run-1', 'Document page, Use Legan’s version makes the kept text current', async () => {
+  await useLegans(2, 'The current text stays in version history as version 1.')
+  const doc = docOf('doc-run-1')
+  await expect(doc.body.map(b => b.text)).toEqual(['Launch email plan', 'Send the launch email to 248 recipients on Jan 15.', 'Leave out anyone who unsubscribed in 2026.'])
+  await expect(doc.revisions[0]).toMatchObject({ n: 3, reason: 'restore', restoredFrom: 2 })
+  await waitFor(() => expect(screen.getByText('Leave out anyone who unsubscribed in 2026.')).toBeVisible())
+  await waitFor(() => expect(screen.getByText('Version 3 saved')).toBeVisible())
+})
+
+export const DocumentKeptUseSavesFirst = keptPage('doc-run-1', 'Document page, Use Legan’s version saves unsaved edits as a version first', async () => {
+  await useLegans(2, 'The current text is saved as version 3 first, so you can go back to it.')
+  const doc = docOf('doc-run-1')
+  await expect(doc.revisions.slice(0, 2).map(r => [r.n, r.reason ?? null, r.restoredFrom ?? null])).toEqual([[4, 'restore', 2], [3, null, null]])
+  await expect(doc.revisions[1].body[1].text).toBe('Send the launch email to 230 recipients on Jan 14.')
+  await expect(doc.body.at(-1).text).toBe('Leave out anyone who unsubscribed in 2026.')
+  await waitFor(() => expect(screen.getByText('Version 4 saved')).toBeVisible())
+  await expect(screen.queryByText('Version 3 saved')).toBeNull()
+}, () => editDoc('doc-run-1', d => ({ body: d.body.map((b, i) => (i === 1 ? { ...b, text: 'Send the launch email to 230 recipients on Jan 14.' } : b)) })))
+
+export const DocumentKeptUseConfirm = keptPage('doc-run-1', 'Document page, Use Legan’s version asks first and names both sides', async () => {
+  await userEvent.click(await within(await keptBar()).findByRole('button', { name: 'Use Legan’s version' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Replace the current text with Legan’s version 2?' })
+  await expect(dialog).toHaveTextContent('The current text is saved as version 3 first, so you can go back to it.')
+  await expect(within(dialog).getByRole('button', { name: 'Use Legan’s version' })).toHaveFocus()
+}, () => editDoc('doc-run-1', d => ({ body: d.body.map((b, i) => (i === 1 ? { ...b, text: 'Send the launch email to 230 recipients on Jan 14.' } : b)) })))
+
+export const DocumentKeptUseNoDuplicate = keptPage('doc-run-1', 'Document page, Use Legan’s version makes no extra version when the newest saved one matches the current text', async () => {
+  await useLegans(2, 'The current text stays in version history as version 3.')
+  const doc = docOf('doc-run-1')
+  await expect(doc.revisions.map(r => [r.n, r.reason ?? null, r.restoredFrom ?? null])).toEqual([[4, 'restore', 2], [3, null, null], [2, null, null], [1, null, null]])
+  await waitFor(() => expect(screen.getByText('Version 4 saved')).toBeVisible())
+}, () => editDoc('doc-run-1', d => ({ revisions: [{ n: 3, who: getState().session.me, date: 'Dec 17, 2026', body: structuredClone(d.body) }, ...d.revisions] })))
+
+export const DocumentKeptDeckUse = keptPage('deck-run-1', 'Deck page, Use Legan’s version makes the kept slides current', async () => {
+  await useLegans(2, 'The current text stays in version history as version 1.')
+  const deck = docOf('deck-run-1')
+  await expect(deck.slides.slice(1, 3).map(slide => slide.title)).toEqual(KEPT_DECK_TITLES)
+  await expect(deck.versions[0]).toMatchObject({ n: 3, note: 'Restored version 2' })
+})
+
+export const SessionCardKeptUsed = keptStory('Session card says a kept version was applied', KEPT_WHY, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await userEvent.click(await c.findByRole('button', { name: 'Compare with the current text' }))
+  await useLegans(2, 'The current text stays in version history as version 1.')
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Applied/ })
+  await waitFor(() => expect(keptLine(card)).toEqual(['Document', 'Applied', 'You used version 2']))
+  await expect(card.querySelector('.ses-doc-why')).toBeNull()
+  await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
+})
 
 export const SessionCardNotAppliedMatches = keptStory('Session card kept version matches the current text', KEPT_WHY, async ({ canvasElement }) => {
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Compare with the current text' }))
