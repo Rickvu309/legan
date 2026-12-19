@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Button, Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
-import { chartNumbers, chartPoints, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
+import { chartPoints, chartValues, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
 const DESIGN_WIDTH = 1280
 
@@ -160,7 +160,7 @@ export function Bars({ chart, format, onAddData }) {
         {points.map((p, i) => (
           <div key={i} className="dk-chart-col">
             <span className={'dk-chart-bar' + (/E$/.test(p.label) ? ' estimate' : '')} style={{ height: (p.value / max) * 100 + '%' }}>
-              <span className="dk-chart-value">{format(p.value)}{chart.unit}</span>
+              <span className="dk-chart-value">{format(p.value)}</span>
             </span>
           </div>
         ))}
@@ -183,7 +183,7 @@ function ChartBody({ slide, editable, set }) {
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
       <div className="dk-slide-chartrow">
-        <Bars chart={slide.chart} format={chartNumbers(slide)} onAddData={editable ? () => addFirstPoint(slide, set) : undefined} />
+        <Bars chart={slide.chart} format={chartValues(slide)} onAddData={editable ? () => addFirstPoint(slide, set) : undefined} />
         <aside className="dk-slide-takeaway">
           <span className="dk-slide-kicker">Key takeaway</span>
           <Lines text={slide.body} editable={editable} onChange={body => set({ body })} label="Takeaway" placeholder="One-line takeaway"
