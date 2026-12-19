@@ -205,6 +205,32 @@ export const WithBreadcrumbs = {
   },
 }
 
+export const BreadcrumbTooltip = {
+  name: 'With breadcrumbs, an item names itself in a tooltip',
+  render: () => (
+    <Panel title={<Crumbs items={[{ label: 'Mkt', to: '/team/mkt', tooltip: 'Marketing' }, { label: 'Issues', to: '/issues' }, { label: 'MKT-1' }]} />}>
+      <EmptyState title="Breadcrumb tooltips" text="Hover or tab to the first crumb." />
+    </Panel>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const named = c.getByRole('link', { name: 'Mkt' })
+    await userEvent.hover(named)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Marketing'))
+    await userEvent.unhover(named)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.hover(c.getByRole('link', { name: 'Issues' }))
+    await new Promise(done => setTimeout(done, 900))
+    await expect(screen.queryByRole('tooltip'), 'an item without a tooltip shows none').toBeNull()
+    await userEvent.unhover(c.getByRole('link', { name: 'Issues' }))
+    for (let i = 0; i < 10 && document.activeElement !== named; i++) await userEvent.tab()
+    await expect(named).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Marketing'))
+    await userEvent.tab()
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+  },
+}
+
 export const Narrow = {
   decorators: [Story => <div style={{ display: 'flex', width: 'min(320px, 100%)', height: 460 }}><Story /></div>],
   play: async ({ canvasElement }) => {

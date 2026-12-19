@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.js'
-import { page, pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { SlideView } from './SlideView.jsx'
@@ -536,6 +536,56 @@ function Then({ run }) {
   return null
 }
 const pickSlide2 = pickSlide(2)
+const LONG_POINT = 'Thành phố Hồ Chí Minh và các tỉnh lân cận'
+const longLabelChartDeck = () => {
+  addDeck()
+  const chart = { label: 'Doanh thu theo vùng trong năm', unit: 'tỷ đồng', series: [{ label: LONG_POINT, value: 40 }, { label: 'Đà Nẵng', value: 55 }, { label: 'Hà Nội', value: 70 }] }
+  update(s => ({ documents: s.documents.map(d => d.id === 'market-entry-deck' ? { ...d, slides: d.slides.map((sl, i) => i === 3 ? { ...sl, chart } : sl) } : d) }))
+}
+const longLabelChartPage = page('/document/market-entry-deck', { setup: longLabelChartDeck })
+const LONG_LABEL_CHART = 'pages--deck-chart-data-long-labels'
+export const DeckChartDataLongLabels = {
+  ...longLabelChartPage, name: 'Deck, chart data with long labels',
+  render: (...args) => <>{longLabelChartPage.render(...args)}<Then run={pickSlide(4)} /></>,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByRole('region', { name: 'Chart data' })).toBeVisible())
+  },
+}
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+const chartDataAt = width => ({
+  ...inFrame(LONG_LABEL_CHART, width, 'Chart data at ' + width + 'px'),
+  name: 'Deck, chart data in a ' + width + 'px window keeps every label wide enough to read and edit',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_LABEL_CHART, found => !!found.querySelector('.dk-data .dk-rows-row'))
+    await waitFor(() => {
+      const data = doc.querySelector('.dk-data')
+      const labels = [...data.querySelectorAll('.dk-rows-row [data-field="label"]')]
+      expect(labels).toHaveLength(3)
+      for (const label of labels) expect(label.getBoundingClientRect().width, label.getAttribute('aria-label') + ' width').toBeGreaterThanOrEqual(96)
+      for (const value of data.querySelectorAll('.dk-rows-row [data-field="value"]')) expect(value.getBoundingClientRect().width, 'value width').toBeGreaterThanOrEqual(56)
+      const fields = [...data.querySelectorAll('.dk-data-field')]
+      for (const field of fields) expect(field.querySelector('input').getBoundingClientRect().width, field.firstElementChild.textContent + ' field width').toBeGreaterThanOrEqual(96)
+      const [label, unit] = fields.map(f => f.firstElementChild.getBoundingClientRect())
+      expect(overlaps(label, unit), 'the Chart label and Unit headings overlap').toBe(false)
+      for (const row of data.querySelectorAll('.dk-rows-row')) expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(data.getBoundingClientRect().right + 1)
+      const near = (a, b, what) => expect(Math.abs(a - b), what).toBeLessThanOrEqual(1)
+      const mid = r => r.top + r.height / 2
+      for (const row of data.querySelectorAll('.dk-rows-row')) {
+        const [n, label, value, menu] = ['.dk-rows-n', '[data-field="label"]', '[data-field="value"]', '.dk-rows-menu'].map(q => row.querySelector(q).getBoundingClientRect())
+        const name = row.querySelector('[data-field="label"]').getAttribute('aria-label')
+        near(n.top, label.top, name + ': the number starts on the label line')
+        near(n.height, label.height, name + ': the number is as tall as the label line')
+        near(label.left, value.left, name + ': label and value share a left edge')
+        near(mid(menu), mid(value), name + ': the menu sits on the value line')
+        expect(menu.left, name + ': the menu sits after the value').toBeGreaterThanOrEqual(value.right)
+      }
+      const [, labelHead, valueHead] = [...data.querySelector('.dk-rows-head').children].map(c => c.getBoundingClientRect())
+      near(labelHead.left, valueHead.left, 'the Label and Value headings share a left edge')
+    })
+  },
+})
+export const DeckChartDataAt390 = chartDataAt(390)
+export const DeckChartDataAt320 = chartDataAt(320)
 const DeckLayoutKeepsTextStillBase = {
   ...page('/document/market-entry-deck', { setup: switchedDeck }), name: 'Deck, a one-line slide moved to two columns',
   play: async ({ canvasElement }) => {
@@ -1024,6 +1074,34 @@ const storylineDeck = () => {
   setSlides('market-entry-deck', getState().deckTemplates.find(t => t.id === 'storyline').slides.map(s => makeSlide(s)))
 }
 export const DeckTemplateStill = { ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, a new storyline deck in Layout, still' }
+export const DeckStripSkeleton = {
+  ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, the strip draws empty fields as skeleton bars and Present draws none',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    const first = canvasElement.querySelector('.dk-thumb-slide')
+    await expect(first.querySelectorAll('.dk-skel')).toHaveLength(2)
+    await expect(first.querySelector('h2')).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    await expect(stage.querySelectorAll('.dk-skel')).toHaveLength(0)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+export const DeckEmptyTitleNoHeading = {
+  ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, a read-only slide with an empty title has no heading',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    await expect(stage.querySelector('.dk-present-slide h2')).toBeNull()
+    await expect(within(stage).getByRole('img', { name: /^Slide 1/ })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
 export const DeckReadingNewSlidesReadOnly = {
   ...reading, name: 'Deck, reading, read-only new slides draw none of our words',
   render: () => <div style={column}><DeckReading slides={newSlides()} /></div>,

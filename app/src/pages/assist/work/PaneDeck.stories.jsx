@@ -2,6 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.js'
+import { requestReview } from '../../workspace/documents/index.js'
 
 export default {
   title: 'Pages/Pane deck',
@@ -184,3 +185,119 @@ export const PaneDeckSlideFitsAt640 = {
   play: () => notesFillPane(640),
 }
 
+
+const LONG_POINT = 'Thành phố Hồ Chí Minh và các tỉnh lân cận'
+function chartPaneSession() {
+  const to = deckSession()
+  const chart = { id: 'pane-long-chart', layout: 'chart', title: 'Doanh thu theo vùng', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ đồng', series: [{ label: LONG_POINT, value: 40 }, { label: 'Hà Nội', value: 70 }] } }
+  update(s => ({ documents: s.documents.map(d => d.id === DECK ? { ...d, slides: [chart, ...d.slides] } : d) }))
+  return to
+}
+
+export const PaneDeckChartLabelEllipsis = {
+  ...page('/workbench', { setup: chartPaneSession }),
+  name: 'Pane deck at 520 ends an overlong chart point label in an ellipsis',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(520)
+    const input = await waitFor(() => {
+      const found = pane.querySelector('.dk-data .dk-rows-row [data-field="label"]')
+      expect(found, 'the first point label').not.toBeNull()
+      return found
+    })
+    await expect(input).toHaveValue(LONG_POINT)
+    await expect(input.scrollWidth).toBeGreaterThan(input.clientWidth)
+    await expect(getComputedStyle(input).textOverflow).toBe('ellipsis')
+  },
+}
+
+const ADDED = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: 'Pharmacy count by province\nLicensing time by province\nRent per square metre by province', source: '', notes: '' }
+
+function reviewedDeckSession() {
+  const to = deckSession()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const after = [...d.slides, ADDED]
+      const at = n => `2026-12-16T09:${10 + n}:00`
+      return { ...d, slides: after, versions: [{ n: 3, at: at(3), by: 'legan', note: 'Legan added a slide', slides: after }, { n: 2, at: at(2), by: 'legan', note: 'Saved', slides: d.slides }, { n: 1, at: at(1), by: 'legan', note: 'Made the deck', slides: d.slides }] }
+    }),
+    documentVersions: [1, 2, 3].map(n => ({ id: `ver_${DECK}_${n}`, document: DECK, kind: 'deck', n, rev: n, at: `2026-12-16T09:${10 + n}:00.000Z`, applied: true, bytes: 1200, restoredFrom: null, title: 'Launch review deck', reason: n === 3 ? 'agent' : 'edit', run: n === 3 ? 'run-pane-deck-1' : null, by: 'legan' })),
+  }))
+  requestReview(DECK, 3)
+  return to
+}
+
+const settled = box => new Promise(ok => {
+  let last = -1
+  const tick = () => {
+    if (box.scrollTop === last) return ok()
+    last = box.scrollTop
+    requestAnimationFrame(() => requestAnimationFrame(tick))
+  }
+  tick()
+})
+
+async function reviewEndClear(label) {
+  const pane = await screen.findByRole('complementary', { name: 'Document pane' })
+  const bar = await within(pane).findByRole('toolbar', { name: 'Review changes' })
+  await waitFor(() => expect(bar).toHaveTextContent('1 of'))
+  const slide = await waitFor(() => part(pane, '.ws-reviewing .dr-slide[data-slide="run-last-slide"]'))
+  const box = bar.closest('.ds-body, .panel-body')
+  await expect(box, `${label}: the step bar sits in the scrolling body`).not.toBeNull()
+  const gap = () => box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
+  await waitFor(() => {
+    expect(slide.getBoundingClientRect().top, `${label}: Review lands with the added slide in view`).toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+    expect(bar.getBoundingClientRect().top - slide.getBoundingClientRect().bottom, `${label}: Review lands with the added slide clear of the step bar`).toBeGreaterThanOrEqual(gap() - 0.5)
+  })
+  await settled(box)
+  box.scrollTop = box.scrollHeight
+  await settled(box)
+  const end = [...pane.querySelectorAll('.ws-reviewing .dr-slide')].at(-1)
+  await expect(end, `${label}: the added slide is the last one`).toBe(slide)
+  const seen = Math.min(box.getBoundingClientRect().bottom, pane.getBoundingClientRect().bottom, innerHeight)
+  const facts = `${box.className} ${Math.round(box.getBoundingClientRect().top)}-${Math.round(box.getBoundingClientRect().bottom)}, pane ${Math.round(pane.getBoundingClientRect().width)}x${Math.round(pane.getBoundingClientRect().height)} to ${Math.round(pane.getBoundingClientRect().bottom)}, window ${innerWidth}x${innerHeight}, bar ${Math.round(bar.getBoundingClientRect().top)}-${Math.round(bar.getBoundingClientRect().bottom)}, scroll ${box.scrollTop}/${box.scrollHeight - box.clientHeight}`
+  await expect(Math.round(bar.getBoundingClientRect().bottom), `${label}: the step bar is in view (${facts})`).toBeLessThanOrEqual(Math.round(seen))
+  const below = box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
+  await expect(bar.getBoundingClientRect().top - end.getBoundingClientRect().bottom, `${label}: room above the step bar at the end, at least its ${Math.round(below)}px below (${facts})`).toBeGreaterThanOrEqual(below - 0.5)
+}
+
+async function paneWidth(width) {
+  const pane = await shown(false)
+  screen.getByRole('separator', { name: 'Resize document pane' }).focus()
+  await userEvent.keyboard('{End}')
+  const narrowest = pane.getBoundingClientRect().width
+  const steps = Math.round((width - narrowest) / 8)
+  for (let i = 0; i < steps; i++) await userEvent.keyboard('{ArrowLeft}')
+  await waitFor(() => expect(Math.abs(pane.getBoundingClientRect().width - width), 'pane width').toBeLessThanOrEqual(4))
+}
+
+const reviewStory = (name, play, query = '') => ({
+  ...page('/workbench', { setup: () => reviewedDeckSession() + query }),
+  name,
+  beforeEach: () => {
+    localStorage.removeItem('legan.reviewed.' + DECK)
+    return forgetSplit()
+  },
+  play,
+})
+
+export const PaneDeckReviewEndClearOfBar = reviewStory('Pane deck in Review ends above the step bar', async () => {
+  await shown(false)
+  await reviewEndClear('default pane')
+})
+
+export const PaneDeckReviewEndExpanded = reviewStory('Pane deck in Review, expanded, ends above the step bar', async () => {
+  await shown(false)
+  await reviewEndClear('expanded pane')
+}, '&expand=1')
+
+export const PaneDeckReviewEndAt420 = reviewStory('Pane deck in Review at 420px ends above the step bar', async () => {
+  await paneWidth(420)
+  await reviewEndClear('pane at 420px')
+})
+
+export const PaneDeckReviewEndAt520 = reviewStory('Pane deck in Review at 520px ends above the step bar', async () => {
+  await paneWidth(520)
+  await reviewEndClear('pane at 520px')
+})

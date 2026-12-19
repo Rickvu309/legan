@@ -83,7 +83,7 @@
 .iss-crumb-title { overflow: hidden; text-overflow: ellipsis; }
 .star.on .ico svg path { fill: var(--pending); stroke: var(--pending); }
 .iss-crumb-team { display: inline-flex; align-items: center; gap: 6px; }
-.iss-crumb-team > span { overflow: hidden; text-overflow: ellipsis; }
+.iss-crumb-team-name { overflow: hidden; text-overflow: ellipsis; }
 .iss-crumb-id { margin-right: 8px; }
 .iss-pager { display: flex; align-items: center; gap: var(--space-0-5); }
 .iss-pager-at { margin-inline-end: var(--space-1-5); font-size: var(--text-sm); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -117,11 +117,13 @@
   .iss-page .crumb-item:not(:first-child):not(:has(.iss-crumb-record)) { display: none; }
   .iss-page .crumb-item:has(.iss-crumb-record) { flex: 1 0 auto; }
   .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child:has(.iss-crumb-team) { flex: none; }
-  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .iss-crumb-team > span:not(.ico) { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .iss-crumb-team-name { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .crumb-label { display: inline-flex; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); border-radius: var(--r-pill); color: var(--muted); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .crumb-label:hover { color: var(--heading); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in); }
   .iss-crumb-id { margin-right: 0; }
   .iss-page .crumb { gap: var(--space-1); }
   .iss-crumb-title { display: none; }
-  .iss-crumb-team { white-space: nowrap; overflow: hidden; }
+  .iss-crumb-team { white-space: nowrap; }
   .iss-grid { padding-inline: var(--space-4); }
 }
 @container issue-detail (max-width: 300px) {

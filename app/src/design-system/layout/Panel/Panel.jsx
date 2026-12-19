@@ -1,5 +1,6 @@
 import { useDesignSystem } from '../../provider/DesignSystemProvider.jsx'
 import { SidebarToggle } from '../Sidebar/Sidebar.jsx'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.jsx'
 import './Panel.css'
 
 export function Panel({ as: Tag = 'main', title, actions: right, toolbar, children, className = '', bodyClassName = '', bodyRef, style, ...props }) {
@@ -27,8 +28,10 @@ export function Crumbs({ items, after }) {
       {items.map((it, i) => (
         <span key={i} className={'crumb-item' + (i < items.length - 1 ? ' crumb-parent' : '')}>
           {i > 0 && <span className="sep" aria-hidden="true">›</span>}
-          {it.to ? <a className="crumb-label" href={routeHref(it.to)}>{it.label}</a>
-            : <span className="crumb-label" aria-current={i === items.length - 1 ? 'page' : undefined}>{it.label}</span>}
+          <Tooltip label={it.tooltip || ''}>
+            {it.to ? <a className="crumb-label" href={routeHref(it.to)}>{it.label}</a>
+              : <span className="crumb-label" aria-current={i === items.length - 1 ? 'page' : undefined}>{it.label}</span>}
+          </Tooltip>
         </span>
       ))}
       {after}
