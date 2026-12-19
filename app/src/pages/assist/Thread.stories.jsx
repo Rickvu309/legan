@@ -2,6 +2,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { Markdown } from './Markdown.jsx'
+import { holdAnswers } from './chat.jsx'
 import './assist.css'
 import './session.css'
 
@@ -89,6 +90,10 @@ export const LatestFollowsArrivals = {
 export const SendAnchorsPrompt = {
   ...page('/workbench', { setup: longChat }),
   name: 'Thread: a new prompt sits at the top after a send',
+  beforeEach: () => {
+    holdAnswers(true)
+    return () => holdAnswers(false)
+  },
   play: async ({ canvasElement }) => {
     const el = await scroller(canvasElement)
     scrollUp(el, el.scrollTop)

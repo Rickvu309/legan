@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { after, test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import JSZip from 'jszip'
 import { type AccountId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
@@ -14,10 +14,10 @@ import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import type { SaveResult } from './store.ts'
-import type { DocumentVersion, VersionSummary } from './versions.ts'
+import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
 
 const closers: Array<() => Promise<void>> = []
-after(() => Promise.all(closers.map(close => close())))
+afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
 
@@ -1153,4 +1153,78 @@ test('a run whose results are never confirmed stops saying it is saving after fi
   s.platform.clock.advance(2000)
   for (let i = 0; i < 5; i++) await s.runs.sweep()
   assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, false)
+})
+
+const keptShape = (v: { n?: unknown; reason?: unknown; kept?: unknown }) => [v.n, v.reason, v.kept]
+
+test('every version summary says whether someone chose to keep it, in the save result, the list and the synced record', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-k', { title: 'Báo cáo', body: BODY })
+  const synced = async (n: number) => (await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-k', n)))?.data ?? {}
+
+  const auto = await s.save(browser, 'doc-k', { requestId: 'k-auto', baseRev: 1, body: TAB_A })
+  s.platform.clock.advance(60_000)
+  const chosen = await s.save(browser, 'doc-k', { requestId: 'k-click', baseRev: 2, body: TAB_B, newVersion: true })
+  assert.deepEqual(keptShape(auto.version), [2, 'saved', false])
+  assert.deepEqual(keptShape(chosen.version), [3, 'saved', true])
+  const listed = await s.versions(browser, 'doc-k')
+  assert.deepEqual(listed.map(keptShape), [[3, 'saved', true], [2, 'saved', false], [1, 'saved', false]])
+  assert.deepEqual(keptShape(await s.version(browser, 'doc-k', 3)), [3, 'saved', true])
+  assert.deepEqual(keptShape(await synced(2)), [2, 'saved', false])
+  assert.deepEqual(keptShape(await synced(3)), [3, 'saved', true])
+})
+
+test('Save version on an autosave that already holds every edit keeps that version and the synced record says so at once', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-m', { title: 'Báo cáo', body: BODY })
+  const auto = await s.save(browser, 'doc-m', { requestId: 'm-auto', baseRev: 1, body: TAB_A })
+  assert.deepEqual([auto.version.n, auto.version.kept], [2, false])
+  const unkept = await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-m', 2))
+  assert.equal(unkept?.data?.['kept'], false)
+
+  s.platform.clock.advance(60_000)
+  const chosen = await s.save(browser, 'doc-m', { requestId: 'm-click', baseRev: 2, body: TAB_A, newVersion: true })
+  assert.deepEqual([chosen.status, chosen.rev, chosen.version.n, chosen.version.reason, chosen.version.kept], ['saved', 2, 2, 'saved', true])
+  const nowKept = await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-m', 2))
+  assert.deepEqual([nowKept?.data?.['n'], nowKept?.data?.['reason'], nowKept?.data?.['kept']], [2, 'saved', true])
+  assert.deepEqual((await s.versions(browser, 'doc-m')).map(v => [v.n, v.kept]), [[2, true], [1, false]])
+  assert.equal((await s.doc(browser.accountId, 'doc-m')).rev, 2)
+})
+
+test('a person can save a chart that has no data yet, and the deck keeps it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'deck-empty', { kind: 'deck', title: 'Slide', slides: SLIDES })
+  const empty = { id: 's2', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: '', unit: '', series: [] } }
+  const saved = await s.save(browser, 'deck-empty', { requestId: 'empty-chart', baseRev: 1, slides: [...SLIDES, empty] })
+  assert.equal(saved.status, 'saved')
+  assert.deepEqual((await s.doc(browser.accountId, 'deck-empty')).data['slides'], [...SLIDES, empty])
+})
+
+test('Legan can edit a deck that holds a person’s empty chart, but cannot hand back a new or changed empty chart', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const empty = { id: 's2', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } }
+  await s.newDocument(browser, 'deck-empty', { kind: 'deck', title: 'Kế hoạch', body: [], slides: [...SLIDES, empty] })
+
+  await s.ask(browser, 'deck-empty')
+  const kept = await runner.claim()
+  const given = JSON.parse(await runner.input(kept, 'deck.json')) as { slides: unknown[] }
+  await runner.finish(kept, { 'deck.json': JSON.stringify({ slides: [...given.slides, { layout: 'section', title: 'Phần mới' }] }) })
+  const now = await s.doc(browser.accountId, 'deck-empty')
+  assert.equal(now.data['updatedBy'], 'legan')
+  assert.deepEqual((now.data['slides'] as Array<{ id: string }>).slice(0, 2), [...SLIDES, empty])
+
+  for (const slides of [
+    [...SLIDES, empty, { layout: 'chart', title: 'Mới', chart: { label: 'x', unit: '', series: [] } }],
+    [...SLIDES, { ...empty, chart: { label: 'Lợi nhuận', unit: 'tỷ', series: [] } }],
+  ]) {
+    const rev = (await s.doc(browser.accountId, 'deck-empty')).rev
+    await s.ask(browser, 'deck-empty')
+    await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides }) })
+    assert.equal((await s.doc(browser.accountId, 'deck-empty')).rev, rev)
+  }
 })
