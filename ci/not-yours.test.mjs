@@ -70,9 +70,11 @@ test('main green again on the same commit reruns each marked PR run once, and no
     { run: run(4), pr: 4, base: 'main', newest: 9, mark: 'a8bbe4f' },
     { run: run(5), pr: 5, base: 'main', newest: 5, mark: null },
     { run: run(6), pr: 6, base: 'main', newest: 6, mark: 'ab7b8d8' },
+    { run: run(8, { pull_requests: [] }), pr: undefined, base: null, newest: 8, mark: 'a8bbe4f' },
   ]
   const plan = rerunPlan(green, candidates)
   assert.deepEqual(plan.filter(p => p.rerun).map(p => p.run), [1])
+  assert.equal(plan.find(p => p.run === 8).why, 'it has no open pull request')
   assert.match(plan.find(p => p.run === 6).why, /turned green through a fix commit a8bbe4f; run node ci\/dev\.mjs land/)
 })
 

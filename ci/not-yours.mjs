@@ -122,7 +122,8 @@ export function rerunPlan(green, candidates) {
   const plan = []
   for (const c of candidates) {
     const skip = why => plan.push({ run: c.run.id, pr: c.pr, rerun: false, why })
-    if (c.base !== 'main') skip(`based on ${c.base}, not main`)
+    if (!c.base) skip('it has no open pull request')
+    else if (c.base !== 'main') skip(`based on ${c.base}, not main`)
     else if (c.run.run_attempt !== 1) skip(`already on attempt ${c.run.run_attempt}`)
     else if (c.newest !== c.run.id) skip(`a newer run ${c.newest} replaced it`)
     else if (!c.mark) skip('some failure was its own')
@@ -142,7 +143,7 @@ export function rerunAfterGreen(api, { branch = 'main', now = Date.now(), out = 
   const failed = json(api, `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&status=failure&created=>=${since}&per_page=100`).workflow_runs
   const candidates = failed.map(run => {
     const pr = run.pull_requests?.[0]
-    const base = pr?.base?.ref ?? 'none'
+    const base = pr?.base?.ref ?? null
     if (base !== 'main' || run.run_attempt !== 1) return { run, pr: pr?.number, base, newest: run.id, mark: null }
     const newest = json(api, `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&branch=${encodeURIComponent(run.head_branch)}&per_page=1`).workflow_runs[0]?.id ?? run.id
     if (newest !== run.id) return { run, pr: pr.number, base, newest, mark: null }
