@@ -73,12 +73,12 @@ test('the slug made from a name follows the shared rule for every vector', async
     if (rules.reserved.includes(expected)) {
       assert.equal(res.status, 400, name)
       assert.equal(body.error.code, 'slug_reserved')
-      assert.equal(body.error.suggestion, expected + '2')
+      assert.equal(body.error.suggestion, expected + '-2')
       continue
     }
     if (res.status === 409) {
       assert.equal(body.error.code, 'slug_taken', name)
-      assert.match(body.error.suggestion ?? '', new RegExp(`^${expected.slice(0, 30)}\\d+$`))
+      assert.match(body.error.suggestion ?? '', new RegExp(`^${expected.slice(0, 29).replace(/-+$/, '')}-\\d+$`))
       continue
     }
     assert.equal(res.status, 201, `${name}: ${JSON.stringify(body)}`)
@@ -108,9 +108,9 @@ test('a malformed or reserved slug is refused by name, with a suggestion', async
     ['q.r.s', 400, 'slug_invalid', 'q-r-s'],
     ['x'.repeat(33), 400, 'slug_invalid', 'x'.repeat(32)],
     ['___', 400, 'slug_invalid', null],
-    ['login', 400, 'slug_reserved', 'login2'],
-    ['API', 400, 'slug_reserved', 'api2'],
-    ['assets', 400, 'slug_reserved', 'assets2'],
+    ['login', 400, 'slug_reserved', 'login-2'],
+    ['API', 400, 'slug_reserved', 'api-2'],
+    ['assets', 400, 'slug_reserved', 'assets-2'],
   ]
   for (const [slug, status, code, suggestion] of cases) {
     const res = await create(person.headers, { name: 'Anything', slug })
@@ -131,14 +131,14 @@ test('a taken slug is refused with the next free number, never picked silently',
   assert.equal(refused.status, 409)
   const body = (await refused.json()) as Refusal
   assert.equal(body.error.code, 'slug_taken')
-  assert.equal(body.error.suggestion, 'acme-law2')
-  assert.equal(body.error.message, 'legan.app/acme-law is taken. Try legan.app/acme-law2.')
+  assert.equal(body.error.suggestion, 'acme-law-2')
+  assert.equal(body.error.message, 'legan.app/acme-law is taken. Try legan.app/acme-law-2.')
   assert.equal(JSON.stringify(body).includes(first.accountId), false)
   assert.equal((await session(second.headers)).workspace, null)
 
   const third = await signIn()
-  assert.equal((await create(second.headers, { name: 'Acme Law', slug: 'acme-law2' })).status, 201)
-  assert.equal(((await (await create(third.headers, { name: 'Acme Law' })).json()) as Refusal).error.suggestion, 'acme-law3')
+  assert.equal((await create(second.headers, { name: 'Acme Law', slug: 'acme-law-2' })).status, 201)
+  assert.equal(((await (await create(third.headers, { name: 'Acme Law' })).json()) as Refusal).error.suggestion, 'acme-law-3')
 })
 
 test('a new address keeps the words of a name apart, and an address made before still resolves and still counts as taken', async () => {
@@ -156,12 +156,39 @@ test('a new address keeps the words of a name apart, and an address made before 
   const refused = await create(second.headers, { name: 'Harbor  Roast, Co!' })
   assert.equal(refused.status, 409)
   const body = (await refused.json()) as Refusal
-  assert.deepEqual([body.error.code, body.error.suggestion], ['slug_taken', 'harbor-roast-co2'])
-  assert.equal(body.error.message, 'legan.app/harbor-roast-co is taken. Try legan.app/harbor-roast-co2.')
+  assert.deepEqual([body.error.code, body.error.suggestion], ['slug_taken', 'harbor-roast-co-2'])
+  assert.equal(body.error.message, 'legan.app/harbor-roast-co is taken. Try legan.app/harbor-roast-co-2.')
   const squat = await create(second.headers, { name: 'Harbor Roast Co', slug: 'harborroastco' })
   assert.equal(((await squat.json()) as Refusal).error.code, 'slug_taken')
-  assert.equal((await create(second.headers, { name: 'Harbor Roast Co', slug: 'harbor-roast-co2' })).status, 201)
-  assert.deepEqual(await holders(['harborroastco', 'harbor-roast-co', 'harbor-roast-co2']), ['harbor-roast-co', 'harbor-roast-co2', 'harborroastco'])
+  assert.equal((await create(second.headers, { name: 'Harbor Roast Co', slug: 'harbor-roast-co-2' })).status, 201)
+  assert.deepEqual(await holders(['harborroastco', 'harbor-roast-co', 'harbor-roast-co-2']), ['harbor-roast-co', 'harbor-roast-co-2', 'harborroastco'])
+})
+
+test('a suggested address puts a hyphen before its number, for every shared clash', async () => {
+  for (const [name, suggestions] of rules.clashes as [string, string[]][]) {
+    assert.equal((await create((await signIn()).headers, { name })).status, 201, name)
+    for (const expected of suggestions) {
+      const person = await signIn()
+      const refused = await create(person.headers, { name })
+      assert.equal(refused.status, 409, name)
+      const body = (await refused.json()) as Refusal
+      assert.equal(body.error.suggestion, expected, name)
+      assert.ok(expected.length <= rules.maxLength, expected)
+      assert.equal((await create(person.headers, { name, slug: expected })).status, 201, expected)
+    }
+  }
+})
+
+test('an address stored with a number and no hyphen still resolves and still counts as taken', async () => {
+  const earlier = await signIn()
+  assert.equal((await create(earlier.headers, { name: 'Ironbark', slug: 'ironbark2' })).status, 201)
+  assert.deepEqual((await session(earlier.headers)).workspace, { slug: 'ironbark2', name: 'Ironbark' })
+  const later = await signIn()
+  const squat = await create(later.headers, { name: 'Ironbark', slug: 'ironbark2' })
+  assert.equal(squat.status, 409)
+  assert.equal(((await squat.json()) as Refusal).error.suggestion, 'ironbark2-2')
+  assert.equal((await create(later.headers, { name: 'Ironbark' })).status, 201)
+  assert.deepEqual((await session(later.headers)).workspace, { slug: 'ironbark', name: 'Ironbark' })
 })
 
 test('two sign-ups racing for one slug end with one workspace and one "taken" answer', async () => {
@@ -250,7 +277,7 @@ const holders = async (slugs: string[]) =>
   (await platform.db.query<{ slug: string }>(`select slug from identity_slugs where slug = any($1) order by slug`, [slugs])).rows.map(row => row.slug)
 
 test('a first workspace named like a page is refused as reserved, with a free suggestion that works', async () => {
-  for (const [name, expected] of [['Settings', 'settings2'], ['Inbox', 'inbox2'], ['Design', 'design2']] as const) {
+  for (const [name, expected] of [['Settings', 'settings-2'], ['Inbox', 'inbox-2'], ['Design', 'design-2']] as const) {
     const person = await signIn()
     const res = await create(person.headers, { name })
     const body = (await res.json()) as Refusal
@@ -272,7 +299,7 @@ test('a rename to a reserved address is refused like a taken one, and a normal r
     const body = (await res.json()) as Refusal
     assert.equal(res.status, 400, slug)
     assert.equal(body.error.code, 'slug_reserved', slug)
-    assert.match(body.error.suggestion ?? '', new RegExp(`^${slug}\\d+$`))
+    assert.match(body.error.suggestion ?? '', new RegExp(`^${slug}-\\d+$`))
     assert.ok(!rules.reserved.includes(body.error.suggestion ?? ''))
   }
   assert.equal((await session(person.headers)).workspace?.slug, 'renamer-co')
@@ -306,7 +333,7 @@ test('the release migration frees old reserved addresses and moves a workspace o
   const stranger = await signIn()
   const refused = await create(stranger.headers, { name: 'Library' })
   const suggestion = ((await refused.json()) as Refusal).error.suggestion ?? ''
-  assert.equal(suggestion, 'library4')
+  assert.equal(suggestion, 'library-2')
   assert.equal((await create(stranger.headers, { name: 'Library', slug: suggestion })).status, 201)
   assert.equal((await change(current.headers, { slug: 'held-library' })).status, 200)
 })

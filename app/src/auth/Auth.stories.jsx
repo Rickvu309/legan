@@ -71,9 +71,9 @@ export const LogInWorkspaceNameTooLong = screen('workspace', { name: 'Tran Advis
 export const LogInWorkspaceNameTooLongDark = { ...LogInWorkspaceNameTooLong, ...dark, name: 'Workspace name too long, dark' }
 export const LogInWorkspaceCreating = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory', busy: true }, 'Workspace creating')
 export const LogInWorkspaceCreatingDark = { ...LogInWorkspaceCreating, ...dark, name: 'Workspace creating, dark' }
-export const LogInWorkspaceTaken = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co2', slugError: 'legan.app/kestrel-co is taken.' }, 'Workspace taken')
+export const LogInWorkspaceTaken = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co-2', slugError: 'legan.app/kestrel-co is taken.' }, 'Workspace taken')
 export const LogInWorkspaceTakenDark = { ...LogInWorkspaceTaken, ...dark, name: 'Workspace taken, dark' }
-export const LogInWorkspaceReserved = screen('workspace', { name: 'Login', address: 'login', editing: true, slug: 'login2', slugError: 'legan.app/login is reserved.' }, 'Workspace reserved')
+export const LogInWorkspaceReserved = screen('workspace', { name: 'Login', address: 'login', editing: true, slug: 'login-2', slugError: 'legan.app/login is reserved.' }, 'Workspace reserved')
 export const LogInWorkspaceReservedDark = { ...LogInWorkspaceReserved, ...dark, name: 'Workspace reserved, dark' }
 export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: '-kestrel', slugError: COPY.slugShape }, 'Workspace address shape')
 export const LogInWorkspaceAddressShapeDark = { ...LogInWorkspaceAddressShape, ...dark, name: 'Workspace address shape, dark' }
@@ -128,7 +128,7 @@ export const LogInDemoNewAccount = {
     await expect(c.getByText('legan.app/kestrel-co')).toBeVisible()
     await userEvent.keyboard('{Enter}')
     const address = await c.findByRole('textbox', { name: 'Workspace address' }, { timeout: 3000 })
-    await waitFor(() => expect(address).toHaveValue('kestrel-co2'))
+    await waitFor(() => expect(address).toHaveValue('kestrel-co-2'))
     await expect(c.getByText('legan.app/kestrel-co is taken.')).toBeVisible()
     await expect(address).toHaveFocus()
   },

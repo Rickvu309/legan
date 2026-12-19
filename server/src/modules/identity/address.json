@@ -39,5 +39,10 @@
     ["Admin", "n@example.com", "admin"],
     ["Legan CI check", "ci@legan.test", "legan-ci-check"],
     ["  Harbor -- Roast!! ", "p@example.com", "harbor-roast"]
+  ],
+  "clashes": [
+    ["Copper Kettle", ["copper-kettle-2", "copper-kettle-3"]],
+    ["Ravenwood", ["ravenwood-2"]],
+    ["Northwind Harbour Coffee Roasters", ["northwind-harbour-coffee-roast-2"]]
   ]
 }

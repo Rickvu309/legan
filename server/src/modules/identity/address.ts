@@ -34,6 +34,6 @@ export function checkSlug(slug: string): SlugProblem | null {
 }
 
 export function numbered(slug: string, n: number): string {
-  const tail = String(n)
+  const tail = `-${n}`
   return slug.slice(0, SLUG_MAX - tail.length).replace(/-+$/, '') + tail
 }

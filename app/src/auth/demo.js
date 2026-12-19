@@ -8,7 +8,7 @@ const ok = (status, data) => ({ ok: true, status, data })
 const refuse = (status, code, extra = {}) => ({ ok: false, status, code, retryAfter: 0, message: '', suggestion: null, ...extra })
 
 function freeFrom(slug, taken) {
-  for (let n = 2; ; n++) if (!taken.has(slug + n)) return slug + n
+  for (let n = 2; ; n++) if (!taken.has(`${slug}-${n}`)) return `${slug}-${n}`
 }
 
 export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100000 + Math.floor(Math.random() * 900000)) } = {}) {
