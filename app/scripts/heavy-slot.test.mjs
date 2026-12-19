@@ -215,16 +215,20 @@ test('a stack stops itself after the idle limit with no command touching it, and
   const stack = `import { registerStack, stopWhenIdle } from ${JSON.stringify(module)}
 registerStack('fake stack')
 stopWhenIdle(${JSON.stringify(touched)}, limit => { console.log('idle after ' + limit); process.exit(0) })
+console.log('registered')
 setInterval(() => {}, 1000)`
   const child = spawn(process.execPath, ['--input-type=module', '-e', stack], { env: envFor(dir, { LEGAN_STACK_IDLE_MINUTES: '0.02' }), stdio: ['ignore', 'pipe', 'pipe'] })
-  t.after(() => child.kill('SIGKILL'))
+  const keepTouching = setInterval(() => utimesSync(touched, new Date(), new Date()), 200)
+  t.after(() => { clearInterval(keepTouching); child.kill('SIGKILL') })
   let out = ''
-  child.stdout.on('data', chunk => { out += chunk })
   const exited = new Promise(resolve => child.once('exit', resolve))
-  await new Promise(resolve => setTimeout(resolve, 300))
+  const registered = new Promise((resolve, reject) => {
+    child.stdout.on('data', chunk => { out += chunk; if (out.includes('registered')) resolve() })
+    child.once('exit', code => reject(new Error(`stack exited with ${code} before it registered: ${out}`)))
+  })
+  await registered
   assert.ok(existsSync(join(dir, `stack-${child.pid}.json`)))
   const started = Date.now()
-  const keepTouching = setInterval(() => utimesSync(touched, new Date(), new Date()), 200)
   await new Promise(resolve => setTimeout(resolve, 2500))
   clearInterval(keepTouching)
   assert.equal(child.exitCode, null)
