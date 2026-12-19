@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, DURATION, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
+import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -90,6 +90,83 @@ function triggerCorner() {
   return box ? `${Math.round(box.right)}px ${Math.round(box.bottom)}px` : undefined
 }
 
+const PAGE_MIN = 400
+const ROOM_GAP = 0
+const LISTS = 'ul, ol, table, [role=list], [role=listbox], [role=grid], [role=table], [role=tree]'
+const pageOf = () => agentTrigger()?.closest('main.panel') ?? document.querySelector('main.panel')
+
+function placed(body) {
+  const width = body.clientWidth
+  const found = []
+  const walk = (el, depth) => {
+    for (const child of el.children) {
+      const box = child.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      if (box.width < width - 1 && box.width >= 160) found.push([child, box])
+      else if (depth < 4 && !child.matches(LISTS)) walk(child, depth + 1)
+    }
+  }
+  walk(body, 0)
+  return found.slice(0, 40)
+}
+
+function glide(found, duration) {
+  for (const [el, was] of found) {
+    if (!el.isConnected || getComputedStyle(el).transform !== 'none') continue
+    const now = el.getBoundingClientRect()
+    if (!now.width || !now.height) continue
+    const scale = Math.abs(was.width / was.height - now.width / now.height) < .01 ? was.width / now.width : 1
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(scale - 1) < .005) continue
+    el.animate([{ transformOrigin: 'left top', transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transformOrigin: 'left top', transform: 'none' }], { duration, easing: EASE.out })
+  }
+}
+
+function usePageRoom(open, instant) {
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const apply = moving => {
+      const page = pageOf()
+      const body = page?.querySelector(':scope > .panel-body')
+      const box = page?.getBoundingClientRect()
+      const right = agentTrigger()?.getBoundingClientRect().right ?? innerWidth - 8
+      const room = box ? Math.round(box.right - right + Math.min(388, innerWidth - 16) + ROOM_GAP) : 0
+      const on = open && !!box && box.width - room >= PAGE_MIN
+      const value = on ? `${room}px` : ''
+      if (on === root.hasAttribute('data-agent-room') && root.style.getPropertyValue('--ap-room') === value) return page
+      const found = moving && body && !page.hasAttribute('data-drawer') ? placed(body) : null
+      if (value) root.style.setProperty('--ap-room', value)
+      else root.style.removeProperty('--ap-room')
+      root.toggleAttribute('data-agent-room', on)
+      if (found) glide(found, open ? DURATION.medium : DURATION.base)
+      return page
+    }
+    let watched = apply(!instant && !reduced())
+    if (!open) return undefined
+    const observer = new ResizeObserver(() => apply(false))
+    if (watched) observer.observe(watched)
+    const look = () => {
+      const page = apply(false)
+      if (page === watched) return
+      if (watched) observer.unobserve(watched)
+      watched = page
+      if (page) observer.observe(page)
+    }
+    const timer = setInterval(look, 250)
+    window.addEventListener('resize', look)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('resize', look)
+      observer.disconnect()
+    }
+  }, [open, instant])
+  useLayoutEffect(() => () => {
+    document.documentElement.removeAttribute('data-agent-room')
+    document.documentElement.style.removeProperty('--ap-room')
+  }, [])
+}
+
 export function AgentPanel({ path }) {
   const st = useStore(s => s.agentPanel)
   const [shown, setShown] = useState(st)
@@ -109,6 +186,7 @@ export function AgentPanel({ path }) {
     const timer = setTimeout(() => setShown(null), motion.instant || reduced() ? 0 : DURATION.base)
     return () => clearTimeout(timer)
   }, [leaving, motion.instant])
+  usePageRoom(!!shown && !leaving && shown.path === path, motion.instant)
   if (shown?.path !== path) return null
   return (
     <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
