@@ -205,7 +205,8 @@
 .iss-inline.proplist { flex-flow: row wrap; align-items: center; gap: var(--space-1-5); margin-top: var(--space-4); }
 .iss-inline :is(.proplist-section, .proplist-rows) { display: contents; }
 .iss-inline .proplist-head { display: none; }
-.iss-inline :is(.iss-labels, .iss-label) { height: var(--control-sm); margin: 0; }
+.iss-inline .iss-labels { margin: 0; }
+.iss-inline .iss-label { height: var(--control-sm); margin: 0; }
 .iss-inline .proplist-row {
   height: var(--control-sm);
   padding-inline: var(--space-2);

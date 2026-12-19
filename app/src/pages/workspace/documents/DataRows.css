@@ -5,6 +5,18 @@
 .dk-rows-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .dk-rows-n { font-size: var(--text-2xs); color: var(--caption); text-align: end; font-feature-settings: var(--features-id); }
 .dk-rows-row .num { text-align: end; font-feature-settings: var(--features-id); }
+.dk-rows-row input { text-overflow: ellipsis; }
+@container dk-data (max-width: 359px) {
+  .dk-rows-head, .dk-rows-row { grid-template-columns: 18px minmax(0, 1fr) var(--control-sm); grid-template-areas: "n label label" ". value menu"; row-gap: var(--space-1); }
+  :is(.dk-rows-head, .dk-rows-row) > :nth-child(1) { grid-area: n; }
+  :is(.dk-rows-head, .dk-rows-row) > :nth-child(2) { grid-area: label; }
+  :is(.dk-rows-head, .dk-rows-row) > :nth-child(3) { grid-area: value; }
+  :is(.dk-rows-head, .dk-rows-row) > :nth-child(4) { grid-area: menu; }
+  .dk-rows-row .dk-rows-menu { grid-area: menu; }
+  .dk-rows-head .num { text-align: start; }
+  .dk-rows-row > .dk-rows-n { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; }
+  .dk-rows-list { gap: var(--space-2-5); }
+}
 .dk-rows-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-top: var(--space-1); }
 .dk-rows-hint { font-size: var(--text-2xs); color: var(--caption); }
 .dk-rows:not(:has(.dk-rows-row)) .dk-rows-hint { display: none; }

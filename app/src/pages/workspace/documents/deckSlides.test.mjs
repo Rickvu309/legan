@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deckTemplates } from './deckTemplates.js'
-import { LAYOUTS, changeLayout, chartValues, slideFrom, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
+import { LAYOUTS, changeLayout, chartValues, chartValuesShown, slideFrom, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -195,3 +195,11 @@ for (const template of deckTemplates()) {
     assert.deepEqual(deck.versions[0].slides.flatMap(savedText).filter(Boolean), saved)
   })
 }
+
+test('a chart value below zero shows a true minus, and the plain text keeps the typed hyphen', () => {
+  const slide = { title: 'Profit', chart: { label: 'Profit', unit: 'M VND', series: [] } }
+  assert.equal(chartValuesShown(slide)(-4), '\u22124\u00a0M VND')
+  assert.equal(chartValuesShown(slide)(-0), '0\u00a0M VND')
+  assert.equal(chartValuesShown(slide)(12), '12\u00a0M VND')
+  assert.equal(chartValues(slide)(-4), '-4\u00a0M VND')
+})
