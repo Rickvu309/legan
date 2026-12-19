@@ -167,3 +167,48 @@ export const TypingAnnouncesTheCount = {
     await waitFor(() => expect(status.textContent).toBe(''))
   },
 }
+
+const quokka = () => update(s => ({ issues: s.issues.map((issue, k) => (k === 0 ? { ...issue, title: 'Quokka permit renewal' } : issue)) }))
+
+export const UnmatchedTypingSaysSoAndHoldsStill = {
+  ...page('/search', { setup: () => update({ recents: ['ngân sách quý 4'] }) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const box = await c.findByRole('combobox', { name: 'Search' })
+    const status = canvasElement.querySelector('.as-search [role="status"]')
+    await waitFor(() => expect(canvasElement.querySelectorAll('.as-s-recent').length).toBeGreaterThan(0))
+    await userEvent.type(box, 'zzqxv')
+    await waitFor(() => expect(c.getByText('No results for “zzqxv”')).toBeVisible(), { timeout: 2000 })
+    await expect(c.getByText('Check the spelling or try fewer words.')).toBeVisible()
+    await expect(canvasElement.querySelectorAll('.as-s-recent')).toHaveLength(0)
+    await waitFor(() => expect(status.textContent).toBe('No results for “zzqxv”'))
+    await userEvent.type(box, 'y')
+    await expect(canvasElement.querySelector('.as-s-body .empty-inline')).not.toBeNull()
+    await waitFor(() => expect(c.getByText('No results for “zzqxvy”')).toBeVisible(), { timeout: 2000 })
+    await expect(canvasElement.ownerDocument.location.hash).not.toContain('zzq')
+  },
+}
+
+export const ATabOffersAllOnlyWhenAllHasMatches = {
+  ...page('/search?type=projects', { setup: quokka }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const box = await c.findByRole('combobox', { name: 'Search' })
+    const status = canvasElement.querySelector('.as-search [role="status"]')
+    await userEvent.type(box, 'quokka')
+    await waitFor(() => expect(c.getByText('No projects match “quokka”')).toBeVisible(), { timeout: 2000 })
+    await waitFor(() => expect(status.textContent).toBe('No projects match “quokka”'))
+    const toAll = c.getByRole('button', { name: /^Show \d+ results? in All$/ })
+    const count = Number(/\d+/.exec(toAll.textContent)[0])
+    await userEvent.click(toAll)
+    await waitFor(() => expect(hitRow(canvasElement, 'Quokka permit renewal')).toBeTruthy())
+    await expect(rowsOf(canvasElement)).toHaveLength(count)
+    await expect(c.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(c.getByRole('tab', { name: 'Projects' }))
+    await userEvent.clear(box)
+    await userEvent.type(box, 'zzqxv')
+    await waitFor(() => expect(c.getByText('No projects match “zzqxv”')).toBeVisible(), { timeout: 2000 })
+    await expect(c.queryByRole('button', { name: /in All/ })).toBeNull()
+    await expect(c.getByText('Check the spelling or try fewer words.')).toBeVisible()
+  },
+}

@@ -18,7 +18,7 @@ export function checkTarget(target) {
   const kinds = ['story', 'route', 'steps'].filter(key => target[key] !== undefined)
   if (kinds.length !== 1) return { problem: 'A target names exactly one of story, route or steps.' }
   const [kind] = kinds
-  const extra = Object.keys(target).filter(key => key !== kind && !(kind !== 'steps' && ['theme', 'width'].includes(key)))
+  const extra = Object.keys(target).filter(key => key !== kind && !(kind !== 'steps' && ['theme', 'width'].includes(key)) && !(kind === 'story' && key === 'played'))
   if (extra.length) return { problem: `A ${kind} target takes no ${extra.join(', ')}.` }
   if (kind === 'steps') {
     const steps = target.steps
@@ -30,11 +30,12 @@ export function checkTarget(target) {
   }
   const theme = target.theme ?? 'light'
   const width = target.width ?? WIDTH.fallback
+  if (target.played !== undefined && target.played !== true) return { problem: 'played is true or left out: a story is shot at rest unless it is true.' }
   if (!THEMES.includes(theme)) return { problem: `theme is light or dark, not ${theme}.` }
   if (!Number.isInteger(width) || width < WIDTH.min || width > WIDTH.max) return { problem: `width is a whole number of CSS pixels from ${WIDTH.min} to ${WIDTH.max}.` }
   if (kind === 'story' && !STORY.test(String(target.story))) return { problem: `${JSON.stringify(target.story)} is not a Storybook story id such as components-button--playground.` }
   if (kind === 'route' && (!ROUTE.test(String(target.route)) || target.route.length > 200)) return { problem: `${JSON.stringify(target.route)} is not an app route such as /inbox or /team/mkt/issues?view=board.` }
-  return { target: { [kind]: target[kind], theme, width } }
+  return { target: { [kind]: target[kind], theme, width, ...(target.played ? { played: true } : {}) } }
 }
 
 export function checkTargets(targets) {
@@ -58,18 +59,19 @@ export function parseTarget(kind, text) {
   for (const part of rest) {
     if (THEMES.includes(part)) target.theme = part
     else if (/^\d+$/.test(part)) target.width = Number(part)
-    else throw new Error(`${text}: after the ${kind} come :light or :dark and :<width>, not :${part}.`)
+    else if (kind === 'story' && part === 'played') target.played = true
+    else throw new Error(`${text}: after the ${kind} come :light or :dark${kind === 'story' ? ', :played' : ''} and :<width>, not :${part}.`)
   }
   return target
 }
 
 export function labelOf(target) {
   if (target.steps) return `drive, ${shotName(target.steps)}`
-  return `${target.story ? 'story' : 'route'} ${target.story ?? target.route}, ${target.theme}, ${target.width}px`
+  return `${target.story ? 'story' : 'route'} ${target.story ?? target.route}, ${target.theme}, ${target.width}px${target.played ? ', played' : ''}`
 }
 
 export function slugOf(target, at) {
   const name = target.steps ? shotName(target.steps) : target.story ?? target.route
   const slug = String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'target'
-  return `${String(at + 1).padStart(2, '0')}-${slug}${target.theme && target.theme !== 'light' ? `-${target.theme}` : ''}${target.width && target.width !== WIDTH.fallback ? `-${target.width}` : ''}`
+  return `${String(at + 1).padStart(2, '0')}-${slug}${target.theme && target.theme !== 'light' ? `-${target.theme}` : ''}${target.width && target.width !== WIDTH.fallback ? `-${target.width}` : ''}${target.played ? '-played' : ''}`
 }

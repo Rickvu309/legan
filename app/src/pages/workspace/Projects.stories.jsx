@@ -262,3 +262,13 @@ export const ProjectFileStates = {
   },
 }
 export const ProjectManyFiles = { ...page('/project/q1-launch', { setup: () => addFileStates({ many: true }) }), name: 'Project many files' }
+export const ProjectOldIdLinkOpens = {
+  ...page('/project/i-t-c', { setup: () => update(s => ({ projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'i-t-c', name: 'Đối tác' }] })) }),
+  name: 'Project old id link opens',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const main = await c.findByRole('main')
+    await waitFor(() => expect(within(main).getAllByText('Đối tác')[0]).toBeVisible())
+    await expect(c.queryByText(/not found/i)).toBeNull()
+  },
+}

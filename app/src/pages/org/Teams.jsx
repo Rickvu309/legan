@@ -6,8 +6,8 @@ import { useMe, firstName, downloadCsv } from './common.jsx'
 import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.js'
 import { stamped, whenSort, whenText } from '../../lib/when.js'
 import { available } from '../../lib/available.js'
+import { teamId } from './ids.js'
 
-const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
 
 export function setMembership(team, me, join) {
@@ -148,8 +148,7 @@ function NewTeam({ close }) {
     else if (teams.some(t => t.key === key)) e.key = `${key} is taken`
     setErrors(e)
     if (Object.keys(e).length) return
-    let id = slug(name), n = 2
-    while (teams.some(t => t.id === id)) id = slug(name) + '-' + n++
+    const id = teamId(name, teams)
     const members = [...new Set([me.id, leadId])]
     insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: stamped('Today') })
     update(s => ({

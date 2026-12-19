@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { basePath } from './address.js'
 import { subscribe } from './store.js'
 
+export { match } from './routeMatch.js'
+
 let workspaceSlug = null
 const byPath = () => workspaceSlug !== null
 const base = () => basePath(workspaceSlug())
@@ -72,14 +74,3 @@ export function navigate(to, { replace = false } = {}) {
   changed()
 }
 export const back = () => history.back()
-
-export function match(pattern, path) {
-  const a = pattern.split('/').filter(Boolean), b = path.split('/').filter(Boolean)
-  if (a.length !== b.length) return null
-  const params = {}
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].startsWith(':')) { try { params[a[i].slice(1)] = decodeURIComponent(b[i]) } catch { return null } }
-    else if (a[i] !== b[i]) return null
-  }
-  return params
-}

@@ -112,6 +112,87 @@ export const Layout = {
   },
 }
 
+const addAutosavedDeck = () => {
+  addDeck()
+  const me = getState().session.me
+  update(s => ({ documents: s.documents.map(d => {
+    if (d.id !== 'market-entry-deck') return d
+    const slides = d.slides.map((slide, i) => i === 0 ? { ...slide, title: slide.title + ', bản cho hội đồng' } : slide)
+    return { ...d, slides, versions: [{ n: 3, at: '2026-12-16T12:40:00', by: me, note: '', kept: false, slides }, ...d.versions] }
+  }) }))
+}
+
+const REPORT = 'report-autosaved'
+const addAutosavedReport = id => () => {
+  addFieldNotes(id)
+  update(s => ({ documents: s.documents.map(d => {
+    if (d.id !== id) return d
+    const body = d.body.map(b => b.id === 'notes-2' ? { ...b, text: b.text + ' The queue now clears by 8:05.' } : b)
+    return { ...d, body, revision: 2, revisions: [{ n: 2, who: s.session.me, date: 'Jan 16, 2027', time: '12:40 PM', reason: 'saved', kept: false, body }, ...d.revisions] }
+  }) }))
+}
+const reportBar = canvasElement => canvasElement.querySelector('.dk-save-controls').parentElement
+const oneRow = bar => {
+  const tops = [...bar.children].filter(el => el.getClientRects().length).map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2))
+  return Math.max(...tops) - Math.min(...tops)
+}
+
+export const ReportAutosaveSaveVersion = {
+  name: 'Report, an autosave caught every edit, Save version keeps it',
+  render: () => <OnPage id={REPORT} setup={addAutosavedReport(REPORT)} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const save = await c.findByRole('button', { name: 'Save version' })
+    await expect(save).toBeEnabled()
+    await expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent(/^Saved$/)
+    await expect(c.queryByText(/Version \d saved|autosaved/)).toBeNull()
+    await userEvent.click(save)
+    await waitFor(() => expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent('Version 2 saved'))
+    await expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()
+    const revisions = getState().documents.find(d => d.id === REPORT).revisions
+    await expect(revisions.map(r => r.n)).toEqual([2, 1])
+    await expect(revisions[0]).toMatchObject({ n: 2, kept: true })
+  },
+}
+
+export const ReportAutosaveStill = {
+  name: 'Report, an autosave caught every edit',
+  render: () => <OnPage id="report-autosaved-still" setup={addAutosavedReport('report-autosaved-still')} />,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: 'Save version' })).toBeEnabled()
+  },
+}
+
+export const ReportAutosaveAt320 = {
+  name: 'Report bar with Save version at 320px',
+  render: () => <OnPage id="report-autosaved-narrow" setup={addAutosavedReport('report-autosaved-narrow')} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Save version' })
+    await atWidth(canvasElement, 320, async () => {
+      const save = within(canvasElement).getByRole('button', { name: 'Save version' })
+      await expect(save).toBeVisible()
+      await expect(save).toHaveAttribute('title', 'Save version')
+      await expect(canvasElement.querySelector('.dk-save-state')).not.toBeVisible()
+      const bar = reportBar(canvasElement)
+      await expect(oneRow(bar)).toBeLessThanOrEqual(1)
+      await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth)
+      const panel = canvasElement.querySelector('.ws-doc-panel')
+      await expect(save.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right + 0.5)
+    })
+  },
+}
+
+export const DeckAutosavedNarrow = {
+  name: 'Deck, an autosave caught every edit, in a narrow pane',
+  render: () => <Start setup={addAutosavedDeck}><Surface id="market-entry-deck" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeVisible())
+    await expect(canvasElement.querySelector('.dk-save-state')).toHaveTextContent('Saved')
+    await expect(canvasElement.querySelector('.dk-save-state')).not.toBeVisible()
+  },
+}
+
 export const Deck = {
   render: () => <Start setup={addDeck}><Surface id="market-entry-deck" /></Start>,
   play: async ({ canvasElement }) => {
@@ -336,7 +417,7 @@ function addRunDeck(id = DECK) {
       if (d.id !== DECK) return d
       const edited = new Set([1, 2, 3].map(i => d.slides[i]?.id))
       const kept = d.slides.slice(0, -1).map(slide => (edited.has(slide.id) ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide))
-      const added = [1, 2, 3].map(n => ({ id: 'run-new-' + n, layout: 'action', title: `New evidence slide ${n}`, body: 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }))
+      const added = [1, 2, 3].map(n => ({ id: 'run-new-' + n, layout: 'action', title: `New evidence slide ${n}`, body: n === 3 ? '' : 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }))
       const next = { ...d, id, slides: [...kept, ...added] }
       return { ...next, ...withVersion(next, { note: 'Legan checked the numbers', by: 'legan', at: '2026-12-16T10:10:00' }) }
     }),
@@ -396,10 +477,12 @@ export const DeckReviewStepsClearOfBar = {
 }
 
 const PROMPTS = ['Add a source', 'Add a point', 'Add notes for the presenter', 'Heading', 'One-line takeaway', 'What this section proves', 'Client, purpose and date', 'Write the message of this slide', 'Deck title', 'Section name']
-const seen = f => f.checkVisibility({ visibilityProperty: true }) && getComputedStyle(f, '::placeholder').color !== 'rgba(0, 0, 0, 0)'
+const shown = f => f.checkVisibility({ visibilityProperty: true })
+const seen = f => shown(f) && getComputedStyle(f, '::placeholder').color !== 'rgba(0, 0, 0, 0)'
 const prompts = el => [...el.querySelectorAll('.dr [placeholder]')].filter(f => f.value === '' && seen(f)).map(f => f.getAttribute('placeholder')).filter(p => PROMPTS.includes(p))
+const empty = (el, prompt) => [...el.querySelectorAll(`.dr [placeholder="${prompt}"]`)].find(f => f.value === '')
 const STARTER_TEXT = ['Source: name the data and the year', 'Purpose of the meeting', 'What this section proves', 'One-line takeaway']
-const starters = el => [...el.querySelectorAll('.dr :is(textarea, input, p, li, h3)')].filter(seen).flatMap(f => (typeof f.value === 'string' ? f.value : f.textContent).split('\n')).filter(line => STARTER_TEXT.includes(line))
+const starters = el => [...el.querySelectorAll('.dr :is(textarea, input, p, li, h3)')].filter(shown).flatMap(f => (typeof f.value === 'string' ? f.value : f.textContent).split('\n')).filter(line => STARTER_TEXT.includes(line))
 
 export const DeckReviewNoEmptyPrompts = {
   name: 'Deck review shows no empty prompts',
@@ -416,20 +499,61 @@ export const DeckReviewNoEmptyPrompts = {
     await expect(c.queryAllByText('Pharmacy count by province').length + c.queryAllByDisplayValue('Pharmacy count by province').length).toBeGreaterThan(0)
     await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
-    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a source'))
+    await waitFor(() => expect(empty(canvasElement, 'Add a point')).toBeTruthy())
+    await expect(prompts(canvasElement)).toEqual([])
+    empty(canvasElement, 'Add a point').focus()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Add a point']))
     await expect(starters(canvasElement)).toContain('Source: name the data and the year')
   },
 }
 
 export const DeckReadingShowsEmptyPrompts = {
-  name: 'Deck reading outside review shows empty prompts',
+  name: 'Deck reading outside review shows an empty prompt on focus',
   beforeEach: forget('deck-review-off'),
   render: () => <Start setup={() => addRunDeck('deck-review-off')}><Surface id="deck-review-off" view="reading" /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(prompts(canvasElement)).toContain('Add a source'))
+    await waitFor(() => expect(empty(canvasElement, 'Add a point')).toBeTruthy())
+    await expect(prompts(canvasElement)).toEqual([])
+    empty(canvasElement, 'Add a point').focus()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Add a point']))
     await expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull()
     await expect(c.getByRole('button', { name: 'Add slide' })).toBeVisible()
+  },
+}
+
+const QUIET = 'deck-quiet-prompts'
+
+function addColumnsDeck() {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => d.id !== DECK ? d : {
+      ...d, id: QUIET,
+      slides: d.slides.map((slide, i) => i !== 1 ? slide : { ...slide, layout: 'twoColumn', title: 'Buying a chain beats building one', body: '', source: '', columns: [{ heading: '', text: 'Open in 18 months\nLow licensing risk' }, { heading: '', text: 'Three years to build\nEvery licence from scratch' }] }),
+    }),
+  }))
+}
+
+const top = (el, n) => el.querySelectorAll('.dr-slide')[n - 1].getBoundingClientRect().top
+
+export const DeckReadingQuietPrompts = {
+  name: 'Deck reading hides empty prompts until a field is focused',
+  render: () => <Start setup={addColumnsDeck}><Surface id={QUIET} view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const heading = await c.findByRole('textbox', { name: 'Slide 2 column 1 heading' })
+    const other = c.getByRole('textbox', { name: 'Slide 2 column 2 heading' })
+    await expect(heading).toHaveValue('')
+    await expect(prompts(canvasElement)).toEqual([])
+    await expect(getComputedStyle(heading, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    const before = [top(canvasElement, 2), top(canvasElement, 3)]
+    heading.focus()
+    await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)'))
+    await expect(getComputedStyle(other, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    await expect(prompts(canvasElement)).toEqual(['Heading'])
+    await expect([top(canvasElement, 2), top(canvasElement, 3)]).toEqual(before)
+    heading.blur()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual([]))
   },
 }
 
@@ -597,6 +721,15 @@ const topBlock = root => {
   const edge = scrollerOf(root).getBoundingClientRect().top
   return [...root.querySelectorAll('.dr-meta')].find(m => m.getBoundingClientRect().top >= edge - 0.5)
 }
+const scrollTo = (scroller, top) => new Promise(resolve => {
+  const from = scroller.scrollTop
+  scroller.addEventListener('scroll', resolve, { once: true })
+  scroller.scrollTop = top
+  if (scroller.scrollTop === from) {
+    scroller.removeEventListener('scroll', resolve)
+    resolve()
+  }
+})
 const holds = async (root, act) => {
   const block = topBlock(root)
   const top = block.getBoundingClientRect().top
@@ -619,11 +752,11 @@ async function keepsScreenPlace(canvasElement, count) {
   await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
   await waitFor(() => expect(firstMark(canvasElement)).not.toBeNull())
   const scroller = scrollerOf(canvasElement)
-  scroller.scrollTop = 0
+  await scrollTo(scroller, 0)
   await on()
   await off()
   const mark = firstMark(canvasElement)
-  scroller.scrollTop += mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40
+  await scrollTo(scroller, scroller.scrollTop + mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40)
   await waitFor(() => expect(topBlock(canvasElement).closest('.dr-slide')).toBe(mark))
   await on()
   await off()

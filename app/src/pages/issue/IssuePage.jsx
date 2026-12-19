@@ -13,12 +13,12 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
-import { agentDocument, canAssign } from '../assist/access.js'
-import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork } from '../assist/sessions.js'
+import { canAssign } from '../assist/access.js'
+import { COMPUTER_LINK, buildInputs, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork, workSources } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
-import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
+import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
-import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { feedTime, placeByTime } from '../../lib/feed.js'
@@ -220,8 +220,7 @@ function IssueView({ issue, headerActions, as }) {
     if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
-      const files = (issue.files || []).map(f => ({ fileId: f.fileId }))
-      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, files, sources: workSources(getState(), id) })) return toast('Legan doesn’t have access here')
+      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
@@ -231,6 +230,7 @@ function IssueView({ issue, headerActions, as }) {
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
+  const sends = !session && canUseAgent && canAgentRead(issue) && actions.BuildSends ? <actions.BuildSends issueId={id} /> : null
   const build = !canUseAgent ? (
     <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="More build actions">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {
@@ -247,6 +247,7 @@ function IssueView({ issue, headerActions, as }) {
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
         ]}>{session ? 'Open session' : 'Build'}</SplitButton>
       <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} />
+      {!inline && sends}
     </div>
   )
   const properties = (
@@ -319,6 +320,7 @@ function IssueView({ issue, headerActions, as }) {
               {labelsAndProject}
             </PropertyList>
           )}
+          {inline && sends && <div className="iss-sends">{sends}</div>}
           {parent && (
             <div className="iss-relation">
               <RelationChip type="parent" issueId={parent.id} title={parent.title} status={parent.status} onClick={() => navigate('/issue/' + parent.id)}
@@ -457,14 +459,6 @@ function sendToLegan(issueId, c) {
   saveFeed(issueId, f => f.map(a => a.id === c.id ? { ...a, unsent: null } : a))
 }
 
-function workSources(state, issueId) {
-  const issue = state.issues.find(i => i.id === issueId)
-  if (!issue) return []
-  const project = issue.project ? state.projects.find(p => p.id === issue.project) : null
-  const ofWork = d => d.issue === issue.id || (!!project && (d.project === project.id || (project.resources ?? []).includes(d.id)))
-  return state.documents.filter(d => ofWork(d) && agentDocument(state, d)).map(d => d.id)
-}
-
 const saveFeed = (id, fn) => update(s => ({ activity: { ...s.activity, [id]: fn(s.activity[id] || []) } }))
 const pickNames = (e, set) => {
   const names = [...(e.target.files || [])].map(f => f.name)
@@ -485,9 +479,10 @@ function withSessions(feed, sessions) {
 function BuildModel({ runTarget, agent, value, onPick }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value || m.short === modelShortName(value)) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
+  const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
   const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...AGENTS[id].models.map(m => ({
@@ -496,7 +491,7 @@ function BuildModel({ runTarget, agent, value, onPick }) {
     })),
   ]) : [
     { header: 'No agent ready on a computer' },
-    { id: 'computers', label: 'Set up a computer…', icon: 'arrowRight', onSelect: () => navigate(COMPUTER_LINK) },
+    { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer() : () => navigate(COMPUTER_LINK) },
   ]
   return (
     <>
@@ -688,6 +683,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const session = useStore(s => thread && sessionById(s, thread.id))
+  const threadTime = useLatestTryTime(session, thread && time(feedTime(thread)))
   const replies = c.replies || []
   const [editing, setEditing] = useState(null)
   const options = usePopover()
@@ -758,7 +754,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(feedTime(thread))}</span>
+              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
               <SessionBody session={session} skipFirstPrompt />
             </div>

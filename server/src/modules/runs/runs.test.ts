@@ -246,6 +246,46 @@ test('a held poll wakes when a run is queued, through pg_notify', async () => {
   assert.ok(Date.now() - began < 5000)
 })
 
+test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const desk = await s.pair(accountId, 'Desk')
+  const laptop = await s.pair(accountId, 'Laptop')
+  const removed = await s.pair(accountId, 'Old PC')
+  for (const c of [desk, laptop, removed]) await s.poll(c.token)
+  const run = await s.start(accountId, { sessionId: 'ses-sweep-left' })
+  assert.equal(run.queuedCause, null)
+  const retarget = await s.start(accountId, { sessionId: 'ses-sweep-moved', machineId: removed.machineId })
+  await s.machines.revoke(accountId, removed.machineId)
+
+  const gate = Promise.withResolvers<void>()
+  const accountLocked = Promise.withResolvers<void>()
+  const holder = s.platform.db.tx(async tx => {
+    await s.records.mutate(accountId, 'server:runs', [], { tx })
+    accountLocked.resolve()
+    await gate.promise
+  })
+  await accountLocked.promise
+  const sweeping = s.runs.sweep()
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)
+    if ((rows[0]?.n ?? 0) > 0) break
+    if (Date.now() > deadline) throw new Error('the sweep never reached the account lock')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+
+  setPollHold(s.platform, 4000)
+  const polls = [s.claim(desk.token), s.claim(laptop.token)]
+  await new Promise(resolve => setTimeout(resolve, 500))
+  gate.resolve()
+  await holder
+  assert.equal((await sweeping).reasons, 1)
+
+  const claimed = (await Promise.all(polls)).flat().map(r => r.id)
+  assert.deepEqual(claimed.toSorted(), [run.id, retarget.id].toSorted())
+})
+
 test('events are ordered and idempotent: a resent batch changes nothing and a gap is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
@@ -1189,4 +1229,85 @@ test('a computer paired to another account cannot claim, read, report on, fetch 
   assert.equal((await s.request('DELETE', '/api/runner/me', { token: theirs.token })).status, 204)
   assert.deepEqual((await s.machines.list(owner)).map(m => m.id), [mine.machineId])
   assert.equal((await s.report(mine.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
+})
+
+const GIVE_UP_MS = 5 * 60_000 + 1000
+
+async function endWithFile(s: Setup, end: 'done' | 'failed' | 'stopped' | 'none' = 'done') {
+  const { accountId, token, run, spec } = await claimedRun(s)
+  const form = new FormData()
+  form.set('leaseToken', spec.leaseToken)
+  form.set('path', 'report.md')
+  form.set('file', new Blob(['Báo cáo']), 'report.md')
+  const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+  const { fileId } = (await res.json()) as { fileId: string }
+  const last = end === 'done' ? { type: 'done', text: 'Xong.', files: [fileId] } : end === 'failed' ? { type: 'failed', error: 'The agent crashed.' } : end === 'stopped' ? { type: 'stopped' } : null
+  if (last) assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 1, ...last }])).status, 200)
+  return { accountId, runId: run.id, sessionId: run.sessionId }
+}
+
+async function savingState(s: Setup, accountId: AccountId, runId: RunId, sessionId: string) {
+  const view = await s.runs.get(accountId, runId)
+  const record = await s.record(accountId, 'agentRuns', runId)
+  const sessionRecord = await s.record(accountId, 'agentSessions', sessionId)
+  const summary = (sessionRecord?.['runs'] as Array<Record<string, unknown>> | undefined)?.find(r => r['id'] === runId) ?? {}
+  const read = {
+    view: [view?.saving, view?.notKept],
+    record: [record?.['saving'], record?.['notKept']],
+    session: ['saving' in summary ? summary['saving'] : null, 'notKept' in summary ? summary['notKept'] : null],
+  }
+  for (const pair of Object.values(read)) assert.ok(!(pair[0] === true && pair[1] === true), `saving and notKept both true: ${JSON.stringify(read)}`)
+  return read
+}
+
+async function giveUp(s: Setup) {
+  s.platform.clock.advance(GIVE_UP_MS)
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+}
+
+test('a finished run whose result files the server gave up saving says the result was not kept, on the run, its record and its session', async () => {
+  const s = await setup()
+  s.runs.keepResults()
+  const { accountId, runId, sessionId } = await endWithFile(s)
+  assert.deepEqual(await savingState(s, accountId, runId, sessionId), { view: [true, false], record: [true, false], session: [true, null] })
+  await giveUp(s)
+  assert.deepEqual(await savingState(s, accountId, runId, sessionId), { view: [false, true], record: [false, true], session: [null, true] })
+  assert.equal(s.platform.logs.filter(l => l['event'] === 'runs.results_not_kept' && l['runId'] === runId).length, 1)
+  await giveUp(s)
+  assert.equal(s.platform.logs.filter(l => l['event'] === 'runs.results_not_kept' && l['runId'] === runId).length, 1)
+})
+
+test('a result saved after the server gave up clears the not-kept fact, and the run says nothing about saving any more', async () => {
+  const s = await setup()
+  s.runs.keepResults()
+  const { accountId, runId, sessionId } = await endWithFile(s)
+  await giveUp(s)
+  assert.deepEqual((await savingState(s, accountId, runId, sessionId)).view, [false, true])
+  await s.runs.resultsKept(accountId, runId)
+  assert.deepEqual(await savingState(s, accountId, runId, sessionId), { view: [false, false], record: [false, false], session: [null, null] })
+  assert.equal(s.platform.logs.filter(l => l['event'] === 'runs.results_kept' && l['runId'] === runId).length, 1)
+  await s.runs.resultsKept(accountId, runId)
+  await giveUp(s)
+  assert.deepEqual((await savingState(s, accountId, runId, sessionId)).view, [false, false])
+  assert.equal(s.platform.logs.filter(l => l['event'] === 'runs.results_kept' && l['runId'] === runId).length, 1)
+})
+
+test('a run kept in time, one with no result files, and a failed, stopped or lost run never say their result was not kept', async () => {
+  const s = await setup()
+  s.runs.keepResults()
+  const intime = await endWithFile(s)
+  await s.runs.resultsKept(intime.accountId, intime.runId)
+  const failed = await endWithFile(s, 'failed')
+  const stopped = await endWithFile(s, 'stopped')
+  const lost = await endWithFile(s, 'none')
+  const plain = await claimedRun(s)
+  await s.report(plain.token, plain.run.id, plain.spec.leaseToken, [{ seq: 1, type: 'done', text: 'Xong.' }])
+  const none = { accountId: plain.accountId, runId: plain.run.id, sessionId: plain.run.sessionId }
+  for (const run of [intime, failed, stopped, lost, none]) assert.equal((await savingState(s, run.accountId, run.runId, run.sessionId)).view[0], false)
+  await giveUp(s)
+  await giveUp(s)
+  assert.equal((await s.runs.get(lost.accountId, lost.runId))?.state, 'lost')
+  for (const run of [intime, failed, stopped, lost, none]) {
+    assert.deepEqual(await savingState(s, run.accountId, run.runId, run.sessionId), { view: [false, false], record: [false, false], session: [null, null] }, run.runId)
+  }
 })
