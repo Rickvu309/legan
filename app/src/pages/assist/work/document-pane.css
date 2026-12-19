@@ -16,9 +16,6 @@
 .dp-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 .dp-panel > .as-ses-side { flex: 1; min-height: 0; overflow: auto; }
 .dp .dk-stage { overflow-y: auto; }
-.dp .dk-canvas-wrap { --dp-rail: 184px; flex: 0 1 auto; box-sizing: content-box; aspect-ratio: 16 / 9; min-height: min(180px, (100cqw - var(--dp-rail) - 2 * var(--space-6)) * 9 / 16); place-items: start center; }
+.dp .dk-canvas-wrap { flex: 0 1 auto; box-sizing: content-box; aspect-ratio: 16 / 9; min-height: min(calc(320px * 9 / 16), (100cqw - var(--dk-strip) - 2 * var(--space-6)) * 9 / 16); place-items: start center; }
 .dp .dk-notes { flex: 1 0 auto; max-height: none; }
 .dp .dk-notes-input { min-height: 2lh; }
-@container (max-width: 640px) {
-  .dp .dk-canvas-wrap { --dp-rail: 112px; }
-}
