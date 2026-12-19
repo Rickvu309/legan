@@ -201,9 +201,9 @@ test('a partial name fails within the step timeout, names the full one, and leav
   assert.match(typed.text, /FAIL see Draft[\s\S]*timed out/)
   const field = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1000', 'go /notes', 'fill textbox Title = Draft', 'value textbox Title = Kept'])
   assert.match(field.text, /FAIL value textbox Title = Kept\n\s+timed out after 1000 ms waiting for textbox "Title" to hold "Kept"; it holds "Draft"/)
-  const local = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', 'go /notes', 'connect-computer'])
+  const local = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', 'go /notes', 'email-reply Yes'])
   assert.equal(local.code, 1)
-  assert.match(local.text, /connect-computer needs the local stack/)
+  assert.match(local.text, /email-reply needs the local stack/)
 })
 
 test('drawn fails on the not-found page and names the route, and fill with nothing after = clears a field', async t => {
@@ -269,7 +269,7 @@ test('server new and wait run settled look only at what this drive made, and a l
   assert.match(started.text, /ok {3}wait run settled \| run run-\d+ done/)
   assert.match(started.text, /FAIL wait run settled\n\s+no new run was started since the last wait run settled/)
   const agent = await run('agent-started with model sonnet')
-  assert.match(agent.text, /FAIL agent-started with model sonnet\n\s+agent-started reads the local stand-in's log, which a live drive cannot see; on legan.app check the run record instead: server new agentRuns has "requestedModel":"sonnet"/)
+  assert.match(agent.text, /FAIL agent-started with model sonnet\n\s+agent-started on a live site reads the log of the runner that connect-computer paired in this drive; run connect-computer first/)
 })
 
 const cellOf = (strip, plan, index) => {

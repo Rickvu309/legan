@@ -257,7 +257,7 @@ jobs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
     steps:

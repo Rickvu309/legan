@@ -19,7 +19,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     setPos(null)
   }
   function show(target, keyboard) {
-    if (!target || tip) return
+    if (!target || tip || !label) return
     clearTimeout(timer.current)
     const instant = keyboard || Date.now() - tipClosedAt < 400
     timer.current = setTimeout(() => {
