@@ -26,6 +26,8 @@ export function runDocuments(docs, versions) {
   for (const list of byRun.values()) list.forEach((item, at) => {
     const restored = restoredOver(item, versions)
     if (restored) list[at] = { ...item, restored }
+    const used = usedLater(item, versions)
+    if (used) list[at] = { ...item, used }
   })
   return byRun
 }
@@ -36,6 +38,14 @@ export function restoredOver(item, versions) {
     .filter(v => v?.document === item.id && v.reason === 'restore' && Number.isInteger(v.n) && v.n > item.n)
     .reduce((a, b) => (a && a.n > b.n ? a : b), null)
   return last && Number.isInteger(last.restoredFrom) && last.restoredFrom < item.n ? { from: last.restoredFrom, by: last.by ?? null } : null
+}
+
+export function usedLater(item, versions) {
+  if (item.applied || !Number.isInteger(item.n)) return null
+  const use = (Array.isArray(versions) ? versions : [])
+    .filter(v => v?.document === item.id && v.reason === 'restore' && v.restoredFrom === item.n && Number.isInteger(v.n) && v.n > item.n)
+    .reduce((a, b) => (a && a.n < b.n ? a : b), null)
+  return use ? { by: use.by ?? null } : null
 }
 
 const AGENT = 'legan'

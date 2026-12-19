@@ -525,10 +525,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       if (refocus) requestAnimationFrame(() => (host?.querySelector('.ds-changes [aria-pressed]') || host?.querySelector('[role=radiogroup] [aria-checked=true]'))?.focus())
     },
   })
-  const comparing = !!review.shows
+  const comparing = review.shows ? (review.use ? 'use' : 'show') : null
   useEffect(() => {
     onComparing?.(comparing)
-    return () => onComparing?.(false)
+    return () => onComparing?.(null)
   }, [comparing, onComparing])
   const revealed = useRef(false)
   useEffect(() => {
@@ -577,7 +577,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }, [marks.reviewing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeView = next => {
-    marks.closeReview()
+    if (view === 'reading' && !review.kept) marks.closeReview()
     if (next === view) return
     flush()
     if (docRoot.current) position.current = rememberPosition(docRoot.current)
@@ -597,6 +597,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     focusTitle: () => { titleField.current?.focus(); titleField.current?.select() },
     flagMissingFields: () => setFlagged(true),
     print: () => printLayout(),
+    useKept: () => review.use?.(),
   }))
 
   const askLegan = () => onAskLegan?.({ id: idRef.current, title: titleRef.current.trim() })
