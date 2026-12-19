@@ -9,6 +9,7 @@ import { TODAY_SHORT, nowTime } from './kit/dates.js'
 import { PickButton } from './kit/pick.jsx'
 import { stamped, whenSort, whenText } from '../../lib/when.js'
 import { available } from '../../lib/available.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 export function addActivity(coll, id, text, who) {
   update(s => {
@@ -88,7 +89,7 @@ function LinkChip({ link, onRemove }) {
   return (
     <span className="ws-lchip">
       <a href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
-        <Icon name={link.type === 'issue' ? 'issueChip' : 'docChip'} />{label}
+        <Icon name={link.type === 'issue' ? 'issueChip' : doc ? documentMark(doc) : 'docChip'} />{label}
       </a>
       {onRemove && <button aria-label={'Remove ' + label} onClick={onRemove}><Icon name="close" /></button>}
     </span>
@@ -106,7 +107,7 @@ function AddLink({ target, kind, links, onAdd }) {
     { header: 'Issues' },
     ...issues.filter(i => (!proj || i.project === proj.id) && !has('issue', i.id)).map(i => ({ id: i.id, label: `${i.id}  ${i.title}`, icon: 'issueChip', onSelect: () => onAdd({ type: 'issue', id: i.id }) })),
     { header: 'Documents' },
-    ...documents.filter(d => (!proj || d.project === proj.id || proj.resources?.includes(d.id)) && !has('doc', d.id)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', onSelect: () => onAdd({ type: 'doc', id: d.id }) })),
+    ...documents.filter(d => (!proj || d.project === proj.id || proj.resources?.includes(d.id)) && !has('doc', d.id)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), onSelect: () => onAdd({ type: 'doc', id: d.id }) })),
   ].filter((it, i, a) => !(it.header && (!a[i + 1] || a[i + 1].header)))
   return (
     <>
