@@ -111,7 +111,8 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 :is([data-fit~=ask] .ws-agent .agent-label, [data-fit~=views] .ds-views .segment-label, [data-fit~=count] .ds-changes-verb) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
 [data-fit~=views] .ds-views .segment > .ico { display: inline-flex; }
 [data-fit~=views] .ds-views .segment { padding-inline: var(--space-1-5); }
-[data-fit~=more] :is(.ds-present, .ds-history) { display: none; }
+[data-fit~=pages] .dl-controls .icon-btn, [data-fit~=pages] .dl-controls > i { display: none; }
+[data-fit~=more] :is(.ds-present, .ds-history, .ds-download) { display: none; }
 [data-fit~=more] .ds-more { display: inline-flex; }
 [data-fit~=tight] .ds-changes { margin-inline-start: 0; }
 [data-fit~=tight] .dk-save-controls .btn.secondary { margin: 0; }

@@ -14,6 +14,7 @@ import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
 import { KeptNote } from './KeptNote.jsx'
+import { exportItems } from './documentMenu.js'
 import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
@@ -114,7 +115,7 @@ function WorkingText() {
 }
 
 const DECK_STEPS = ['saved', 'present', 'ask', 'views', 'more', 'count', 'tight']
-const DOCUMENT_STEPS = ['saved', 'ask', 'views', 'count', 'tight']
+const DOCUMENT_STEPS = ['saved', 'ask', 'views', 'pages', 'count', 'tight']
 
 function rowItems(parent) {
   return [...parent.children].flatMap(el => {
@@ -470,7 +471,7 @@ function useRunMarks(doc, busy) {
       <Button size="sm" kind="ghost" aria-pressed={!!reviewing} aria-label={`Review ${changesText(changes.count)}`} onClick={() => setReviewing(reviewing ? null : { n: null })}>
         <span className="ds-changes-mark" aria-hidden="true" /><span><span className="ds-changes-verb">Review </span>{changesText(changes.count)}</span>
       </Button>
-      <IconButton size="sm" kind="ghost" icon="close" label="Dismiss changes" onClick={dismiss} />
+      {!reviewing && <IconButton size="sm" kind="ghost" icon="close" label="Dismiss changes" onClick={dismiss} />}
     </div>
   )
   return {
@@ -498,7 +499,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, stopInReply = false, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, onComparing, newDocument, onPrint, stopInReply = false, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -582,6 +583,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     if (docRoot.current) position.current = rememberPosition(docRoot.current)
     onViewChange?.(next)
   }
+  const printLayout = () => {
+    changeView('layout')
+    setPrint(true)
+  }
   const openHistory = () => {
     flush()
     settleDocument(idRef.current)
@@ -591,7 +596,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     flush: () => flush(),
     focusTitle: () => { titleField.current?.focus(); titleField.current?.select() },
     flagMissingFields: () => setFlagged(true),
-    print: () => { changeView('layout'); setPrint(true) },
+    print: () => printLayout(),
   }))
 
   const askLegan = () => onAskLegan?.({ id: idRef.current, title: titleRef.current.trim() })
@@ -614,19 +619,23 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
   const runLine = <><div className="spacer" ref={rowEnd} />{!lock.busy && marks.group}</>
-  const historyButton = open => canHistory && <IconButton icon="docHistory" kind="secondary" className="ds-history" label="Version history" onClick={open} />
+  const showVersions = deck ? () => onHistoryChange?.(true) : openHistory
+  const historyItem = canHistory && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: showVersions }
+  const historyButton = canHistory && <IconButton icon="docHistory" kind="secondary" className="ds-history" label="Version history" onClick={showVersions} />
 
   if (deck) {
+    const download = exportItems(doc, { flush, onFill: () => setFlagged(true), onPrint: onPrint ?? printLayout })?.[0]
     const deckToolbar = (
       <>
         {viewSwitch}
         {note}
         {runLine}
         {!review.shows && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />}
-        {historyButton(() => onHistoryChange?.(true))}
+        {historyButton}
         <Button kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
-        <ActionMenu className="ds-more" kind="secondary" label="More" width={180}
-          items={[canHistory && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => onHistoryChange?.(true) }, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }].filter(Boolean)} />
+        {download && <IconButton icon="wsDownload" kind="secondary" className="ds-download" label={download.label} onClick={download.onSelect} />}
+        <ActionMenu className="ds-more" kind="secondary" label="More" width={200}
+          items={[historyItem, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }, download && { ...download, icon: 'wsDownload' }].filter(Boolean)} />
         {askButton}
         {lock.line}
       </>
@@ -683,7 +692,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {note}
       {runLine}
       {doc && canHistory && !review.shows && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={openHistory} />}
-      {doc && historyButton(openHistory)}
+      {doc && historyButton}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {askButton}
       {lock.line}

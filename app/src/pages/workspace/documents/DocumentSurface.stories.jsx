@@ -48,10 +48,10 @@ function Start({ setup, bare, children }) {
 const runOn = (id, session) => update(s => ({ agentSessions: [{ id: session, title: 'Update the notes', document: id, runs: [{ id: session + '-run', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions] }))
 const endRun = session => update(s => ({ agentSessions: s.agentSessions.map(x => x.id !== session ? x : { ...x, runs: x.runs.map(r => ({ ...r, state: 'done', endedAt: '2027-01-16T09:04:00.000Z' })) }) }))
 
-function OnPage({ id, setup }) {
+function OnPage({ id, setup, query = {} }) {
   return (
     <Start bare setup={setup}>
-      <div className="story-page" style={{ display: 'flex', flex: 1, height: '100dvh' }}><DocPage documentId={id} params={{ id }} query={{}} /></div>
+      <div className="story-page" style={{ display: 'flex', flex: 1, height: '100dvh' }}><DocPage documentId={id} params={{ id }} query={query} /></div>
     </Start>
   )
 }
@@ -1300,6 +1300,94 @@ const insideBar = tools => {
   return Math.max(...barControls(tools).map(el => el.getBoundingClientRect().right)) - edge
 }
 
+async function reachable(c, names) {
+  const more = c.queryByRole('button', { name: 'More' })
+  const shown = names.filter(name => c.queryByRole('button', { name })?.checkVisibility())
+  for (const name of shown) await expect(c.getByRole('button', { name })).toBeVisible()
+  const folded = names.filter(name => !shown.includes(name))
+  if (!folded.length) return
+  await expect(more, 'More holds ' + folded.join(', ')).not.toBeNull()
+  await userEvent.click(more)
+  const menu = within(await waitFor(() => document.querySelector('[role=menu]')))
+  for (const name of folded) await waitFor(() => expect(menu.getByRole('menuitem', { name })).toBeVisible())
+  await userEvent.keyboard('{Escape}')
+}
+async function historyNotAlone(c, label) {
+  if (c.queryByRole('button', { name: 'Version history' })?.checkVisibility()) return
+  const more = c.queryByRole('button', { name: 'More' })
+  if (!more?.checkVisibility()) return
+  await userEvent.click(more)
+  const menu = await waitFor(() => document.querySelector('[role=menu]'))
+  const items = within(menu).getAllByRole('menuitem').map(item => item.textContent)
+  await userEvent.keyboard('{Escape}')
+  await expect(items, `More holds more than Version history ${label}`).not.toEqual(['Version history'])
+}
+async function endsAtEdge(tools, label) {
+  const controls = barControls(tools)
+  const end = tools.getBoundingClientRect().right - parseFloat(getComputedStyle(tools).paddingRight)
+  const parts = controls.map(el => `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().left)}-${Math.round(el.getBoundingClientRect().right)}`).join(' ')
+  const spacer = tools.querySelector(':scope .spacer')?.getBoundingClientRect().width
+  await expect(Math.abs(controls.at(-1).getBoundingClientRect().right - end), `the last control sits at the bar's end ${label} (end ${Math.round(end)}, fit ${tools.dataset.fit}, spacer ${spacer}, ${parts})`).toBeLessThanOrEqual(1)
+}
+export const DeckBarNoDownloadLocally = {
+  name: 'Deck bar has no PowerPoint download in local mode',
+  render: () => <Start setup={() => addDeck()}><Surface id={DECK} view="layout" width={1000} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Present' })
+    await expect(c.queryByRole('button', { name: /^Download/ })).toBeNull()
+    const tools = canvasElement.querySelector('.ds-tools')
+    const box = canvasElement.querySelector('.story-surface')
+    box.style.width = '320px'
+    await settle()
+    await settle()
+    await expect(rowSpread(barControls(tools)), 'bar rows at 320px').toBeLessThanOrEqual(1)
+    await expect(c.queryByRole('button', { name: /^Download/ })).toBeNull()
+    await reachable(c, ['Version history', 'Present'])
+    const more = c.queryByRole('button', { name: 'More' })
+    if (!more) return
+    await userEvent.click(more)
+    const menu = within(await waitFor(() => document.querySelector('[role=menu]')))
+    await expect(menu.queryByRole('menuitem', { name: /^Download/ })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const DocLayoutBarOneRow = {
+  name: 'Document Layout bar keeps one row, history on the right',
+  render: () => <OnPage id="notes-layout-bar" setup={() => addFieldNotes('notes-layout-bar')} query={{ view: 'layout' }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('group', { name: 'Page controls' })
+    for (const width of [1000, 768, 560, 320]) {
+      await atWidth(canvasElement, width, async () => {
+        await settle()
+        const tools = canvasElement.querySelector('.panel-tools')
+        await expect(rowSpread(barControls(tools)), `bar rows at ${width}px`).toBeLessThanOrEqual(1)
+        await expect(insideBar(tools), `bar overflow at ${width}px`).toBeLessThanOrEqual(0.5)
+        await historyNotAlone(c, `at ${width}px`)
+      })
+    }
+  },
+}
+
+export const DocReviewOneExit = {
+  name: 'Review has one exit: the pressed toggle or Done',
+  beforeEach: forget('notes-one-exit'),
+  render: () => <Start setup={() => { addRunNotes('notes-one-exit'); requestReview('notes-one-exit', 2) }}><Surface id="notes-one-exit" width={720} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await expect(within(bar).getByRole('button', { name: 'Done' })).toBeVisible()
+    await expect(await c.findByRole('button', { name: /^Review \d+ changes?$/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(c.queryByRole('button', { name: 'Dismiss changes' })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: /^Review \d+ changes?$/ }))
+    await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+    await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
+    await historyNotAlone(c, 'after Review')
+  },
+}
+
 export const DeckBarOneRowInReview = {
   name: 'Deck bar keeps one row with Review on, pane width to wide',
   beforeEach: forget('deck-bar-row'),
@@ -1314,7 +1402,7 @@ export const DeckBarOneRowInReview = {
       await settle()
       await expect(rowSpread(barControls(tools)), `bar rows at ${width}px`).toBeLessThanOrEqual(1)
       await expect(c.getByRole('button', { name: /^Review \d+ changes?$/ })).toBeVisible()
-      await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
+      await expect(c.queryByRole('button', { name: 'Dismiss changes' }), 'one exit from Review').toBeNull()
       await expect(c.getByRole('radio', { name: 'Layout' })).toBeVisible()
       await expect(c.getByRole('button', { name: 'Present' })).toBeVisible()
     }
@@ -1417,8 +1505,8 @@ async function saveVersionOnOneRow(canvasElement, bar, kind, label) {
   await expect(insideBar(tools), `bar overflow ${label}`).toBeLessThanOrEqual(0.5)
   await expect(save).toBeVisible()
   await expect(c.getByRole('button', { name: /^Review \d+ changes?$/ })).toBeVisible()
-  await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
-  if (!c.queryByRole('button', { name: 'More' })) await expect(c.getByRole('button', { name: 'Version history' })).toBeVisible()
+  await expect(c.queryByRole('button', { name: 'Dismiss changes' }), 'one exit from Review').toBeNull()
+  await historyNotAlone(c, label)
   await userEvent.click(save)
   await SAVE_KINDS[kind].saved(c)
   await expect(rowSpread(barControls(tools)), `bar rows after saving ${label}`).toBeLessThanOrEqual(1)
@@ -1437,12 +1525,13 @@ const savePageAt320 = kind => ({
     await expect(c.getByRole('button', { name: /^(Ask Legan|Agent)$/ })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Document options' })).toBeVisible()
     const more = c.queryByRole('button', { name: 'More' })
-    if (kind === 'deck') {
+    if (more) {
       more.focus()
       await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}')
       await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^More$/))
       more.blur()
     }
+    await endsAtEdge(canvasElement.querySelector('.panel-tools'), 'in Review on the page at 320px')
     await saveVersionOnOneRow(canvasElement, '.panel-tools', kind, 'on the page at 320px')
   }),
 })
@@ -1493,7 +1582,9 @@ async function pageBarOneRow(canvasElement, width) {
     const atMargin = Math.abs(top - body.getBoundingClientRect().top - margin) <= 1
     const inView = top >= body.getBoundingClientRect().top + margin - 1 && target.getBoundingClientRect().bottom <= steps.getBoundingClientRect().top
     if (!atEnd && body.scrollTop > 0) await expect(atMargin || inView, `review target at its scroll margin, or already in view above the step bar, at ${width}px`).toBe(true)
-    for (const name of [/^Review \d+ changes?$/, 'Dismiss changes', /^(Ask Legan|Agent)$/]) await expect(c.getByRole('button', { name })).toBeVisible()
+    for (const name of [/^Review \d+ changes?$/, /^(Ask Legan|Agent)$/]) await expect(c.getByRole('button', { name })).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Dismiss changes' }), 'one exit from Review').toBeNull()
+    await expect(within(c.getByRole('toolbar', { name: 'Review changes' })).getByRole('button', { name: 'Done' })).toBeVisible()
     for (const name of ['Reading', 'Layout']) await expect(c.getByRole('radio', { name })).toBeVisible()
     const more = c.queryByRole('button', { name: 'More' })
     if (more && more.checkVisibility()) {
