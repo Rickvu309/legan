@@ -8,7 +8,8 @@
 .crumb-parent { flex-shrink: 0; max-width: 30vw; }
 .crumb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .crumb-label > span:only-child { max-width: 100%; vertical-align: middle; }
-.crumb a:hover { color: var(--muted); }
+.crumb a.crumb-label { padding: var(--space-0-5) var(--space-1); margin: calc(-1 * var(--space-0-5)) calc(-1 * var(--space-1)); border-radius: var(--r-item); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.crumb a:hover { color: var(--muted); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in); }
 .crumb .sep { color: var(--muted); }
 .panel-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-1-5); min-height: var(--toolbar-height); padding: var(--panel-gutter); flex: none; }
 .panel-tools > .tabs { flex: none; flex-wrap: wrap; max-width: 100%; }

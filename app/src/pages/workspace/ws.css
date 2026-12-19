@@ -288,15 +288,15 @@
 .ws-composer .ws-bullets li:only-child:has(> div:empty) { padding-left: 0; }
 .ws-composer .ws-bullets li:only-child:has(> div:empty)::before { display: none; }
 .ws-since { display: flex; align-items: center; gap: 14px; margin: 16px 16px 0 18px; padding: 2px 0 2px 14px; border-left: 2px solid var(--rule); font-size: 13px; font-weight: 450; line-height: 20px; color: var(--muted); }
-.ws-since b { font-weight: 500; color: var(--body); }
+.ws-since b { font-weight: 500; color: var(--body); white-space: nowrap; }
 .ws-composer .ws-upd-chips { margin: 12px 16px 0; }
-.ws-composer > footer { display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 12px; }
-.ws-composer > footer .spacer { flex: 1; }
+.ws-composer > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 14px 12px 12px; }
+.ws-composer > footer .ws-cacts { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 .ws-composer > footer .btn.sm { padding-inline: 8px; }
 .ws-writewith.btn.sm { padding-inline: 6px 8px; }
 .ws-hpill { display: inline-flex; align-items: center; height: 24px; padding: 0 8px 0 6px; border-radius: var(--r-pill); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); background: var(--raised); }
 .ws-hpill .hbadge { gap: 6px; height: 24px; font-size: 13px; }
-.ws-hpill.is-on-track .hbadge-label { color: var(--review); }
+.ws-hpill.is-on-track .hbadge-label { color: var(--heading); }
 .ws-hpill.is-at-risk .hbadge-label { color: var(--warning-text); }
 .ws-hpill.is-off-track .hbadge-label { color: var(--error-text); }
 
@@ -437,7 +437,7 @@
 .ws-crumb-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; flex: none; }
 .ws-pdetail:not(.wx-full) { gap: var(--space-4); padding-right: var(--space-3); }
 .ws-pdetail > .ws-pissues-tab { flex: 1; min-width: 0; }
-.ws-pdetail > .ws-updates { flex: 1; min-width: 0; max-width: calc(808px + 48px); padding-inline: 24px; }
+.ws-pdetail > .ws-updates { flex: 1; width: 100%; min-width: 0; max-width: calc(808px + 48px); padding-inline: 24px; }
 .ws-pdetail > .il-side { align-self: flex-start; position: sticky; top: 0; margin: 8px 0 8px; max-height: calc(100% - 16px); }
 .ws-pdetail.wx-issues:not(.wx-full) { padding-right: 8px; }
 .ws-pissues-tab { display: flex; flex-direction: column; }
