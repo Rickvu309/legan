@@ -76,7 +76,7 @@ export function DocRail({ blocks, root }) {
     setOpen(false)
     trigger.current.focus()
   }, { enabled: open, within: nav })
-  if (!headings.length) return null
+  if (headings.length < 2) return null
   const jump = id => {
     const pane = scrollerOf(root.current)
     const target = [...root.current.querySelectorAll('[data-block]')].find(el => el.dataset.block === id)
