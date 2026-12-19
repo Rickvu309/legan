@@ -10,7 +10,7 @@ import { blockText, changeCount, diffBlocks, effectOf } from './docDiff.js'
 import { DeckReading } from './DeckReading.jsx'
 import { restoreVersion } from './deckModel.js'
 import { versionsOf } from './deckSlides.js'
-import { changedSentence, historyRow, localDeckVersions, localVersions, restoreSentence } from './historyRows.js'
+import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.js'
 import { diffSlides } from './runChanges.js'
 import { dayText, timeText } from './calendar.js'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
@@ -152,8 +152,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const me = useStore(s => s.session.me)
   const synced = useServerVersions(doc.id)
   const localDeck = local && deck ? doc.versions : undefined
-  const versions = useMemo(() => (!local ? synced.map(v => ({ ...v, author: authorOf(v, me) }))
+  const all = useMemo(() => (!local ? synced.map(v => ({ ...v, author: authorOf(v, me) }))
     : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.revisions, synced, me])
+  const versions = useMemo(() => foldAutosaves(all), [all])
+  const autosaves = useMemo(() => new Set(all.filter(isAutosave).map(v => v.n)), [all])
   const route = useRoute()
   const addressed = route.path === `/document/${doc.id}` && route.query.v === 'history'
   const asked = addressed && /^\d+$/.test(route.query.n ?? '') ? Number(route.query.n) : null
@@ -229,8 +231,8 @@ export function DocHistory({ doc, readOnly, onClose }) {
     }
   }
   const state = failed
-    ? <Callout tone="error" title={`Couldn’t load version ${failed === mine ? rev.n : prev.n}`}>{refusalText(failed.error, 'load it')} <Button kind="secondary" size="sm" onClick={failed.retry}>Try again</Button></Callout>
-    : !ready ? <Spinner size="sm" delayed label={`Loading version ${rev.n}`} /> : null
+    ? <Callout tone="error" title={`Couldn’t load ${versionName(failed === mine ? rev : prev)}`}>{refusalText(failed.error, 'load it')} <Button kind="secondary" size="sm" onClick={failed.retry}>Try again</Button></Callout>
+    : !ready ? <Spinner size="sm" delayed label={`Loading ${versionName(rev)}`} /> : null
   const days = versions.reduce((out, r) => {
     const label = whenOf(r).day
     if (out.at(-1)?.label !== label) out.push({ label, revs: [] })
@@ -250,7 +252,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
     <Button kind="primary" size="sm" disabled={rev.n === current || restoring || !ready} onClick={restore}
       aria-describedby={saysId} title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
   </>
-  const says = !ready ? '' : mode === 'current' ? restoreSentence(rev.n, effectOf(diff(now, mine.body)), deck ? 'slide' : 'block') : changedSentence(rev.n, prev?.n)
+  const says = !ready ? '' : mode === 'current' ? restoreSentence(versionName(rev), effectOf(diff(now, mine.body)), deck ? 'slide' : 'block') : changedSentence(versionName(rev), prev && versionName(prev))
   const head = (
     <div className="ws-vh-top">
       <div className="ws-vh-says">
@@ -261,7 +263,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
         ? <div className="ws-vh-compare">
             <span aria-hidden="true">Compare with</span>
             <SegmentedControl variant="pills" label="Compare with" value={mode} onChange={setCompare}
-              options={[{ id: 'current', label: deck ? 'Current deck' : 'Current text' }, { id: 'previous', label: `Version ${prev.n}` }]} />
+              options={[{ id: 'current', label: deck ? 'Current deck' : 'Current text' }, { id: 'previous', label: versionTitle(prev) }]} />
           </div>
         : mode === 'current' && <span className="ws-vh-compare">{deck ? 'Compared with the current deck' : 'Compared with the current text'}</span>}
     </div>
@@ -272,13 +274,13 @@ export function DocHistory({ doc, readOnly, onClose }) {
         <div key={day.label} role="group" aria-label={day.label}>
           {day.revs.length > 1 && <div className="ws-vh-day" aria-hidden="true">{day.label}</div>}
           {day.revs.map(r => {
-            const row = historyRow(r, { me, nameOf })
+            const row = historyRow(r, { me, nameOf, autosaves })
             const { date, time } = whenOf(r)
             const shown = day.revs.length > 1 ? time : [date, time].filter(Boolean).join(', ')
             return (
               // oxlint-disable-next-line outtrue/no-rebuilt-primitives
               <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
-                ref={r.n === rev.n ? chosen : undefined} className="ws-vh-rev" onClick={() => setSelected(r.n)}>
+                ref={r.n === rev.n ? chosen : undefined} className={'ws-vh-rev' + (isAutosave(r) ? ' is-autosave' : '')} onClick={() => setSelected(r.n)}>
                 <span className="ws-vh-when">
                   <b>{row.title}</b><span className="sr-only">, </span>
                   {day.revs.length > 1 && <span className="sr-only">{date} </span>}{shown && <span>{shown}</span>}
@@ -296,7 +298,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
   return (
     <HistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryView doc={doc} deck={deck} label={`Version ${rev.n}`} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
+        <HistoryView doc={doc} deck={deck} label={versionTitle(rev)} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
           head={head} bar={{ state, restore: restoreButton }} />
         {rail}
       </div>

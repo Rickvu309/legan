@@ -5,6 +5,7 @@ import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
+import { isAutosave, localDeckVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
 import { contentOf, headerState, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
@@ -223,7 +224,7 @@ export function DeckSaveControl({ status, saving, onSave }) {
 function useServerHeader(doc) {
   const versions = useServerVersions(doc.id)
   const shown = newestApplied(versions)
-  const loaded = useVersionContent(doc.id, shown)
+  const loaded = useVersionContent(doc.id, isAutosave(shown) ? undefined : shown)
   const newest = loaded.status === 'ready' ? { n: loaded.version.n, content: contentOf('deck', loaded.version) } : null
   return headerState(versions, newest, doc.slides)
 }
@@ -249,10 +250,16 @@ function ServerDeckSave({ doc, readOnly, onOpenHistory }) {
   return <DeckSaveControl status={fresh ? { text: `Version ${savedAs.n} saved` } : saveStatus(header, readOnly)} saving={saving} onSave={save} />
 }
 
+function localHeader(doc) {
+  const saved = versionsOf(doc)
+  const versions = localDeckVersions(saved)
+  if (!isAutosave(versions[0])) return { n: saved[0]?.n || 1, edited: isDirty(doc) }
+  return headerState(versions, null, doc.slides)
+}
+
 export function DeckSaveControls({ doc, readOnly, onOpenHistory }) {
   if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
-  const header = { n: versionsOf(doc)[0]?.n || 1, edited: isDirty(doc) }
-  return <DeckSaveControl status={saveStatus(header, readOnly)} onSave={() => openSaveVersion(doc.id)} />
+  return <DeckSaveControl status={saveStatus(localHeader(doc), readOnly)} onSave={() => openSaveVersion(doc.id)} />
 }
 
 function SaveVersionDialog({ id, close }) {

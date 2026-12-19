@@ -231,6 +231,39 @@ export const DeckEdited = {
     await expect(c.queryByText(/Version \d saved|Edited since/)).toBeNull()
   },
 }
+const AUTOSAVED_TITLE = 'Thâm nhập chuỗi nhà thuốc bán lẻ, bản cho hội đồng'
+const autosavedDeck = () => {
+  editDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 0 ? { ...s, title: AUTOSAVED_TITLE } : s))
+  const now = getDeck('market-entry-deck')
+  update(s => ({ documents: s.documents.map(d => d.id !== now.id ? d : { ...d, versions: [{ n: 3, at: '2026-12-16T12:40:00', by: getState().session.me, note: '', kept: false, slides: now.slides }, ...d.versions] }) }))
+}
+export const DeckAutosaveCaughtEveryEdit = {
+  ...page('/document/market-entry-deck', { setup: autosavedDeck }), name: 'Deck, an autosave caught every edit, Save version keeps it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeEnabled())
+    await expect(c.queryByText(/Version \d saved|Edited since/)).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Save version' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Save version' }))
+    await userEvent.type(d.getByRole('textbox', { name: 'What changed' }), 'Board title')
+    await userEvent.click(d.getByRole('button', { name: 'Save version' }))
+    await waitFor(() => expect(saveState(canvasElement)).toHaveTextContent('Version 3 saved'))
+    await expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()
+    const versions = getDeck('market-entry-deck').versions
+    await expect(versions.map(v => v.n)).toEqual([3, 2, 1])
+    await expect(versions[0]).toMatchObject({ kept: true, note: 'Board title' })
+    await expect(versions[0].slides[0].title).toBe(AUTOSAVED_TITLE)
+  },
+}
+export const DeckAutosaveStill = {
+  ...page('/document/market-entry-deck', { setup: autosavedDeck }), name: 'Deck, an autosave caught every edit',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Save version' })).toBeEnabled())
+  },
+}
 export const DeckSaveStates = {
   parameters: { layout: 'centered' }, name: 'Deck, save control states',
   render: () => (
