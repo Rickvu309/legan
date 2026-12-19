@@ -180,3 +180,30 @@ const foldedBoxAt = width => ({
 
 export const IssueHeaderTeamFoldedBoxAt390 = foldedBoxAt(390)
 export const IssueHeaderTeamFoldedBoxAt320 = foldedBoxAt(320)
+
+const snugAt = (width, { base, row, label, nameWiderThan }) => ({
+  ...inFrame(base, width, 'Issue header record crumb at ' + width + 'px'),
+  name: 'Issue header in a ' + width + 'px window, ' + label + ', keeps the star right after the issue id',
+  play: async ({ canvasElement }) => {
+    const doc = row ? await openIn(canvasElement, base, row) : (await frameReady(canvasElement, base, found => found.querySelector('.iss-page .panel-head .iss-crumb-record'))).doc
+    const head = doc.querySelector('.iss-page .panel-head')
+    const crumb = head.querySelector('.crumb')
+    const record = head.querySelector('.crumb-item:has(.iss-crumb-record)')
+    const star = head.querySelector('.icon-btn.star')
+    const gap = parseFloat(getComputedStyle(crumb).columnGap)
+    const id = head.querySelector('.iss-crumb-id')
+    const room = gap + parseFloat(getComputedStyle(star).marginLeft)
+    await expect(box(star).left - box(id).right, 'the star sits one crumb gap after the issue id').toBeLessThanOrEqual(room + .5)
+    await expect(box(record).right - box(id).right, 'the record crumb ends with its id').toBeLessThanOrEqual(.5)
+    if (nameWiderThan != null) {
+      const name = head.querySelector('.iss-crumb-team-name')
+      await expect(box(name).width, 'the cut team name takes the free room').toBeGreaterThan(nameWiderThan)
+    }
+    expect(head.scrollWidth, 'the header does not overflow').toBeLessThanOrEqual(head.clientWidth)
+  },
+})
+
+export const IssueHeaderRecordSnugLongAt390 = snugAt(390, { base: 'pages--issue-header-phone-direct-long', row: null, label: 'a long team name', nameWiderThan: 100.5 })
+export const IssueHeaderRecordSnugShortAt390 = snugAt(390, { base: 'pages--issue-header-phone-direct', row: null, label: 'a short team name' })
+export const IssueHeaderRecordSnugFoldedAt390 = snugAt(390, { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', label: 'a folded team' })
+export const IssueHeaderRecordSnugAt320 = snugAt(320, { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', label: 'a team list' })
