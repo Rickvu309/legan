@@ -25,8 +25,13 @@ export function measure(options) {
     return out === SENTINEL && value.trim().toLowerCase() !== SENTINEL ? null : out
   }
   const paint = value => ({ raw: value, normal: normal(value) })
+  const shown = node => {
+    const r = node.getBoundingClientRect()
+    const s = css(node)
+    return r.width >= 2 && r.height >= 2 && s.visibility !== 'hidden' && s.clipPath === 'none' && s.clip === 'auto'
+  }
   const firstText = () => {
-    const walker = doc.createTreeWalker(el, view.NodeFilter.SHOW_TEXT, { acceptNode: t => (t.data.trim() ? view.NodeFilter.FILTER_ACCEPT : view.NodeFilter.FILTER_SKIP) })
+    const walker = doc.createTreeWalker(el, view.NodeFilter.SHOW_TEXT, { acceptNode: t => (t.data.trim() && shown(t.parentElement) ? view.NodeFilter.FILTER_ACCEPT : view.NodeFilter.FILTER_SKIP) })
     return walker.nextNode()
   }
   const style = css(el)
@@ -95,13 +100,15 @@ export function measure(options) {
     visible: el.matches(':focus-visible') || (active?.matches?.(':focus-visible') ?? false),
     outline: { style: css(active).outlineStyle, width: px(css(active).outlineWidth), colour: paint(css(active).outlineColor), offset: px(css(active).outlineOffset) },
     shadow: css(active).boxShadow === 'none' ? null : css(active).boxShadow,
+    background: paint(css(active).backgroundColor),
   } : null
   const backdrop = []
   for (let node = el.parentElement; node && backdrop.length < 12; node = node.parentElement) {
     const bg = css(node).backgroundColor
     if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') backdrop.push(paint(bg))
   }
-  const parent = el.parentElement
+  let parent = el.parentElement
+  while (parent && css(parent).display === 'contents') parent = parent.parentElement
   const parentStyle = parent ? css(parent) : null
   const container = parent ? {
     tag: tagOf(parent),
@@ -124,6 +131,7 @@ export function measure(options) {
     font,
     colour: paint(hostStyle.color),
     background: paint(style.backgroundColor),
+    field: el.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]'),
     image: style.backgroundImage !== 'none',
     backdrop,
     radius,
