@@ -11,6 +11,8 @@ import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
+import { LANE as JOURNEYS } from './journeys-lane.mjs'
+import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -26,7 +28,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<ui test name pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -52,7 +54,12 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-if (only !== undefined && !(['stories', 'stories:all', 'a11y', 'parity'].includes(mode) && storyPattern(only))) usage()
+const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+if (only !== undefined && !onlyFits) usage()
+if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
+  console.error(noUiTest(only))
+  process.exit(2)
+}
 if (json && (only !== undefined || extra.length)) usage()
 if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
@@ -187,7 +194,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: JOURNEYS, selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -229,7 +236,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -274,7 +281,9 @@ const STEPS = {
     inApp('test:contracts', 'npm run -s test:contracts'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
-  ui: [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', 'node --test ci/verify/core/*.ui-test.mjs')],
+  ui: only
+    ? [atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`)]
+    : [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', `node --test ${UI_TEST_FILES}`)],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
   'cli:stories': [atRoot('cli:stories', 'npm --prefix cli run test:stories')],
   cli: [
@@ -305,7 +314,7 @@ const STEPS = {
     atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
-  journeys: [atRoot('journeys', 'node ci/journeys.mjs')],
+  journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [atRoot('install:check', 'node runner/install/check.mjs')],
   windows: [
     atRoot('runner:test', 'npm --prefix runner test'),
@@ -434,6 +443,7 @@ if (preflight && ciOnly.length) {
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
   if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
+  if (l === 'journeys') return only ? ['other journeys'] : []
   if (l !== 'stories') return []
   if (stories === 'affected') return ['stories no changed file reaches']
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []

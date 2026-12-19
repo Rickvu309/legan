@@ -196,10 +196,97 @@ test('bad options are refused before anything is pushed', () => {
   assert.throws(() => taskFromArgs(['journey'], {}), /Name one journey/)
   assert.throws(() => taskFromArgs(['rm'], {}), /No task rm/)
   assert.deepEqual(taskFromArgs(['drive', 'sign-in', 'go /workbench'], {}), { task: 'drive', options: { steps: ['sign-in', 'go /workbench'] } })
+  const steps = Array.from({ length: 45 }, (_, at) => [`open /p${at}`, `shot p${at}`]).flat()
+  const site = taskFromArgs(['drive', ...steps], { site: 'design.legan.app' })
+  assert.equal(site.options.site, 'https://design.legan.app')
+  assert.equal(site.parts.length, 3)
+  assert.deepEqual(site.parts.flatMap(part => part.steps), steps)
+  assert.equal(taskFromArgs(['drive', ...steps.slice(0, 40)], { site: 'https://legan.app', machines: '1' }).parts.length, 1)
+  assert.throws(() => taskFromArgs(['drive', ...steps], { site: 'https://legan.app', machines: '1' }), /steps must be a list of 1 to 80/)
+  assert.throws(() => taskFromArgs(['drive', 'open /'], { site: 'https://example.com' }), /not a public Legan site/)
+  assert.throws(() => taskFromArgs(['drive', 'sign-in'], { site: 'https://legan.app' }), /needs a signed-in account/)
+  assert.throws(() => taskFromArgs(['drive', 'open /'], { machines: '2' }), /--machines spreads a drive --site/)
+  assert.throws(() => taskFromArgs(['stories'], { site: 'https://legan.app' }), /--site goes with drive/)
+  assert.throws(() => taskFromArgs(['drive', 'open /'], { site: 'https://legan.app', machines: '13' }), /--machines is a whole number from 1 to 12/)
 })
 
 test('a cancelled run is red and says why it most often happens', () => {
   const v = verdictOf({ status: 'completed', conclusion: 'cancelled' }, { label: 'ui', sha: 'abcdef123' }, 30)
   assert.equal(v.code, 1)
   assert.match(v.line, /^Cancelled: remote ui on abcdef1 in 30s was stopped, most often by a newer remote run/)
+})
+
+test('a site drive over two runners pushes one scratch branch per part, so neither cancels the other, and counts the pictures', async () => {
+  const s = setup([
+    { ...DISPATCH(61), once: true }, DISPATCH(62),
+    RUN(61, 'completed', 'success'), RUN(62, 'completed', 'success'),
+    { args: 'run download 61', mkdir: ['remote-drive'] }, { args: 'run download 62', mkdir: ['remote-drive'] },
+  ])
+  const r = await s.remote(['drive', '--site', 'https://design.legan.app', '--machines', '2', 'open /iframe.html?id=a--b', 'shot a', 'open /iframe.html?id=c--d', 'shot c'])
+  assert.equal(r.code, 0, r.text)
+  const sent = s.ghCalls().filter(c => c.includes('POST'))
+  assert.ok(sent[0].includes('ref=remote/feat/remote/drive-1of2'))
+  assert.ok(sent[1].includes('ref=remote/feat/remote/drive-2of2'))
+  assert.ok(sent[0].includes('inputs[options]={"steps":["open /iframe.html?id=a--b","shot a"],"site":"https://design.legan.app"}'))
+  assert.ok(r.lines.includes('remote  drive on design.legan.app: 4 steps on 2 runners'))
+  assert.ok(r.lines.includes('[2/2] files   .legan/remote/62/ (remote-drive)'))
+  assert.ok(r.lines.includes('fetch   gh run download 61 --dir .legan/remote/61   (kept 7 days)'))
+  assert.match(r.lines.at(-1), /^Green: 2 pictures from 2 runners in \d+s, in the evidence folders above\.$/)
+})
+
+const JOB = (run, copy, conclusion, job = 800 + copy) => ({ name: `remote ui copy ${copy}`, conclusion, html_url: `https://github.com/o/r/actions/runs/${run}/job/${job}`, started_at: '2026-12-18T10:00:00Z', completed_at: `2026-12-18T10:0${copy}:00Z` })
+const FILM = 'a film draws a persistent entrance'
+
+test('--repeat n starts one run of n copies on its own scratch ref, tallies them, and keeps only the failed copies\' lines and files', async () => {
+  const s = setup([
+    DISPATCH(80),
+    { args: 'api repos/{owner}/{repo}/actions/runs/80/jobs', stdout: JSON.stringify({ jobs: [JOB(80, 1, 'success'), JOB(80, 2, 'failure'), JOB(80, 3, 'success')] }) },
+    RUN(80, 'completed', 'failure'),
+    { args: 'api repos/{owner}/{repo}/actions/jobs/802/logs', stdoutFile: join(fixtures, 'server-test.txt') },
+    { args: 'run download 80', mkdir: ['remote-ui-2'] },
+  ])
+  const r = await s.remote(['ui', '--only', FILM, '--repeat', '3'])
+  assert.equal(r.code, 1, r.text)
+  const dispatched = s.ghCalls().find(c => c.includes('POST'))
+  assert.ok(dispatched.includes('inputs[copies]=[1,2,3]'))
+  assert.ok(dispatched.includes(`inputs[options]={"only":"${FILM}"}`))
+  const ref = dispatched.find(a => a.startsWith('ref=')).slice(4)
+  assert.match(ref, /^remote\/feat\/remote\/repeat-ui-[0-9a-f]{6}$/)
+  assert.equal(s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/actions/runs/80').length, 1)
+  const download = s.ghCalls().find(c => c[0] === 'run')
+  assert.deepEqual(download.slice(-2), ['-n', 'remote-ui-2'])
+  assert.ok(r.lines.includes('--- remote ui copy 2'))
+  assert.ok(r.lines.includes('      test at src/modules/channels/export.test.ts:94:1'))
+  assert.ok(r.lines.includes('files   .legan/remote/80/ (remote-ui-2)'))
+  assert.equal(s.remoteRef(ref), '')
+  assert.match(r.lines.at(-1), new RegExp(`^Red: remote ui --only ${FILM} on [0-9a-f]{7}, 3 copies side by side in 4m12s: 2 of 3 passed; copy 2 failed\\. One copy took 1m00s to 3m00s\\.$`))
+})
+
+test('--repeat with every copy green exits 0 and downloads nothing', async () => {
+  const s = setup([
+    DISPATCH(81),
+    { args: 'api repos/{owner}/{repo}/actions/runs/81/jobs', stdout: JSON.stringify({ jobs: [JOB(81, 1, 'success'), JOB(81, 2, 'success')] }) },
+    RUN(81, 'completed', 'success'),
+  ])
+  const r = await s.remote(['stories', '--only', '^pages--toast-inside-agent-panel$', '--repeat', '2', '--json'])
+  assert.equal(r.code, 0, r.text)
+  const result = JSON.parse(r.lines.at(-1))
+  assert.deepEqual(result.tally.passed, [1, 2])
+  assert.match(result.verdict, /2 of 2 passed\./)
+  assert.ok(!s.ghCalls().some(c => c[0] === 'run'))
+})
+
+test('--repeat above the cap, or not a whole number, is refused before anything is pushed', async () => {
+  const s = setup([])
+  for (const n of ['51', '0', 'many']) {
+    const r = await s.remote(['ui', '--repeat', n])
+    assert.equal(r.code, 2)
+    assert.match(r.text, /--repeat takes a whole number from 1 to 50: 50 copies side by side is the cap/)
+  }
+  assert.deepEqual(s.ghCalls(), [])
+})
+
+test('ui --only names a ui test, and a pattern that names none is refused with the names', () => {
+  assert.deepEqual(taskFromArgs(['ui'], { only: FILM }), { task: 'ui', options: { only: FILM } })
+  assert.throws(() => taskFromArgs(['ui'], { only: 'no such film' }), /No ui test is named like "no such film"[^]*a film draws a persistent entrance/)
 })

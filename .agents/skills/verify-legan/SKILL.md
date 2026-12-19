@@ -18,6 +18,14 @@ node ci/dev.mjs remote drive "sign-in" "go /workbench" "drawn" "shot workbench"
 node ci/dev.mjs remote journey start-work
 ```
 
+Design audit pictures of a public site run on CI too, signed out and with no stack:
+
+```sh
+node ci/dev.mjs remote drive --site https://design.legan.app "open /iframe.html?id=pages--inbox&viewMode=story" "see Inbox" "shot inbox"
+```
+
+`--site` takes only `https://design.legan.app` and `https://legan.app`, and refuses steps that need an account (`sign-in`, `go`, `server`, mail, Telegram). Each page starts at an `open` step (`&globals=theme:dark` for dark), and the pages spread over runners, one per 20 by default, or `--machines <n>`. The pictures land in `.legan/remote/<run id>/`, and the command prints their count and the `gh run download` line to fetch them again.
+
 On a PR, the `journeys` lane (Journeys below) drives the kept journeys and uploads their evidence folders, so put the steps that prove your change in a journey. Launch a local stack only to iterate on what CI already showed, or for steps CI cannot run, and say why:
 
 ```sh
