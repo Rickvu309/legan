@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs'
 import { LANES, OPT_IN_LANES } from './changes.mjs'
+import { gh, noteFor } from './not-yours.mjs'
 
 export const JOBS = ['changes', 'comments', 'title', 'pr-body', 'storybook', ...LANES, ...OPT_IN_LANES]
 export const envName = job => `RESULT_${job.toUpperCase().replaceAll('-', '_')}`
@@ -29,11 +30,29 @@ export function verdict(env) {
   return { table, error: null }
 }
 
+export function withNotes(error, notes) {
+  const found = notes.filter(Boolean)
+  const headlines = found.map(n => n.headline).filter(Boolean)
+  return { error: [...headlines, error].join(' '), lines: found.flatMap(n => n.lines) }
+}
+
+const mainNote = env => {
+  if (env.EVENT !== 'pull_request' || !env.GH_TOKEN || !env.RUN_ID) return null
+  try {
+    return noteFor(gh, { run: env.RUN_ID, base: env.BASE_REF })
+  } catch (e) {
+    return { headline: null, lines: [`Could not compare with main: ${e.message}`] }
+  }
+}
+
 if (import.meta.main) {
   const { table, error } = verdict(process.env)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, table.join('\n') + '\n')
   if (error) {
-    console.log(`::error::${error}`)
+    const told = withNotes(error, [mainNote(process.env)])
+    for (const line of told.lines) console.log(line)
+    if (process.env.GITHUB_STEP_SUMMARY && told.lines.length) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['', '```', ...told.lines, '```', ''].join('\n'))
+    console.log(`::error::${told.error}`)
     process.exit(1)
   }
   console.log('Every selected lane passed.')

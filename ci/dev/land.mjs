@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
+import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
 import { newerInArea } from './land/areas.mjs'
 import { pacer } from './poll.mjs'
@@ -338,13 +339,28 @@ export function failuresOf(gh, checks) {
   })
 }
 
-function verdictOf(pull, checks) {
+export function mainNoteOf(gh, checks) {
+  const job = checks.find(c => c.name === 'ci' && c.state === 'fail')?.url?.match(/\/job\/(\d+)/)?.[1]
+  const log = job ? gh('api', `repos/{owner}/{repo}/actions/jobs/${job}/logs`) : null
+  return log?.ok ? noteOfLog(log.stdout) : null
+}
+
+const queueEntryOf = (gh, number) => {
+  try {
+    return queueState(gh, number).entry
+  } catch {
+    return null
+  }
+}
+
+function verdictOf(pull, checks, entry = null) {
   const count = state => checks.filter(c => c.state === state).length
   if (pull.state === 'MERGED') return { code: 0, done: true, line: `Merged #${pull.number}.` }
   if (pull.state === 'CLOSED') return { code: 1, done: true, line: `#${pull.number} was closed without merging.` }
   if (count('fail')) return { code: 1, done: true, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
   if (count('wait') || !checks.length) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
+  if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
 }
 
@@ -374,10 +390,14 @@ async function status(values, io) {
     if (!r.ok) throw new Stop(1, /no pull requests? found/i.test(r.stderr) ? `No pull request for ${target}. Open one: node ci/dev.mjs land` : `gh pr view failed: ${firstLine(r.stderr)}`)
     const pull = JSON.parse(r.stdout)
     const checks = checksOf(pull.statusCheckRollup)
-    const verdict = verdictOf(pull, checks)
+    const passed = pull.state === 'OPEN' && pull.mergeStateStatus !== 'DIRTY' && checks.length > 0 && checks.every(c => c.state === 'pass' || c.state === 'skip')
+    const verdict = verdictOf(pull, checks, passed ? queueEntryOf(gh, pull.number) : null)
     if (!values.wait || verdict.done) {
-      report(io, values, pull, checks, verdict, verdict.code === 1 ? failuresOf(gh, checks) : [])
-      return verdict
+      const note = checks.some(c => c.state === 'fail') ? mainNoteOf(gh, checks) : null
+      const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. Run node ci/dev.mjs land again once main is green.` } : verdict
+      const failures = verdict.code === 1 ? failuresOf(gh, checks) : []
+      report(io, values, pull, checks, told, note ? [...failures, { name: 'compared with main', lines: note.lines }] : failures)
+      return told
     }
     const now = `${checks.filter(c => c.state === 'pass').length} passed, ${checks.filter(c => c.state === 'wait').length} running: ${verdict.line}`
     if (now !== last) io.out(now)
