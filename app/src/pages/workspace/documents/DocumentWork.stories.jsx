@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
 import { getRoute } from '../../../lib/router.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
-import { addServerDocuments } from './storySetups.js'
+import { addCongVan, addServerDocuments } from './storySetups.js'
 
 export default {
   title: 'Pages/Document work',
@@ -189,12 +189,145 @@ export const DeckWorkChatLongTitle = {
     const cut = chip.querySelector('.ws-chip-cut')
     await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
     await expect(cut.scrollWidth).toBeGreaterThan(cut.clientWidth)
-    await expect(chip).toHaveAttribute('title', LONG_CHAT)
+    await expect(chip).not.toHaveAttribute('title')
+    await userEvent.hover(chip)
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_CHAT)
+    await userEvent.unhover(chip)
     await expect(chip.firstElementChild.getBoundingClientRect().width).toBeGreaterThan(8)
     await expect(insideHead(chip, canvasElement)).toBe(true)
     await atWidth(canvasElement, 768, async () => {
       await expect(canvasElement.querySelector('.dk-head').getBoundingClientRect().right).toBeLessThanOrEqual(769)
       await expect(insideHead(chip, canvasElement)).toBe(true)
+    })
+  },
+}
+
+const LONG_PROJECT = 'Northwind partner onboarding and regional pricing review'
+const LONG_TEAM = 'Customer success and partner marketing'
+const LONG_TEMPLATE = 'Regional partner agreement with pricing schedule and renewal terms'
+const longScope = threads => () => {
+  const path = deckFrom(threads)()
+  update(s => ({
+    projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name: LONG_PROJECT } : p),
+    teams: s.teams.map(t => t.id === 'mkt' ? { ...t, name: LONG_TEAM } : t),
+  }))
+  return path
+}
+const nextFrame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+const isCut = label => label.scrollWidth > label.clientWidth
+const headChips = canvasElement => [...canvasElement.querySelectorAll('.dk-head .ws-doc-chips .ws-chip')]
+const headChipsFit = async (canvasElement, width) => {
+  await atWidth(canvasElement, width, async () => {
+    const chips = headChips(canvasElement)
+    await expect(chips.length).toBeGreaterThan(2)
+    for (const chip of chips) await expect(insideHead(chip, canvasElement), `${chip.textContent} sits inside the head at ${width}px`).toBe(true)
+    for (const name of [LONG_PROJECT, LONG_TEAM]) {
+      const chip = chips.find(c => c.textContent.includes(name))
+      const cut = chip.querySelector('.ws-chip-cut')
+      await expect(cut, `${name} has a label that can end in an ellipsis at ${width}px`).not.toBeNull()
+      await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
+      await expect(isCut(cut)).toBe(true)
+    }
+  })
+}
+const tabFrom = async (start, target) => {
+  start.focus()
+  for (let i = 0; i < 6 && document.activeElement !== target; i++) await userEvent.tab()
+  await expect(document.activeElement).toBe(target)
+}
+
+export const DeckHeadLongScopeAt320 = {
+  ...page('/documents', { setup: longScope(first => [deckThread('ses-deck-scope', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a deck head with a long project and team fits at 320 and 390',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.dk-head .ws-doc-chips')).not.toBeNull())
+    await headChipsFit(canvasElement, 390)
+    await headChipsFit(canvasElement, 320)
+  },
+}
+
+export const DeckHeadCutChipNamesItself = {
+  ...page('/documents', { setup: longScope(first => [deckThread('ses-deck-scope', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a cut deck chip names itself in a tooltip',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.dk-head .ws-doc-chips')).not.toBeNull())
+    await atWidth(canvasElement, 320, async () => {
+      const chips = deckChips(canvasElement)
+      const project = chips.getByRole('button', { name: new RegExp(LONG_PROJECT) })
+      const team = chips.getByRole('button', { name: new RegExp(LONG_TEAM) })
+      await waitFor(() => expect(isCut(project.querySelector('.ws-chip-cut'))).toBe(true))
+      await userEvent.hover(project)
+      await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_PROJECT)
+      await userEvent.unhover(project)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+      await tabFrom(project, team)
+      await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_TEAM)
+      team.blur()
+    })
+  },
+}
+
+export const DeckHeadWholeChipNoTooltip = {
+  ...page('/documents', { setup: deckFrom(first => [deckThread('ses-deck-whole', 'Make the launch review deck', 30, { issue: first })]) }), name: 'Document work, a whole deck chip shows no tooltip at 1440',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.dk-head .ws-doc-chips')).not.toBeNull())
+    await atWidth(canvasElement, 1440, async () => {
+      for (const chip of headChips(canvasElement)) {
+        const label = chip.querySelector('.ws-chip-cut')
+        if (label) await expect(isCut(label), `${chip.textContent} is whole at 1440px`).toBe(false)
+      }
+      const project = deckChips(canvasElement).getByRole('button', { name: /Q1 launch/ })
+      await tabFrom(canvasElement.querySelector('.dk-title'), project)
+      await nextFrame()
+      await expect(screen.queryByRole('tooltip')).toBeNull()
+      project.blur()
+    })
+  },
+}
+
+const congVanTemplate = () => {
+  const { template } = getState().documents.find(d => d.id === 'cong-van-gia-han')
+  return getState().documentTemplates.find(t => t.id === template)
+}
+const tipLines = async () => (await screen.findByRole('tooltip', {}, { timeout: 2000 })).innerText.split('\n').map(line => line.trim()).filter(Boolean)
+const templateChip = canvasElement => waitFor(() => { const found = canvasElement.querySelector('.ws-tchip'); expect(found).not.toBeNull(); return found })
+
+export const ReportTemplateChipWholeShowsStandard = {
+  ...page('/documents', { setup: () => { addCongVan(); return '/document/cong-van-gia-han' } }),
+  name: 'Document work, a whole template chip on a report names its standard in a tooltip at 1440',
+  play: async ({ canvasElement }) => {
+    const chip = await templateChip(canvasElement)
+    await atWidth(canvasElement, 1440, async () => {
+      await expect(isCut(chip.querySelector('.ws-chip-cut')), 'the template name is whole at 1440px').toBe(false)
+      await expect(chip).not.toHaveAttribute('title')
+      await userEvent.hover(chip)
+      await expect(await tipLines()).toEqual([congVanTemplate().standard])
+      await userEvent.unhover(chip)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    })
+  },
+}
+
+export const ReportTemplateChipAt320 = {
+  ...page('/documents', {
+    setup: () => {
+      addCongVan()
+      const { template } = getState().documents.find(d => d.id === 'cong-van-gia-han')
+      update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === template ? { ...t, name: LONG_TEMPLATE } : t) }))
+      return '/document/cong-van-gia-han'
+    },
+  }), name: 'Document work, a long template chip on a report ends in an ellipsis at 320',
+  play: async ({ canvasElement }) => {
+    const chip = await templateChip(canvasElement)
+    await atWidth(canvasElement, 320, async () => {
+      const col = canvasElement.querySelector('.ws-doc-col').getBoundingClientRect()
+      const box = chip.getBoundingClientRect()
+      await expect(box.left >= col.left - 1 && box.right <= col.right + 1, 'the template chip sits inside the column at 320px').toBe(true)
+      const cut = chip.querySelector('.ws-chip-cut')
+      await expect(cut, 'the template name can end in an ellipsis').not.toBeNull()
+      await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
+      await waitFor(() => expect(isCut(cut)).toBe(true))
+      await expect(chip).not.toHaveAttribute('title')
+      await userEvent.hover(chip)
+      await expect(await tipLines(), 'the name, then the standard, on two lines').toEqual([LONG_TEMPLATE, congVanTemplate().standard])
     })
   },
 }
