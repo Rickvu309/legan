@@ -336,3 +336,14 @@ test('a session row carries its session state, so the sidebar can tell a failed 
   const rows = Object.fromEntries(workList({ sessions: [failed, finished('d'), asking('a')] }).loose.map(i => [i.id, i.state]))
   assert.deepEqual(rows, { f: 'error', d: 'complete', a: 'awaitingInput' })
 })
+
+test('a session whose last run is being run again reads as starting until the new run arrives', () => {
+  const failed = applyEvent(running('again'), 'again-r', { type: 'failed', error: 'The page could not be built.' }, NOW)
+  const row = rerunning => [...workList({ sessions: [failed], rerunning, now: NOW }).loose][0]
+  assert.equal(row({}).status, 'failed')
+  const pending = row({ again: { from: 'again-r', at: LATER } })
+  assert.equal(pending.status, 'running')
+  assert.equal(pending.subtitle, 'Starting…')
+  assert.equal(pending.live, true)
+  assert.equal(row({ again: { from: 'older-run', at: LATER } }).status, 'failed')
+})
