@@ -157,13 +157,23 @@ find option ~Q1 at a glance
 shot e-agent-edit
 click button Version history
 find listbox Versions
-find option ~Version 1 ,
+find option ~Current , Legan
+click option ~Version 1 ,
+in region Version 1: find-no heading ~Q1 at a glance
 click option ~You
+in region ~Version: find heading ~Q1 at a glance
+in region ~Version: find heading Removed slide: Next steps
 shot e-history
 click button Restore version
 find-no dialog History for Q1 in numbers
-find option ~Q1 at a glance
+find option ~: Q1 at a glance
+find option ~Two columns:
 find-no option ~Next steps
+click button Version history
+find listbox Versions
+find option ~Current , You , Restored version
+press Escape
+find-no dialog History for Q1 in numbers
 shot e-restored-saved
 downloads
 click button Document options
@@ -274,6 +284,6 @@ find option ~Q1 at a glance
 find-no option ~Next steps
 click button Version history
 find listbox Versions
-find option ~Current , You
+find option ~Current , You , Restored version
 find option ~Version 1 ,
 shot h-deck-history
