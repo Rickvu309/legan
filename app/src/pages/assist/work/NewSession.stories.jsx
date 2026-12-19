@@ -1309,3 +1309,48 @@ const chipAt = width => ({
 export const WorkHomeAddComputerAt360 = chipAt(360)
 export const WorkHomeAddComputerAt390 = chipAt(390)
 export const WorkHomeAddComputerAt420 = chipAt(420)
+
+const probe = (doc, log) => {
+  let last = null
+  let frames = 0
+  let start = null
+  return new Promise(done => {
+    const tick = () => {
+      const chip = [...doc.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      const row = chip?.closest('.composer-modes-row')
+      if (chip && row) {
+        if (start === null) start = frames
+        const folded = chip.classList.contains('is-folded')
+        const label = chip.querySelector('.as-computer-label')
+        const cut = !folded && label.scrollWidth > label.clientWidth
+        const room = Math.round(chip.offsetWidth + row.getBoundingClientRect().right - chip.getBoundingClientRect().right)
+        const whole = folded ? null : chip.offsetWidth - label.clientWidth + label.scrollWidth
+        const sibs = [...row.children].map(el => Math.round(el.getBoundingClientRect().width)).join('/')
+        const state = (folded ? 'F' : 'U') + (cut ? 'c' : '')
+        if (state !== last) log.push((frames - start) + ':' + state + ' room=' + room + ' whole=' + whole + ' sibs=' + sibs + ' fonts=' + doc.fonts.status)
+        last = state
+        if (frames - start >= 40) return done()
+      }
+      frames++
+      if (frames > 600) { log.push('never found'); return done() }
+      doc.defaultView.requestAnimationFrame(tick)
+    }
+    doc.defaultView.requestAnimationFrame(tick)
+  })
+}
+
+export const DiagFold = {
+  render: () => <div>{Array.from({ length: 21 }, (_, i) => 400 + i * 2).map(w => <iframe key={w} data-w={w} title={'w' + w} src="iframe.html?id=pages--work-home-no-computer-narrow&viewMode=story" style={{ display: 'block', width: w, height: 300, border: 0 }} />)}</div>,
+  play: async ({ canvasElement }) => {
+    const frames = [...canvasElement.querySelectorAll('iframe')]
+    const out = await Promise.all(frames.map(async frame => {
+      const log = []
+      await waitFor(() => expect(frame.contentDocument?.readyState === 'complete' && frame.contentDocument.location.href !== 'about:blank').toBe(true), { timeout: 15000 })
+      await probe(frame.contentDocument, log)
+      const chip = [...frame.contentDocument.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      const mutations = []
+      return frame.dataset.w + ' [' + log.join(' | ') + ']'
+    }))
+    await expect('\n' + out.join('\n') + '\n').toBe('DIAG')
+  },
+}
