@@ -13,6 +13,7 @@ door:
     Editor.jsx: [Editor, newBlock]
     HomeDocuments.jsx: [NoDocuments, PinnedCard, RecentDocuments, useDocumentView, useHomeDocuments]
     documentDates.js: [recentlyEdited]
+    documentPeople.js: [personOf]
     documentState.js: [canEditDocument, canLinkFromHome, documentRole, documentsForTab]
     documentWork.js: [createBlankDocument, openNew, placement]
     openEdits.js: [flushOpenEdits]

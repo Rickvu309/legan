@@ -329,6 +329,59 @@ export const BuildSendsInlineKeepsBuildReachable = {
   },
 }
 
+const settleFrames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+const toolsAt = async width => {
+  const page = document.querySelector('.iss-page')
+  page.style.flex = '0 0 ' + width + 'px'
+  page.style.width = width + 'px'
+  await settleFrames()
+  await waitFor(() => expect(page.querySelector('.iss-tools .iss-build')).not.toBeNull())
+  await settleFrames()
+  const room = box(page)
+  const cut = [...page.querySelectorAll('.iss-tools button')]
+    .filter(el => { const r = box(el); return r.width > 0 && (r.left < room.left || r.right > room.right) })
+    .map(el => el.getAttribute('aria-label') || el.textContent.trim())
+  return { width, cut: cut.join(', ') }
+}
+
+const titleTop = () => Math.round(box(screen.getByRole('textbox', { name: 'Title' })).top - box(document.querySelector('.iss-page')).top)
+
+export const IssueToolsFitNarrow = {
+  ...page('/issue/MKT-1'),
+  name: 'The issue toolbar fits whole at the room 320px and 390px leave',
+  play: async () => {
+    await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy issue ID' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agent' })).toHaveTextContent('Agent')
+    const page = document.querySelector('.iss-page')
+    const wide = titleTop()
+    try {
+      await toolsAt(700)
+      expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+      const unfolded = titleTop()
+      expect([await toolsAt(272), await toolsAt(342)]).toEqual([{ width: 272, cut: '' }, { width: 342, cut: '' }])
+      expect(screen.queryByRole('button', { name: 'Copy issue URL' })).toBeNull()
+      expect(titleTop()).toBe(unfolded)
+      const model = screen.getByRole('button', { name: 'Build model: Claude Opus' })
+      model.focus()
+      await toolsAt(272)
+      expect(model).not.toHaveTextContent('Opus')
+      expect(titleTop()).toBe(unfolded)
+      expect(document.activeElement === model && model.isConnected).toBe(true)
+      expect(screen.getByRole('button', { name: 'Agent' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Build' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'More build actions' })).toBeInTheDocument()
+    } finally {
+      page.style.flex = ''
+      page.style.width = ''
+      await settleFrames()
+    }
+    await waitFor(() => expect(titleTop()).toBe(wide))
+    expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+  },
+}
+
 export const BuildModelWithAgentOpen = {
   ...page('/issue/MKT-1'),
   name: 'Build model beside Build with the agent panel open',
@@ -853,3 +906,79 @@ export const ChannelReplies = {
   },
 }
 export const ChannelRepliesDark = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }
+
+export const IssueToolbarPhone = { ...page('/issue/MKT-1'), name: 'Issue toolbar, phone base' }
+
+const shownIn = el => !!el && el.checkVisibility() && el.getClientRects().length > 0
+
+const TOOLBAR_BASE = 'pages--issue-toolbar-phone'
+const innerRendered = id => waitFor(() => expect(window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0], 'the story inside the frame has rendered').toBe(id), { timeout: 8000 })
+
+const toolbarAt = width => ({
+  render: () => <iframe title={'Issue toolbar at ' + width + 'px'} src={'iframe.html?id=' + TOOLBAR_BASE + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+  name: 'Issue toolbar in a ' + width + 'px window keeps Build whole, Build and Agent labelled, and Copy in Issue options',
+  play: async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector('iframe')
+    const doc = await waitFor(() => {
+      const found = frame.contentDocument
+      expect(found?.querySelector('.iss-tools .iss-build')).toBeTruthy()
+      return found
+    }, { timeout: 8000 })
+    await innerRendered(TOOLBAR_BASE)
+    const tools = doc.querySelector('.iss-tools')
+    const body = tools.closest('.iss-body')
+    const panel = tools.closest('.panel')
+    await waitFor(() => {
+      const edge = box(panel)
+      const left = edge.left + panel.clientLeft
+      const right = left + panel.clientWidth
+      for (const part of tools.children) {
+        if (!shownIn(part)) continue
+        const at = box(part)
+        expect(at.left, (part.className || part.tagName) + ' starts inside the page').toBeGreaterThanOrEqual(left - .5)
+        expect(at.right, (part.className || part.tagName) + ' ends inside the page').toBeLessThanOrEqual(right + .5)
+      }
+      expect(tools.scrollWidth, 'the toolbar row does not overflow').toBeLessThanOrEqual(tools.clientWidth)
+      expect(body.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(body.clientWidth)
+    }, { timeout: 3000 })
+    const build = tools.querySelector('.iss-run')
+    const mark = build.querySelector('.ico')
+    expect(box(mark).left, 'the Build mark is whole').toBeGreaterThanOrEqual(box(panel).left + panel.clientLeft - .5)
+    expect(build.textContent).toContain('Build')
+    expect(shownIn(tools.querySelector('.iss-agent .agent-label')), 'Agent keeps its label').toBe(true)
+    expect(shownIn(tools.querySelector('.iss-model')), 'the model picker stays').toBe(true)
+    doc.querySelector('[aria-label="Issue options"]').click()
+    const copy = await waitFor(() => {
+      const found = [...doc.querySelectorAll('[role=menuitem]')].find(item => /^Copy\b/.test(item.textContent.trim()) && item.getAttribute('aria-haspopup') === 'menu')
+      expect(found, 'Issue options still offers Copy').toBeTruthy()
+      return found
+    })
+    expect(copy).toBeTruthy()
+    doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  },
+})
+
+export const IssueToolbarAt390 = toolbarAt(390)
+export const IssueToolbarAt320 = toolbarAt(320)
+
+export const IssueToolbarWide = {
+  ...page('/issue/MKT-1'),
+  name: 'Issue toolbar at full width shows every label',
+  play: async () => {
+    const tools = await waitFor(() => {
+      const found = document.querySelector('.iss-tools')
+      expect(found).toBeTruthy()
+      return found
+    })
+    if (innerWidth < 1200) return
+    for (const label of ['Copy issue URL', 'Copy issue ID']) expect(shownIn(tools.querySelector('[aria-label="' + label + '"]')), label).toBe(true)
+    expect(shownIn(tools.querySelector('.iss-agent .agent-label'))).toBe(true)
+    const name = await waitFor(() => {
+      const found = document.querySelector('.iss-model .iss-model-name')
+      expect(shownIn(found), 'the model shows its name').toBe(true)
+      return found
+    })
+    expect(name.textContent.trim().length).toBeGreaterThan(0)
+    expect(document.querySelector('.iss-run').textContent).toContain('Build')
+  },
+}

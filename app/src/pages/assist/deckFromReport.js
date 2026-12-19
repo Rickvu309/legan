@@ -9,12 +9,12 @@ export const canMakeDeckFrom = (doc, s = getState()) => !!doc && agentDocument(s
 
 const titleOf = doc => doc.title?.trim() || 'Untitled'
 
-export function makeDeckFrom(doc, { items = [], threads = [] } = {}) {
+export function makeDeckFrom(doc, { items = [], chat = null } = {}) {
   const s = getState()
   if (!canMakeDeckFrom(doc, s)) return null
   const prompt = 'Make a deck from ' + titleOf(doc)
   const sources = [doc.id]
-  const { issue, session } = deckTarget(doc.id, { items: items.filter(i => agentIssue(s, i)), threads }, s.agentSessions)
+  const { issue, session } = deckTarget({ items: items.filter(i => agentIssue(s, i)), chat }, s.agentSessions)
   if (session) {
     if (!followUp(session, prompt, { documentId: null, sources })) {
       toast('Legan is still working in this chat. Try again when it stops.', { replaceKey: 'deck-from-report' })
