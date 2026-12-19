@@ -43,8 +43,13 @@ export function setSlides(id, slides) {
   writeDeck(id, { slides, ...title, updatedAt: nowIso(), ...(available('localDocuments') ? { updatedBy: getState().session.me } : {}) })
 }
 
+const keepsAutosave = deck => {
+  const top = versionsOf(deck)[0]
+  return top?.kept === false && slidesKey(top.slides) === slidesKey(deck.slides)
+}
+
 export function saveVersion(id, note, by = getState().session.me) {
-  writeDeck(id, d => withVersion(d, { note, by, at: nowIso() }))
+  writeDeck(id, d => keepsAutosave(d) ? { versions: [{ ...versionsOf(d)[0], kept: true, note }, ...versionsOf(d).slice(1)] } : withVersion(d, { note, by, at: nowIso() }))
   return versionsOf(getDeck(id))[0].n
 }
 
