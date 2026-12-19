@@ -1017,6 +1017,67 @@ export const IssueSessionWorking = {
   },
 }
 
+const CHECKING = 'Checking on Bàn làm việc…'
+
+export const SessionCheckingOnComputer = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  name: 'Session running, its computer offline',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = await c.findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
+    await expect(line).toHaveClass('is-still')
+    await expect(line.getAnimations().map(a => a.animationName)).not.toContain('shimmer-sweep')
+    await expect(within(thread(canvasElement)).queryByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })).toBeNull()
+    await expect(within(thread(canvasElement)).queryByText(/thinking/i)).toBeNull()
+    await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-waiting'))
+    await expect(row).toHaveTextContent(CHECKING)
+    await expect(row.querySelector('.wsess-spinner')).toBeNull()
+    const mark = canvasElement.querySelector('.as-sess-mark')
+    await expect(mark.querySelector('.wsess-spinner')).toBeNull()
+    update(s => ({ computer: { ...s.computer, status: 'online' } }))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-status .as-shimmer')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await expect(c.queryByText(CHECKING)).toBeNull()
+    await waitFor(() => expect(row).toHaveClass('is-running'))
+    await expect(row.querySelector('.wsess-spinner')).not.toBeNull()
+    await waitFor(() => expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).not.toBeNull())
+  },
+}
+
+export const SessionCheckingOnComputerStill = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  name: 'Session running, its computer offline, still',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
+    await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-waiting'))
+    await expect(row.querySelector('.wsess-spinner')).toBeNull()
+    await expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).toBeNull()
+  },
+}
+
+export const SessionCheckingOnComputerStillDark = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionCheckingOnComputer = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'MKT-84' }) }),
+  name: 'Issue session working, its computer offline',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is checking on Bàn làm việc…')
+    const inside = within(card)
+    await expect(card.querySelector('.ses-state')).toHaveAttribute('data-state', 'waiting')
+    await waitFor(() => expect(inside.getByRole('status')).toHaveTextContent(CHECKING))
+    await expect(inside.getByRole('status')).toHaveClass('is-still')
+    await expect(inside.queryByText(/thinking|is working/i)).toBeNull()
+    update(s => ({ computer: { ...s.computer, status: 'online' } }))
+    await waitFor(() => expect(card.querySelector('.ses-state')).toHaveTextContent('is working'))
+    await expect(card.querySelector('.ses-state')).not.toHaveAttribute('data-state', 'waiting')
+  },
+}
+
+export const IssueSessionCheckingOnComputerDark = { ...IssueSessionCheckingOnComputer, name: 'Issue session working, its computer offline, dark', globals: { theme: 'dark' } }
+
 export const SessionLong = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
 export const ChatAnswered = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }
 

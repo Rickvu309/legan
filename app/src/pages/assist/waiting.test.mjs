@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { checkingOn, computerList } from './waiting.js'
+
+test('the computer list keeps its reference until the computers change', () => {
+  const computers = [{ id: 'm-quay', name: 'Máy quầy', status: 'online' }]
+  const state = { computers, computer: null, agentRuns: [] }
+  const first = computerList(state)
+  assert.equal(computerList({ ...state, agentRuns: [{ id: 'r' }], rerunning: {} }), first)
+  const moved = computerList({ ...state, computers: [{ ...computers[0], status: 'offline' }] })
+  assert.notEqual(moved, first)
+  assert.equal(moved[0].status, 'offline')
+  const local = { computer: { name: 'Bàn làm việc', status: 'online' } }
+  const mine = computerList(local)
+  assert.equal(computerList({ ...local, agentRuns: [] }), mine)
+  assert.notEqual(computerList({ computer: { ...local.computer, status: 'offline' } }), mine)
+})
+
+test('a running try checks on its own computer, and on the only one when it has none', () => {
+  const run = { id: 'r', state: 'running' }
+  const away = [{ id: 'm-quay', name: 'Máy quầy', status: 'offline' }]
+  assert.equal(checkingOn(run, [{ id: 'r', machine: 'm-quay' }], away), 'Máy quầy')
+  assert.equal(checkingOn(run, [{ id: 'r', machine: 'm-quay' }], [{ ...away[0], status: 'online' }]), null)
+  assert.equal(checkingOn(run, [], away), 'Máy quầy')
+  assert.equal(checkingOn(run, [], [...away, { id: 'b', name: 'B', status: 'offline' }]), 'its computer')
+  assert.equal(checkingOn({ ...run, state: 'queued' }, [{ id: 'r', machine: 'm-quay' }], away), null)
+  assert.equal(checkingOn(run, [], []), null)
+})
