@@ -393,7 +393,7 @@ The `EXCEPTIONS` registry is checked too. An entry with a field missing, a bad d
 
 ## Layer 2: Runtime and visual parity harness
 
-Static rules can't see computed styles, stacking, layout or behaviour. This layer builds the app or Storybook and drives it in a real browser over the Chrome DevTools Protocol at **1440×900**, the size of every design reference in `app/ref/png/`.
+Static rules can't see computed styles, stacking, layout or behaviour. This layer builds the app or Storybook and drives it in a real browser over the Chrome DevTools Protocol at **1440×900**, the size every value in `app/scripts/linear-spec.json` was measured at.
 
 ### `check-ui.mjs` (`npm run check:ui`)
 
@@ -416,7 +416,7 @@ This script builds the app to `/tmp/legan-check-ui` and opens every main route s
 - **Keyboard modality.** `html[data-focus=key]` exists only after Tab or arrow keys. `html[data-input=key|pointer]` tracks the last input. A layer opened from the keyboard renders with `data-instant` and skips its entrance animation (Popover, Dialog, CommandMenu, ShortcutSheet). Pointer presses never show the focus ring.
 - **Popover anchoring.** `place()` in `overlays/Popover/Popover.jsx` aligns the popover edge to its trigger with a **4px gap** (`gap = 4`). It flips above the trigger when there's no room below, and it keeps 8px from the viewport edge.
 - **Menus.** Rows are 32px, typing filters the list, Esc closes the top layer, Enter confirms and arrow keys move.
-- **Layout.** At 1440×900 the frame is Rail (48px) + Sidebar (244px default, resizable, hideable with `[`) + Panel (8px inset, `--r-panel` 12px). Compare positions, sizes, type and colors against `ref/dump/<code>.txt` and `ref/png/<code>.png`.
+- **Layout.** At 1440×900 the frame is Rail (48px) + Sidebar (244px default, resizable, hideable with `[`) + Panel (8px inset, `--r-panel` 12px). Compare positions, sizes, type and colors against `app/scripts/linear-spec.json` (classes in `app/scripts/linear-roles.json`) and `docs/LINEAR-GRID-AND-RATIOS.md`.
 
 Exceptions to a `check:ui` rule go in `EXCEPTIONS` in `scripts/check-ui.mjs`: `{ check, match, reason, expires, approvedBy }`.
 
@@ -529,7 +529,7 @@ Storybook is the deliverable. Every change reaches `main` through a pull request
    npm run check:parity
    ```
    `check:ui` must print `check-ui: ok`, and `test:stories` must print `N/N stories passed`.
-4. **Look at it.** Run `npm run storybook`. Open Introduction, a changed part's Playground, and the Pages story for every screen you touched. Check the exact state the user will see (hover, open menu, selected row, empty state) against `ref/png/<code>.png` at 1440×900.
+4. **Look at it.** Run `npm run storybook`. Open Introduction, a changed part's Playground, and the Pages story for every screen you touched. Check the exact state the user will see (hover, open menu, selected row, empty state) against `app/scripts/linear-spec.json` at 1440×900 with `node ci/dev.mjs remote parity`.
 5. **Brand pass.** Check for the Legan logo only, "Work" (never "Workbench") in visible copy, and Legan Green as the only accent, with no indigo anywhere.
 6. **Exceptions.** In `check-harness.mjs` and `check-ui.mjs`, no exception is expired or near expiry without a plan, and each one has a reason and an approver.
 7. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `design.legan.app`).

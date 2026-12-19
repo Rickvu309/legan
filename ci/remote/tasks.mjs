@@ -1,4 +1,5 @@
 import { checkTargets } from '../proof/targets.mjs'
+import { publicSite, siteRefusal } from './site.mjs'
 
 export const WORKFLOW = 'remote.yml'
 export const LANE_TASKS = ['static', 'ui', 'storybook', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys']
@@ -17,12 +18,13 @@ const INSTALLS = {
 }
 
 const OPTION_KEYS = {
+  ui: ['only'],
   stories: ['only', 'shard'],
   a11y: ['only', 'shard'],
   parity: ['only', 'shard'],
   server: ['files'],
   journey: ['journey'],
-  drive: ['steps'],
+  drive: ['steps', 'site'],
   bench: ['rounds', 'issues'],
   proof: ['targets'],
 }
@@ -90,6 +92,10 @@ export function checkTask({ task, options = {}, journeys = [] }) {
     if (!steps || !steps.length || steps.length > LIMITS.steps) problems.push(`steps must be a list of 1 to ${LIMITS.steps} drive steps.`)
     else if (steps.some(step => typeof step !== 'string' || !step.trim() || step.length > LIMITS.step || CONTROL.test(step))) problems.push(`Each step is one line of text of at most ${LIMITS.step} characters.`)
     else clean.steps = steps
+    if (options.site !== undefined) {
+      clean.site = publicSite(options.site)
+      if (!clean.site) problems.push(siteRefusal(options.site))
+    }
   }
   if (task === 'proof') {
     const checked = checkTargets(options.targets)
@@ -108,7 +114,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
 export function planOf({ task, options }) {
   return {
     browser: BROWSER.has(task),
-    install: task === 'proof' && options.targets?.some(target => target.steps) ? ['server'] : INSTALLS[task] ?? [],
+    install: task === 'proof' && options.targets?.some(target => target.steps) ? ['server'] : task === 'drive' && options.site ? [] : INSTALLS[task] ?? [],
     label: describeTask({ task, options }),
   }
 }
@@ -121,6 +127,7 @@ export function describeTask({ task, options = {} }) {
   if (options.files) parts.push(...options.files)
   if (options.targets) parts.push(`${options.targets.length} target${options.targets.length === 1 ? '' : 's'}`)
   if (options.steps) parts.push(`${options.steps.length} step${options.steps.length === 1 ? '' : 's'}`)
+  if (options.site) parts.push(`on ${new URL(options.site).host}`)
   if (task === 'bench') parts.push(`--rounds ${options.rounds} --issues ${options.issues}`)
   return parts.join(' ')
 }

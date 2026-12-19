@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { duration, stampOf } from './time.js'
+import { dayAt, duration, stampOf } from './time.js'
 
 test('duration floors and never rounds up into the next unit', () => {
   assert.equal(duration(1), '1 second')
@@ -26,4 +26,15 @@ test('stampOf names the day from the given now', () => {
 test('stampOf of a missing or broken time is null', () => {
   assert.equal(stampOf(undefined), null)
   assert.equal(stampOf('not a time'), null)
+})
+
+test('dayAt reads inside a sentence, with the day word lowercase and the time after at', () => {
+  const now = new Date(2026, 11, 18, 9, 0)
+  assert.equal(dayAt(new Date(2026, 11, 18, 0, 12).toISOString(), now), 'today at 12:12 AM')
+  assert.equal(dayAt(new Date(2026, 11, 17, 21, 38).toISOString(), now), 'yesterday at 9:38 PM')
+  assert.equal(dayAt(new Date(2026, 11, 15, 9, 38).toISOString(), now), 'Tuesday at 9:38 AM')
+  assert.equal(dayAt(new Date(2026, 11, 12, 9, 4).toISOString(), now), 'Saturday at 9:04 AM')
+  assert.equal(dayAt(new Date(2026, 11, 2, 9, 4).toISOString(), now), 'Dec 2 at 9:04 AM')
+  assert.equal(dayAt(new Date(2025, 10, 2, 9, 38).toISOString(), now), 'Nov 2, 2025 at 9:38 AM')
+  assert.equal(dayAt(undefined, now), null)
 })

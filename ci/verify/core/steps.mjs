@@ -17,6 +17,9 @@ export const GRAMMAR = [
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench'],
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
+  ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
+  ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
+  ['online', "give the page its network back"],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
   ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
@@ -37,6 +40,7 @@ export const GRAMMAR = [
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
+  ['look <role> <name>', 'measure that control without touching the page: its box, gaps to its neighbours and container, alignment, font, colours by design token with contrast, radius, clipping, cover, the focus ring it already has, and the difference from a measured reference; a region also lists its children; writes NN-look-….look.txt, .look.json and a 1x .look.png, and a second look at the same control prints what changed'],
   ['film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>', 'hold every animation the step starts at time 0, sample it at 8 points to its end, and write NN-name.png (a strip of labelled frames) and NN-name.json (what animated, its timing and geometry, and what moved around it); reduced motion is off for the film, or on with reduced; the step is a click, press, fill, type, go, open or reload, or an in … : step'],
   ['moved <role> <name> = <property> [<duration> [<easing>]]', 'in the last film, an animation on or inside that control changed the property, with that duration and easing; --tokens resolve from the page, such as moved dialog Display options = opacity 160ms --ease-out'],
   ['still <role> <name>', 'in the last film, nothing on or inside that control animated or moved from script'],
@@ -49,7 +53,7 @@ export const GRAMMAR = [
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
-  ['email-reply <text>', "reply to Legan's latest task email, to its reply address and in its thread, as a person replies in their mail app"],
+  ['email-reply <text>', "wait until Legan sent a task email, then reply to the latest one, to its reply address and in its thread, as a person replies in their mail app"],
   ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
   ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
   ['note <line>', 'add a line to proof.md'],
@@ -116,6 +120,21 @@ const PARSERS = {
     return { route: rest }
   },
   reload: () => ({}),
+  width: rest => {
+    const found = /^(\d+)(px)?$/.exec(rest)
+    if (!found) refuse(`"width ${rest}" reads as width <px>, such as width 390`)
+    const px = Number(found[1])
+    if (px < 280 || px > 2560) refuse(`"width ${rest}": the width must be from 280 to 2560 pixels`)
+    return { px }
+  },
+  offline: rest => {
+    if (rest) refuse(`"offline" takes no words; it cuts the page's network until an online step`)
+    return {}
+  },
+  online: rest => {
+    if (rest) refuse(`"online" takes no words; it gives the page its network back`)
+    return {}
+  },
   drawn: rest => {
     if (rest) refuse(`"drawn" takes no words; it checks the page that is open`)
     return {}
@@ -170,6 +189,7 @@ const PARSERS = {
     return { ...control('mark', target), note }
   },
   shot: rest => shotOf(rest),
+  look: rest => control('look', rest),
   film: rest => {
     const colon = rest.indexOf(': ')
     if (colon < 0) refuse(`"film ${rest}" reads as film <name> [of <role> <name>] [reduced]: <step>, such as film menu of menu Display options: click button Display options`)

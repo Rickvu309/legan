@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
+import { createLook } from './look.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
+import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
@@ -172,6 +174,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
   const nextBase = name => `${String(++shotCount).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
   const film = createFilm({ page, dir })
+  const look = createLook({ page, dir, nextBase })
   const shot = async (name, targets = []) => {
     const base = nextBase(name)
     let clip
@@ -195,7 +198,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
     return `${base}.png`
   }
-  const snapshot = () => page.js(`fetch('/api/sync/snapshot', { credentials: 'same-origin' }).then(async r => r.ok ? (await r.json()).records.filter(x => !x.deleted).map(x => ({ collection: x.collection, id: x.id, rev: x.rev, data: x.data })) : { status: r.status })`)
+  const snapshot = async () => serverSnapshot(site, await page.session(site))
   const revs = rows => new Map(rows.map(r => [`${r.collection}/${r.id}`, r.rev]))
   const takeBaseline = async () => {
     if (baseline) return
@@ -239,6 +242,12 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
 
   let clockShift = 0
+  let cut = false
+  const restore = async () => {
+    if (!cut) return
+    await page.network(true)
+    cut = false
+  }
 
   const run = async step => {
     picked = ''
@@ -255,6 +264,14 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'open': await page.go(`${site}${step.path}`); return
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
+      case 'width': await page.resize(step.px); await page.quiet(); return { width: step.px }
+      case 'offline': {
+        cut = true
+        await page.network(false)
+        const online = await page.js('navigator.onLine')
+        return { online, picked: `navigator.onLine is ${online}` }
+      }
+      case 'online': await page.network(true); cut = false; return
       case 'click': await page.pointer(await onScreen(step.role, step.name, timeout, step.scope)); await page.quiet(); return
       case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
@@ -342,6 +359,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name, timeout, step.scope), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
+      case 'look': return look.record(step, await onScreen(step.role, step.name, timeout))
       case 'film': return film.record({ step, base: nextBase(step.name), act, locate: (role, name) => onScreen(role, name) })
       case 'moved': return film.moved(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'still': return film.still(step, await onScreen(step.role, step.name, timeout, step.scope))
@@ -413,7 +431,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'email-reply': {
         if (!account.email) throw new Error('sign in first; the reply comes from the signed-in address')
-        const answer = await ask('/email/reply', { from: account.email, text: step.text })
+        let answer = null
+        await waitFor(async () => !(answer = await ask('/email/reply', { from: account.email, text: step.text })).waiting, `a task email from Legan to ${account.email}`, Math.max(timeout, 30_000))
         return { status: answer.status, result: answer.body?.status ?? null, picked: `replied to "${answer.subject}"` }
       }
       case 'mail-sent': {
@@ -439,5 +458,5 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     }
   }
 
-  return { run, shot, nearby, signIn }
+  return { run, shot, nearby, signIn, restore }
 }

@@ -4,8 +4,6 @@
   .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
   .as-hero-composer .as-model-caret { margin-left: auto; }
 }
-.as-watermark { position: absolute; left: 50%; top: 0; width: min(336px, 100%); transform: translate(-50%, calc(-64% - 20px)); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 20%, transparent 64%); mask-image: linear-gradient(to bottom, currentColor 20%, transparent 64%); }
-.as-watermark svg { display: block; width: 100%; height: auto; }
 .as-hero-composer { position: relative; gap: 10px; }
 .as-hero-composer .composer-modes-row { gap: 3px; padding-left: 2px; }
 .as-hero-composer .composer-modes-divider { margin: 0 4px; }

@@ -12,9 +12,11 @@ const latest = times => times.reduce((max, t) => after(t, max) ? t : max, null)
 
 const activityAt = s => latest([s.activities.findLast(a => MEANINGFUL.has(a.type))?.at, ...s.runs.map(r => r.endedAt)]) ?? s.createdAt
 
+export const isDeck = doc => doc?.kind === 'deck'
+
 export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled session'
 
-function sessionItem(s, issues, agentRuns) {
+function sessionItem(s, issues, agentRuns, decks) {
   const run = latestRun(s)
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
@@ -25,7 +27,7 @@ function sessionItem(s, issues, agentRuns) {
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
-    unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
+    unread: isUnread(s) || !!s.markedUnread, icon: s.document ? (decks?.has(s.document) ? 'deck' : 'documents') : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [],
@@ -139,13 +141,13 @@ export function projectNames(projects, teams = []) {
 export const projectLabel = (name, hint) => hint ? name + ', ' + hint : name
 
 export function workList({
-  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], rerunning = {}, show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], decks = null, rerunning = {}, show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }) {
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns, decks))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
@@ -187,7 +189,7 @@ export function workList({
 
 export function itemFor(state, id) {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(withRerun(session, state.rerunning?.[id]), state.issues, state.agentRuns)
+  if (session) return sessionItem(withRerun(session, state.rerunning?.[id]), state.issues, state.agentRuns, new Set((state.documents ?? []).filter(isDeck).map(d => d.id)))
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }

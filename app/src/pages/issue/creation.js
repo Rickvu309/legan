@@ -1,3 +1,5 @@
+import { slugText } from '../../lib/address.js'
+import { uid } from '../../lib/store.js'
 import { availableTeam } from '../../lib/teamState.js'
 
 export function issueDefaults(state, { path, query }, options = {}) {
@@ -21,3 +23,11 @@ export function issueDefaults(state, { path, query }, options = {}) {
     team: teams.find(t => t.id === preferred)?.id || teams.find(t => t.joined)?.id || teams[0]?.id,
   }
 }
+
+const freshId = (name, taken, word) => {
+  const id = slugText(name) || word
+  return taken.some(r => r.id === id) ? uid(word) : id
+}
+
+export const labelId = (name, labels) => freshId(name, labels, 'label')
+export const projectId = (name, projects) => freshId(name, projects, 'project')
