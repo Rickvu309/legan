@@ -14,11 +14,12 @@ export function tableOf(pairs, urls) {
     if (before && after) rows.push(`| ![Before: ${pair.label}](${before}) | ![After: ${pair.label}](${after}) |`)
     else if (after) alone.push(`![After only: ${pair.label}](${after})`)
   }
-  return [...(rows.length ? ['| Before | After |', '| --- | --- |', ...rows] : []), ...alone]
+  const marked = pairs.filter(pair => urls.get(pair.marked)).flatMap(pair => ['', `Where ${pair.label} differs, numbered as in the list below:`, '', `![Where it differs: ${pair.label}](${urls.get(pair.marked)})`])
+  return [...(rows.length ? ['| Before | After |', '| --- | --- |', ...rows] : []), ...alone, ...marked]
 }
 
 export function noteOf(pair) {
-  if (pair.difference) return `- ${pair.label}: ${pair.difference}.`
+  if (pair.difference) return `- ${pair.label}: ${pair.difference}.${pair.marked ? ' The marked picture boxes and numbers each area on the after picture.' : ''}`
   return `- ${pair.label}: ${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.`
 }
 

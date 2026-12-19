@@ -245,3 +245,15 @@ test('a pointer note either touches the pointer or gets a leader that ends at th
   assert.equal(touches({ x: 200, y: 80, width: 240, height: 26 }, { x: 416, y: 46, width: 16.25, height: 25.75 }), false, 'a label whose end only grazes the pointer does not count as touching')
   assert.equal(touches({ x: 340, y: 78, width: 160, height: 26 }, { x: 416, y: 46, width: 16.25, height: 25.75 }), true)
 })
+
+test('when every spot near a control covers something, a label sends a leader across text rather than cover a control', () => {
+  const icons = Array.from({ length: 11 }, (_, row) => Array.from({ length: 36 }, (_, col) => box(8 + col * 22, 8 + row * 22, 6, 6))).flat().filter(i => !(i.x > 300 && i.x < 340 && i.y > 110 && i.y < 140))
+  const text = box(0, 262, 800, 14)
+  const dots = box(322, 124, 10, 6)
+  const plan = layout({ viewport: { width: 800, height: 400 }, obstacles: [dots, text, ...icons], items: [mark(dots, 'Changed, 10 by 6 px')], widthOf })
+  const label = plan.labels[0]
+  assert.ok([text, ...icons].every(o => !meets(label, o)), `the label covers a control: ${JSON.stringify(label)}`)
+  assert.equal(plan.placed[0].tier, 'covers content', 'its leader crosses the text, the only cost left')
+  const leader = plan.arrows.find(a => !a.tail)
+  assert.ok(leader && Math.hypot(leader.to.x - leader.from.x, leader.to.y - leader.from.y) < 220, 'and it takes a near spot past the text')
+})

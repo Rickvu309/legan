@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, extname, join, resolve, sep } from 'node:path'
 import { waitForPreview } from '../../app/scripts/story-probe.mjs'
 import { openBrowser } from '../verify/core/browser.mjs'
-import { compare, describeDifference } from './png.mjs'
+import { layout, measureScript, svgOf, widthOfFrom, widthsFor } from '../verify/core/annotate.mjs'
+import { busyBoxes, compare, decode, describeDifference } from './png.mjs'
 import { HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
 
 const SCALE = 2
@@ -154,6 +155,57 @@ async function shootDrives(targets, base, out) {
   return shot
 }
 
+const MIN_AREA = 16
+
+export const markedName = after => after.replace(/^after-/, 'marked-')
+
+export function areaItems(areas, scale) {
+  return areas.map((area, i) => {
+    const width = (area.right - area.left + 1) / scale
+    const height = (area.bottom - area.top + 1) / scale
+    const shown = { width: Math.max(width, MIN_AREA), height: Math.max(height, MIN_AREA) }
+    const box = { x: area.left / scale - (shown.width - width) / 2, y: area.top / scale - (shown.height - height) / 2, ...shown }
+    return { kind: 'mark', box, target: { role: 'area', name: String(i + 1) }, note: `Changed, ${area.right - area.left + 1} by ${area.bottom - area.top + 1} picture px` }
+  })
+}
+
+export async function markDifferences(page, after, areas, file) {
+  const png = readFileSync(after)
+  const picture = decode(png)
+  const scale = picture.width % SCALE || picture.height % SCALE ? 1 : SCALE
+  const viewport = { width: picture.width / scale, height: picture.height / scale }
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
+  await page.go('about:blank')
+  const items = areaItems(areas, scale)
+  const notes = items.map(item => item.note)
+  const { words } = widthsFor(notes, [])
+  const widths = await page.js(measureScript([...words, ' ']))
+  const obstacles = busyBoxes(picture).map(b => ({ x: b.x / scale, y: b.y / scale, width: b.width / scale, height: b.height / scale }))
+  const plan = layout({ viewport, obstacles, items, widthOf: widthOfFrom(widthsFor(notes, widths)) })
+  const html = `<!doctype html><html><body style="margin:0;overflow:hidden"><img alt="" src="data:image/png;base64,${png.toString('base64')}" style="display:block;width:${viewport.width}px;height:${viewport.height}px">${svgOf(plan, viewport)}</body></html>`
+  await page.js(`document.open(); document.write(${JSON.stringify(html)}); document.close(); true`)
+  await page.js('new Promise(ok => { const img = document.images[0]; if (img.complete) ok(true); else img.onload = () => ok(true) }).then(() => document.fonts.ready).then(() => true)')
+  await page.screenshot(file)
+  return plan
+}
+
+async function markAll(pairs, out) {
+  const page = await openBrowser({ width: 1440, height: HEIGHT, scale: SCALE })
+  try {
+    for (const pair of pairs) {
+      const file = markedName(pair.after)
+      try {
+        await markDifferences(page, join(out, pair.after), pair.areas, join(out, file))
+        pair.marked = file
+      } catch (error) {
+        pair.markedError = error.message.split('\n')[0]
+      }
+    }
+  } finally {
+    await page.close()
+  }
+}
+
 export async function shoot({ targets, root, out }) {
   mkdirSync(out, { recursive: true })
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout.trim()
@@ -189,10 +241,13 @@ export async function shoot({ targets, root, out }) {
       ...(entry.afterError ? { afterError: entry.afterError } : {}),
       identical: difference?.identical ?? false,
       difference: difference ? describeDifference(difference) : null,
+      ...(difference?.small ? { areas: difference.areas } : {}),
     }
   })
+  const small = pairs.filter(pair => pair.areas)
+  if (small.length) await markAll(small, out)
   const manifest = { format: 'legan-proof/1', base, head, viewport: { height: HEIGHT, scale: SCALE }, pairs }
   writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  for (const pair of pairs) console.log(`${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`)
+  for (const pair of pairs) console.log(`${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}${pair.marked ? `; marked in ${pair.marked}` : ''}`)
   return manifest
 }
