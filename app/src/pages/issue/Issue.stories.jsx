@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { actions } from '../../shell/actions.js'
+import { api } from '../../lib/remote/index.js'
 import { icons, toast } from '../../design-system'
 import { fileNote, fileSubtitle } from '../../lib/files/files.js'
 
@@ -194,6 +197,111 @@ export const BuildModelNoAgent = {
     const models = await openMenuOf('Build model: No agent ready')
     expect(models.getByRole('menuitem', { name: 'Set up a computer…' })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
+  },
+}
+
+const REPORTED_HAIKU = 'claude-haiku-4-5-20251001'
+const RUN_ENDS = {
+  running: { state: 'running', last: null },
+  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the launch email use?' } },
+  stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped this run.' } },
+  failed: { state: 'failed', last: { type: 'error', title: 'Legan couldn’t finish', body: 'The agent exited.' } },
+  lost: { state: 'lost', last: null },
+}
+const serverSends = (state, startedAt) => {
+  const { last } = RUN_ENDS[state]
+  const run = { id: 'run-story-haiku', state, agent: 'claude', model: REPORTED_HAIKU, startedAt, ...(state !== 'running' && { endedAt: startedAt }) }
+  const activities = [
+    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the launch email.' },
+    ...(last ? [{ id: 'run-story-haiku-end', runId: run.id, at: startedAt, ...last }] : []),
+  ]
+  update(s => ({ agentSessions: [
+    { id: 'ses-story-haiku', issue: 'MKT-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities },
+    ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
+  ] }))
+}
+
+export const BuildModelKeepsPick = {
+  ...page('/issue/MKT-1'),
+  name: 'Build model keeps the pick once the run asks, stops, fails or loses contact',
+  play: async () => {
+    const models = await openMenuOf('Build model: Claude Opus')
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
+    await screen.findByRole('button', { name: 'Build model: Claude Haiku' })
+    const startedAt = new Date(Date.now() + 1000).toISOString()
+    const lost = []
+    for (const state of Object.keys(RUN_ENDS)) {
+      serverSends(state, startedAt)
+      await waitFor(() => expect(getState().agentSessions[0].runs[0].state).toBe(state))
+      const chip = await screen.findByRole('button', { name: /^Build model: / })
+      if (chip.getAttribute('aria-label') !== 'Build model: Claude Haiku' || chip.textContent !== 'Haiku') lost.push(`${state}=${chip.textContent}`)
+    }
+    expect(lost.join(' ')).toBe('')
+    const menu = await openMenuOf('Build model: Claude Haiku')
+    expect(menu.getByRole('menuitemradio', { name: 'Claude Haiku' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+const keepsPickStill = state => ({
+  ...page('/issue/MKT-1', { setup: () => {
+    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, build: { agent: 'claude', model: 'haiku', at: '2026-12-15T09:00:00.000Z' } } : i) }))
+    serverSends(state, '2026-12-15T09:01:00.000Z')
+  } }),
+})
+
+export const BuildModelAfterStop = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run' }
+export const BuildModelAfterStopDark = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run, dark', globals: { theme: 'dark' } }
+
+const pairingCode = async () => ({ code: 'ABCD2345', expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash', windows: "$env:LEGAN_CODE='ABCD2345'; irm https://legan.app/install.ps1 | iex" } })
+function WithPairing({ Story }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const machines = api().machines
+    const before = machines.pairingCode
+    machines.pairingCode = pairingCode
+    setReady(true)
+    return () => { machines.pairingCode = before }
+  }, [])
+  return ready && <Story />
+}
+const withPairing = Story => <WithPairing Story={Story} />
+
+export const BuildModelNoComputer = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  name: 'Build model with no computer opens Add computer',
+  decorators: [withPairing],
+  play: async () => {
+    await screen.findByRole('button', { name: 'Build model: No agent ready' })
+    update({ computers: [{ id: 'mach_bare', name: 'Bare Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: new Date().toISOString(), runnerVersion: '0.2.0', updateAvailable: false, agents: [] }] })
+    const manage = await openMenuOf('Build model: No agent ready')
+    await expect(drawing(manage.getByRole('menuitem', { name: 'Set up a computer…' }))).toBe(registered('arrowRight'))
+    await userEvent.keyboard('{Escape}')
+    update({ computers: [] })
+    const models = await openMenuOf('Build model: No agent ready')
+    const item = models.getByRole('menuitem', { name: 'Set up a computer…' })
+    await expect(drawing(item)).toBe(registered('computerAdd'))
+    await userEvent.click(item)
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(window.location.pathname).not.toMatch(/\/settings\//)
+  },
+}
+
+function AddComputerOpen({ Story }) {
+  useEffect(() => { actions.addComputer?.() }, [])
+  return <Story />
+}
+
+export const BuildModelNoComputerOpened = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  name: 'Build model with no computer, Add computer open over the issue',
+  decorators: [Story => <AddComputerOpen Story={Story} />, withPairing],
+  play: async () => {
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(getRoute().path).toMatch(/^\/issue\//)
+    await expect(screen.getByRole('button', { name: 'Build model: No agent ready', hidden: true })).toBeInTheDocument()
   },
 }
 

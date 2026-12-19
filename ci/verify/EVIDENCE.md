@@ -60,7 +60,7 @@ The test aliases are addresses at `.test`, `.example`, `.invalid` and `.localhos
 
 ## Uploading it from CI
 
-When the `journeys` lane fails, CI runs `node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence` and uploads only `verify-evidence` as the `journeys-evidence` artifact. A folder that fails the check is named in the log by file and line and stays behind.
+CI runs each journey of `LANE` in `ci/journeys-lane.mjs` on its own machine, as the job `journeys (<name>)`. When one fails, that job runs `node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence` and uploads only `verify-evidence` as the `journeys-<name>-evidence` artifact. A folder that fails the check is named in the log by file and line and stays behind.
 
 ## Posting it
 

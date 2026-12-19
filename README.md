@@ -42,7 +42,7 @@ node cli show Collection --code
 node cli create triage --template issues --dry-run
 ```
 
-Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. ts-packwerk enforces the app's pack boundaries with `npm run check:boundaries`; see Packs in the [app guide](app/AGENTS.md).
+Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. ts-packwerk enforces the app's pack boundaries with `npm run check:boundaries`; see Packs in [app/src/README.md](app/src/README.md).
 
 ## Local offline exports
 
