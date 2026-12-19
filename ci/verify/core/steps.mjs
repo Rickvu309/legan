@@ -42,7 +42,7 @@ export const GRAMMAR = [
   ['still <role> <name>', 'in the last film, nothing on or inside that control animated or moved from script'],
   ['steady <role> <name>', "in the last film, that control's box moved at most 1px in every frame"],
   ['downloads', 'save downloads from now on into the drive folder'],
-  ['see-download <ext>', 'wait until a downloaded file with that extension is in the drive folder'],
+  ['see-download <ext>', 'wait until a file with that extension that was not there at the last downloads or see-download step is in the drive folder'],
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
