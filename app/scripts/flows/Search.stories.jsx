@@ -18,7 +18,6 @@ export const RowsKeepTheirColumnsOnEveryTab = {
       const kind = tab.textContent.replace(/s$/, '')
       await userEvent.click(tab)
       await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
-      await waitFor(() => expect(canvasElement.querySelector('[aria-label="Searching"]')).toBeNull())
       await waitFor(() => expect(rowsOf(canvasElement).map(row => row.querySelector('.as-s-kind')?.textContent ?? '').filter(text => text !== kind)).toEqual([]))
       for (const row of rowsOf(canvasElement)) {
         await expect(titleLeft(row)).toBe(left)
@@ -118,5 +117,36 @@ export const SearchFindsAChatByWhatWasAsked = {
     const row = await waitFor(() => { const found = hitRow(canvasElement, 'Cần hỏi'); expect(found).toBeTruthy(); return found })
     await expect(row.querySelector('.as-s-kind').textContent).toBe('Chat')
     await expect(row.querySelector('.as-s-match').textContent).toBe('Kiểm kê kho Long An vào cuối tháng này')
+  },
+}
+
+export const ResultsAnswerWhileTyping = {
+  ...page('/search', { setup: () => update({ recents: ['ngân sách quý 4'] }) }),
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('combobox', { name: 'Search' })
+    await waitFor(() => expect(canvasElement.querySelectorAll('.as-s-recent').length).toBeGreaterThan(0))
+    await userEvent.type(box, 'client')
+    await expect(canvasElement.querySelectorAll('.as-s-recent')).toHaveLength(0)
+    await waitFor(() => expect(rowsOf(canvasElement).some(row => /client/i.test(row.querySelector('.as-s-name')?.textContent ?? ''))).toBe(true), { timeout: 2000 })
+    await expect(getState().recents).toEqual(['ngân sách quý 4'])
+    await expect(canvasElement.ownerDocument.location.hash).not.toContain('client')
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(box.getAttribute('aria-activedescendant')).toBeTruthy()
+    await userEvent.clear(box)
+    await waitFor(() => expect(canvasElement.querySelectorAll('.as-s-recent').length).toBeGreaterThan(0))
+    await userEvent.type(box, 'zzqxv')
+    await waitFor(() => expect(within(canvasElement).getByText(/No results for/)).toBeVisible(), { timeout: 2000 })
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getState().recents[0]).toBe('zzqxv'))
+  },
+}
+
+export const TypingShowsRows = {
+  ...page('/search', { setup: () => update({ recents: ['ngân sách quý 4'] }) }),
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('combobox', { name: 'Search' })
+    await userEvent.type(box, 'client on')
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBeGreaterThan(0), { timeout: 2000 })
+    await expect(canvasElement.querySelectorAll('.as-s-recent')).toHaveLength(0)
   },
 }

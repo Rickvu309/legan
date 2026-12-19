@@ -1,12 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, Skeleton, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system'
+import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { STATUS_TYPES, TYPES, ageText, highlightParts, searchAll } from './match.js'
 
 const ICON = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives', chats: 'railWorkbench' }
 const ORDERS = [{ value: 'relevance', label: 'Most relevant' }, { value: 'updated', label: 'Last updated' }, { value: 'created', label: 'Last created' }]
-const SKELETON = [168, 112, 182, 128, 96, 160, 120, 140, 104, 176, 132, 88]
 const teamIcon = t => (t.id === 'fin' ? 'finance' : t.icon) || 'teamClient'
 const urlFor = (q, type) => {
   const p = new URLSearchParams()
@@ -19,6 +18,8 @@ const urlFor = (q, type) => {
 function Hl({ text, q }) {
   return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : p.t)}</>
 }
+
+const PAUSE = 150
 
 export function Search({ query }) {
   const q = (query.q || '').trim()
@@ -36,40 +37,47 @@ export function Search({ query }) {
   const filterMenu = usePopover()
   const displayMenu = usePopover()
 
-  const run = q && q + '\n' + type
-  const [ran, setRan] = useState(null)
-  const loading = !!q && ran !== run
+  const typed = text.trim()
+  const [term, setTerm] = useState(q)
   useEffect(() => {
-    if (!run) return
-    const t = setTimeout(() => setRan(run), 150)
+    if (!typed) { setTerm(''); return undefined }
+    const t = setTimeout(() => setTerm(typed), PAUSE)
     return () => clearTimeout(t)
-  }, [run])
+  }, [typed])
+  const settled = term === typed
 
-  const hits = useMemo(() => q ? searchAll(state, q, { type, done: view.done, filters, order }) : [],
-    [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view.done, filters, order])
-  const rows = q ? hits : recents.length ? [...recents.map(term => ({ type: 'recent', id: term, title: term })), { type: 'clear', id: 'clear', title: 'Clear history' }] : []
-  const expanded = !loading && rows.length > 0
-  const missed = q && !loading && !hits.length && {
+  const hits = useMemo(() => term ? searchAll(state, term, { type, done: view.done, filters, order }) : [],
+    [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, term, type, view.done, filters, order])
+  const recentRows = recents.length ? [...recents.map(item => ({ type: 'recent', id: item, title: item })), { type: 'clear', id: 'clear', title: 'Clear history' }] : []
+  const [held, setHeld] = useState(hits)
+  useEffect(() => { if (settled || hits.length) setHeld(hits) }, [hits, settled])
+  const live = typed ? (settled ? hits : held) : []
+  const rows = typed ? live : recentRows
+  const expanded = rows.length > 0
+  const missed = typed && settled && !hits.length && {
     all: type !== 'all',
     filters: filters.length > 0,
-    done: !view.done && searchAll(state, q, { type, done: true, filters }).length > 0,
+    done: !view.done && searchAll(state, term, { type, done: true, filters }).length > 0,
   }
 
-  useEffect(() => { setText(q) }, [q])
-  useEffect(() => { setActive(-1) }, [q, type, view])
+  useEffect(() => { setText(q); setTerm(q) }, [q])
+  useEffect(() => { setActive(-1) }, [term, typed === '', type, view])
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => { list.current?.querySelector('.as-s-row.active, .as-s-recent.active')?.scrollIntoView({ block: 'nearest' }) }, [active])
 
   const set = (nq, nt = type) => navigate(urlFor(nq, nt), { replace: true })
-  const commit = term => {
-    const t = term.trim()
-    if (t) update(s => ({ recents: [t, ...s.recents.filter(x => x !== t)].slice(0, 6) }))
+  const remember = t => { if (t) update(s => ({ recents: [t, ...s.recents.filter(x => x !== t)].slice(0, 6) })) }
+  const commit = value => {
+    const t = value.trim()
+    remember(t)
+    setTerm(t)
     set(t)
   }
   const open = item => {
     if (!item) return
     if (item.type === 'clear') { update({ recents: [] }); input.current?.focus(); return }
     if (item.type === 'recent') { setText(item.title); commit(item.title); input.current?.focus(); return }
+    remember(typed)
     navigate(item.to)
   }
   const clear = () => { setText(''); set(''); input.current?.focus() }
@@ -80,7 +88,7 @@ export function Search({ query }) {
     if (e.nativeEvent.isComposing) return
     if (expanded && e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(rows.length - 1, a + 1)) }
     else if (expanded && e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
-    else if (e.key === 'Enter') { e.preventDefault(); text.trim() === q && active >= 0 ? open(rows[active]) : commit(text) }
+    else if (e.key === 'Enter') { e.preventDefault(); active >= 0 && rows[active] ? open(rows[active]) : commit(text) }
     else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur() }
   }
   useHotkey('escape', () => navigate('/issues'))
@@ -107,7 +115,7 @@ export function Search({ query }) {
 
   const teams = state.teams
   return (
-    <Collection className="as-search" label="Search in" tabs={TYPES} value={type} onChange={id => set(q, id)}
+    <Collection className="as-search" label="Search in" tabs={TYPES} value={type} onChange={id => set(typed, id)}
       resultsRef={list} title={<>
         <Icon name="asSearch14" />
         <Input bare ref={input} value={text} placeholder="Search…" aria-label="Search"
@@ -147,27 +155,22 @@ export function Search({ query }) {
         </Popover>
       )}
 
-      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? (q ? 'Search results' : 'Recent searches') : undefined}>
-        {loading && (
-          <div className="as-s-skeleton" role="status" aria-label="Searching">
-            {SKELETON.map((w, i) => <div key={i} className="as-s-skel"><Skeleton shape="rect" width={16} height={16} radius={4} /><Skeleton width={w} /><Skeleton className="as-s-skel-end" width={28} /></div>)}
-          </div>
-        )}
-        {!q && !rows.length && (
+      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? (typed ? 'Search results' : 'Recent searches') : undefined}>
+        {!typed && !rows.length && (
           <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + TYPES.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
         )}
         {missed && (
-          <EmptyState variant="inline" title={type === 'all' ? `No results for “${q}”` : `No ${TYPES.find(t => t.id === type).noun} match “${q}”`}
+          <EmptyState variant="inline" title={type === 'all' ? `No results for “${term}”` : `No ${TYPES.find(t => t.id === type).noun} match “${term}”`}
             text={!missed.all && !missed.filters && !missed.done ? 'Check the spelling or try fewer words.' : undefined}
             action={missed.filters ? <Button size="sm" onClick={() => setFilters(() => [])}>Clear filters</Button>
-              : missed.all ? <Button size="sm" onClick={() => { set(q, 'all'); input.current?.focus() }}>Search all types</Button>
+              : missed.all ? <Button size="sm" onClick={() => { set(typed, 'all'); input.current?.focus() }}>Search all types</Button>
                 : missed.done ? <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button> : undefined} />
         )}
-        {expanded && !q && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
+        {expanded && !typed && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
         {expanded && rows.map((item, i) => {
           const sel = i === active
           const pick = { id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
-          if (!q) {
+          if (!typed) {
             return (
               <div key={item.type + item.id} {...pick} className={'as-s-recent' + (item.type === 'clear' ? ' clear' : '') + (sel ? ' active' : '')}>
                 <Icon name={item.type === 'clear' ? 'close' : 'asSearch14'} /><span className="as-s-term">{item.title}</span>
@@ -181,10 +184,10 @@ export function Search({ query }) {
               <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={ICON[item.type]} />}</span>
               <span className="as-s-main">
                 <span className="as-s-title">
-                  <span className="as-s-name"><Hl text={item.title} q={q} /></span>
+                  <span className="as-s-name"><Hl text={item.title} q={term} /></span>
                   {(item.context || item.ref) && <span className={'as-s-ctx' + (item.excerpt ? ' excerpt' : '')}>{!item.excerpt && <Icon name="chevronRight" />}<span className="as-s-ctx-text">{item.context || item.ref}</span></span>}
                 </span>
-                {item.match && <span className="as-s-match"><Hl text={item.match} q={q} /></span>}
+                {item.match && <span className="as-s-match"><Hl text={item.match} q={term} /></span>}
               </span>
               <span className="as-s-team">{team && <><Icon name={teamIcon(team)} /><span className="as-s-team-name">{team.name}</span></>}</span>
               <span className="as-s-time">{ageText(item.updated)}</span>
