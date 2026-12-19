@@ -1,5 +1,5 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.js'
-import { checkingOn, waitingOf } from './waiting.js'
+import { checkingOn, waitingForComputer, waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 import { withRerun } from './rerun.js'
 import { sessionDocumentIds } from './sessionDocuments.js'
@@ -34,7 +34,7 @@ function sessionItem(s, issues, agentRuns, decks, computers) {
   const state = sessionState(s)
   const status = waiting || checking ? 'waiting' : sessionMark(s)
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? `Checking on ${checking}…` : statusLine(s, waiting), status,
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? waitingForComputer(checking, { short: true }) : statusLine(s, waiting), status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
     unread: isUnread(s) || !!s.markedUnread, icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),

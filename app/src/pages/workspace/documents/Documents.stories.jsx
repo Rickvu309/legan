@@ -5,7 +5,7 @@ import { page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { SlideView } from './SlideView.jsx'
-import { getDeck, setSlides } from './deckModel.js'
+import { LAYOUTS, getDeck, makeSlide, restoreVersion, saveVersion, setSlides } from './deckModel.js'
 import chartValueVectors from './chartValues.json'
 import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
@@ -291,6 +291,225 @@ export const DeckChartNumbersReadByLocale = {
     await expect(getDeck('market-entry-deck').slides[2].chart.series[0].value).toBe(1234)
   },
 }
+const tableDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  const table = { columns: ['Item', 'Plan', 'Actual'], rows: [['Cups', '1000', '1240'], ['Margin', '18%', '22%']] }
+  setSlides(deck.id, [deck.slides[0], slideFrom({ layout: 'table', title: 'The pilot beat plan', table }, 'story-table'), ...deck.slides.slice(1)])
+}
+const storyTable = () => getDeck('market-entry-deck').slides[1].table
+export const DeckTableGrows = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, a table grows and shrinks',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 2, Actual' }))
+    await userEvent.tab()
+    await waitFor(() => expect(storyTable().rows).toHaveLength(3))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 3, Item' })).toHaveFocus())
+    await userEvent.keyboard('Staff')
+    await expect(storyTable().rows[2]).toEqual(['Staff', '', ''])
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await waitFor(() => expect(storyTable().rows.map(r => r[0])).toEqual(['Cups', 'Staff', 'Margin']))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 2, Item' })).toHaveFocus())
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Insert column right' }))
+    await waitFor(() => expect(storyTable().columns).toEqual(['Item', '', 'Plan', 'Actual']))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 2, column 2' })).toHaveFocus())
+    await userEvent.keyboard('Lan')
+    await expect(storyTable().rows.map(r => r.length)).toEqual([4, 4, 4])
+    await expect(storyTable().rows[1]).toEqual(['Staff', 'Lan', '', ''])
+    const panel = within(c.getByRole('region', { name: 'Table' }))
+    await expect(panel.getByText('4 columns, 3 rows')).toBeVisible()
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 3, Item' }))
+    await userEvent.click(panel.getByRole('button', { name: /^Row 3/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete row' }))
+    await waitFor(() => expect(storyTable().rows.map(r => r[0])).toEqual(['Cups', 'Staff']))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(storyTable().rows.map(r => r[0])).toEqual(['Cups', 'Staff', 'Margin']))
+    await userEvent.click(panel.getByRole('button', { name: /^Column 1/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete column' }))
+    await waitFor(() => expect(storyTable().columns).toEqual(['', 'Plan', 'Actual']))
+    await userEvent.click(panel.getByRole('button', { name: 'Add column' }))
+    await waitFor(() => expect(storyTable().columns).toHaveLength(4))
+  },
+}
+const pressIn = (field, key, mods) => {
+  const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods })
+  field.dispatchEvent(e)
+  return e.defaultPrevented
+}
+const TEXT_KEYS = [['ArrowLeft', { altKey: true }], ['ArrowRight', { altKey: true }], ['ArrowLeft', { altKey: true, shiftKey: true }], ['ArrowUp', { altKey: true, shiftKey: true }], ['ArrowDown', { altKey: true, shiftKey: true }]]
+export const DeckTableKeysStayWithText = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, word keys in a table cell edit the text',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    const cell = c.getByRole('textbox', { name: 'Row 2, Plan' })
+    await userEvent.click(cell)
+    const before = structuredClone(storyTable())
+    for (const [key, mods] of TEXT_KEYS) await expect({ key, ...mods, prevented: pressIn(cell, key, mods) }).toEqual({ key, ...mods, prevented: false })
+    await new Promise(ok => setTimeout(ok, 50))
+    await expect(storyTable()).toEqual(before)
+    await expect(pressIn(cell, 'ArrowUp', { altKey: true })).toBe(true)
+    await waitFor(() => expect(storyTable().rows.map(r => r[0])).toEqual(['Margin', 'Cups']))
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 1, Plan' }))
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Move column right' })).toBeVisible())
+    await expect(screen.queryByText('⌥ →')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+export const DeckTableUndoKeepsTyping = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, undoing a table delete keeps what was typed since',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    const panel = within(c.getByRole('region', { name: 'Table' }))
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 1, Item' }))
+    await userEvent.click(panel.getByRole('button', { name: /^Row 1/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete row' }))
+    await waitFor(() => expect(storyTable().rows).toEqual([['Margin', '18%', '22%']]))
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Actual' }), ' now')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(storyTable().rows).toEqual([['Cups', '1000', '1240'], ['Margin', '18%', '22% now']]))
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 1, Plan' }))
+    await userEvent.click(panel.getByRole('button', { name: /^Column 2/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete column' }))
+    await waitFor(() => expect(storyTable().columns).toEqual(['Item', 'Actual']))
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Item' }), ' sold')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(storyTable()).toEqual({ columns: ['Item', 'Plan', 'Actual'], rows: [['Cups sold', '1000', '1240'], ['Margin', '18%', '22% now']] }))
+  },
+}
+const undoGone = () => waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+const tableMenu = async (c, cell, menu, item) => {
+  await userEvent.click(c.getByRole('textbox', { name: cell }))
+  await userEvent.click(within(c.getByRole('region', { name: 'Table' })).getByRole('button', { name: menu }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+}
+export const DeckTableUndoEndsOnStructure = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, a row or column edit after a table delete ends its undo',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await tableMenu(c, 'Row 1, Actual', /^Column 3/, 'Delete column')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+    await tableMenu(c, 'Row 1, Item', /^Row 1/, 'Insert row above')
+    await waitFor(() => expect(storyTable().rows).toEqual([['', ''], ['Cups', '1000'], ['Margin', '18%']]))
+    await undoGone()
+    await expect(storyTable()).toEqual({ columns: ['Item', 'Plan'], rows: [['', ''], ['Cups', '1000'], ['Margin', '18%']] })
+    await tableMenu(c, 'Row 2, Item', /^Row 2/, 'Delete row')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+    await tableMenu(c, 'Row 1, Item', /^Row 1/, 'Insert row above')
+    await undoGone()
+    await expect(storyTable().rows).toEqual([['', ''], ['', ''], ['Margin', '18%']])
+    await tableMenu(c, 'Row 3, Item', /^Row 3/, 'Delete row')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+    await tableMenu(c, 'Row 1, Item', /^Column 1/, 'Insert column left')
+    await undoGone()
+    await expect(storyTable()).toEqual({ columns: ['', 'Item', 'Plan'], rows: [['', '', ''], ['', '', '']] })
+  },
+}
+const deleteRow2 = async c => {
+  await tableMenu(c, 'Row 2, Item', /^Row 2/, 'Delete row')
+  await waitFor(() => expect(storyTable().rows).toHaveLength(1))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+}
+const withStorySlide = change => {
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.flatMap(s => s.id === 'story-table' ? change(s) : [s]))
+}
+export const DeckTableUndoEndsOnLeave = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, leaving the slide ends a table delete undo',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await deleteRow2(c)
+    await userEvent.click(c.getByRole('option', { name: /^Slide 3,/ }))
+    await undoGone()
+    await expect(storyTable().rows).toEqual([['Cups', '1000', '1240']])
+  },
+}
+const outsideChange = (name, change, after) => ({
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: `Deck, ${name} ends a table delete undo`,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    const kept = saveVersion('market-entry-deck', 'Before the delete')
+    await deleteRow2(c)
+    change(kept)
+    await undoGone()
+    await after()
+  },
+})
+export const DeckTableUndoEndsOnRun = outsideChange('a run rewriting the table',
+  () => withStorySlide(s => [{ ...s, table: { columns: ['Item', 'Plan', 'Actual'], rows: [['Cups', '1100', '1240']] } }]),
+  () => expect(storyTable().rows).toEqual([['Cups', '1100', '1240']]))
+export const DeckTableUndoEndsOnRestore = outsideChange('a version restore',
+  kept => restoreVersion('market-entry-deck', kept),
+  () => expect(storyTable().rows).toHaveLength(2))
+export const DeckTableUndoEndsOnLayoutChange = outsideChange('a layout change away from table',
+  () => withStorySlide(s => [changeLayout(s, 'action')]),
+  () => expect(getDeck('market-entry-deck').slides[1].layout).toBe('action'))
+export const DeckTableUndoEndsOnSlideDelete = outsideChange('deleting the slide',
+  () => withStorySlide(() => []),
+  () => expect(getDeck('market-entry-deck').slides.some(s => s.id === 'story-table')).toBe(false))
+const storedSeries = () => getDeck('market-entry-deck').slides[3].chart.series
+export const DeckChartPointKeysAndUndo = {
+  ...page('/document/market-entry-deck', { setup: storedChartDeck }), name: 'Deck, chart point word keys edit the text and undo keeps typing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 4,/ }))
+    const data = within(c.getByRole('region', { name: 'Chart data' }))
+    const field = data.getByRole('textbox', { name: 'Point 2 label' })
+    await userEvent.click(field)
+    for (const [key, mods] of TEXT_KEYS) await expect({ key, ...mods, prevented: pressIn(field, key, mods) }).toEqual({ key, ...mods, prevented: false })
+    await new Promise(ok => setTimeout(ok, 50))
+    await expect(storedSeries().map(p => p.label)).toEqual(['2024', '2025', '2026'])
+    await expect(pressIn(field, 'ArrowUp', { altKey: true })).toBe(true)
+    await waitFor(() => expect(storedSeries().map(p => p.label)).toEqual(['2025', '2024', '2026']))
+    await userEvent.click(data.getByRole('button', { name: 'Point 1 actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete point' }))
+    await waitFor(() => expect(storedSeries().map(p => p.label)).toEqual(['2024', '2026']))
+    await userEvent.type(data.getByRole('textbox', { name: 'Point 2 label' }), ' plan')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(storedSeries().map(p => p.label)).toEqual(['2025', '2024', '2026 plan']))
+  },
+}
+export const DeckChartUndoEndsOnStructure = {
+  ...page('/document/market-entry-deck', { setup: storedChartDeck }), name: 'Deck, a point edit after a chart point delete ends its undo',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 4,/ }))
+    const data = within(c.getByRole('region', { name: 'Chart data' }))
+    await userEvent.click(data.getByRole('button', { name: 'Point 2 actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete point' }))
+    await waitFor(() => expect(storedSeries().map(p => p.label)).toEqual(['2024', '2026']))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+    await userEvent.click(data.getByRole('button', { name: 'Point 2 actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Move up/ }))
+    await waitFor(() => expect(storedSeries().map(p => p.label)).toEqual(['2026', '2024']))
+    await undoGone()
+    await expect(storedSeries().map(p => p.label)).toEqual(['2026', '2024'])
+  },
+}
+export const DeckChartUndoEndsOnLeave = {
+  ...page('/document/market-entry-deck', { setup: storedChartDeck }), name: 'Deck, leaving the slide ends a chart point delete undo',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 4,/ }))
+    const data = within(c.getByRole('region', { name: 'Chart data' }))
+    await userEvent.click(data.getByRole('button', { name: 'Point 2 actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete point' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
+    await userEvent.click(c.getByRole('option', { name: /^Slide 3,/ }))
+    await undoGone()
+    await expect(storedSeries().map(p => p.label)).toEqual(['2024', '2026'])
+  },
+}
+const DeckTableStillBase = { ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, a table in Layout, still' }
+export const DeckTableStill = { ...DeckTableStillBase, render: (...args) => <>{DeckTableStillBase.render(...args)}<Then run={pickSlide(2)} /></> }
 const newChartDeck = () => {
   addDeck()
   const deck = getDeck('market-entry-deck')
@@ -751,6 +970,68 @@ const openPresent = async () => {
     if (button) { button.click(); return }
     await new Promise(ok => setTimeout(ok, 25))
   }
+}
+const OUR_WORDS = /\b(Title|Subtitle|Untitled|Deck title|Supporting point|Takeaway|Option [AB]|Point|Item|Value|Note|Section name|Heading)\b|State the (message|answer)|Say what the chart|Compare two options|What the table proves|What this section proves|One-line takeaway|supporting reason|Owner and date|Next checkpoint|Source:|Client name|Purpose of the meeting|Month and year|Write the message|Add a (point|source)/
+const slideTexts = s => [s.title, s.body, s.source, s.chart?.label, s.chart?.unit, ...(s.columns ?? []).flatMap(col => [col.heading, col.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])].filter(Boolean)
+const ourWords = texts => texts.filter(t => OUR_WORDS.test(t))
+const thumbTexts = root => [...root.querySelectorAll('.dk-thumb-slide')].map((t, i) => `thumb ${i + 1}: ${t.textContent}`)
+const presentTexts = async count => {
+  const shown = []
+  for (let i = 0; i < count; i += 1) {
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    shown.push(`slide ${i + 1}: ${stage.querySelector('.dk-present-slide').textContent}`)
+    await userEvent.keyboard('{ArrowRight}')
+  }
+  await userEvent.keyboard('{Escape}')
+  return shown
+}
+const newSlides = () => LAYOUTS.map(l => makeSlide({ layout: l.id }))
+const newSlidesDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', newSlides())
+}
+export const DeckNewSlidesStartEmpty = {
+  ...page('/document/market-entry-deck', { setup: newSlidesDeck }), name: 'Deck, new slides save no text and draw none of ours',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(getDeck('market-entry-deck').slides.flatMap(slideTexts)).toEqual([])
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    await expect(ourWords(thumbTexts(canvasElement))).toEqual([])
+    await expect(c.getByRole('textbox', { name: 'Slide title' })).toHaveAttribute('placeholder', 'Deck title')
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    await expect(ourWords(await presentTexts(LAYOUTS.length))).toEqual([])
+  },
+}
+export const DeckTemplateStartsEmpty = {
+  ...page('/documents', { fresh: true }), name: 'Deck, a new templated deck saves its structure and none of our coaching',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New deck/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Consulting storyline' }))
+    await waitFor(() => expect(getState().documents.find(d => d.kind === 'deck' && d.template === 'storyline')).toBeTruthy())
+    const deck = getState().documents.find(d => d.kind === 'deck' && d.template === 'storyline')
+    await expect(deck.slides.flatMap(slideTexts)).toEqual(['The decision we need today'])
+    await waitFor(() => expect(c.getAllByRole('option', { name: /^Slide \d,/ })).toHaveLength(deck.slides.length))
+    await expect(ourWords(thumbTexts(canvasElement))).toEqual([])
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    await expect(ourWords(await presentTexts(deck.slides.length))).toEqual([])
+  },
+}
+const storylineDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', getState().deckTemplates.find(t => t.id === 'storyline').slides.map(s => makeSlide(s)))
+}
+export const DeckTemplateStill = { ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, a new storyline deck in Layout, still' }
+export const DeckReadingNewSlidesReadOnly = {
+  ...reading, name: 'Deck, reading, read-only new slides draw none of our words',
+  render: () => <div style={column}><DeckReading slides={newSlides()} /></div>,
+  play: async ({ canvasElement }) => {
+    const shown = [...canvasElement.querySelectorAll('.dr-slide')].map(slide => [...slide.children].filter(el => !el.matches('.dr-meta, .sr-only')).map(el => el.textContent.replace(/^Slide \d+: /, '')).join(' '))
+    await expect(shown).toHaveLength(LAYOUTS.length)
+    await expect(ourWords(shown)).toEqual([])
+  },
 }
 const DeckPresentEndShowBase = {
   ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, presenting, the Esc hint reads on the dark bar',

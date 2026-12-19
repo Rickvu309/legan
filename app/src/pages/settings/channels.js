@@ -5,6 +5,7 @@ import { navigate } from '../../lib/router.js'
 import { sourceOf } from '../../lib/triage.js'
 import { toast } from '../../design-system'
 import { receiveMessage } from '../issues-list/triageActions.js'
+import { HELD_REASON, heldRows } from './remoteChannels.js'
 
 const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -62,7 +63,7 @@ export const MATCH = {
 export const RULES = {
   email: [
     { id: 'auto_reply', icon: 'close', title: 'Out of office and other automatic mail', text: 'Ignored. Legan never answers it.' },
-    { id: 'unknown_sender', icon: 'clock', title: 'Sender not on your allowed list', text: 'Held here until you send it to Triage or ignore it.' },
+    { id: 'unknown_sender', icon: 'clock', title: HELD_REASON.unknown_sender, text: 'Doesn’t become work. If it answers one of your threads, it waits in Held mail, where you can allow the sender.' },
     { id: 'new_thread', icon: 'plus', title: 'Anything else from an allowed sender', text: 'Becomes an issue in Triage. The subject is the title.' },
   ],
   telegram: [
@@ -77,15 +78,10 @@ export function setChannel(kind, changes) {
   update(s => ({ channels: { ...s.channels, [kind]: { ...s.channels[kind], ...changes } } }))
 }
 
-function setMessage(id, fn) {
-  update(s => ({ channelMessages: s.channelMessages.map(m => m.id === id ? { ...m, ...fn(m, s) } : m) }))
-}
-
 export function connectEmail() {
   const me = myself()
-  const local = (me.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9.]/g, '').replace(/^\.+|\.+$/g, '') || 'you'
   setChannel('email', {
-    status: 'connected', address: local + '@in.legan.app', error: null, connectedAt: nowIso(),
+    status: 'connected', address: 'task@in.legan.app', error: null, connectedAt: nowIso(),
     allowedSenders: getState().channels.email.allowedSenders.length || !me.email ? getState().channels.email.allowedSenders : [me.email.toLowerCase()],
   })
 }
@@ -101,12 +97,25 @@ export function addSender(address) {
   const list = getState().channels.email.allowedSenders
   if (!EMAIL.test(clean)) return 'Enter an email address, like name@company.vn.'
   if (list.includes(clean)) return 'This address is already allowed.'
-  setChannel('email', { allowedSenders: [...list, clean] })
+  const pending = getState().channels.email.pendingSenders ?? []
+  if (!pending.includes(clean)) setChannel('email', { pendingSenders: [...pending, clean] })
   return null
 }
 
 export function removeSender(address) {
-  setChannel('email', { allowedSenders: getState().channels.email.allowedSenders.filter(a => a !== address) })
+  const email = getState().channels.email
+  setChannel('email', { allowedSenders: email.allowedSenders.filter(a => a !== address), pendingSenders: (email.pendingSenders ?? []).filter(a => a !== address) })
+}
+
+export function heldMail(messages, kind, channel) {
+  const held = messages
+    .filter(m => m.channel === kind && m.routing === 'held' && Object.hasOwn(HELD_REASON, m.match))
+    .map(m => ({ id: m.id, from: { address: m.from, name: m.fromName ?? null }, subject: m.subject ?? null, at: m.receivedAt, reason: m.match }))
+  const senders = [
+    ...channel.allowedSenders.map(address => ({ address, status: 'allowed' })),
+    ...(channel.pendingSenders ?? []).map(address => ({ address, status: 'pending' })),
+  ]
+  return heldRows(held, senders)
 }
 
 const TEST_REQUEST = {
@@ -139,14 +148,6 @@ export function sendTestMessage(kind) {
   return issue
 }
 
-export function sendToTriage(id) {
-  const message = getState().channelMessages.find(m => m.id === id)
-  if (!message) return null
-  const { issue } = receiveMessage(message, { force: true })
-  if (issue) toast(`${issue.id} is in Triage`, { action: 'Open', onAction: () => navigate('/issue/' + issue.id) })
-  return issue
-}
-
 export function startTelegramLink() {
   setChannel('telegram', { status: 'connecting', code: DEMO_CODE, error: null })
 }
@@ -170,8 +171,4 @@ export function verifyTelegramCode(input) {
 
 export function clearError(kind) {
   setChannel(kind, { status: 'connected', error: null })
-}
-
-export function ignoreMessage(id) {
-  setMessage(id, () => ({ routing: 'ignored', match: 'manual_ignore', issue: null }))
 }

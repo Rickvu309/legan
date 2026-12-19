@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, openDialog, copyWithToast, toast } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, openDialog, copyWithToast, toast } from '../../design-system'
 import { Page, Val, MenuRow, MetaGap, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import {
-  CHANNELS, DEMO_CODE, EMAIL, MATCH, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, ignoreMessage, removeSender,
-  sendTestMessage, sendToTriage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
+  CHANNELS, DEMO_CODE, EMAIL, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, heldMail, removeSender,
+  sendTestMessage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
 } from './channels.js'
 import { triageTeam } from '../../lib/triage.js'
 import { available } from '../../lib/available.js'
@@ -52,7 +52,7 @@ function AddSenderDialog({ close }) {
   const add = () => {
     const msg = addSender(v)
     if (msg) { setErr(msg); return }
-    logAudit(me().id, `Allowed ${v.trim().toLowerCase()} to send requests by email`)
+    logAudit(me().id, `Added ${v.trim().toLowerCase()} as an email sender`)
     close()
   }
   return (
@@ -72,21 +72,20 @@ const openAddSender = () => openDialog(close => <AddSenderDialog close={close} /
 
 function Held({ kind }) {
   const messages = useStore(s => s.channelMessages)
-  const held = useMemo(() => messages.filter(m => m.channel === kind && m.routing === 'held'), [messages, kind])
+  const channel = useStore(s => s.channels[kind])
+  const rows = useMemo(() => heldMail(messages, kind, channel), [messages, kind, channel])
   const d = useDates()
-  if (!held.length) return null
   return (
-    <SettingsSection className="s-section" title="Held messages" description="From senders who aren’t allowed. Nothing was created.">
-      <SettingsCard flush>
-        {held.map(m => (
-          <SettingsRow key={m.id} label={m.subject || m.text.slice(0, 60)} description={<>{m.from}<MetaGap />{d.when(m.receivedAt)}<MetaGap />{MATCH[m.match]}</>}>
-            <span className="ch-actions">
-              <Button kind="ghost" onClick={() => { ignoreMessage(m.id); toast('Message ignored') }}>Ignore</Button>
-              <Button onClick={() => sendToTriage(m.id)}>Send to Triage</Button>
-            </span>
-          </SettingsRow>
-        ))}
-      </SettingsCard>
+    <SettingsSection className="s-section" title="Held mail" description="Mail Legan held back in the last 30 days instead of making an issue.">
+      {rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div> : (
+        <SettingsCard flush>
+          {rows.map(row => (
+            <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
+              {row.senderStatus && <Val>{row.senderStatus}</Val>}
+            </SettingsRow>
+          ))}
+        </SettingsCard>
+      )}
     </SettingsSection>
   )
 }
@@ -102,7 +101,7 @@ function DemoEmail() {
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
-            <SettingsRow label="Connect Email" description="Get an address to forward requests to. Each one becomes an issue in Triage, with the subject as the title.">
+            <SettingsRow label="Connect Email" description="Forward requests to Legan’s address. Each one becomes an issue in Triage, with the subject as the title.">
               <Button kind="primary" onClick={() => { connectEmail(); logAudit(me().id, 'Connected Email'); toast('Email connected') }}>Connect</Button>
             </SettingsRow>
           </SettingsCard>
@@ -115,12 +114,12 @@ function DemoEmail() {
               <IconButton icon="copy" size="sm" label="Copy address" onClick={() => copyWithToast(ch.address, 'Address copied')} /></span>
           </SettingsRow>
         </Requests>
-        <SettingsSection className="s-section" title="Allowed senders" description="Mail from anyone else waits below until you send it to Triage."
+        <SettingsSection className="s-section" title="Allowed senders" description="Only mail from these addresses becomes work. A new address works after you send one email from it."
           actions={<Button size="sm" icon="plus" onClick={openAddSender}>Add</Button>}>
-          {ch.allowedSenders.length > 0 && (
+          {ch.allowedSenders.length + (ch.pendingSenders?.length ?? 0) > 0 && (
             <SettingsCard flush>
-              {ch.allowedSenders.map(a => (
-                <SettingsRow key={a} label={a}>
+              {[...ch.allowedSenders, ...(ch.pendingSenders ?? [])].map(a => (
+                <SettingsRow key={a} label={a} description={ch.allowedSenders.includes(a) ? undefined : 'Waiting for the email from this address.'}>
                   <RowMenu label={`Actions for ${a}`} items={[
                     { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => { removeSender(a); toast(`${a} removed`) } },
                   ]} />
@@ -133,7 +132,7 @@ function DemoEmail() {
         <Rules kind="email" />
         <SettingsSection className="s-section" title="Connection">
           <SettingsCard flush>
-            <SettingsRow label="Disconnect Email" description="Mail to this address is no longer accepted. Issues already in Triage stay.">
+            <SettingsRow label="Disconnect Email" description="Mail from your senders stops reaching this workspace. Issues already in Triage stay.">
               <Button onClick={() => confirmDialog({
                 title: 'Disconnect Email?', danger: true, confirm: 'Disconnect',
                 body: `Mail sent to ${ch.address} will no longer reach the workspace. Issues already in Triage stay where they are.`,

@@ -4,6 +4,7 @@
 :where(.dr) :is(textarea, input)::placeholder { color: transparent; opacity: 1; }
 :where(.dr) :is(textarea, input):focus::placeholder { color: var(--caption); }
 @media (hover: hover) { :where(.dr-slide:hover) :is(textarea, input)::placeholder { color: var(--caption); } }
+:where(.dr-slide:focus-within) :is(textarea, input)::placeholder { color: var(--caption); }
 
 .dr-slide { position: relative; }
 .dr-slide + .dr-slide { margin-top: var(--space-10); padding-top: var(--space-8); border-top: .5px solid var(--rule); }
@@ -17,7 +18,6 @@
 .dr-layout { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); }
 
 .dr-title { font: var(--type-editor-heading); letter-spacing: var(--tracking-editor-heading); font-feature-settings: var(--features-prose); color: var(--heading); text-wrap: pretty; overflow-wrap: anywhere; }
-.dr-empty { color: var(--caption); }
 
 .dr-text, .dr-bullets, .dr-columns, .dr-table-scroll { margin-top: var(--space-3); }
 .dr-text, .dr-bullets, .dr-table { font: var(--type-reading); letter-spacing: var(--tracking-prose); font-feature-settings: var(--features-prose); color: var(--body); overflow-wrap: anywhere; }

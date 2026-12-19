@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
-import { Button, Input, Textarea } from '../../../design-system'
+import { Button, ContextMenu, Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
+import { cellItems, cellKey, cellKeyDown, useTableActions } from './tableActions.js'
 import { chartPoints, chartValues, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
 const DESIGN_WIDTH = 1280
@@ -50,10 +51,9 @@ export function SlideView({ slide, number, section, onChange, label, className =
 const TITLE_HINTS = { title: 'Deck title', section: 'Section name' }
 
 function Title({ slide, editable, set, className = 'dk-slide-title' }) {
-  const hint = TITLE_HINTS[slide.layout]
-  if (!editable) return <h2 className={className}>{slide.title || <span className="dk-slide-empty">{hint || 'Untitled'}</span>}</h2>
+  if (!editable) return <h2 className={className}>{slide.title}</h2>
   return (
-    <Textarea bare autoSize rows={1} className={className} value={slide.title} placeholder={hint || 'Write the message of this slide'}
+    <Textarea bare autoSize rows={1} className={className} value={slide.title} placeholder={TITLE_HINTS[slide.layout] || 'Write the message of this slide'}
       aria-label="Slide title" onChange={e => set({ title: e.target.value.replace(/\n/g, ' ') })}
       onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
   )
@@ -217,22 +217,28 @@ function ColumnsBody({ slide, editable, set }) {
 }
 
 function TableBody({ slide, editable, set }) {
-  const { columns, rows } = slide.table
-  const setCell = (r, c, value) => set({ table: withCell(slide.table, r, c, value) })
-  const setHead = (c, value) => set({ table: withHeading(slide.table, c, value) })
-  const numeric = numericColumns(slide.table)
-  const cell = (value, onValue, name) => editable
-    ? <Input bare value={value} aria-label={name} onChange={e => onValue(e.target.value)} />
-    : value
+  const table = slide.table
+  const { columns, rows } = table
+  const numeric = numericColumns(table)
+  const act = useTableActions(table, next => set({ table: next }), slide.id, editable)
+  const cell = (Tag, row, column, value, onValue, name, props) => {
+    if (!editable) return <Tag key={column} {...props}>{value}</Tag>
+    return (
+      <ContextMenu as={Tag} key={column} {...props} items={() => cellItems(table, act, row, column)}>
+        <Input bare value={value} aria-label={name} data-cell={cellKey(row, column)} onChange={e => onValue(e.target.value)}
+          onKeyDown={e => cellKeyDown(e, table, act, row, column)} />
+      </ContextMenu>
+    )
+  }
   return (
     <>
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
-      <table className="dk-slide-table">
-        <thead><tr>{columns.map((h, c) => <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>{cell(h, v => setHead(c, v), `Column ${c + 1} heading`)}</th>)}</tr></thead>
+      <table className="dk-slide-table" data-table={editable ? slide.id : undefined}>
+        <thead><tr>{columns.map((h, c) => cell('th', -1, c, h, v => act.edit(withHeading(table, c, v)), `Column ${c + 1} heading`, { scope: 'col', className: numeric[c] ? 'num' : undefined }))}</tr></thead>
         <tbody>
           {rows.map((row, r) => (
-            <tr key={r}>{row.map((v, c) => <td key={c} className={numeric[c] ? 'num' : undefined}>{cell(v, value => setCell(r, c, value), `Row ${r + 1}, ${columns[c] || 'column ' + (c + 1)}`)}</td>)}</tr>
+            <tr key={r}>{row.map((v, c) => cell('td', r, c, v, value => act.edit(withCell(table, r, c, value)), `Row ${r + 1}, ${columns[c] || 'column ' + (c + 1)}`, { className: numeric[c] ? 'num' : undefined }))}</tr>
           ))}
         </tbody>
       </table>

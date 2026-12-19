@@ -1,5 +1,5 @@
 import { expect, waitFor } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 
 export default {
   title: 'Pages/Agent sheet',
@@ -30,17 +30,13 @@ const expectSafeArea = (doc, win, el, sides) => {
   for (const side of sides) expect(rules, el.className + ' pads by the ' + side + ' safe area').toContain('env(safe-area-inset-' + side + ')')
 }
 
+const sheetBase = base => 'pages--agent-sheet-' + base
+
 const atWidth = (base, what, width) => ({
-  render: () => <iframe title={'Agent over ' + what + ' at ' + width + 'px'} src={'iframe.html?id=pages--agent-sheet-' + base + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame(sheetBase(base), width, 'Agent over ' + what + ' at ' + width + 'px'),
   name: 'Agent at ' + width + 'px covers the ' + what + ' edge to edge, the ' + what + ' behind is inert, and Escape hands focus back',
   play: async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector('iframe')
-    const doc = await waitFor(() => {
-      const found = frame.contentDocument
-      expect(found?.querySelector('.app main.panel')).toBeTruthy()
-      return found
-    }, { timeout: 8000 })
-    const win = frame.contentWindow
+    const { frame, doc, win } = await frameReady(canvasElement, sheetBase(base), found => !!found.querySelector('.app main.panel'))
     const app = doc.querySelector('.app')
     const button = await waitFor(() => {
       const found = [...doc.querySelectorAll('button[aria-label="Agent"]')].find(b => b.checkVisibility())
@@ -108,3 +104,75 @@ export const AgentSheetIssueAt390 = atWidth('issue', 'issue', 390)
 export const AgentSheetIssueAt320 = atWidth('issue', 'issue', 320)
 export const AgentSheetDocumentAt390 = atWidth('document', 'document', 390)
 export const AgentSheetDocumentAt320 = atWidth('document', 'document', 320)
+
+const frames = (win, read, ms) => new Promise(resolve => {
+  const seen = []
+  const start = win.performance.now()
+  const step = () => {
+    seen.push(read())
+    if (win.performance.now() - start < ms) win.requestAnimationFrame(step)
+    else resolve(seen)
+  }
+  step()
+})
+
+const scaleOf = transform => {
+  if (!transform || transform === 'none') return 1
+  const parts = transform.match(/matrix\(([^)]+)\)/)?.[1].split(',').map(Number)
+  return parts ? parts[0] : 1
+}
+
+const slidesAt = width => ({
+  ...inFrame(sheetBase('issue'), width, 'Agent sheet entrance at ' + width + 'px'),
+  name: 'Agent at ' + width + 'px slides up from the bottom and back down, edge to edge in every frame',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, sheetBase('issue'), found => !!found.querySelector('.app main.panel'))
+    const reduce = win.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const button = await waitFor(() => {
+      const found = [...doc.querySelectorAll('button[aria-label="Agent"]')].find(b => b.checkVisibility())
+      expect(found, 'the Agent button shows').toBeTruthy()
+      return found
+    }, { timeout: 5000 })
+    const w = win.innerWidth
+    const h = win.innerHeight
+    const read = () => {
+      const sheet = doc.getElementById('legan-agent')
+      if (!sheet) return null
+      const box = sheet.getBoundingClientRect()
+      const style = win.getComputedStyle(sheet.closest('.ap-motion'))
+      return { left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), opacity: Number(style.opacity), scale: scaleOf(style.transform) }
+    }
+    const expectEdges = (seen, phase) => {
+      expect(seen.length, phase + ' frames').toBeGreaterThan(3)
+      seen.forEach((f, i) => {
+        expect({ left: f.left, right: f.right }, phase + ' frame ' + i).toEqual({ left: 0, right: w })
+        expect(f.scale, phase + ' frame ' + i + ' has no scale').toBe(1)
+      })
+    }
+    button.click()
+    const opening = (await frames(win, read, 450)).filter(Boolean)
+    expectEdges(opening, 'entrance')
+    expect(opening.at(-1)).toMatchObject({ top: 0, opacity: 1 })
+    if (reduce) {
+      opening.forEach(f => expect(f.top).toBe(0))
+      expect(opening[0].opacity).toBeLessThan(1)
+    } else {
+      opening.forEach(f => expect(f.opacity).toBe(1))
+      expect(opening[0].top, 'it starts low').toBeGreaterThan(h / 2)
+      opening.slice(1).forEach((f, i) => expect(f.top).toBeLessThanOrEqual(opening[i].top))
+    }
+    doc.getElementById('legan-agent').querySelector('[aria-label="Close agent"]').click()
+    const closing = (await frames(win, read, 300)).filter(Boolean)
+    expectEdges(closing, 'exit')
+    if (reduce) closing.forEach(f => expect(f.top).toBe(0))
+    else {
+      closing.forEach(f => expect(f.opacity).toBe(1))
+      closing.slice(1).forEach((f, i) => expect(f.top).toBeGreaterThanOrEqual(closing[i].top))
+      expect(closing.at(-1).top, 'it leaves downward').toBeGreaterThan(h / 4)
+    }
+    await waitFor(() => expect(doc.getElementById('legan-agent')).toBeNull())
+  },
+})
+
+export const AgentSheetSlidesUpAt390 = slidesAt(390)
+export const AgentSheetSlidesUpAt320 = slidesAt(320)

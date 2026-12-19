@@ -5,8 +5,9 @@ const demoChannels = () => ({
   email: {
     status: 'connected',
     team: 'cl',
-    address: 'tuan@in.legan.app',
+    address: 'task@in.legan.app',
     allowedSenders: ['tuan@kestrel.example', 'tuan@doconsulting.example'],
+    pendingSenders: ['lan@kestrel.example'],
     connectedAt: '2026-12-01T09:00:00+07:00',
     lastMessageAt: '2026-12-16T09:40:00+07:00',
     error: null,
@@ -22,8 +23,14 @@ const demoChannels = () => ({
     error: null,
   },
 })
+const held = (id, from, fromName, subject, receivedAt, match) => ({ id, channel: 'email', from, fromName, subject, text: '', attachments: [], receivedAt, routing: 'held', match, issue: null })
+const demoHeldMail = () => [
+  held('held-2', 'tuan@kestrel.example', 'Tuấn Đỗ', 'Invoice for December', '2026-12-15T16:20:00+07:00', 'dmarc'),
+  held('held-3', 'tuan@doconsulting.example', 'Tuấn Đỗ', 'Site photos, all floors', '2026-12-14T11:42:00+07:00', 'too_large'),
+  held('held-4', 'tuan@kestrel.example', 'Tuấn Đỗ', null, '2026-12-12T08:03:00+07:00', 'malformed'),
+]
 const noChannels = () => ({
-  email: { status: 'not_connected', team: null, address: null, allowedSenders: [], connectedAt: null, lastMessageAt: null, error: null },
+  email: { status: 'not_connected', team: null, address: null, allowedSenders: [], pendingSenders: [], connectedAt: null, lastMessageAt: null, error: null },
   telegram: { status: 'not_connected', team: null, username: null, displayName: null, linkedAt: null, lastMessageAt: null, code: null, error: null },
 })
 
@@ -91,7 +98,7 @@ export const data = state => {
       agent: { enabled: true, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: ['mkt', 'cl', 'fin'], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 86 },
       billing: { plan: 'Team', paymentMethod: 'Visa ending 4821', billingEmail: 'tuan@kestrel.example', renews: 'Feb 1, 2027' },
     },
-    computer: demoComputer(), channels: demoChannels(), channelMessages: [],
+    computer: demoComputer(), channels: demoChannels(), channelMessages: demoHeldMail(),
     sessions: [
       { id: 's1', device: 'MacBook Pro', place: 'Ho Chi Minh City', note: 'Current session', current: true },
       { id: 's2', device: 'iPhone', place: 'Ho Chi Minh City', note: 'Last active Jan 14, 2027', current: false },

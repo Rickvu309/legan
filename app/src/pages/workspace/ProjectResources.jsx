@@ -4,17 +4,17 @@ import { navigate } from '../../lib/router.js'
 import { getState, useStore } from '../../lib/store.js'
 import { createBlankDocument, openNew, documentRole } from './documents/index.js'
 import { useNewDocumentItems } from './documents/pages.js'
-import { EMPTY_FILE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
+import { EMPTY_FILE, MAX_SIZE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
 import { ACCEPT, KINDS, fileNote, formatSize } from '../../lib/files/files.js'
 import { FilePreview, FileRow } from '../../lib/files/FileView.jsx'
 import './ProjectResources.css'
 import { documentMark } from '../../lib/documentMark.js'
 
-const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
+const TYPES = 'DOCX, PDF, XLSX, CSV, PPTX, text, Markdown or images'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 
 function uploadError(u) {
-  if (u.error === TOO_LARGE) return formatSize(u.size) ? `${formatSize(u.size)} is larger than 50 MB` : TOO_LARGE
+  if (u.error === TOO_LARGE) return formatSize(u.size) ? `${formatSize(u.size)} is larger than ${MAX_SIZE}` : TOO_LARGE
   if (u.error === EMPTY_FILE) return 'This file is empty'
   if (u.error === UNSUPPORTED) return /\.\w+$/.test(u.name) ? `Can’t use ${u.name.match(/\.\w+$/)[0].toLowerCase()} files` : 'Can’t use this kind of file'
   return u.error
@@ -38,7 +38,7 @@ export function ProjectResources({ p, who, set }) {
   const newItems = useNewDocumentItems({ project: p.id }, () => openNew(createBlankDocument({ project: p.id })))
   const choose = () => input.current?.click()
   const addItems = [
-    { id: 'upload', label: 'Upload files…', icon: 'wsUpload', onSelect: choose },
+    { id: 'upload', label: 'Upload files…', icon: 'wsUpload', trail: `Up to ${MAX_SIZE}`, onSelect: choose },
     { separator: true },
     ...newItems,
     { separator: true },
@@ -104,7 +104,7 @@ export function ProjectResources({ p, who, set }) {
           {empty && <button type="button" className="ws-res-empty" onClick={add.toggle}>Add a document, deck or file…</button>}
         </div>
       )}
-      {dragging && <div className="ws-dropzone" aria-hidden="true"><Icon name="wsUpload" />Drop files to add them to {p.name}</div>}
+      {dragging && <div className="ws-dropzone" aria-hidden="true"><span className="ws-dropzone-title"><Icon name="wsUpload" />Drop files to add them to {p.name}</span><span className="ws-dropzone-hint">{TYPES}, up to {MAX_SIZE}</span></div>}
     </section>
   )
 }
@@ -117,7 +117,7 @@ function ProjectFilePreview({ projectId, fileId, close }) {
   if (!f) return null
   const by = f.addedBy === 'me' || f.addedBy === meId ? 'You' : f.addedBy === 'legan' ? 'Legan' : people.find(x => x.id === f.addedBy)?.name || ''
   return (
-    <FilePreview fileId={f.fileId} name={f.name} size={f.size} kind={f.kind} lines={f.excerpt} onClose={close}
+    <FilePreview fileId={f.fileId} name={f.name} size={f.size} kind={f.kind} text={f.text} lines={f.excerpt} onClose={close}
       meta={`Added ${formatDate(f.addedAt)}${by ? ` by ${by}` : ''}`} onDelete={() => deleteFiles(projectId, [f.id])}>
       <label className="ws-file-legan">
         <span>

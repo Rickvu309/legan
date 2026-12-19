@@ -60,9 +60,10 @@ test('a request from an unknown channel lands with its own words', () => {
   assert.equal(r.notification.body.card.icon, 'chat')
 })
 
-test('an allowed sender goes to Triage; anyone else is held; automatic mail is ignored', () => {
+test('an allowed sender goes to Triage; a stranger to the shared address is ignored, as on live; automatic mail is ignored', () => {
   assert.deepEqual(routeMessage(email, channels), { routing: 'triage', match: 'new_thread' })
-  assert.deepEqual(routeMessage({ ...email, from: 'stranger@example.com' }, channels), { routing: 'held', match: 'unknown_sender' })
+  assert.deepEqual(routeMessage({ ...email, from: 'stranger@example.com' }, channels), { routing: 'ignored', match: 'unknown_sender' })
+  assert.deepEqual(routeMessage({ ...email, from: 'waiting@example.com' }, { ...channels, email: { ...channels.email, pendingSenders: ['waiting@example.com'] } }), { routing: 'ignored', match: 'unknown_sender' })
   assert.deepEqual(routeMessage({ ...email, autoReply: true }, channels), { routing: 'ignored', match: 'auto_reply' })
   assert.deepEqual(routeMessage(email, { ...channels, email: { ...channels.email, status: 'not_connected' } }), { routing: 'ignored', match: 'not_connected' })
 })
@@ -101,12 +102,12 @@ test('intake adds the issue with the next free id, its activity and an Inbox not
   assert.match(r.notification.line, /Client work Triage from Email/)
 })
 
-test('a held message makes no issue until you send it to Triage', () => {
+test('a stranger\'s message makes no issue unless it is forced to Triage', () => {
   const stranger = { ...email, id: 'msg-3', from: 'stranger@example.com' }
   const held = intake(state, stranger)
   assert.equal(held.issue, null)
   assert.equal(held.notification, null)
-  assert.equal(held.message.routing, 'held')
+  assert.equal(held.message.routing, 'ignored')
   const forced = intake(state, stranger, { force: true })
   assert.equal(forced.issue.status, 'triage')
   assert.equal(forced.issue.creator, 'mv', 'an unknown sender is recorded as the person who confirmed it')

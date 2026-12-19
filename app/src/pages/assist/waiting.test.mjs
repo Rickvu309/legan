@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkingOn, computerList } from './waiting.js'
+import { checkingOn, computerList, waitingForComputer } from './waiting.js'
 
 test('the computer list keeps its reference until the computers change', () => {
   const computers = [{ id: 'm-quay', name: 'Máy quầy', status: 'online' }]
@@ -25,4 +25,14 @@ test('a running try checks on its own computer, and on the only one when it has 
   assert.equal(checkingOn(run, [], [...away, { id: 'b', name: 'B', status: 'offline' }]), 'its computer')
   assert.equal(checkingOn({ ...run, state: 'queued' }, [{ id: 'r', machine: 'm-quay' }], away), null)
   assert.equal(checkingOn(run, [], []), null)
+})
+
+test('a running try whose computer is away waits for it to come back, by name or as its computer', () => {
+  assert.equal(waitingForComputer('Máy quầy'), 'Waiting for Máy quầy to come back…')
+  assert.equal(waitingForComputer('its computer'), 'Waiting for its computer to come back…')
+})
+
+test('a Work row says only whom it waits for, so the row reads whole', () => {
+  assert.equal(waitingForComputer('Máy quầy', { short: true }), 'Waiting for Máy quầy')
+  assert.equal(waitingForComputer('its computer', { short: true }), 'Waiting for its computer')
 })
