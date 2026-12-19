@@ -1,4 +1,4 @@
-.dr { position: relative; color: var(--body); }
+.dr { position: relative; color: var(--body); container: dr / inline-size; }
 :where(.dr) :is(p, h2, h3, ul) { margin: 0; }
 :where(.dr) :is(textarea, input) { display: block; width: 100%; padding: 0; border: 0; background: none; resize: none; overflow: hidden; font: inherit; letter-spacing: inherit; color: inherit; caret-color: var(--accent); outline: none; }
 :where(.dr) :is(textarea, input)::placeholder { color: transparent; opacity: 1; }
@@ -42,7 +42,8 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 :is(.dr-table > thead, .dr-table:not(:has(> thead)) > tbody) > tr:first-child > :last-child { border-start-end-radius: calc(var(--r-card) - 1px); }
 .dr-table > tbody > tr:last-child > :first-child { border-end-start-radius: calc(var(--r-card) - 1px); }
 .dr-table > tbody > tr:last-child > :last-child { border-end-end-radius: calc(var(--r-card) - 1px); }
-.dr-table .num, .dr-table .num input { text-align: end; font-variant-numeric: tabular-nums; }
+.dr-table textarea { field-sizing: content; }
+.dr-table .num, .dr-table .num :is(input, textarea) { text-align: end; font-variant-numeric: tabular-nums; }
 .dr-table caption { caption-side: top; padding-bottom: var(--space-1-5); text-align: start; font: var(--type-caption); color: var(--muted); }
 .dr-chart th { color: var(--heading); }
 .dr-chart .num { width: 1%; white-space: nowrap; }
@@ -50,6 +51,13 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-chart-bar span { display: block; height: 8px; min-width: 2px; border-radius: 2px; background: var(--accent); }
 .dr-chart-bar span.estimate { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .dr-chart .dr-chart-split { background: linear-gradient(var(--rule), var(--rule)) 50% 50% / 1px 16px no-repeat; }
+@container dr (max-width: 440px) {
+  .dr-chart tr { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+  .dr-chart :is(th, td) { min-width: 0; }
+  .dr-chart th { overflow-wrap: break-word; }
+  .dr-chart .num { width: auto; white-space: normal; overflow-wrap: normal; border-inline-start: 0; }
+  .dr-chart .dr-chart-bar { grid-column: 1 / -1; width: auto; min-width: 0; padding-top: 0; border: 0; }
+}
 
 .dr-source { margin-top: var(--space-3); font: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }
 

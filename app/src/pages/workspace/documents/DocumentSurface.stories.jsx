@@ -641,6 +641,42 @@ export const ReviewBarClearOfLastLineInPane = {
   },
 }
 
+async function nextToLastClearOfBar(canvasElement, label) {
+  const bar = await stepBar(within(canvasElement))
+  const step = () => bar.textContent.match(/(\d+) of (\d+)/)
+  await waitFor(() => expect(step(), 'the step count shows').not.toBeNull())
+  const total = Number(step()[2])
+  const next = within(bar).getByRole('button', { name: 'Next change' })
+  for (let n = Number(step()[1]) + 1; n <= total; n++) {
+    await userEvent.click(next)
+    await waitFor(() => expect(bar).toHaveTextContent(`${n} of ${total}`))
+  }
+  await expect(next, 'Next stops at the last change ' + label).toBeDisabled()
+  const box = bar.closest('.ds-body, .panel-body')
+  const target = () => canvasElement.querySelector('.ws-review-gone[data-active]') ?? [...canvasElement.querySelectorAll('.ws-reviewing [data-changed]')].at(-1)
+  await waitFor(() => {
+    const block = target().getBoundingClientRect()
+    const below = box.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom
+    expect(block.top, `the last change is in view after Next ${label}`).toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+    expect(bar.getBoundingClientRect().top - block.bottom, `the last change clears the step bar by its ${Math.round(below)}px below, after Next ${label}`).toBeGreaterThanOrEqual(below - 0.5)
+  }, { timeout: 3000 })
+  await scrollSettled(box)
+}
+
+export const ReviewNextToLastDeckAt320 = {
+  name: 'Review Next reaches the last change of a deck clear of the step bar at 320px',
+  beforeEach: forget('deck-next-320'),
+  render: () => <OnPage id="deck-next-320" setup={() => { addRunDeck('deck-next-320'); requestReview('deck-next-320', 3) }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => nextToLastClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
+export const ReviewNextToLastReportAt320 = {
+  name: 'Review Next reaches the last change of a long report clear of the step bar at 320px',
+  beforeEach: forget('notes-next-320'),
+  render: () => <OnPage id="notes-next-320" setup={() => { addLongRunNotes('notes-next-320'); requestReview('notes-next-320', 2) }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => nextToLastClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
 export const ReviewBarClearOfDeckEndAt320 = {
   name: 'Review step bar clear of the end of a deck on the page at 320px',
   beforeEach: forget('deck-end-320'),
@@ -970,6 +1006,98 @@ export const ReviewKeepsPlace = {
   beforeEach: forget('notes-in-place'),
   render: () => <Start setup={() => addRunNotes('notes-in-place')}><Surface id="notes-in-place" /></Start>,
   play: ({ canvasElement }) => keepsPlace(canvasElement, 3),
+}
+
+const CHART_DECK = 'deck-chart-narrow'
+const LONG_VALUES = [['Quý 1 năm 2026, đã kiểm toán', 128.05, '128,05\u00a0million VND'], ['Quý 2', 1234.5, '1.234,5\u00a0million VND'], ['Quý 3', 96.4, '96,4\u00a0million VND']]
+
+function addChartDeck() {
+  addDeck()
+  update(s => ({
+    documentView: { ...s.documentView, deck: 'reading' },
+    documents: s.documents.map(d => d.id !== DECK ? d : {
+      ...d, id: CHART_DECK,
+      slides: d.slides.map((slide, i) => i !== 0 ? slide : { ...d.slides[3], id: slide.id, title: 'Doanh thu vượt kế hoạch cả ba quý', chart: { label: 'Doanh thu', unit: 'million VND', series: LONG_VALUES.map(([label, value]) => ({ label, value })) } }),
+    }),
+  }))
+}
+
+const breaksInsideWord = cell => {
+  const text = cell.firstChild
+  const range = document.createRange()
+  let top = null
+  for (let i = 0; i < text.length; i++) {
+    range.setStart(text, i)
+    range.setEnd(text, i + 1)
+    const at = range.getClientRects()[0]?.top
+    if (at === undefined) continue
+    if (top !== null && at > top + 1 && text.data[i - 1] !== ' ') return true
+    top = at
+  }
+  return false
+}
+
+async function chartFits(canvasElement) {
+  const table = await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+  const scroll = table.parentElement
+  const column = canvasElement.querySelector('.dr').getBoundingClientRect()
+  await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth)
+  for (const cell of [...table.querySelectorAll('th, td')].filter(el => el.getClientRects().length)) {
+    await expect(cell.getBoundingClientRect().right).toBeLessThanOrEqual(column.right + 0.5)
+    await expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth)
+  }
+  const bars = [...table.querySelectorAll('.dr-chart-bar')]
+  await expect(bars).toHaveLength(LONG_VALUES.length)
+  for (const bar of bars) {
+    await expect(bar).toBeVisible()
+    await expect(bar.querySelector('span').getBoundingClientRect().width).toBeGreaterThan(0)
+  }
+  const t = within(table)
+  await expect(table).toHaveAttribute('role', 'table')
+  const rows = t.getAllByRole('row')
+  await expect(rows).toHaveLength(LONG_VALUES.length)
+  for (const [i, [label, , text]] of LONG_VALUES.entries()) {
+    const row = within(rows[i])
+    await expect(rows[i]).toHaveAttribute('role', 'row')
+    await expect(row.getByRole('rowheader', { name: label })).toHaveAttribute('role', 'rowheader')
+    await expect(row.getByRole('cell', { name: text })).toHaveAttribute('role', 'cell')
+  }
+  for (const [label, , text] of LONG_VALUES) {
+    await expect(t.getByRole('rowheader', { name: label })).toBeVisible()
+    await expect(breaksInsideWord(t.getByRole('rowheader', { name: label }))).toBe(false)
+    await expect(t.getByRole('cell', { name: text })).toBeVisible()
+    await expect(breaksInsideWord(t.getByRole('cell', { name: text }))).toBe(false)
+  }
+}
+
+export const DeckReadingChartAt320 = {
+  name: 'Deck reading, a chart with long values fits at 320px',
+  render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    await atWidth(canvasElement, 320, () => chartFits(canvasElement))
+  },
+}
+
+export const DeckReadingChartAt390 = {
+  name: 'Deck reading, a chart with long values fits at 390px',
+  render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    await atWidth(canvasElement, 390, () => chartFits(canvasElement))
+  },
+}
+
+export const DeckReadingChartWide = {
+  name: 'Deck reading, a chart keeps its bars on a wide page',
+  render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
+  play: async ({ canvasElement }) => {
+    const table = await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    const bars = [...table.querySelectorAll('.dr-chart-bar')]
+    await expect(bars).toHaveLength(3)
+    for (const bar of bars) await expect(bar.getBoundingClientRect().width).toBeGreaterThan(0)
+    await chartFits(canvasElement)
+  },
 }
 
 const DECK_IN_PLACE = 'deck-in-place'

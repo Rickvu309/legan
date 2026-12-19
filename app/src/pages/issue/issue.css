@@ -113,12 +113,12 @@
   .iss-page .panel-title { flex: 1; }
   .iss-page .panel-head > .spacer { flex: none; }
   .iss-page .crumb { flex: 1; }
-  .iss-page .crumb-item:first-child { flex: 0 1 auto; }
+  .iss-page .crumb-item:first-child { flex: 0 1 auto; max-width: none; }
   .iss-page .crumb-item:not(:first-child):not(:has(.iss-crumb-record)) { display: none; }
-  .iss-page .crumb-item:has(.iss-crumb-record) { flex: 1 0 auto; }
+  .iss-page .crumb-item:has(.iss-crumb-record) { flex: none; }
   .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child:has(.iss-crumb-team) { flex: none; }
   .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .iss-crumb-team-name { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
-  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .crumb-label { display: inline-flex; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); border-radius: var(--r-pill); color: var(--muted); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+  .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .crumb-label { display: inline-flex; padding: 0; margin: 0; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); border-radius: var(--r-pill); color: var(--muted); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
   .iss-page .crumb:has(> .crumb-item + .crumb-item + .crumb-item) > .crumb-item:first-child .crumb-label:hover { color: var(--heading); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in); }
   .iss-crumb-id { margin-right: 0; }
   .iss-page .crumb { gap: var(--space-1); }
@@ -136,7 +136,8 @@
 .iss-desc { display: block; width: 100%; resize: none; overflow: hidden; margin-top: var(--space-6); color: var(--body); min-height: 1lh; }
 .iss-desc::placeholder { color: var(--caption); }
 .iss-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
-.iss-links .chip { font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-links .chip { max-width: 100%; min-width: 0; font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-links .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .iss-files { display: flex; flex-direction: column; margin-top: var(--space-6); }
 .iss-links + .iss-files { margin-top: var(--space-2); }
 .iss-file { display: flex; min-width: 0; }

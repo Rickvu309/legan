@@ -3,6 +3,7 @@ import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { layoutLabel, makeSlide } from './deckModel.js'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.js'
+import { enterAddsNoLine, oneLine } from './tableActions.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
@@ -143,13 +144,13 @@ function ChartText({ slide, set, name, quiet, onOpen }) {
     <>
       {points.length > 0 && (
         <div className="dr-table-scroll">
-          <table className="dr-table dr-chart">
+          <table className="dr-table dr-chart" role="table">
             <caption>{chart.label}</caption>
-            <tbody>
+            <tbody role="rowgroup">
               {points.map((p, i) => (
-                <tr key={i}>
-                  <th scope="row">{p.label}</th>
-                  <td className="num">{format(p.value)}</td>
+                <tr key={i} role="row">
+                  <th scope="row" role="rowheader">{p.label}</th>
+                  <td className="num" role="cell">{format(p.value)}</td>
                   <td className={'dr-chart-bar' + (split ? ' dr-chart-split' : '')} aria-hidden="true">
                     <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={bar(p.value)} />
                   </td>
@@ -193,7 +194,9 @@ function TableText({ slide, set, name }) {
   const table = slide.table
   if (!table) return null
   const numeric = numericColumns(table)
-  const cell = (value, onValue, label) => set ? <Input bare value={value} aria-label={label} onChange={e => onValue(e.target.value)} /> : value
+  const cell = (value, onValue, label) => set
+    ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
+    : value
   return (
     <div className="dr-table-scroll">
       <table className="dr-table">
