@@ -363,8 +363,11 @@ async function launchCdp() {
     ws.send(JSON.stringify({ id, method, params, sessionId }))
   })
   const axeSource = a11y && (await import('axe-core')).default.source
+  const contexts = []
   async function openTab() {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: viewport.width, height: viewport.height })
+    const { browserContextId } = await send('Target.createBrowserContext')
+    contexts.push(browserContextId)
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: viewport.width, height: viewport.height, browserContextId })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
     const errors = []
     buckets.set(sessionId, errors)
@@ -385,6 +388,7 @@ async function launchCdp() {
     return { send: tabSend, evalJS, takeErrors }
   }
   const close = async () => {
+    await Promise.race([Promise.allSettled(contexts.splice(0).map(browserContextId => send('Target.disposeBrowserContext', { browserContextId }))), new Promise(ok => setTimeout(ok, 1500))])
     try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
     try { ws.close() } catch {}
     await stop()
