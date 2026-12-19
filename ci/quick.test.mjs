@@ -81,11 +81,12 @@ test('--install installs a missing package before the lane, and skips it while i
   mkdirSync(join(dir, 'ci'), { recursive: true })
   mkdirSync(join(dir, 'server'))
   mkdirSync(bin)
-  for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+  for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
   cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
   mkdirSync(join(dir, 'app/scripts'), { recursive: true })
   cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
+  cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(dir, 'app/scripts/retry-once.mjs'))
   writeFileSync(join(dir, 'server/package-lock.json'), '{"v":1}')
   const log = join(scratch, 'npm.log')
   writeFileSync(join(bin, 'npm'), `#!/usr/bin/env node

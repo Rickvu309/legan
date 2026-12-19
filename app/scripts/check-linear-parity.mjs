@@ -8,6 +8,7 @@ import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { resolveRoles, readTable } from './linear-roles.mjs'
 import { settleVisuals } from './settle.mjs'
+import { noteShaky, onceMore } from './retry-once.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { shard: { type: 'string' }, concurrency: { type: 'string', default: defaultTabs } },
@@ -319,6 +320,14 @@ const stories = shard
 const results = []
 
 async function checkStory(tab, s) {
+  const { result: r, shaky } = await onceMore(() => probeStory(tab, s), r => r.problems.length)
+  if (shaky) noteShaky({ lane: 'parity', name: s.id, files: [join('app', s.importPath)], error: shaky.problems.map(([k, msg]) => `[${k}] ${msg}`).join('\n') })
+  results[stories.indexOf(s)] = r
+  if (r.problems.length) await saveFailure(tab, s.id)
+  process.stdout.write(r.problems.length ? 'x' : '.')
+}
+
+async function probeStory(tab, s) {
   tab.takeErrors()
   const r = { id: s.id, section: sectionOf(s), problems: [] }
   await tab.page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
@@ -341,9 +350,7 @@ async function checkStory(tab, s) {
     } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }
   }
   for (const e of new Set(tab.takeErrors())) r.problems.push(['console', e])
-  results[stories.indexOf(s)] = r
-  if (r.problems.length) await saveFailure(tab, s.id)
-  process.stdout.write(r.problems.length ? 'x' : '.')
+  return r
 }
 
 try {

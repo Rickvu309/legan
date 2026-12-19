@@ -340,6 +340,14 @@ export function failuresOf(gh, checks) {
   })
 }
 
+export function shakyOf(gh, checks) {
+  const ci = checks.find(c => c.name === 'ci' && c.state !== 'wait')
+  const job = ci?.url?.match(/\/job\/(\d+)/)?.[1]
+  if (!job) return []
+  const r = gh('api', `repos/{owner}/{repo}/check-runs/${job}/annotations`, '--jq', '.[] | select(.title == "Shaky") | .message')
+  return r.ok ? [...new Set(r.stdout.split('\n').filter(Boolean))] : []
+}
+
 export function mainNoteOf(gh, checks) {
   const job = checks.find(c => c.name === 'ci' && c.state === 'fail')?.url?.match(/\/job\/(\d+)/)?.[1]
   const log = job ? gh('api', `repos/{owner}/{repo}/actions/jobs/${job}/logs`) : null
@@ -365,9 +373,9 @@ function verdictOf(pull, checks, entry = null) {
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
 }
 
-function report(io, values, pull, checks, verdict, failures) {
+function report(io, values, pull, checks, verdict, failures, shaky = []) {
   if (values.json) {
-    io.out(JSON.stringify({ number: pull.number, url: pull.url, state: pull.state, checks: checks.map(({ name, state }) => ({ name, state })), failures, verdict: verdict.line }))
+    io.out(JSON.stringify({ number: pull.number, url: pull.url, state: pull.state, checks: checks.map(({ name, state }) => ({ name, state })), failures, shaky, verdict: verdict.line }))
     return
   }
   io.out(`#${pull.number} ${pull.title}`)
@@ -375,6 +383,7 @@ function report(io, values, pull, checks, verdict, failures) {
   for (const c of checks.filter(c => c.state !== 'skip')) io.out(`${c.state.padEnd(4)}  ${c.name}`)
   const skipped = checks.filter(c => c.state === 'skip').map(c => c.name)
   if (skipped.length) io.out(`skip  ${skipped.join(', ')}`)
+  for (const mark of shaky) io.out(`SHAKY ${mark}`)
   for (const f of failures) {
     io.out(`--- ${f.name}`)
     for (const line of f.lines) io.out(`    ${line}`)
@@ -397,7 +406,7 @@ async function status(values, io) {
       const note = checks.some(c => c.state === 'fail') ? mainNoteOf(gh, checks) : null
       const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. Run node ci/dev.mjs land again once main is green.` } : verdict
       const failures = verdict.code === 1 ? failuresOf(gh, checks) : []
-      report(io, values, pull, checks, told, note ? [...failures, { name: 'compared with main', lines: note.lines }] : failures)
+      report(io, values, pull, checks, told, note ? [...failures, { name: 'compared with main', lines: note.lines }] : failures, shakyOf(gh, checks))
       return told
     }
     const now = `${checks.filter(c => c.state === 'pass').length} passed, ${checks.filter(c => c.state === 'wait').length} running: ${verdict.line}`

@@ -138,7 +138,7 @@ node ci/verify.mjs journey <run> hidden-pages --base 8d8b936^
 node ci/verify.mjs drive <run> --base "sign-in" "go /settings/billing" "url /issues"
 ```
 
-`--base [<ref>]` (origin/main when no commit follows) starts a stack from that commit with `stack up --ref`, runs the same steps there and on `<run>`, both signed out, and stops the base stack. It prints one row per step, `pass`, `fail` or `not run` on each side, and says `fixed` when a step fails on the base and passes on the change. That row is the proof of the fix. `no difference` means the steps prove nothing about the change. A first base build takes a few minutes, longer when the base's `package-lock.json` differs and needs `npm ci`. To drive one base many times, start it yourself with `node ci/verify.mjs stack up --ref <commit>` and pass `--base-run <run>`.
+`--base [<ref>]` (origin/main when no commit follows) starts a stack from that commit with `stack up --ref`, runs the same steps there and on `<run>`, both signed out, and stops the base stack. It prints one row per step, `pass`, `fail` or `not run` on each side, and says `fixed` when a step fails on the base and passes on the change. That row is the proof of the fix. Drives never retry, and a story or test that passes only when the `ci` workflow runs it once more is shaky, never proof. `no difference` means the steps prove nothing about the change. A first base build takes a few minutes, longer when the base's `package-lock.json` differs and needs `npm ci`. To drive one base many times, start it yourself with `node ci/verify.mjs stack up --ref <commit>` and pass `--base-run <run>`.
 
 ## Evidence
 
