@@ -1284,3 +1284,73 @@ export const WorkHomeIssueChipWords = {
     await expect(words.every(Boolean)).toBe(true)
   },
 }
+const frames = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+const composerTopHolds = async canvasElement => {
+  const hero = canvasElement.querySelector('.as-hero')
+  const composer = canvasElement.querySelector('.as-hero-composer')
+  const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-10'))
+  const expected = Math.max(room, window.innerHeight / 2 - 185)
+  const top = composer.getBoundingClientRect().top - hero.getBoundingClientRect().top + hero.scrollTop
+  await expect(Math.abs(top - expected)).toBeLessThanOrEqual(1)
+}
+const nothingAbove = async canvasElement => {
+  const row = (await within(canvasElement).findByRole('radiogroup', { name: 'Mode' })).getBoundingClientRect()
+  const hero = canvasElement.querySelector('.as-hero')
+  const above = [...hero.querySelectorAll('*')].filter(el => {
+    const box = el.getBoundingClientRect()
+    return box.width > 0 && box.height > 0 && box.top < row.top - 1 && !el.contains(canvasElement.querySelector('.as-hero-composer'))
+  })
+  await expect(above.map(el => el.className.baseVal ?? el.className)).toEqual([])
+}
+export const WorkHomeNoMark = {
+  ...page('/workbench'),
+  name: 'Work home, nothing above the composer',
+  play: async ({ canvasElement }) => {
+    await home(canvasElement)
+    await nothingAbove(canvasElement)
+    await composerTopHolds(canvasElement)
+    const was = canvasElement.style.width
+    canvasElement.style.width = '768px'
+    await frames()
+    try {
+      await expect(canvasElement.querySelector('.as-hero').getBoundingClientRect().right).toBeLessThanOrEqual(769)
+      await nothingAbove(canvasElement)
+      await composerTopHolds(canvasElement)
+    } finally { canvasElement.style.width = was }
+  },
+}
+
+export const WorkHomeNoComputerNarrow = { ...page('/workbench', { setup: () => demoState('not_connected') }), name: 'Work home, no computer, still' }
+
+const noScrollbar = async (outer, when) => {
+  await expect(outer.scrollHeight, 'the ' + outer.style.width + ' box scrolls ' + when).toBeLessThanOrEqual(outer.clientHeight)
+  const scrollers = [...outer.querySelectorAll('*')].filter(el => ['auto', 'scroll'].includes(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1)
+  await expect(scrollers.map(el => el.className.toString()), 'scroll areas in the ' + outer.style.width + ' box ' + when).toEqual([])
+}
+
+const chipAt = width => ({
+  render: () => <div className="as-story-box" style={{ width, height: '100dvh', overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  name: 'Work home at ' + width + 'px, the Add computer chip shows its whole label or folds to its icon',
+  play: async ({ canvasElement }) => {
+    const outer = canvasElement.querySelector('.as-story-box')
+    try {
+      const chip = await within(canvasElement).findByRole('button', { name: 'Add computer' })
+      const row = chip.closest('.composer-modes-row')
+      await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+      const words = [...chip.children].filter(el => !el.matches('.ico, svg') && el.checkVisibility())
+      for (const label of words) await expect(label.scrollWidth, 'label "' + label.textContent + '" is cut').toBeLessThanOrEqual(label.clientWidth)
+      if (!words.length) await expect(chip.getBoundingClientRect().width).toBeLessThanOrEqual(chip.getBoundingClientRect().height + 1)
+      await noScrollbar(outer, 'at load')
+      const folded = chip.classList.contains('is-folded')
+      await frames()
+      await expect(chip.classList.contains('is-folded'), 'the chip keeps its fold two frames later').toBe(folded)
+    } finally {
+      outer.style.width = ''
+      await frames()
+    }
+  },
+})
+
+export const WorkHomeAddComputerAt360 = chipAt(360)
+export const WorkHomeAddComputerAt390 = chipAt(390)
+export const WorkHomeAddComputerAt420 = chipAt(420)

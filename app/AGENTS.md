@@ -8,8 +8,8 @@ Run `node ci/dev.mjs brief <path>` before you change a page or a part. It prints
 
 ## The bar
 
-- **Looks like the design.** Match `ref/png/<code>.png` at 1440×900: positions, sizes, font sizes and weights, colors, radii, icons, copy word for word.
-  `ref/dump/<code>.txt` gives exact numbers (Reference material in [src/README.md](src/README.md)). Compare your screenshot against the reference image before you call a screen done.
+- **Looks like the design.** Match the measured spec in `scripts/linear-spec.json` (classes in `scripts/linear-roles.json`) at 1440×900: positions, sizes, font sizes and weights, colors, radii, icons, copy word for word.
+  `../docs/LINEAR-GRID-AND-RATIOS.md` gives exact numbers (Reference material in [src/README.md](src/README.md)). Run `node ci/dev.mjs remote parity` before you call a screen done.
 - **Fully interactive.** No dead buttons and no fake hotspots. Tabs switch, menus open anchored to their trigger and change data,
   forms validate and save, lists filter and sort, dialogs open and close with Esc, selections work with click, shift-click and keyboard,
   hover states exist, keyboard shortcuts shown in the UI work. Changes persist in the store and show up in every other screen that reads that data.
@@ -37,6 +37,10 @@ Start every search with `node ci/dev.mjs find "<words on screen, name, route, st
 Start with what needs no browser: the tests of what you changed and `node ci/run.mjs changed`. Then push and read CI. Its
 `ui` lane opens every main route in a real browser, the story lanes render every story, and the `journeys` lane drives the
 signed-in app and uploads its pictures. A local browser or build loads the machine every other agent works on.
+
+The `stories` lane also fails text painted below 0.9 scale (a transform such as a slide thumbnail's) without
+`text-rendering: geometricPrecision`, which Linux Chrome needs to keep small scaled letters evenly spaced. Put the property on
+the scaled layer. `SCALED_ALLOWED` in `scripts/scaled-text.mjs` lists layers not fixed yet, and it only shrinks.
 
 When you must look at a screen CI does not show yet, run this worktree's own app with
 `node ci/dev.mjs up --account you@legan.test`. It starts the real server, Postgres and the site Worker for this worktree,

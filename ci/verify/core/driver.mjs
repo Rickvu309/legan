@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
 import { createLook } from './look.mjs'
+import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
 import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
@@ -59,7 +60,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   let baseline = null
   let runsSeen = null
   let shotCount = 0
-  let marks = []
+  let annotations = []
   let downloadDir = null
   let downloadedBefore = new Map()
   let liveRunner = null
@@ -162,25 +163,37 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     if (value === '') await page.press('Backspace')
     else await page.cdp.send('Input.insertText', { text: value })
   }
-  const drawMarks = async () => {
-    const boxes = []
-    for (const mark of marks) boxes.push({ ...(await page.boxOf(mark.id)), note: mark.note })
-    await page.js(`(() => { const boxes = ${JSON.stringify(boxes)}; boxes.forEach((b, i) => {
-      const ring = document.createElement('div'); ring.dataset.verifyMark = '';
-      Object.assign(ring.style, { position: 'fixed', left: (b.x - 4) + 'px', top: (b.y - 4) + 'px', width: (b.width + 8) + 'px', height: (b.height + 8) + 'px', border: '2.5px solid #e5484d', borderRadius: '6px', zIndex: 2147483647, pointerEvents: 'none' });
-      const badge = document.createElement('div'); badge.dataset.verifyMark = ''; badge.textContent = String(i + 1);
-      Object.assign(badge.style, { position: 'fixed', left: (b.x + b.width - 8) + 'px', top: (b.y - 16) + 'px', width: '22px', height: '22px', borderRadius: '11px', background: '#e5484d', color: '#fff', font: '600 12px/22px system-ui', textAlign: 'center', zIndex: 2147483647, pointerEvents: 'none' });
-      document.body.append(ring, badge) }) })()`)
+  const drawAnnotations = async crop => {
+    const scene = await page.js(SCENE)
+    const items = []
+    for (const a of annotations) {
+      const box = await page.onNode(a.id, BOX)
+      const toBox = a.toId ? await page.onNode(a.toId, BOX) : undefined
+      for (const [b, t] of [[box, a.target], [toBox, a.to]]) {
+        if (b && (b.x + b.width <= 0 || b.y + b.height <= 0 || b.x >= scene.viewport.width || b.y >= scene.viewport.height)) throw new Error(`the ${a.kind} on ${t.role} "${t.name}" is outside the window, and annotations never scroll the page; crop the shot to it or scroll there first`)
+      }
+      items.push({ ...a, box, toBox })
+    }
+    const notes = items.filter(i => i.note).map(i => i.note)
+    const words = [...new Set(notes.flatMap(note => note.trim().split(/\s+/)))]
+    const widths = await page.js(measureScript([...words, ' ']))
+    const plan = layout({ viewport: scene.viewport, crop, obstacles: scene.obstacles, items, widthOf: widthOfFrom(widthsFor(notes, widths)) })
+    await page.js(drawScript(svgOf(plan, scene.viewport)))
+    return { plan, scroll: scene.scroll }
   }
   const nextBase = name => `${String(++shotCount).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
   const film = createFilm({ page, dir })
   const look = createLook({ page, dir, nextBase })
-  const shot = async (name, targets = []) => {
+  const capture = async (name, targets = []) => {
     const base = nextBase(name)
     let clip
     if (targets.length) {
       const boxes = []
-      for (const t of targets) boxes.push(await page.boxOf(await onScreen(t.role, t.name)))
+      for (const t of targets) {
+        const id = await onScreen(t.role, t.name)
+        await page.boxOf(id)
+        boxes.push(await page.onNode(id, BOX))
+      }
       const pad = 24
       const left = Math.max(0, Math.min(...boxes.map(b => b.x)) - pad)
       const top = Math.max(0, Math.min(...boxes.map(b => b.y)) - pad)
@@ -188,16 +201,22 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       const bottom = Math.max(...boxes.map(b => b.y + b.height)) + pad
       clip = { x: left, y: top, width: right - left, height: bottom - top }
     }
-    if (marks.length) await drawMarks()
-    await page.screenshot(join(dir, `${base}.png`), clip)
-    writeFileSync(join(dir, `${base}.aria.txt`), await page.ariaSnapshot())
-    if (marks.length) {
-      writeFileSync(join(dir, `${base}.notes.md`), marks.map((m, i) => `${i + 1}. ${m.note}`).join('\n') + '\n')
-      await page.js('document.querySelectorAll("[data-verify-mark]").forEach(e => e.remove())')
-      marks = []
+    const drawn = annotations.length ? await drawAnnotations(clip ?? null) : null
+    try {
+      if (drawn?.plan.clip) clip = drawn.plan.clip
+      const scroll = drawn?.scroll ?? (clip ? await page.js('({ x: scrollX, y: scrollY })') : null)
+      await page.screenshot(join(dir, `${base}.png`), clip ? { ...clip, x: clip.x + scroll.x, y: clip.y + scroll.y } : undefined)
+    } finally {
+      if (drawn) await page.js(REMOVE)
     }
-    return `${base}.png`
+    writeFileSync(join(dir, `${base}.aria.txt`), await page.ariaSnapshot())
+    if (!annotations.length) return { shot: `${base}.png` }
+    writeFileSync(join(dir, `${base}.notes.md`), notesOf(annotations))
+    annotations = []
+    const crowded = drawn.plan.placed.filter(p => p.tier === 'covers content' || p.tier === 'covers an annotation')
+    return { shot: `${base}.png`, ...(crowded.length ? { picked: crowded.map(p => `label ${p.number} ${p.tier}: no free spot near it; crop wider or annotate less`).join('; ') } : {}) }
   }
+  const shot = async name => (await capture(name)).shot
   const snapshot = async () => serverSnapshot(site, await page.session(site))
   const revs = rows => new Map(rows.map(r => [`${r.collection}/${r.id}`, r.rev]))
   const takeBaseline = async () => {
@@ -357,8 +376,14 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         if (seen.missing) throw new Error(`${seen.at} drew the app's "${seen.missing}" page; the route is wrong or the page is gone`)
         return { text: seen.text }
       }
-      case 'mark': marks.push({ id: await onScreen(step.role, step.name, timeout, step.scope), note: step.note }); return
-      case 'shot': return { shot: await shot(step.name, step.targets) }
+      case 'mark':
+      case 'point':
+        annotations.push({ kind: step.verb, id: await onScreen(step.role, step.name, timeout, step.scope), target: { role: step.role, name: step.name }, note: step.note })
+        return
+      case 'arrow':
+        annotations.push({ kind: 'arrow', id: await onScreen(step.role, step.name, timeout, step.scope), toId: await onScreen(step.to.role, step.to.name, timeout, step.scope), target: { role: step.role, name: step.name }, to: step.to, note: step.note })
+        return
+      case 'shot': return capture(step.name, step.targets)
       case 'look': return look.record(step, await onScreen(step.role, step.name, timeout))
       case 'film': return film.record({ step, base: nextBase(step.name), act, locate: (role, name) => onScreen(role, name) })
       case 'moved': return film.moved(step, await onScreen(step.role, step.name, timeout, step.scope))
@@ -431,7 +456,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'email-reply': {
         if (!account.email) throw new Error('sign in first; the reply comes from the signed-in address')
-        const answer = await ask('/email/reply', { from: account.email, text: step.text })
+        let answer = null
+        await waitFor(async () => !(answer = await ask('/email/reply', { from: account.email, text: step.text })).waiting, `a task email from Legan to ${account.email}`, Math.max(timeout, 30_000))
         return { status: answer.status, result: answer.body?.status ?? null, picked: `replied to "${answer.subject}"` }
       }
       case 'mail-sent': {

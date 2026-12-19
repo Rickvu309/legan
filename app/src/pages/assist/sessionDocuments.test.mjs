@@ -41,6 +41,24 @@ test('says when Legan kept its result as a separate version', () => {
   assert.deepEqual(byRun.get('run-3'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 4, created: false, applied: false }])
 })
 
+test('marks a run version that a later restore of an older version replaced', () => {
+  const versions = [
+    { document: 'doc-a', n: 1, run: null, applied: true, reason: 'edit' },
+    { document: 'doc-a', n: 2, run: 'run-1', applied: true, reason: 'agent' },
+    { document: 'doc-a', n: 3, run: 'run-2', applied: true, reason: 'agent' },
+    { document: 'doc-a', n: 4, run: null, applied: true, reason: 'restore', restoredFrom: 2, by: 'u-mai' },
+  ]
+  const byRun = runDocuments([report], versions)
+  assert.deepEqual(byRun.get('run-2')[0].restored, { from: 2, by: 'u-mai' })
+  assert.equal(byRun.get('run-1')[0].restored, undefined)
+  const back = runDocuments([report], [...versions, { document: 'doc-a', n: 5, run: null, applied: true, reason: 'restore', restoredFrom: 4, by: 'u-mai' }])
+  assert.equal(back.get('run-2')[0].restored, undefined)
+  const unknown = runDocuments([report], [...versions.slice(0, 3), { document: 'doc-a', n: 4, reason: 'restore', restoredFrom: null }])
+  assert.equal(unknown.get('run-2')[0].restored, undefined)
+  const kept = runDocuments([report], [{ document: 'doc-a', n: 2, run: 'run-3', applied: false }, { document: 'doc-a', n: 3, reason: 'restore', restoredFrom: 1 }])
+  assert.equal(kept.get('run-3')[0].restored, undefined)
+})
+
 const runs = [
   { id: 'run-1', startedAt: '2026-12-16T09:00:00.000Z', endedAt: '2026-12-16T09:10:00.000Z' },
   { id: 'run-2', startedAt: '2026-12-16T10:00:00.000Z', endedAt: '2026-12-16T10:10:00.000Z' },

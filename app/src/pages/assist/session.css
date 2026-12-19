@@ -27,10 +27,14 @@
 .ses-prompt-row:empty { display: none; }
 .ses-prompt-note { color: var(--error-text); }
 .ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
-.ses-sent > .btn { min-width: 0; color: var(--muted); }
+.ses-sent .btn { min-width: 0; color: var(--muted); text-decoration-line: none; }
 .ses-sent-name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ses-sent-unread { color: var(--error-text); }
 .ses-sent-kind { color: var(--muted); }
+.ses-sent-before { display: flex; align-items: flex-start; gap: var(--space-1); max-width: 100%; min-width: 0; font-size: var(--text-sm); line-height: 20px; }
+.ses-sent-lead { flex: none; display: flex; align-items: center; min-height: var(--control-sm); color: var(--muted); }
+.ses-sent-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.ses-sent-more { display: flex; flex-basis: 100%; }
 .ses-request { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }
@@ -86,9 +90,6 @@
 .as-ses-col .ses-seg .as-shimmer { font-size: 15px; line-height: 24px; }
 .as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
-.as-ses-props { display: grid; grid-template-columns: 88px 1fr; gap: var(--space-2) var(--space-3); align-items: center; font-size: var(--text-sm); }
-.as-ses-props dt { color: var(--muted); }
-.as-ses-props dd { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; margin: 0; color: var(--heading); }
 :is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }
 :is(.ses-card, .ses-threaded) :is(.ses-response, .ses-thought) .as-md, :is(.ses-card, .ses-threaded) .ses-note { font: var(--type-reading); }
 :is(.ses-card, .ses-threaded) .ses-seg .as-shimmer, :is(.ses-card, .ses-threaded) .as-fold-head { font-size: var(--text-lg); line-height: 24px; }
@@ -97,6 +98,9 @@
 .ses-doc:hover { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .ses-doc:active { transform: scale(.985); }
 .ses-doc.is-open { background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected-edge), var(--shadow-control); }
+.ses-doc.is-saving, .ses-doc.is-saving:hover { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
+.ses-doc.is-saving:active { transform: none; }
+.ses-doc.is-saving .ses-doc-title { font-weight: var(--weight-regular); color: var(--muted); }
 .ses-doc-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-item); background: var(--shell); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--muted); }
 .ses-doc-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
 .ses-doc-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); color: var(--heading); }

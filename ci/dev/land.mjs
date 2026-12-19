@@ -6,7 +6,7 @@ import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
 import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
-import { newerInArea } from './land/areas.mjs'
+import { newerInArea, sweepTrees, treeReader } from './land/areas.mjs'
 import { conditionalReader, pacer } from './poll.mjs'
 
 export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else by updating it when main moves in its area; --follow only follows, --status only reads'
@@ -14,8 +14,12 @@ export const summary = 'Check, push, open the PR, and merge it: through the merg
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
 const POLL_MS = 20000
 const QUEUE = { quiet: 160000, fast: 3000 }
-export const MAX_UPDATES = 5
+export const MAX_UPDATES = 10
+export const REQUIRED_CHECK = 'ci'
+const CHECK_START_MS = 10 * 60 * 1000
+const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143 }
 const MAX_REFUSALS = 3
+const MAX_FETCH_FAILURES = 5
 export const MAX_MAIN_WAITS = 2
 const MAIN_WAIT_MS = 60 * 60 * 1000
 const MAIN_POLL_MS = 60000
@@ -152,17 +156,17 @@ async function land(values, io) {
     io.out('merge   turned GitHub auto-merge off: land merges only on a base that holds main\'s newer commits in its area')
   }
   if (values['no-wait']) return { code: 0, line: `${pull ? 'Updated' : 'Opened'} ${target.url}. Follow it to the merge in the background: node ci/dev.mjs land --follow` }
-  return follow(io, { git, gh }, target.number)
+  return follow(io, { root, git, gh }, target.number)
 }
 
 async function followOnly(values, io) {
-  const { git, gh } = tools(io)
+  const { root, git, gh } = tools(io)
   const target = values.pr ?? branchOf(git)
   const r = gh('pr', 'view', target, '--json', 'number,url')
   if (!r.ok) throw new Stop(1, /no pull requests? found/i.test(r.stderr) ? `No pull request for ${target}. Open one: node ci/dev.mjs land --no-wait` : `gh pr view failed: ${firstLine(r.stderr)}`)
   const pull = JSON.parse(r.stdout)
   io.out(`pr      following #${pull.number}: ${pull.url}`)
-  return follow(io, { git, gh }, pull.number)
+  return follow(io, { root, git, gh }, pull.number)
 }
 
 const stackedLine = pull => `#${pull.number} is stacked on ${pull.baseRefName}, not main, so land does not merge it: that would squash it into ${pull.baseRefName}. Land ${pull.baseRefName} first, then point #${pull.number} at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pull.number}" -f base=main and land again.`
@@ -274,11 +278,28 @@ async function mainGreen(gh, { pause, limit, clock = Date.now }) {
   }
 }
 
-async function follow(io, { git, gh }, number) {
+async function follow(io, { root, git, gh }, number) {
+  sweepTrees()
+  const trees = treeReader(root)
+  const handlers = Object.fromEntries(Object.entries(SIGNAL_CODES).map(([signal, code]) => [signal, () => {
+    trees.close()
+    process.exit(code)
+  }]))
+  for (const [signal, handler] of Object.entries(handlers)) process.once(signal, handler)
+  try {
+    return await following(io, { git, gh, trees }, number)
+  } finally {
+    trees.close()
+    for (const [signal, handler] of Object.entries(handlers)) process.off(signal, handler)
+  }
+}
+
+async function following(io, { git, gh, trees }, number) {
   const wait = pacer({ every: POLL_MS, fast: POLL_MS, knob: io.env.LEGAN_LAND_POLL_MS })
   const read = (...args) => git(...args).stdout.trim()
   let updates = 0
   let refusals = 0
+  let fetchFailures = 0
   let last = ''
   const lost = new Set()
   const say = line => {
@@ -288,6 +309,7 @@ async function follow(io, { git, gh }, number) {
   let queue = null
   let mainWaits = 0
   let rerunUntil = 0
+  let unstarted = { head: null, since: 0 }
   const knob = io.env.LEGAN_LAND_POLL_MS
   const mainPause = pacer({ every: MAIN_POLL_MS, fast: MAIN_POLL_MS, knob })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
@@ -302,7 +324,14 @@ async function follow(io, { git, gh }, number) {
     if (pull.mergeStateStatus === 'DIRTY') return { code: 1, line: `It conflicts with ${pull.baseRefName}. Run git fetch origin && git rebase origin/${pull.baseRefName}, resolve, then git push --force-with-lease and land again.` }
     queue ??= queueOn(gh, pull.baseRefName)
     const fetched = git('fetch', '-q', 'origin', `+refs/heads/main:refs/remotes/origin/main`, `+refs/heads/${pull.headRefName}:refs/remotes/origin/${pull.headRefName}`)
-    if (!fetched.ok) throw new Stop(2, `git fetch failed: ${firstLine(fetched.stderr)}`)
+    if (!fetched.ok) {
+      fetchFailures += 1
+      if (fetchFailures >= MAX_FETCH_FAILURES) throw new Stop(2, `git fetch failed ${MAX_FETCH_FAILURES} times in a row: ${firstLine(fetched.stderr)}. Run node ci/dev.mjs land --follow --pr ${number} again.`)
+      io.out(`wait    git fetch failed, likely another checkout fetching at the same moment (${firstLine(fetched.stderr)}); trying again (${fetchFailures}/${MAX_FETCH_FAILURES})`)
+      await wait()
+      continue
+    }
+    fetchFailures = 0
     const head = read('rev-parse', `refs/remotes/origin/${pull.headRefName}`)
     if (head !== pull.headRefOid) {
       say(`wait    GitHub does not show ${head.slice(0, 7)} as the head yet`)
@@ -310,13 +339,13 @@ async function follow(io, { git, gh }, number) {
       continue
     }
     const main = read('rev-parse', 'refs/remotes/origin/main')
-    const newer = queue ? [] : newerInArea(read, { base: read('merge-base', main, head), main, head })
+    const newer = queue ? [] : newerInArea(read, { base: read('merge-base', main, head), main, head, tree: trees.at(main, head) })
     if (newer.length) {
       for (const c of newer) lost.add(c.pull ? `#${c.pull}` : c.sha.slice(0, 7))
       if (updates >= MAX_UPDATES) return { code: 1, line: `Stopped after ${MAX_UPDATES} updates: main kept moving in this PR's area, last through ${[...lost].join(', ')}. Run node ci/dev.mjs land again when main is quieter.` }
       updates += 1
       const [first] = newer
-      io.out(`update  main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''} in ${first.lanes.join(', ')}; updating the branch so CI tests the merged result (${updates}/${MAX_UPDATES})`)
+      io.out(`update  main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''}, related because ${first.reason}; updating the branch so CI tests the merged result (${updates}/${MAX_UPDATES})`)
       const updated = gh('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
       if (!updated.ok) throw new Stop(1, `GitHub could not update the branch: ${firstLine(updated.stderr)}. Rebase on origin/main, push with git push --force-with-lease, and land again.`)
       await wait()
@@ -350,8 +379,16 @@ async function follow(io, { git, gh }, number) {
       report(io, {}, pull, checks, null, failuresOf(gh, checks))
       return { code: 1, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
     }
-    const waiting = checks.filter(c => c.state === 'wait').length
-    if (waiting || !checks.length) {
+    if (!checks.some(ofRun)) {
+      if (unstarted.head !== head) unstarted = { head, since: Date.now() }
+      const limit = Number(io.env.LEGAN_LAND_CHECK_START_MS ?? CHECK_START_MS)
+      if (Date.now() - unstarted.since >= limit) return { code: 1, line: `No ${REQUIRED_CHECK} run started on ${head.slice(0, 7)} within ${Math.round(limit / 60000)} min, and ${REQUIRED_CHECK} is the check that decides the merge. Check the Actions tab, then run node ci/dev.mjs land --follow --pr ${number} again.` }
+      say(`wait    the ${REQUIRED_CHECK} run on ${head.slice(0, 7)} has not started yet`)
+      await wait()
+      continue
+    }
+    unstarted = { head: null, since: 0 }
+    if (checks.some(c => c.state === 'wait') || !checks.some(c => c.name === REQUIRED_CHECK)) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
       await wait()
       continue
@@ -373,19 +410,24 @@ const FIELDS = 'number,url,title,state,baseRefName,mergeStateStatus,statusCheckR
 
 const checkState = c => {
   if (c.__typename === 'StatusContext') return { name: c.context, state: { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail' }[c.state] ?? 'wait', url: c.targetUrl }
-  if (c.status !== 'COMPLETED') return { name: c.name, state: 'wait', url: c.detailsUrl, started: c.startedAt }
+  if (c.status !== 'COMPLETED') return { name: c.name, workflow: c.workflowName, state: 'wait', url: c.detailsUrl, started: c.startedAt }
   const state = ['SUCCESS', 'NEUTRAL'].includes(c.conclusion) ? 'pass' : ['SKIPPED'].includes(c.conclusion) ? 'skip' : 'fail'
-  return { name: c.name, state, url: c.detailsUrl, started: c.startedAt }
+  return { name: c.name, workflow: c.workflowName, state, url: c.detailsUrl, started: c.startedAt }
 }
 
 export function checksOf(rollup) {
   const latest = new Map()
   for (const check of (rollup ?? []).map(checkState)) {
     const known = latest.get(check.name)
-    if (!known || (check.started ?? '') >= (known.started ?? '')) latest.set(check.name, check)
+    if (!known || (check.started ?? '\uffff') >= (known.started ?? '\uffff')) latest.set(check.name, check)
   }
-  return [...latest.values()]
+  const checks = [...latest.values()]
+  const verdict = checks.find(c => c.name === REQUIRED_CHECK)
+  const after = verdict?.started && checks.some(c => c !== verdict && c.workflow === REQUIRED_CHECK && (c.started ?? '\uffff') > verdict.started)
+  return after ? checks.map(c => c === verdict ? { ...c, state: 'wait', stale: true } : c) : checks
 }
+
+const ofRun = c => c.workflow === REQUIRED_CHECK || c.name === REQUIRED_CHECK
 
 export function failuresOf(gh, checks) {
   const red = checks.filter(c => c.state === 'fail')
@@ -430,7 +472,7 @@ function verdictOf(pull, checks, entry = null) {
   if (pull.state === 'CLOSED') return { code: 1, done: true, line: `#${pull.number} was closed without merging.` }
   if (count('fail')) return { code: 1, done: true, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
-  if (count('wait') || !checks.length) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
+  if (count('wait') || !checks.some(c => c.name === REQUIRED_CHECK)) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
   if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
   if ((pull.baseRefName ?? 'main') !== 'main') return { code: 1, done: true, line: stackedLine(pull) }
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }

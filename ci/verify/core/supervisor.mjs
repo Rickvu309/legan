@@ -12,6 +12,7 @@ import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
 import { proof } from './stack-control.mjs'
 import { prepareSource } from './source.mjs'
+import { stackStory } from './stack-story.mjs'
 
 const [run, optionsJson] = process.argv.slice(2)
 const options = JSON.parse(optionsJson)
@@ -151,6 +152,7 @@ async function main() {
 
   const routes = {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
+    'GET /story': async () => stackStory(work),
     'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
     'POST /mail/code': async ({ to }) => {
       for (let tries = 0; tries < 60; tries++) {
@@ -212,7 +214,7 @@ async function main() {
     },
     'POST /email/reply': async ({ from, text }) => {
       const sent = mail.to(from).filter(m => String(m.body.reply_to ?? '').startsWith('task+')).at(-1)
-      if (!sent) return { error: `Legan sent no task email to ${from} yet` }
+      if (!sent) return { waiting: true }
       const subject = /^re:/i.test(sent.body.subject) ? sent.body.subject : `Re: ${sent.body.subject}`
       const to = sent.body.reply_to
       const res = await postEmail(server.url, eml({ from, to, subject, text, inReplyTo: sent.body.headers?.['Message-ID'] ?? null }), { from, to })

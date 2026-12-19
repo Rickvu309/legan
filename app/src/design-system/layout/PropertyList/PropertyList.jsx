@@ -19,7 +19,7 @@ export function PropertySection({ title, action, children, className = '' }) {
   )
 }
 
-export function PropertyRow({ icon, label, children, placeholder, trailing, chevron = false, onClick, disabled, className = '', ...rest }) {
+export function PropertyRow({ icon, label, children, placeholder, trailing, chevron = false, href, onClick, disabled, className = '', ...rest }) {
   const empty = children == null || children === false || children === ''
   const lead = typeof icon === 'string' ? <Icon name={icon} /> : icon
   const body = (
@@ -32,6 +32,7 @@ export function PropertyRow({ icon, label, children, placeholder, trailing, chev
     </>
   )
   const cls = 'proplist-row ' + className
+  if (href) return <a href={href} className={cls + ' interactive'} onClick={onClick} {...rest}>{body}</a>
   return onClick
     ? <button type="button" className={cls + ' interactive'} onClick={onClick} disabled={disabled} {...rest}>{body}</button>
     : <div className={cls} {...rest}>{body}</div>

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
-import { getState, remove, uid, update, useStore } from '../../lib/store.js'
+import { flushSync } from 'react-dom'
+import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
+import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
 import { canAgentRead } from '../../lib/issueFields.js'
@@ -9,7 +10,7 @@ import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 import { saveDraft, useDraft } from './drafts.js'
 import { replyDraftKey, useReplySending } from './replies.js'
-import { canStartWork, followUp, sessionOfIssue, startWork, stopRun } from './sessions.js'
+import { canStartWork, followUp, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.js'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -18,7 +19,10 @@ import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, promptTitle, withQuote } from './quote.js'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
+import { runModel } from './runModel.js'
+import { AGENTS, workTarget } from '../../lib/agent/computer.js'
 import { documentRun } from '../workspace/documents/index.js'
+import { useReplySources } from './replySources.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -79,12 +83,161 @@ function showChat(chat) {
 
 export const closeAgentPanel = () => update({ agentPanel: null })
 
+let keyedAt = -Infinity
+if (typeof window !== 'undefined') window.addEventListener('keydown', () => { keyedAt = performance.now() }, true)
+const fromKeyboard = () => performance.now() - keyedAt < 120
+
+function triggerCorner() {
+  const box = agentTrigger()?.getBoundingClientRect()
+  return box ? `${Math.round(box.right)}px ${Math.round(box.bottom)}px` : undefined
+}
+
+const PAGE_MIN = 400
+const ROOM_GAP = 0
+const LISTS = 'ul, ol, table, [role=list], [role=listbox], [role=grid], [role=table], [role=tree]'
+const pageOf = () => agentTrigger()?.closest('main.panel') ?? document.querySelector('main.panel')
+
+function placed(body) {
+  const width = body.clientWidth
+  const found = []
+  const walk = (el, depth) => {
+    for (const child of el.children) {
+      const box = child.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      if (box.width < width - 1 && box.width >= 160) found.push([child, box])
+      else if (depth < 4 && !child.matches(LISTS)) walk(child, depth + 1)
+    }
+  }
+  walk(body, 0)
+  return found.slice(0, 40)
+}
+
+function glide(found, duration) {
+  for (const [el, was] of found) {
+    if (!el.isConnected || getComputedStyle(el).transform !== 'none') continue
+    const now = el.getBoundingClientRect()
+    if (!now.width || !now.height) continue
+    const scale = Math.abs(was.width / was.height - now.width / now.height) < .01 ? was.width / now.width : 1
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(scale - 1) < .005) continue
+    el.animate([{ transformOrigin: 'left top', transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transformOrigin: 'left top', transform: 'none' }], { duration, easing: EASE.out })
+  }
+}
+
+function usePageInert(open) {
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const app = document.querySelector('.app')
+    const sheet = matchMedia('(max-width: 480px)')
+    const apply = () => app?.toggleAttribute('inert', sheet.matches)
+    apply()
+    sheet.addEventListener('change', apply)
+    return () => {
+      sheet.removeEventListener('change', apply)
+      app?.removeAttribute('inert')
+    }
+  }, [open])
+}
+
+function usePageRoom(open, instant) {
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const apply = moving => {
+      const page = pageOf()
+      const body = page?.querySelector(':scope > .panel-body')
+      const box = page?.getBoundingClientRect()
+      const right = agentTrigger()?.getBoundingClientRect().right ?? innerWidth - 8
+      const room = box ? Math.round(box.right - right + Math.min(388, innerWidth - 16) + ROOM_GAP) : 0
+      const on = open && !!box && box.width - room >= PAGE_MIN
+      const value = on ? `${room}px` : ''
+      if (on === root.hasAttribute('data-agent-room') && root.style.getPropertyValue('--ap-room') === value) return page
+      const found = moving && body && !page.hasAttribute('data-drawer') ? placed(body) : null
+      if (value) root.style.setProperty('--ap-room', value)
+      else root.style.removeProperty('--ap-room')
+      root.toggleAttribute('data-agent-room', on)
+      if (found) glide(found, open ? DURATION.medium : DURATION.base)
+      return page
+    }
+    let watched = apply(!instant && !reduced())
+    if (!open) return undefined
+    const observer = new ResizeObserver(() => apply(false))
+    if (watched) observer.observe(watched)
+    const look = () => {
+      const page = apply(false)
+      if (page === watched) return
+      if (watched) observer.unobserve(watched)
+      watched = page
+      if (page) observer.observe(page)
+    }
+    const timer = setInterval(look, 250)
+    window.addEventListener('resize', look)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('resize', look)
+      observer.disconnect()
+    }
+  }, [open, instant])
+  useLayoutEffect(() => () => {
+    document.documentElement.removeAttribute('data-agent-room')
+    document.documentElement.style.removeProperty('--ap-room')
+  }, [])
+}
+
 export function AgentPanel({ path }) {
   const st = useStore(s => s.agentPanel)
+  const [shown, setShown] = useState(st)
+  const [motion, setMotion] = useState({ instant: false, origin: undefined, enter: false })
+  if (st && st !== shown) {
+    if (!shown) setMotion({ instant: fromKeyboard(), origin: triggerCorner(), enter: true })
+    setShown(st)
+  }
+  const leaving = !st && !!shown
+  if (leaving && !motion.closing) setMotion(m => ({ ...m, closing: true, instant: fromKeyboard() }))
+  if (!leaving && motion.closing) setMotion(m => ({ ...m, closing: false }))
   useEffect(() => {
     if (st && st.path !== path) closeAgentPanel()
   }, [st, path])
-  return st?.path === path ? <PanelBody key={st.key} st={st} /> : null
+  useEffect(() => {
+    if (!leaving) return undefined
+    const timer = setTimeout(() => setShown(null), motion.instant || reduced() ? 0 : DURATION.base)
+    return () => clearTimeout(timer)
+  }, [leaving, motion.instant])
+  usePageRoom(!!shown && !leaving && shown.path === path, motion.instant)
+  usePageInert(!!shown && !leaving && shown.path === path)
+  if (shown?.path !== path) return null
+  return (
+    <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
+      <PanelBody key={shown.key} st={shown} />
+    </div>
+  )
+}
+
+const NO_COMPUTER = {}
+
+function useRunChoice(session, issueId) {
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
+  const listed = useStore(s => s.computers)
+  const { target, agentIds } = useMemo(() => workTarget(computer, listed), [computer, listed])
+  const runId = session ? latestRun(session)?.id : null
+  const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
+  const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
+  const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
+  const pick = useStore(s => s.workView?.runWith ?? null)
+  const choice = runModel({ target, agentIds, session, record, issue, issueSession, pick })
+  const ready = agentIds.includes(choice.agent)
+  const choose = value => {
+    if (session) return setSessionModel(session.id, value)
+    if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
+    update(s => ({ workView: { ...s.workView, runWith: { agent: choice.agent, model: value } } }))
+  }
+  const pill = ready ? {
+    value: choice.model,
+    placeholder: 'Default',
+    options: AGENTS[choice.agent].models.map(m => ({ value: m.value, label: m.short })),
+    onChange: choose,
+  } : undefined
+  return { ...choice, ready, pill }
 }
 
 const agentTrigger = () => [...document.querySelectorAll('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -158,8 +311,10 @@ function PanelBody({ st }) {
   const model = chat?.model || defaultModel || MODELS[0]
   const remote = !available('localRunner')
   const session = useSessionOrPending(sessionId)
+  const runChoice = useRunChoice(session, context.issue)
   const live = !!session && isLive(latestRun(session))
   const sending = useReplySending(session)
+  const attach = useReplySources(session)
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
@@ -219,8 +374,6 @@ function PanelBody({ st }) {
     { separator: true },
     copyChatItem(chat),
     { separator: true },
-    { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{model}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === model, onSelect: () => { update({ agentModel: m }); patchRun(chat.id, { model: m }) } })), submenuWidth: 200 },
-    { separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
   const draftItems = [
@@ -262,11 +415,11 @@ function PanelBody({ st }) {
 
   const startSession = q => {
     if (session) {
-      if (followUp(session.id, q, { quote: asked }) && asked) setQuote(null)
+      if (followUp(session.id, q, { quote: asked, ...attach.sent() })) { attach.clear(); if (asked) setQuote(null) }
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, sources, files: context.files }))
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, sources, files: context.files }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
@@ -274,13 +427,11 @@ function PanelBody({ st }) {
   }
   const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = prompt => {
-    setText(prompt)
-    requestAnimationFrame(() => {
-      const field = input.current
-      if (!field) return
-      field.focus({ preventScroll: true })
-      field.setSelectionRange(prompt.length, prompt.length)
-    })
+    flushSync(() => setText(prompt))
+    const field = input.current
+    if (!field) return
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(prompt.length, prompt.length)
   }
   const send = () => {
     const q = text.trim()
@@ -294,7 +445,7 @@ function PanelBody({ st }) {
   }
 
   return (
-    <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
+    <aside id="legan-agent" className="ap" style={{ '--ap-top': box.top + 'px', '--ap-inset': box.right + 'px' }} aria-label="Agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">
         {started || historyItems.length > 1 ? (
           <Button kind="ghost" className="ap-current" ref={historyMenu.ref} title={title} aria-label={title + ', chat history'}
@@ -340,7 +491,8 @@ function PanelBody({ st }) {
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
-          sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources} />
+          {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
+          model={remote || session ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, '') })), onChange: m => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       </div>
     </aside>
   )

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorName, changedSentence, historyRow, localDeckVersions, localVersions, restoreSentence, versionNote } from './historyRows.js'
+import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionNote, versionTitle } from './historyRows.js'
 
 const people = { ln: 'Lan Nguyen' }
 const ctx = { me: 'mv', nameOf: id => people[id] }
@@ -35,7 +35,7 @@ test('a revision kept on this device reads as a version with an author and a rea
     { n: 2, who: 'legan', date: 'Jan 11, 2027', body: [] },
     { n: 4, who: 'mv', date: 'Jan 12, 2027', reason: 'restore', restoredFrom: 2, body: [] },
   ])
-  assert.deepEqual(mine, { n: 3, author: 'mv', reason: 'edit', restoredFrom: null, applied: true, date: 'Jan 12, 2027', time: '9:40 AM' })
+  assert.deepEqual(mine, { n: 3, kept: undefined, author: 'mv', reason: 'edit', restoredFrom: null, applied: true, date: 'Jan 12, 2027', time: '9:40 AM' })
   assert.equal(legan.reason, 'agent')
   assert.equal(legan.time, '')
   assert.equal(historyRow(restored, ctx).note, 'Restored version 2')
@@ -43,12 +43,12 @@ test('a revision kept on this device reads as a version with an author and a rea
 })
 
 test('restore says in words what it takes out, brings back and rewrites, and says so when nothing changes', () => {
-  assert.equal(restoreSentence(2, { takesOut: 3, bringsBack: 0, rewrites: 0 }), 'Restoring version 2 takes out 3 blocks you have now.')
-  assert.equal(restoreSentence(2, { takesOut: 1, bringsBack: 10, rewrites: 0 }), 'Restoring version 2 takes out 1 block you have now and brings back 10 blocks.')
-  assert.equal(restoreSentence(2, { takesOut: 2, bringsBack: 1, rewrites: 1 }), 'Restoring version 2 takes out 2 blocks you have now, brings back 1 block and rewrites 1 block.')
-  assert.equal(restoreSentence(7, { takesOut: 0, bringsBack: 0, rewrites: 0 }), 'Version 7 has the same text as the document now.')
-  assert.equal(changedSentence(3, 2), 'What version 3 changed from version 2.')
-  assert.equal(changedSentence(1), 'Version 1 is the first version.')
+  assert.equal(restoreSentence('version 2', { takesOut: 3, bringsBack: 0, rewrites: 0 }), 'Restoring version 2 takes out 3 blocks you have now.')
+  assert.equal(restoreSentence('version 2', { takesOut: 1, bringsBack: 10, rewrites: 0 }), 'Restoring version 2 takes out 1 block you have now and brings back 10 blocks.')
+  assert.equal(restoreSentence('version 2', { takesOut: 2, bringsBack: 1, rewrites: 1 }), 'Restoring version 2 takes out 2 blocks you have now, brings back 1 block and rewrites 1 block.')
+  assert.equal(restoreSentence('version 7', { takesOut: 0, bringsBack: 0, rewrites: 0 }), 'Version 7 has the same text as the document now.')
+  assert.equal(changedSentence('version 3', 'version 2'), 'What version 3 changed from version 2.')
+  assert.equal(changedSentence('version 1'), 'Version 1 is the first version.')
 })
 
 
@@ -63,7 +63,7 @@ test('a deck version kept on this device reads like any other version, and its s
   assert.deepEqual(historyRow(legan, ctx), { n: 3, title: 'Version 3', who: 'Legan', note: 'Added two slides' })
   assert.equal(historyRow(saved, ctx).note, '')
   assert.equal(historyRow(first, ctx).note, 'Created from Storyline')
-  assert.equal(restoreSentence(1, { takesOut: 2, bringsBack: 0, rewrites: 0 }, 'slide'), 'Restoring version 1 takes out 2 slides you have now.')
+  assert.equal(restoreSentence('version 1', { takesOut: 2, bringsBack: 0, rewrites: 0 }, 'slide'), 'Restoring version 1 takes out 2 slides you have now.')
 })
 
 test('a deck version an old tab could not apply reads as not applied, edited elsewhere', () => {
@@ -74,4 +74,71 @@ test('a deck version an old tab could not apply reads as not applied, edited els
   assert.equal(kept.applied, false)
   assert.equal(historyRow(kept, ctx).note, 'Not applied, edited elsewhere')
   assert.equal(current.applied, true)
+})
+
+test('only a saved version the server did not keep is an autosave, and a missing kept means chosen', () => {
+  assert.equal(isAutosave({ n: 4, reason: 'saved', kept: false }), true)
+  assert.equal(isAutosave({ n: 4, reason: 'saved', kept: true }), false)
+  assert.equal(isAutosave({ n: 4, reason: 'saved' }), false)
+  assert.equal(isAutosave({ n: 4, reason: 'agent', kept: false }), false)
+  assert.equal(isAutosave({ n: 4, reason: 'restore', restoredFrom: 2, kept: false }), false)
+  assert.equal(isAutosave({ n: 4, reason: 'conflict', applied: false, kept: false }), false)
+  assert.equal(isAutosave({ n: 4, reason: 'agent_not_applied', applied: false, kept: false }), false)
+})
+
+test('the autosaves since the last chosen version fold into one row, the newest, and older ones stay', () => {
+  const auto = n => v(n, { reason: 'saved', kept: false })
+  const list = [auto(7), auto(6), v(5, { reason: 'saved', kept: true }), auto(4), v(3, { author: 'legan', reason: 'agent', kept: false }), v(1)]
+  assert.deepEqual(foldAutosaves(list).map(x => x.n), [7, 5, 4, 3, 1])
+  assert.deepEqual(foldAutosaves([auto(2), auto(1)]).map(x => x.n), [2])
+  assert.deepEqual(foldAutosaves([v(2), v(1)]).map(x => x.n), [2, 1])
+  assert.deepEqual(foldAutosaves([]), [])
+})
+
+test('an autosave row reads Autosaved, never as a numbered save by you, and names someone else who typed it', () => {
+  assert.deepEqual(historyRow(v(7, { reason: 'saved', kept: false }), ctx), { n: 7, title: 'Autosaved', who: '', note: '' })
+  assert.equal(historyRow(v(7, { reason: 'saved', kept: false, author: 'ln' }), ctx).who, 'Lan Nguyen')
+  assert.deepEqual(historyRow(v(5, { reason: 'saved', kept: true }), ctx), { n: 5, title: 'Version 5', who: 'You', note: '' })
+  assert.equal(versionName(v(7, { reason: 'saved', kept: false })), 'the autosave')
+  assert.equal(versionName(v(5, { reason: 'saved' })), 'version 5')
+  assert.equal(restoreSentence(versionName(v(7, { reason: 'saved', kept: false })), { takesOut: 1, bringsBack: 0, rewrites: 0 }), 'Restoring the autosave takes out 1 block you have now.')
+  assert.equal(restoreSentence('the autosave', { takesOut: 0, bringsBack: 0, rewrites: 0 }), 'The autosave has the same text as the document now.')
+  assert.equal(changedSentence('the autosave', 'version 5'), 'What the autosave changed from version 5.')
+  assert.equal(versionName(v(7, { reason: 'saved', kept: false }), '12:40 PM'), 'the 12:40 PM autosave')
+  assert.equal(versionName(v(5, { reason: 'saved' }), '11:50 AM'), 'version 5')
+  assert.equal(versionTitle(v(6, { reason: 'saved', kept: false }), '12:10 PM'), 'The 12:10 PM autosave')
+  assert.equal(historyRow(v(8, { reason: 'restore', restoredFrom: 6 }), { ...ctx, autosaves: new Set([6]) }).note, 'Restored an autosave')
+  assert.equal(historyRow(v(8, { reason: 'restore', restoredFrom: 5 }), { ...ctx, autosaves: new Set([6]) }).note, 'Restored version 5')
+})
+
+test('a version kept on this device carries whether it was kept, so demo data can hold autosaves', () => {
+  const [auto] = localVersions([{ n: 2, who: 'mv', reason: 'saved', kept: false, date: 'Jan 12, 2027', body: [] }])
+  assert.equal(isAutosave(auto), true)
+  const [deckAuto, deckSaved] = localDeckVersions([
+    { n: 3, at: '2027-01-15T09:40:00', by: 'mv', note: '', kept: false, slides: [] },
+    { n: 2, at: '2027-01-15T09:10:00', by: 'mv', note: 'Saved by you', slides: [] },
+  ])
+  assert.equal(isAutosave(deckAuto), true)
+  assert.equal(isAutosave(deckSaved), false)
+})
+
+test('history rows synced before the server sent kept stay numbered versions, and none is folded or hidden', () => {
+  const old = [7, 6, 5, 3, 1].map(n => ({ n, author: 'mv', reason: 'saved', restoredFrom: null, applied: true, at: `2026-12-1${n}T09:00:00.000Z` }))
+  const list = [...old.slice(0, 3), { ...old[3], author: 'legan', reason: 'agent' }, old[4]]
+  assert.equal(list.some(isAutosave), false)
+  assert.deepEqual(foldAutosaves(list), list)
+  assert.deepEqual(foldAutosaves(list).map(v => historyRow(v, ctx).title), ['Version 7', 'Version 6', 'Version 5', 'Version 3', 'Version 1'])
+  assert.deepEqual(foldAutosaves(list).map(v => historyRow(v, ctx).who), ['You', 'You', 'You', 'Legan', 'You'])
+  assert.equal(versionName(old[0]), 'version 7')
+})
+
+test('two autosaves side by side are told apart by their time, in the sentence and the compare choice', () => {
+  const auto = (n, time) => ({ ...v(n, { reason: 'saved', kept: false }), time })
+  const rows = foldAutosaves([v(8, { reason: 'saved', kept: true }), auto(7, '12:40 PM'), auto(6, '12:10 PM'), v(2)])
+  assert.deepEqual(rows.map(r => r.n), [8, 7, 6, 2])
+  const [, newer, older, chosen] = rows
+  assert.equal(changedSentence(versionName(newer, newer.time), versionName(older, older.time)), 'What the 12:40 PM autosave changed from the 12:10 PM autosave.')
+  assert.equal(changedSentence(versionName(older, older.time), versionName(chosen, '9:00 AM')), 'What the 12:10 PM autosave changed from version 2.')
+  assert.equal(versionTitle(older, older.time), 'The 12:10 PM autosave')
+  assert.equal(restoreSentence(versionName(older, older.time), { takesOut: 0, bringsBack: 1, rewrites: 0 }), 'Restoring the 12:10 PM autosave brings back 1 block.')
 })

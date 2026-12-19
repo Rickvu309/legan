@@ -1,0 +1,201 @@
+import { useEffect } from 'react'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../../lib/store.js'
+import { demoComputer } from '../../../lib/agent/computer.js'
+import { api } from '../../../lib/remote/index.js'
+import { page, pageParameters } from '../../StoryPage.jsx'
+import { addServerDocuments } from '../../workspace/documents/storySetups.js'
+import { scriptRuns } from '../replies.js'
+import { icons } from '../../../design-system'
+
+export default {
+  title: 'Pages/Follow-up sources',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString()
+const ID = 'story-follow'
+const DOC = 'doc-run-1'
+const ASK = 'Check the send date against the plan.'
+const UPLOADED = 'file_story_upload'
+
+const followSession = ({ waiting = false } = {}) => () => {
+  addServerDocuments()
+  update(s => ({
+    computer: { ...demoComputer(), ...s.computer, status: 'online' },
+    agentSessions: [{
+      id: ID, issue: null, document: null, documents: [], project: null, title: 'Launch timing', creator: s.session.me,
+      createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: ID, plan: null, folder: 'work-' + ID,
+      runs: [{ id: ID + '-r1', state: waiting ? 'waiting_input' : 'done', startedAt: ago(40), ...(!waiting && { endedAt: ago(30) }), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: ID + '-ask', runId: ID + '-r1', at: ago(40), type: 'prompt', body: 'When should the launch email go out?' },
+        waiting
+          ? { id: ID + '-q', runId: ID + '-r1', at: ago(30), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19?' }
+          : { id: ID + '-end', runId: ID + '-r1', at: ago(30), type: 'response', body: 'Send it on Jan 15 at 9:00.' },
+      ],
+    }, ...s.agentSessions],
+  }))
+}
+
+let server = null
+
+const followStory = (name, path, play, setup, decorators) => ({
+  ...page(path, { setup }),
+  name,
+  ...(decorators && { decorators }),
+  beforeEach: () => {
+    server = { starts: [], answers: [], held: null }
+    scriptRuns({
+      start: async input => { server.starts.push(input); return { run: { id: ID + '-r2', requestId: input.requestId, state: 'queued' } } },
+      answer: async (id, input) => { server.answers.push(input); return { run: { id, state: 'running' } } },
+    })
+    const files = api().files
+    const upload = files.upload
+    files.upload = async file => { await server.held; return { id: UPLOADED, name: file.name, size: file.size, text: { status: 'ok', lineCount: 1 } } }
+    return () => { scriptRuns(null); files.upload = upload }
+  },
+  play,
+})
+
+async function addBoth(scope) {
+  await userEvent.click(scope.getByRole('button', { name: 'Add to chat' }))
+  const menu = await screen.findByRole('menu')
+  await userEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /Launch email plan/ }))
+  await userEvent.keyboard('{Escape}')
+  await userEvent.upload(scope.getByLabelText('Upload files'), new File(['Jan 15'], 'Send dates.csv', { type: 'text/csv' }))
+  await waitFor(() => expect(scope.getByText('Send dates.csv')).toBeVisible())
+  await waitFor(() => expect(scope.getByText('Launch email plan')).toBeVisible())
+}
+
+const sentWithBoth = async () => {
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  const [input] = server.starts
+  await expect(input.sessionId).toBe(ID)
+  await expect(input.sources).toEqual([DOC])
+  await expect(input.files).toEqual([{ fileId: UPLOADED }])
+}
+
+export const FollowUpSourcesWork = followStory('Follow-up sources, Work thread', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await addBoth(pill)
+  await userEvent.type(box, ASK + '{Enter}')
+  await sentWithBoth()
+  await waitFor(() => expect(c.queryByText('Send dates.csv')).toBeNull())
+}, () => { followSession()(); return '/workbench/' + ID })
+
+export const FollowUpSourcesPanel = followStory('Follow-up sources, agent panel', '/workbench', async () => {
+  const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
+  const box = await root.findByRole('textbox', { name: /Reply to Legan/ })
+  await addBoth(root)
+  await userEvent.type(box, ASK + '{Enter}')
+  await sentWithBoth()
+}, () => {
+  followSession()()
+  update({ agentPanel: { key: 'panel-follow', path: '/projects', session: ID } })
+  return '/projects'
+})
+
+export const FollowUpSourcesQuestion = followStory('Follow-up sources, a question waits for its answer', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  await expect(c.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+  await userEvent.type(box, 'Keep Jan 15.{Enter}')
+  await waitFor(() => expect(server.answers).toHaveLength(1))
+  await expect(server.starts).toHaveLength(0)
+  await expect(getState().agentSessions.find(s => s.id === ID)).toBeTruthy()
+}, () => { followSession({ waiting: true })(); return '/workbench/' + ID })
+
+export const FollowUpSourcesUploading = followStory('Follow-up sources, Enter waits for an upload', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  let finish
+  server.held = new Promise(ok => { finish = ok })
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await userEvent.upload(pill.getByLabelText('Upload files'), new File(['Jan 15'], 'Send dates.csv', { type: 'text/csv' }))
+  await waitFor(() => expect(pill.getByText(/Uploading/)).toBeVisible())
+  await userEvent.type(box, ASK + '{Enter}')
+  await new Promise(ok => setTimeout(ok, 100))
+  await expect(server.starts).toHaveLength(0)
+  await expect(box).toHaveValue(ASK)
+  finish()
+  await waitFor(() => expect(pill.queryByText(/Uploading/)).toBeNull())
+  await userEvent.type(box, '{Enter}')
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0].files).toEqual([{ fileId: UPLOADED }])
+}, () => { followSession()(); return '/workbench/' + ID })
+
+const whenFound = (find, then) => {
+  let stop = false
+  const look = () => {
+    if (stop) return
+    const found = find()
+    if (found) then(found)
+    else setTimeout(look, 50)
+  }
+  look()
+  return () => { stop = true }
+}
+
+function AddedStill({ scope, children }) {
+  useEffect(() => {
+    const inScope = selector => document.querySelector(scope + ' ' + selector)
+    let stops = []
+    stops.push(whenFound(() => inScope('[aria-label="Add to chat"]:not([disabled])'), button => {
+      button.click()
+      stops.push(whenFound(() => [...document.querySelectorAll('[role="menuitemcheckbox"]')].find(i => i.textContent.includes('Launch email plan')), item => {
+        item.click()
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        const input = inScope('input[aria-label="Upload files"]')
+        const data = new DataTransfer()
+        data.items.add(new File(['Jan 15'], 'Send dates.csv', { type: 'text/csv' }))
+        input.files = data.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }))
+    }))
+    return () => stops.forEach(stop => stop())
+  }, [scope])
+  return children
+}
+
+export const FollowUpSourcesWorkStill = followStory('Follow-up sources, Work thread, added, still', '/workbench', undefined,
+  () => { followSession()(); return '/workbench/' + ID }, [Story => <AddedStill scope=".as-session"><Story /></AddedStill>])
+
+export const FollowUpSourcesPanelStill = followStory('Follow-up sources, agent panel, added, still', '/workbench', undefined, () => {
+  followSession()()
+  update({ agentPanel: { key: 'panel-follow', path: '/projects', session: ID } })
+  return '/projects'
+}, [Story => <AddedStill scope="#legan-agent"><Story /></AddedStill>])
+
+const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
+const registered = name => {
+  const box = document.createElement('div')
+  box.innerHTML = icons[name] ?? '<svg></svg>'
+  return box.firstChild.innerHTML
+}
+
+export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck wears the deck mark', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await userEvent.click(pill.getByRole('button', { name: 'Add to chat' }))
+  const menu = within(await screen.findByRole('menu'))
+  const deck = menu.getByRole('menuitemcheckbox', { name: /Launch review deck/ })
+  await expect(drawing(deck)).toBe(registered('deck'))
+  await expect(drawing(menu.getByRole('menuitemcheckbox', { name: /Launch email plan/ }))).toBe(registered('docLink'))
+  await userEvent.click(deck)
+  await userEvent.keyboard('{Escape}')
+  const chip = (await pill.findByText('Launch review deck')).closest('.reslink')
+  await expect(drawing(chip)).toBe(registered('deck'))
+}, () => { followSession()(); return '/workbench/' + ID })
+
+function MenuOpenStill({ scope, children }) {
+  useEffect(() => whenFound(() => document.querySelector(scope + ' [aria-label="Add to chat"]:not([disabled])'), button => button.click()), [scope])
+  return children
+}
+
+export const FollowUpSourcesMenuStill = followStory('Follow-up sources, Work thread, Add to chat open, still', '/workbench', undefined,
+  () => { followSession()(); return '/workbench/' + ID }, [Story => <MenuOpenStill scope=".as-session"><Story /></MenuOpenStill>])

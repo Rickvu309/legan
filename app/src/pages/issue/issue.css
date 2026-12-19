@@ -179,6 +179,9 @@
 .rp-draft a:hover { text-decoration: underline; }
 .iss-side .iss-build, .iss-side .iss-run-off { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin-bottom: var(--space-5); }
 .iss-tools .iss-build { display: flex; align-items: center; gap: var(--space-1); }
+.iss-side .ses-sent-before { padding-inline-start: var(--space-2); }
+.iss-sends { margin-top: var(--space-3); }
+.iss-sends:empty { display: none; }
 .iss-model.btn { max-width: 100%; justify-content: flex-start; }
 .iss-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
 .iss-model:hover .iss-model-name, .iss-model[aria-expanded=true] .iss-model-name { color: var(--heading); }

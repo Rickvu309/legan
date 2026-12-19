@@ -78,6 +78,65 @@ export const ProjectSections = {
     await expect(list.queryByText('Brief and budget')).toBeNull()
   },
 }
+const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+async function atWidth(canvasElement, width, check) {
+  const wrap = await waitFor(() => { const w = canvasElement.querySelector('.ws-ptable-wrap'); expect(w).not.toBeNull(); return w })
+  wrap.style.width = width - 16 + 'px'
+  await settle()
+  try {
+    await check()
+  } finally {
+    wrap.style.width = ''
+  }
+  await settle()
+}
+
+const PHONE_NAMES = {
+  'q1-launch': 'Phân tích chiến lược thâm nhập thị trường Đông Nam Á cho quán cà phê ven sông',
+  'q1-webinar': 'Q',
+}
+function phoneProjects() {
+  update(s => ({ projects: s.projects.map(p => PHONE_NAMES[p.id] ? { ...p, name: PHONE_NAMES[p.id] } : p.id === 'brand-voice' ? { ...p, lead: null, target: null } : p) }))
+}
+
+async function namesReadable(canvasElement, min) {
+  const table = await waitFor(() => { const t = canvasElement.querySelector('.ws-ptable table'); expect(t).not.toBeNull(); return t })
+  const wrap = table.closest('.ws-ptable-wrap')
+  await waitFor(() => expect(table.getBoundingClientRect().width).toBeLessThanOrEqual(wrap.getBoundingClientRect().width + 0.5))
+  const rows = [...table.querySelectorAll('tbody .dtable-row')]
+  await expect(rows.length).toBeGreaterThanOrEqual(3)
+  for (const row of rows) {
+    const cells = [...row.children]
+    const name = cells[0].querySelector('.ws-lname b')
+    await expect(cells[0].querySelector('.ws-lname .ico')).toBeVisible()
+    await expect(name).toBeVisible()
+    await expect(cells[0].getBoundingClientRect().width).toBeGreaterThanOrEqual(min)
+    await expect(name.getBoundingClientRect().width).toBeGreaterThan(0)
+    for (let i = 1; i < cells.length; i++) await expect(cells[i].getBoundingClientRect().left).toBeGreaterThanOrEqual(cells[i - 1].getBoundingClientRect().right - 0.5)
+    await expect(cells.at(-1).getBoundingClientRect().right).toBeLessThanOrEqual(wrap.getBoundingClientRect().right + 0.5)
+  }
+  const long = within(table).getByText(PHONE_NAMES['q1-launch'])
+  await expect(long.scrollWidth).toBeGreaterThan(long.clientWidth)
+  await expect(getComputedStyle(long).textOverflow).toBe('ellipsis')
+  return table
+}
+
+export const ProjectsAtPhoneWidth = {
+  ...page('/projects', { setup: phoneProjects }), name: 'All projects at 320 and 390 keep each name readable',
+  play: async ({ canvasElement }) => {
+    const wide = await waitFor(() => { const t = canvasElement.querySelector('.ws-ptable table'); expect(t).not.toBeNull(); return t })
+    const all = [...wide.querySelectorAll('thead th')].map(th => th.textContent)
+    await atWidth(canvasElement, 390, async () => {
+      const table = await namesReadable(canvasElement, 150)
+      await expect([...table.querySelectorAll('thead th')][0]).toHaveTextContent('Name')
+    })
+    await atWidth(canvasElement, 320, async () => {
+      const table = await namesReadable(canvasElement, 120)
+      await expect([...table.querySelectorAll('thead th')].length).toBeGreaterThanOrEqual(1)
+    })
+    await waitFor(() => expect([...canvasElement.querySelectorAll('.ws-ptable thead th')].map(th => th.textContent)).toEqual(all))
+  },
+}
 export const ProjectMilestonesAdd = {
   ...page('/project/q1-launch'), name: 'Project milestones add',
   play: async ({ canvasElement }) => {
@@ -203,3 +262,13 @@ export const ProjectFileStates = {
   },
 }
 export const ProjectManyFiles = { ...page('/project/q1-launch', { setup: () => addFileStates({ many: true }) }), name: 'Project many files' }
+export const ProjectOldIdLinkOpens = {
+  ...page('/project/i-t-c', { setup: () => update(s => ({ projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'i-t-c', name: 'Đối tác' }] })) }),
+  name: 'Project old id link opens',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const main = await c.findByRole('main')
+    await waitFor(() => expect(within(main).getAllByText('Đối tác')[0]).toBeVisible())
+    await expect(c.queryByText(/not found/i)).toBeNull()
+  },
+}

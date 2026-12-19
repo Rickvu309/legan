@@ -11,7 +11,7 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "node scripts/heavy-slot.mjs 'npm run build-storybook' -- storybook build -o storybook-static",
     "test:stories": "node scripts/heavy-slot.mjs 'npm run test:stories' -- 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet && node scripts/check-stories.mjs storybook-static --narrow'",
-    "test:contracts": "node --test scripts/*.test.mjs src/lib/*.test.mjs src/lib/remote/*.test.js src/pages/*/*.test.mjs src/pages/*/*/*.test.mjs",
+    "test:contracts": "node --test 'scripts/**/*.test.mjs' 'src/**/*.test.mjs' 'src/**/*.test.js'",
     "check:tokens": "node scripts/check-tokens.mjs",
     "check:icons": "node scripts/check-icons.mjs",
     "check:harness": "node scripts/check-harness.mjs",

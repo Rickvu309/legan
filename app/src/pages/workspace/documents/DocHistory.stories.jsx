@@ -312,6 +312,56 @@ export const OldTabNoteDismissed = {
 }
 
 const DECK = 'history-deck'
+const mixed = () => [
+  { n: 7, date: 'Jan 15, 2027', time: '12:40 PM', reason: 'saved', kept: false },
+  { n: 6, date: 'Jan 15, 2027', time: '12:20 PM', reason: 'saved', kept: false },
+  { n: 5, date: 'Jan 15, 2027', time: '11:50 AM', reason: 'saved', kept: true },
+  { n: 4, who: 'long', date: 'Jan 15, 2027', time: '10:30 AM', reason: 'saved', kept: false },
+  { n: 3, who: 'legan', date: 'Jan 15, 2027', time: '10:05 AM', reason: 'agent', kept: false },
+  { n: 1, date: 'Jan 14, 2027', time: '9:00 AM' },
+]
+const titles = d => d.getAllByRole('option').map(title)
+
+export const AutosavesAndVersions = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(mixed()) }),
+  name: 'Autosaves among saved versions',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(titles(d)).toEqual(['Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
+    const [top, , older] = d.getAllByRole('option')
+    await expect(top).toHaveAttribute('aria-selected', 'true')
+    await expect(top).toHaveTextContent('12:40 PM')
+    await expect(top).toHaveTextContent('Current')
+    await expect(top).not.toHaveTextContent('You')
+    await expect(top).not.toHaveTextContent(/Version \d/)
+    await expect(older).toHaveTextContent(LONG_NAME)
+    await expect(option(d, 5)).toHaveTextContent('You')
+    await expect(option(d, 3)).toHaveTextContent('Legan')
+    await waitFor(() => expect(d.getByText('What the 12:40 PM autosave changed from version 5.')).toBeVisible())
+    await expect(parseFloat(getComputedStyle(top.querySelector('b')).fontWeight)).toBeLessThan(parseFloat(getComputedStyle(option(d, 5).querySelector('b')).fontWeight))
+    await userEvent.click(older)
+    await waitFor(() => expect(d.getByText(/^Restoring the 10:30 AM autosave /)).toBeVisible())
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(getState().documents.find(x => x.id === ID).revisions[0]).toMatchObject({ n: 8, reason: 'restore', restoredFrom: 4 })
+  },
+}
+
+export const AutosaveRestoredRow = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 8, date: 'Jan 15, 2027', time: '1:10 PM', reason: 'restore', restoredFrom: 4 }, ...mixed()]) }),
+  name: 'A restored autosave',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(titles(d)).toEqual(['Version 8', 'Autosaved', 'Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
+    await expect(option(d, 8)).toHaveTextContent('Restored an autosave')
+    await userEvent.click(d.getAllByRole('option')[1])
+    await waitFor(() => expect(d.getByText(/^Restoring the 12:40 PM autosave /)).toBeVisible())
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'The 12:20 PM autosave' }))
+    await waitFor(() => expect(d.getByText('What the 12:40 PM autosave changed from the 12:20 PM autosave.')).toBeVisible())
+  },
+}
+
 const DECK_TITLE = 'Riverside kiosk board update'
 const ADDED = ['Phone stamp card trial starts in January', 'Small cup priced at 25,000 đồng before 8:00']
 
@@ -336,6 +386,42 @@ function addDeckHistory() {
 }
 
 const deckDialog = () => screen.findByRole('dialog', { name: 'History for ' + DECK_TITLE })
+
+function addAutosavedDeckHistory() {
+  addDeckHistory()
+  const me = getState().session.me
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const slides = d.slides.map((slide, i) => i === 0 ? { ...slide, title: DECK_TITLE + ', final' } : slide)
+      const middle = d.slides.map((slide, i) => i === 0 ? { ...slide, title: DECK_TITLE + ', draft' } : slide)
+      return { ...d, slides, versions: [
+        { n: 4, at: '2027-01-15T12:40:00', by: me, note: '', kept: false, slides },
+        { n: 3, at: '2027-01-15T11:20:00', by: me, note: '', kept: false, slides: middle },
+        ...d.versions,
+      ] }
+    }),
+  }))
+}
+
+export const DeckAutosavesAndVersions = {
+  ...page(`/document/${DECK}?v=history`, { setup: addAutosavedDeckHistory }),
+  name: 'Deck, autosaves among saved versions',
+  play: async () => {
+    const d = within(await deckDialog())
+    await expect(titles(d)).toEqual(['Autosaved', 'Version 2', 'Version 1'])
+    const top = d.getAllByRole('option')[0]
+    await expect(top).toHaveTextContent('Current')
+    await expect(top).not.toHaveTextContent('You')
+    await waitFor(() => expect(d.getByText(/^What the \d+:40 [AP]M autosave changed from version 2\.$/)).toBeVisible())
+    await userEvent.click(option(d, 2))
+    await expect(within(d.getByRole('radiogroup', { name: 'Compare with' })).getByRole('radio', { name: 'Version 1' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save version' })).toBeEnabled())
+    await expect(screen.queryByText(/Version \d saved/)).toBeNull()
+  },
+}
 
 export const DeckCompareWithCurrent = {
   ...page(`/document/${DECK}?v=history&n=1`, { setup: addDeckHistory }),
@@ -449,6 +535,7 @@ export const PaneDeckHistory = {
     await backOneLevel('Launch review deck')
     await expect(p.getByRole('radiogroup', { name: 'View' })).toBeVisible()
     await expect(p.getByRole('button', { name: 'Version history' })).toHaveFocus()
+    await iconMatchesMenu(p, p.getByRole('button', { name: 'Version history' }))
   },
 }
 
@@ -564,5 +651,102 @@ export const PaneDeckOldTabNoteNarrow = {
     const column = pane.querySelector('.ws-kept').parentElement.getBoundingClientRect()
     await expect(Math.round(box.left)).toBe(Math.round(column.left))
     await expect(Math.round(box.right)).toBeLessThanOrEqual(Math.round(column.right))
+  },
+}
+
+const tipsAfter = () => {
+  const seen = []
+  const watch = new MutationObserver(() => { for (const tip of document.querySelectorAll('[role="tooltip"]')) seen.push(tip.textContent) })
+  watch.observe(document.body, { childList: true, subtree: true })
+  return { seen, stop: () => watch.disconnect() }
+}
+
+const escapeBack = async button => {
+  await deckDialog()
+  await userEvent.keyboard('{ArrowDown}')
+  const tips = tipsAfter()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+  await waitFor(() => expect(button).toHaveFocus())
+  button.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+  await new Promise(ok => setTimeout(ok, 700))
+  tips.stop()
+  await expect(tips.seen).toEqual([])
+  await expect(screen.queryByRole('tooltip')).toBeNull()
+}
+
+export const DeckHistoryEscapeNoTooltip = {
+  ...page(`/document/${DECK}`, { setup: addDeckHistory }),
+  name: 'Deck, Escape from history puts focus back without a tooltip, even when the window comes back',
+  play: async () => {
+    const button = await screen.findByRole('button', { name: 'Version history' })
+    await userEvent.click(button)
+    await escapeBack(button)
+  },
+}
+
+export const DeckHistoryTabShowsTooltip = {
+  ...page(`/document/${DECK}`, { setup: addDeckHistory }),
+  name: 'Deck, Tab onto history shows its tooltip, and Escape from history does not',
+  play: async () => {
+    const button = await screen.findByRole('button', { name: 'Version history' })
+    button.focus()
+    await userEvent.tab({ shift: true })
+    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Version history'))
+    await userEvent.keyboard('{Enter}')
+    await escapeBack(button)
+  },
+}
+
+const iconOf = el => el.querySelector('.ico svg')?.innerHTML ?? ''
+
+async function iconMatchesMenu(scope, button) {
+  await userEvent.click(scope.getByRole('button', { name: 'Document options' }))
+  const item = await screen.findByRole('menuitem', { name: 'Version history' })
+  await expect(iconOf(button)).not.toBe('')
+  await expect(iconOf(button)).toBe(iconOf(item))
+  const remind = screen.queryByRole('menuitem', { name: 'Remind me' })
+  if (remind) await expect(iconOf(button)).not.toBe(iconOf(remind))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Version history' })).toBeNull())
+}
+
+const besideSave = button => {
+  let item = button
+  while (item.parentElement && !item.parentElement.querySelector('.dk-save-controls')) item = item.parentElement
+  return expect(item.previousElementSibling?.classList.contains('dk-save-controls') ?? false).toBe(true)
+}
+
+export const ReportHistoryButton = {
+  ...page(`/document/${ID}`, { setup: () => addHistory([{ n: 2, date: 'Jan 15, 2027', time: '9:40 AM' }, { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }]) }),
+  name: 'Report, the clock button beside Save version opens Version history',
+  play: async () => {
+    const button = await screen.findByRole('button', { name: 'Version history' })
+    await besideSave(button)
+    await userEvent.click(button)
+    await dialog()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await waitFor(() => expect(button.isConnected ? button : screen.getByRole('button', { name: 'Version history' })).toHaveFocus())
+    await iconMatchesMenu(screen, screen.getByRole('button', { name: 'Version history' }))
+  },
+}
+
+export const DeckHistoryMenuItem = {
+  ...page(`/document/${DECK}`, { setup: addDeckHistory }),
+  name: 'Deck, Document options has Version history, and the clock sits beside Save version',
+  play: async () => {
+    await besideSave(await screen.findByRole('button', { name: 'Version history' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
+    await deckDialog()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+    await iconMatchesMenu(screen, screen.getByRole('button', { name: 'Version history' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Version history' })).toBeVisible())
   },
 }
