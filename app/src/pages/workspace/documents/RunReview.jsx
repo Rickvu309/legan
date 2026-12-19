@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Spinner, Tooltip, reduced, toast } from '../../../design-system'
+import { Button, Spinner, Tooltip, reduced, toast, useHotkey } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
 import { useStore } from '../../../lib/store.js'
@@ -146,6 +146,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
   const marked = useMemo(() => new Set(steps.filter(step => step.kind !== 'removed').map(step => step.id)), [steps])
   const ready = !!reviewing && !!entries
 
+  useHotkey('escape', () => onClose(true), { enabled: !!reviewing, within: dock })
   useLayoutEffect(() => {
     if (!reviewing) return
     setAt(-1)
