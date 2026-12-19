@@ -59,6 +59,13 @@ test('marks a run version that a later restore of an older version replaced', ()
   assert.equal(kept.get('run-3')[0].restored, undefined)
 })
 
+test('carries the server’s reason a kept version was not applied, and nothing when it has none', () => {
+  const why = '“Q1 review” was edited while Legan worked, so this version was not applied.'
+  const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-3', applied: false, why }, { document: 'doc-a', n: 3, run: 'run-2', applied: false, why: null }, { document: 'doc-a', n: 2, run: null }])
+  assert.equal(byRun.get('run-3')[0].why, why)
+  assert.equal('why' in byRun.get('run-2')[0], false)
+})
+
 const runs = [
   { id: 'run-1', startedAt: '2026-12-16T09:00:00.000Z', endedAt: '2026-12-16T09:10:00.000Z' },
   { id: 'run-2', startedAt: '2026-12-16T10:00:00.000Z', endedAt: '2026-12-16T10:10:00.000Z' },

@@ -1938,6 +1938,152 @@ export const SessionPaneEscapeEndsReviewFirst = {
   },
 }
 
+const KEPT_WHY = '“Launch email plan” was edited while Legan worked, so this version was not applied.'
+
+function withKeptVersion(why, same = false) {
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== 'doc-run-1') return d
+      const [title, line] = d.body
+      const before = [title, { ...line, text: 'Send the launch email to 200 recipients on Jan 14.' }]
+      const kept = [title, line, { id: 'run-line-2', type: 'p', text: 'Leave out anyone who unsubscribed in 2026.' }]
+      return { ...d, body: before, revisions: [{ n: 2, who: 'legan', date: 'Dec 16, 2026', body: same ? before : kept }, { n: 1, who: 'legan', date: 'Dec 16, 2026', body: before }] }
+    }),
+    documentVersions: s.documentVersions.map(v => v.id === 'ver_doc-run-1_2' ? { ...v, applied: false, reason: 'agent_not_applied', why } : v),
+  }))
+}
+
+const keptStory = (name, why, play, same = false) => ({
+  ...page('/workbench', { setup: () => { const to = docSession(); withKeptVersion(why, same); return to } }),
+  name,
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play,
+})
+
+const keptLine = card => [...card.querySelector('.ses-doc-line').children].map(part => part.textContent)
+
+export const SessionCardNotAppliedWhy = keptStory('Session card says why a version was not applied', KEPT_WHY, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Kept as version 2/ })
+  await expect(keptLine(card)).toEqual(['Document', 'Kept as version 2'])
+  await expect(card.querySelector('.ses-doc-why')).toHaveTextContent(KEPT_WHY)
+  const compare = c.getByRole('button', { name: 'Compare with the current text' })
+  await expect(card.closest('.ses-seg').contains(compare)).toBe(true)
+  const label = document.createRange()
+  label.selectNodeContents([...compare.childNodes].find(n => n.nodeType === Node.TEXT_NODE) ?? compare)
+  const title = document.createRange()
+  title.selectNodeContents(card.querySelector('.ses-doc-title').firstChild)
+  await expect(Math.abs(label.getBoundingClientRect().left - title.getBoundingClientRect().left)).toBeLessThanOrEqual(1)
+  await expect(Math.round(compare.getBoundingClientRect().top - card.getBoundingClientRect().bottom)).toBe(4)
+  await userEvent.click(compare)
+  const p = within(await pane())
+  const bar = await p.findByRole('toolbar', { name: 'Review changes' })
+  await waitFor(() => expect(bar).toHaveTextContent(/1 of \d/))
+  await waitFor(() => expect(p.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+  const only = await p.findByText('Leave out anyone who unsubscribed in 2026.')
+  await expect(only.closest('[data-changed]')).not.toBeNull()
+  await expect(within(bar).queryByRole('button', { name: 'Restore previous version' })).toBeNull()
+})
+
+export const SessionKeptReviewHidesSave = keptStory('Session kept version on show cannot change the document until Review closes', KEPT_WHY, async ({ canvasElement }) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Compare with the current text' }))
+  const p = within(await pane())
+  const bar = await p.findByRole('toolbar', { name: 'Review changes' })
+  await waitFor(() => expect(p.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+  const title = p.getByRole('textbox', { name: 'Title' })
+  const before = title.value
+  await expect(title).toHaveAttribute('readonly')
+  await userEvent.type(title, 'x')
+  await expect(title.value).toBe(before)
+  await expect(p.queryByRole('button', { name: 'Add page' })).toBeNull()
+  await expect(p.queryByRole('button', { name: 'Save version' })).toBeNull()
+  await expect(p.queryByText(/^Version \d+ saved$|^Edited since version/)).toBeNull()
+  await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(p.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+  await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly'))
+  await expect(await p.findByRole('button', { name: 'Add page' })).toBeVisible()
+  await expect(await p.findByRole('button', { name: 'Save version' })).toBeVisible()
+})
+
+const docMenuItems = async () => {
+  const more = screen.getByRole('button', { name: 'Document options' })
+  await userEvent.click(more)
+  const menu = await screen.findByRole('menu')
+  const labels = within(menu).getAllByRole('menuitem').map(item => item.textContent)
+  await userEvent.click(more)
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  return labels
+}
+
+export const DocumentKeptCompareMenuReadOnly = {
+  ...page('/document/doc-run-1', { setup: () => { docSession(); withKeptVersion(KEPT_WHY); requestReview('doc-run-1', 2); return '/document/doc-run-1' } }),
+  name: 'Document page, a kept compare leaves Add page and Rename out of its menu',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    const bar = await screen.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(screen.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+    const during = await docMenuItems()
+    await expect(during.some(label => /Add document page/.test(label))).toBe(false)
+    await expect(during.some(label => /Rename/.test(label))).toBe(false)
+    await expect(during.some(label => /Duplicate/.test(label))).toBe(true)
+    document.activeElement?.blur()
+    await userEvent.keyboard('{Shift>}R{/Shift}')
+    await expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveFocus()
+    await userEvent.click(within(bar).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+    const after = await docMenuItems()
+    await expect(after.some(label => /Add document page/.test(label))).toBe(true)
+    await expect(after.some(label => /Rename/.test(label))).toBe(true)
+    document.activeElement?.blur()
+    await userEvent.keyboard('{Shift>}R{/Shift}')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveFocus())
+  },
+}
+
+export const SessionCardNotAppliedMatches = keptStory('Session card kept version matches the current text', KEPT_WHY, async ({ canvasElement }) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Compare with the current text' }))
+  const bar = await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
+  await waitFor(() => expect(bar).toHaveTextContent('Legan’s version 2 matches the current text.'))
+  await expect(bar).not.toHaveTextContent('There are no changes to review.')
+  await expect(within(await pane()).queryByText(/differs from the current text/)).toBeNull()
+}, true)
+
+const keptReviewStill = (name, same) => ({
+  ...page('/workbench', { setup: () => { const to = docSession(); withKeptVersion(KEPT_WHY, same); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  name,
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+})
+
+export const SessionKeptReviewStill = keptReviewStill('Session kept version in Review, still', false)
+export const SessionKeptMatchesStill = keptReviewStill('Session kept version matches the current text, still', true)
+
+export const SessionCardNotAppliedWhyNarrow = {
+  ...page('/workbench', { setup: () => { const to = docSession(); withKeptVersion(KEPT_WHY); localStorage.setItem(SPLIT, '420'); return to + '?pane=doc-run-1' } }),
+  name: 'Session card says why, in a narrow split',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Kept as version 2/ })
+    await waitFor(() => expect(card.closest('.split').dataset.mode).toBe('split'))
+    await motionDone()
+    await expect(Math.abs(card.closest('.ses-work').getBoundingClientRect().width - 420)).toBeLessThan(80)
+    const why = card.querySelector('.ses-doc-why')
+    const lines = why.getClientRects()
+    await expect(lines.length).toBeGreaterThan(0)
+    const title = card.querySelector('.ses-doc-title').getBoundingClientRect()
+    await expect(Math.abs(lines[0].left - title.left)).toBeLessThanOrEqual(1)
+    const line = card.querySelector('.ses-doc-line')
+    const start = line.getBoundingClientRect().left
+    for (const part of [...line.children].slice(1)) await expect([part.textContent, part.getBoundingClientRect().left - start > 1]).toEqual([part.textContent, true])
+  },
+}
+
+export const SessionCardNotAppliedOld = keptStory('Session card not applied, from before the reason was kept', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Kept as version 2/ })
+  await expect(keptLine(card)).toEqual(['Document', 'Kept as version 2', 'Not applied'])
+  await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
+})
+
 export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane reads as an outline', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const p = await opened('Launch review deck', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
