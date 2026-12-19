@@ -214,7 +214,6 @@ export function createSaver({
     } else {
       client.release(COLLECTION, id, undefined, undefined, held ? held.hold : null)
     }
-    if (!stopped && !timers.has(id) && client.held(COLLECTION, id)) schedule(id)
     emit({ id, status: result.status, version: result.version, rev: result.rev, newVersion })
     return result
   }
@@ -229,17 +228,23 @@ export function createSaver({
     return finish(id, input, held, newVersion, send(id, input, { endless: !newVersion }), older)
   }
 
-  function queue(id, work) {
-    const before = running.get(id)
-    const run = before ? before.catch(() => null).then(work) : work()
+  function track(id, run) {
     running.set(id, run)
     changed()
-    const done = () => {
-      if (running.get(id) === run) running.delete(id)
+    const done = answered => {
+      if (running.get(id) === run) {
+        running.delete(id)
+        if (answered && !stopped && !timers.has(id) && !refusals.has(id) && client.held(COLLECTION, id)) schedule(id)
+      }
       changed()
     }
-    run.then(done, done)
+    run.then(result => done(!!result), () => done(false))
     return run
+  }
+
+  function queue(id, work) {
+    const before = running.get(id)
+    return track(id, before ? before.catch(() => null).then(work) : work())
   }
 
   function save(id, { newVersion = false } = {}) {
@@ -276,14 +281,7 @@ export function createSaver({
       }
       budget -= bytes
       const sending = api.documents.save(id, input, { keepalive: true })
-      const run = finish(id, input, held, false, sending)
-      running.set(id, run)
-      const done = () => {
-        if (running.get(id) === run) running.delete(id)
-        changed()
-      }
-      run.then(done, done)
-      out.push(run.catch(() => null))
+      out.push(track(id, finish(id, input, held, false, sending)).catch(() => null))
     }
     return Promise.all(out)
   }

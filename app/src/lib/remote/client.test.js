@@ -1984,3 +1984,104 @@ test('a save that comes back as a conflict for the text it sent keeps that text 
   }, { after: { state: 'saved', unsaved: 0 }, saves: 1, kept: [['C']], body: ['B'], held: null })
   page.tab.client.stop()
 })
+
+const tooLarge = () => Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 })
+
+async function scriptedPage(server, { storage = memoryStorage() } = {}) {
+  const route = saveRoute(server)
+  const plans = []
+  const calls = []
+  const save = async (id, input, options) => {
+    calls.push({ body: input.body, newVersion: !!input.newVersion })
+    const plan = plans.shift()
+    if (plan?.wait) await plan.wait.promise
+    if (plan?.refuse) throw plan.refuse()
+    return route.api.documents.save(id, input, options)
+  }
+  const tab = open(server, undefined, { fetch: server.fetch })
+  await tab.client.start()
+  if (!server.records.has('documents/d')) tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }] }))
+  await settled(tab.client)
+  const timers = timerQueue()
+  const saver = createSaver({ client: tab.client, api: { documents: { save } }, emit: () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer, storage, account: 'acct_1', now: () => 1 })
+  const edit = body => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
+  const theirs = () => server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  const drain = async () => {
+    for (let i = 0; i < 5; i++) {
+      await timers.run()
+      await settled(tab.client)
+    }
+  }
+  return { route, plans, calls, tab, timers, saver, edit, theirs, drain }
+}
+
+for (const fallbackFirst of [true, false]) {
+  test(`an edit refused for good after an older version save came back as a conflict is sent once and stays refused (timers run ${fallbackFirst ? 'before' : 'after'} the refusal)`, async () => {
+    const server = strictDocs()
+    const page = await scriptedPage(server)
+    const version = deferred()
+    const refusal = deferred()
+    page.plans.push({ wait: version }, { wait: refusal, refuse: tooLarge })
+    const saving = page.saver.save('d', { newVersion: true })
+    await ticks()
+    page.theirs()
+    await settled(page.tab.client)
+    page.edit(['B', 'D'])
+    await settled(page.tab.client)
+    await page.timers.run()
+    version.resolve()
+    assert.equal((await saving).status, 'conflict')
+    await ticks()
+    if (fallbackFirst) await page.timers.run()
+    refusal.resolve()
+    await page.drain()
+    assert.deepEqual({
+      sentD: page.calls.filter(c => JSON.stringify(c.body) === '["B","D"]').length,
+      held: page.tab.client.held('documents', 'd')?.fields.body ?? null,
+      state: page.saver.state('d').state,
+    }, { sentD: 1, held: ['B', 'D'], state: 'refused' })
+    page.tab.client.stop()
+  })
+}
+
+test('a version save refused for good while an edit is held sends nothing more by itself', async () => {
+  const server = strictDocs()
+  const page = await scriptedPage(server)
+  page.edit(['C'])
+  await settled(page.tab.client)
+  page.plans.push({ refuse: tooLarge })
+  await assert.rejects(page.saver.save('d', { newVersion: true }), /too large/)
+  await page.drain()
+  assert.deepEqual({ calls: page.calls.length, held: page.tab.client.held('documents', 'd')?.fields.body ?? null }, { calls: 1, held: ['C'] })
+  page.tab.client.stop()
+})
+
+test('text typed while a draft left from an earlier visit is sent, with the page hidden and shown again, is saved by itself after that draft comes back as a conflict', async () => {
+  const server = strictDocs()
+  const first = await scriptedPage(server)
+  first.theirs()
+  await settled(first.tab.client)
+  first.tab.client.stop()
+  const storage = memoryStorage()
+  storage.setItem('legan.drafts.documents.acct_1', JSON.stringify({ d: { requestId: 'left-1', baseRev: 1, content: { body: ['left behind'] }, base: 'stale', at: 1 } }))
+  const page = await scriptedPage(server, { storage })
+  const sent = deferred()
+  page.plans.push({ wait: sent })
+  const restoring = page.saver.restore()
+  await ticks()
+  page.edit(['B', 'D'])
+  await settled(page.tab.client)
+  await page.saver.hide()
+  sent.resolve()
+  await restoring
+  await ticks()
+  const waiting = { state: page.saver.state('d').state, unsaved: page.saver.unsaved() }
+  await page.drain()
+  assert.deepEqual({
+    waiting,
+    kept: realConflicts(page.route).map(v => v.content),
+    body: bodyOf(server),
+    held: page.tab.client.held('documents', 'd'),
+  }, { waiting: { state: 'saving', unsaved: 1 }, kept: [['left behind']], body: ['B', 'D'], held: null })
+  page.tab.client.stop()
+})
