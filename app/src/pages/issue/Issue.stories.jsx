@@ -329,6 +329,59 @@ export const BuildSendsInlineKeepsBuildReachable = {
   },
 }
 
+const settleFrames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+const toolsAt = async width => {
+  const page = document.querySelector('.iss-page')
+  page.style.flex = '0 0 ' + width + 'px'
+  page.style.width = width + 'px'
+  await settleFrames()
+  await waitFor(() => expect(page.querySelector('.iss-tools .iss-build')).not.toBeNull())
+  await settleFrames()
+  const room = box(page)
+  const cut = [...page.querySelectorAll('.iss-tools button')]
+    .filter(el => { const r = box(el); return r.width > 0 && (r.left < room.left || r.right > room.right) })
+    .map(el => el.getAttribute('aria-label') || el.textContent.trim())
+  return { width, cut: cut.join(', ') }
+}
+
+const titleTop = () => Math.round(box(screen.getByRole('textbox', { name: 'Title' })).top - box(document.querySelector('.iss-page')).top)
+
+export const IssueToolsFitNarrow = {
+  ...page('/issue/MKT-1'),
+  name: 'The issue toolbar fits whole at the room 320px and 390px leave',
+  play: async () => {
+    await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy issue ID' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agent' })).toHaveTextContent('Agent')
+    const page = document.querySelector('.iss-page')
+    const wide = titleTop()
+    try {
+      await toolsAt(700)
+      expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+      const unfolded = titleTop()
+      expect([await toolsAt(272), await toolsAt(342)]).toEqual([{ width: 272, cut: '' }, { width: 342, cut: '' }])
+      expect(screen.queryByRole('button', { name: 'Copy issue URL' })).toBeNull()
+      expect(titleTop()).toBe(unfolded)
+      const model = screen.getByRole('button', { name: 'Build model: Claude Opus' })
+      model.focus()
+      await toolsAt(272)
+      expect(model).not.toHaveTextContent('Opus')
+      expect(titleTop()).toBe(unfolded)
+      expect(document.activeElement === model && model.isConnected).toBe(true)
+      expect(screen.getByRole('button', { name: 'Agent' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Build' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'More build actions' })).toBeInTheDocument()
+    } finally {
+      page.style.flex = ''
+      page.style.width = ''
+      await settleFrames()
+    }
+    await waitFor(() => expect(titleTop()).toBe(wide))
+    expect(screen.getByRole('button', { name: 'Copy issue URL' })).toBeInTheDocument()
+  },
+}
+
 export const BuildModelWithAgentOpen = {
   ...page('/issue/MKT-1'),
   name: 'Build model beside Build with the agent panel open',

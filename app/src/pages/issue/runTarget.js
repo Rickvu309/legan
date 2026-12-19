@@ -10,7 +10,7 @@ export function useRunTarget() {
   return {
     name: chosen?.name ?? null,
     agentIds,
+    target,
     model: id => modelOf(target, id),
-    picked: id => computer.models?.[id] ?? null,
   }
 }
