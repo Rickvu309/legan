@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { canStartWork, startWork, stopWork } from './sessions.js'
+import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.js'
 import { actions } from '../../shell/actions.js'
 import { match, navigate, useRoute } from '../../lib/router.js'
 import { useHotkey } from '../../design-system'
@@ -25,6 +26,8 @@ export const routes = [
 actions.startWork = startWork
 actions.canStartWork = canStartWork
 actions.stopWork = stopWork
+actions.canMakeDeckFrom = canMakeDeckFrom
+actions.makeDeckFrom = makeDeckFrom
 actions.askLegan = openAgentPanel
 actions.ModelChip = PickModelChip
 actions.modelChoice = modelChoice

@@ -12,6 +12,8 @@ import { duplicateDeck, isDeck } from './deckModel.js'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.jsx'
 import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam } from './documentState.js'
 import { available } from '../../../lib/available.js'
+import { actions } from '../../../shell/actions.js'
+import { workOf } from './documentMadeBy.js'
 
 registerIcons({
   docMove: '<svg viewBox="0 0 14 14"><path d="M7 1.8v10.4M1.8 7h10.4M5.4 3.4 7 1.8l1.6 1.6M5.4 10.6 7 12.2l1.6-1.6M3.4 5.4 1.8 7l1.6 1.6M10.6 5.4 12.2 7l-1.6 1.6" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
@@ -174,6 +176,7 @@ export function documentActions(doc, { team, page } = {}) {
   const items = [
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
     editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
+    page && !deck && actions.canMakeDeckFrom?.(doc, state) && { id: 'deck', label: 'Make a deck from this', icon: 'deck', onSelect: () => { page.flush?.(); const now = getState(); actions.makeDeckFrom(doc, workOf(doc, now.agentSessions, now.issues)) } },
     editable && !deck && { id: 'page', label: 'Add document page', icon: 'docAddPage', onSelect: () => (page?.addPage ? page.addPage() : addDocumentPage(doc.id)) },
     { separator: true },
     editable && { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => (page?.rename ? page.rename() : openDialog(close => <RenameDialog doc={doc} close={close} />)) },
