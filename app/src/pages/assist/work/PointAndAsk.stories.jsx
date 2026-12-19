@@ -153,7 +153,7 @@ export const PointAskPaneText = workStory('Point and ask, text in the pane', {},
   await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(range.getBoundingClientRect().top)
   await settled()
   await userEvent.click(ask)
-  await expect(canvasElement.querySelector('.sr-only[role=status]')).toHaveTextContent('Asking about Sales by month')
+  await expect(screen.getByText('Asking about Sales by month', { selector: '.sr-only[role=status]' })).toBeInTheDocument()
   const call = await sendAsk(c, 'Sales by month')
   const message = '> **Sales by month**\n> Revenue grew 12% in March\n\nMake this shorter'
   await expect(call.message).toBe(message)

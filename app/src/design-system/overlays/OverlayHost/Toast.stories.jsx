@@ -57,6 +57,19 @@ export const MessageOnly = {
     await waitFor(() => expect(screen.queryByText('Saved')).toBeNull())
   },
 }
+export const DismissedByHandle = {
+  play: async () => {
+    const dismiss = toast('Deleted row 2', { action: 'Undo', onAction: () => {}, replaceKey: 'story-handle' })
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    const item = undo.closest('.toast')
+    await expect(item).not.toHaveAttribute('data-leaving')
+    dismiss()
+    await waitFor(() => expect(item).toHaveAttribute('data-leaving'))
+    await expect(item).toHaveAttribute('inert')
+    await waitFor(() => expect(screen.queryByText('Deleted row 2')).toBeNull())
+    await expect(item.isConnected).toBe(false)
+  },
+}
 export const ErrorMessage = { args: { tone: 'error', action: 'Retry', message: 'Could not download the document.' } }
 export const Copy = {
   render: () => <Button icon="copy" onClick={() => copyWithToast('MKT-1', 'ID copied')}>Copy ID</Button>,

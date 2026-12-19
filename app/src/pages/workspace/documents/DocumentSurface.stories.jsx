@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.js'
-import { Button } from '../../../design-system'
+import { Button, OverlayHost } from '../../../design-system'
 import { actions } from '../../../shell/actions.js'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocPage, DocumentSurface } from './index.js'
@@ -60,23 +60,25 @@ const settle = () => new Promise(done => requestAnimationFrame(() => requestAnim
 
 async function atWidth(canvasElement, width, check) {
   const page = canvasElement.querySelector('.story-page')
-  const was = page.style.flex
-  page.style.flex = '0 0 ' + width + 'px'
+  const was = { flex: page.style.flex, minWidth: page.style.minWidth }
+  page.style.flex = '0 1 ' + width + 'px'
+  page.style.minWidth = '0'
   await settle()
   try {
+    await expect(Math.round(page.getBoundingClientRect().width), 'story page width').toBeLessThanOrEqual(width)
     await check()
   } finally {
-    page.style.flex = was
+    Object.assign(page.style, was)
   }
   await settle()
 }
 
-function Surface({ id, view: first, mode, onAskAbout }) {
+function Surface({ id, view: first, mode, onAskAbout, width = 560, ask }) {
   const [view, setView] = useState(first)
   const [history, setHistory] = useState(false)
   return (
-    <div style={{ display: 'flex', width: 560, height: 640, background: 'var(--panel)', borderRadius: 'var(--r-panel)', boxShadow: 'inset 0 0 0 1px var(--rule)', overflow: 'hidden' }}>
-      <DocumentSurface id={id} view={view} onViewChange={setView} history={history} onHistoryChange={setHistory} mode={mode}
+    <div className="story-surface" style={{ display: 'flex', width, height: 640, background: 'var(--panel)', borderRadius: 'var(--r-panel)', boxShadow: 'inset 0 0 0 1px var(--rule)', overflow: 'hidden' }}>
+      <DocumentSurface id={id} view={view} onViewChange={setView} history={history} onHistoryChange={setHistory} mode={mode} ask={ask}
         onAskLegan={() => {}} onAskAbout={onAskAbout} onOpenPage={() => {}} />
     </div>
   )
@@ -467,6 +469,146 @@ function addRunDeck(id = DECK) {
   }))
 }
 
+function addSlide3Deck(id) {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const next = { ...d, id, slides: d.slides.map((slide, i) => (i === 2 ? { ...slide, title: slide.title + ', checked against the 2026 filings' } : slide)) }
+      return { ...next, ...withVersion(next, { note: 'Legan checked slide 3', by: 'legan', at: '2026-12-16T10:10:00' }) }
+    }),
+    documentVersions: [summary(id, 1, { kind: 'deck' }), summary(id, 2, { kind: 'deck' }), summary(id, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
+  }))
+}
+const LONG_LAST = 'Price the small cup and test it on Tuesdays and Thursdays only, from the third week of January.'
+function addLongRunNotes(id) {
+  const me = getState().session.me
+  let n = 0
+  const block = (type, text) => ({ id: 'long-' + ++n, type, text })
+  const before = [1, 2, 3].flatMap(round => NOTES.flatMap(([heading, ...lines]) => [block('h', `${heading}, week ${round}`), ...lines.map(line => block('p', line))]))
+  const after = [...before.slice(0, -1), { ...before.at(-1), text: LONG_LAST }]
+  update(s => ({
+    documents: [{
+      id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Marketing',
+      revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, { n: 1, who: me, date: 'Jan 15, 2027', body: before }], updated: 'Jan 16', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+    documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent', run: 'run-notes-1', by: 'legan' })],
+  }))
+}
+const stepBar = c => c.findByRole('toolbar', { name: 'Review changes' })
+async function markClearOfBar(canvasElement, label) {
+  const bar = await stepBar(within(canvasElement))
+  const mark = await waitFor(() => {
+    const found = canvasElement.querySelector('.ws-reviewing [data-changed]')
+    expect(found).not.toBeNull()
+    return found
+  })
+  await scrollSettled(mark.closest('.ds-body, .panel-body'))
+  const top = bar.getBoundingClientRect().top
+  await expect(mark.getBoundingClientRect().bottom, 'marked block above the step bar ' + label).toBeLessThanOrEqual(top)
+  await expect(mark.getBoundingClientRect().top, 'marked block in view ' + label).toBeGreaterThanOrEqual(mark.closest('.ds-body, .panel-body').getBoundingClientRect().top)
+}
+async function endClearOfBar(canvasElement, label) {
+  const bar = await stepBar(within(canvasElement))
+  const box = bar.closest('.ds-body, .panel-body')
+  box.scrollTop = box.scrollHeight
+  await scrollSettled(box)
+  const blocks = [...canvasElement.querySelectorAll('.ws-reviewing :is(.dr-slide, .ws-editor [data-block])')]
+  const last = blocks.at(-1)
+  await expect(last.getBoundingClientRect().bottom, 'last block clear of the step bar ' + label).toBeLessThanOrEqual(bar.getBoundingClientRect().top)
+}
+
+const LONG_SLIDE = Array.from({ length: 14 }, (_, i) => `Province ${i + 1}: pharmacy count, licensing time and rent per square metre`).join('\n')
+function addLastSlideDeck(id, { long = false } = {}) {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const added = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: long ? LONG_SLIDE : 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }
+      const next = { ...d, id, slides: [...d.slides, added] }
+      return { ...next, ...withVersion(next, { note: 'Legan added a slide', by: 'legan', at: '2026-12-16T10:10:00' }) }
+    }),
+    documentVersions: [summary(id, 1, { kind: 'deck' }), summary(id, 2, { kind: 'deck' }), summary(id, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
+  }))
+}
+async function addedSlideClearOfBar(canvasElement, { long }) {
+  const bar = await stepBar(within(canvasElement))
+  const slide = await waitFor(() => {
+    const found = canvasElement.querySelector('.ws-reviewing .dr-slide[data-slide="run-last-slide"]')
+    expect(found).not.toBeNull()
+    expect(found).toHaveAttribute('data-changed')
+    return found
+  })
+  const box = slide.closest('.ds-body, .panel-body')
+  await scrollSettled(box)
+  const barTop = () => bar.getBoundingClientRect().top
+  const margin = parseFloat(getComputedStyle(slide).scrollMarginTop)
+  if (long) {
+    await expect(slide.getBoundingClientRect().height, 'the long slide is taller than the room above the bar').toBeGreaterThan(barTop() - box.getBoundingClientRect().top)
+    await expect(Math.abs(slide.getBoundingClientRect().top - box.getBoundingClientRect().top - margin), 'the long slide starts at its margin').toBeLessThanOrEqual(1)
+  } else {
+    await expect(slide.getBoundingClientRect().top, 'the added slide starts in view').toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+    await expect(slide.getBoundingClientRect().bottom, 'the whole added slide above the step bar').toBeLessThanOrEqual(barTop())
+  }
+  box.scrollTop = box.scrollHeight
+  await scrollSettled(box)
+  await expect(slide.getBoundingClientRect().bottom, 'the added slide clears the step bar at the end').toBeLessThanOrEqual(barTop())
+}
+
+export const ReviewBarClearOfAddedLastSlideInPane = {
+  name: 'Review step bar clear of an added last slide, pane width',
+  beforeEach: forget('deck-added-last'),
+  render: () => <Start setup={() => { addLastSlideDeck('deck-added-last'); requestReview('deck-added-last', 3) }}><Surface id="deck-added-last" view="reading" width={420} ask={false} /></Start>,
+  play: ({ canvasElement }) => addedSlideClearOfBar(canvasElement, { long: false }),
+}
+
+export const ReviewBarClearOfLongAddedSlideInPane = {
+  name: 'Review step bar and a long added last slide, pane width',
+  beforeEach: forget('deck-added-long'),
+  render: () => <Start setup={() => { addLastSlideDeck('deck-added-long', { long: true }); requestReview('deck-added-long', 3) }}><Surface id="deck-added-long" view="reading" width={420} ask={false} /></Start>,
+  play: ({ canvasElement }) => addedSlideClearOfBar(canvasElement, { long: true }),
+}
+
+export const ReviewBarClearOfSlide3InPane = {
+  name: 'Review step bar clear of the only changed slide, pane width',
+  beforeEach: forget('deck-slide3-pane'),
+  render: () => <Start setup={() => { addSlide3Deck('deck-slide3-pane'); requestReview('deck-slide3-pane', 3) }}><Surface id="deck-slide3-pane" view="reading" width={420} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'at 420px')
+    await endClearOfBar(canvasElement, 'at 420px')
+  },
+}
+
+export const ReviewBarClearOfSlide3OnPage = {
+  name: 'Review step bar clear of the only changed slide on the page',
+  beforeEach: forget('deck-slide3-page'),
+  render: () => <OnPage id="deck-slide3-page" setup={() => { addSlide3Deck('deck-slide3-page'); requestReview('deck-slide3-page', 3) }} />,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'on the page')
+    await endClearOfBar(canvasElement, 'on the page')
+  },
+}
+
+export const ReviewBarClearOfLastLine = {
+  name: 'Review step bar clear of a change at the end of a long document',
+  beforeEach: forget('notes-long-review'),
+  render: () => <OnPage id="notes-long-review" setup={() => { addLongRunNotes('notes-long-review'); requestReview('notes-long-review', 2) }} />,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'on a long document')
+    await endClearOfBar(canvasElement, 'on a long document')
+  },
+}
+
+export const ReviewBarClearOfLastLineInPane = {
+  name: 'Review step bar clear of a change at the end of a long document, pane width',
+  beforeEach: forget('notes-long-pane'),
+  render: () => <Start setup={() => { addLongRunNotes('notes-long-pane'); requestReview('notes-long-pane', 2) }}><Surface id="notes-long-pane" width={420} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    await markClearOfBar(canvasElement, 'at 420px')
+    await endClearOfBar(canvasElement, 'at 420px')
+  },
+}
+
 export const DeckChangesAfterRun = {
   name: 'Deck changes after a run',
   beforeEach: forget(DECK),
@@ -571,12 +713,13 @@ function addColumnsDeck() {
   update(s => ({
     documents: s.documents.map(d => d.id !== DECK ? d : {
       ...d, id: QUIET,
-      slides: d.slides.map((slide, i) => i !== 1 ? slide : { ...slide, layout: 'twoColumn', title: 'Buying a chain beats building one', body: '', source: '', columns: [{ heading: '', text: 'Open in 18 months\nLow licensing risk' }, { heading: '', text: 'Three years to build\nEvery licence from scratch' }] }),
+      slides: d.slides.map((slide, i) => i === 2 ? { ...slide, title: '' } : i !== 1 ? slide : { ...slide, layout: 'twoColumn', title: 'Buying a chain beats building one', body: '', source: '', columns: [{ heading: '', text: 'Open in 18 months\nLow licensing risk' }, { heading: '', text: 'Three years to build\nEvery licence from scratch' }] }),
     }),
   }))
 }
 
 const top = (el, n) => el.querySelectorAll('.dr-slide')[n - 1].getBoundingClientRect().top
+const emptyOutside = (el, n) => [...el.querySelectorAll('.dr-slide')].filter((_, i) => i !== n - 1).flatMap(slide => [...slide.querySelectorAll('[placeholder]')]).filter(f => f.value === '' && shown(f))
 
 export const DeckReadingQuietPrompts = {
   name: 'Deck reading hides empty prompts until a field is focused',
@@ -591,11 +734,38 @@ export const DeckReadingQuietPrompts = {
     const before = [top(canvasElement, 2), top(canvasElement, 3)]
     heading.focus()
     await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)'))
-    await expect(getComputedStyle(other, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
-    await expect(prompts(canvasElement)).toEqual(['Heading'])
+    await expect(getComputedStyle(other, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(prompts(canvasElement)).toEqual(['Heading', 'Heading'])
     await expect([top(canvasElement, 2), top(canvasElement, 3)]).toEqual(before)
     heading.blur()
     await waitFor(() => expect(prompts(canvasElement)).toEqual([]))
+    const elsewhere = emptyOutside(canvasElement, 2)
+    await expect(elsewhere.length).toBeGreaterThan(0)
+    const title = c.getByRole('textbox', { name: 'Slide 2 title' })
+    await expect(title).toHaveValue('Buying a chain beats building one')
+    title.focus()
+    await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)'))
+    await expect(getComputedStyle(other, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
+    for (const field of elsewhere) await expect(getComputedStyle(field, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    await expect([top(canvasElement, 2), top(canvasElement, 3)]).toEqual(before)
+    title.blur()
+    await waitFor(() => expect(getComputedStyle(heading, '::placeholder').color).toBe('rgba(0, 0, 0, 0)'))
+    await expect(getComputedStyle(other, '::placeholder').color).toBe('rgba(0, 0, 0, 0)')
+    await expect(prompts(canvasElement)).toEqual([])
+  },
+}
+
+export const DeckReadingSlideFocused = {
+  name: 'Deck reading shows a slide\'s empty prompts while a field in it is focused',
+  render: () => <Start setup={addColumnsDeck}><Surface id={QUIET} view="reading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const title = await c.findByRole('textbox', { name: 'Slide 2 title' })
+    const heading = c.getByRole('textbox', { name: 'Slide 2 column 1 heading' })
+    title.focus()
+    await waitFor(() => expect(prompts(canvasElement)).toEqual(['Heading', 'Heading']))
+    await expect(getComputedStyle(heading, '::placeholder').color).not.toBe('rgba(0, 0, 0, 0)')
+    await expect(title).toHaveFocus()
   },
 }
 
@@ -895,6 +1065,50 @@ export const WorkingLineWide = {
 
 const stripOf = root => root.querySelector('.ds-working:not([data-leaving])')
 
+const keptWhileWorking = id => () => {
+  addFieldNotes(id)
+  runOn(id, id + '-session')
+  update(s => ({ keptEdits: { ...s.keptEdits, [id]: 2 } }))
+}
+async function stripClearOfKept(canvasElement, width) {
+  const check = async () => {
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    const note = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-kept .banner')
+      expect(found).not.toBeNull()
+      return found
+    })
+    await settle()
+    await expect(overlaps(strip.getBoundingClientRect(), note.getBoundingClientRect()), 'strip over the kept note').toBe(false)
+    await clearAtRest(strip, canvasElement)
+    const body = canvasElement.querySelector('.panel-body')
+    body.scrollTop = 400
+    await settle()
+    await expect(overlaps(strip.getBoundingClientRect(), note.getBoundingClientRect()), 'strip over the kept note, scrolled').toBe(false)
+    body.scrollTop = 0
+    await userEvent.click(within(note).getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(canvasElement.querySelector('.ws-kept')).toBeNull())
+  }
+  if (width) await atWidth(canvasElement, width, check)
+  else await check()
+}
+
+export const WorkingStripClearOfKeptNoteWide = {
+  name: 'Working strip leaves the kept-edits note clear',
+  render: () => <OnPage id="kept-working-wide" setup={keptWhileWorking('kept-working-wide')} />,
+  play: ({ canvasElement }) => stripClearOfKept(canvasElement),
+}
+
+export const WorkingStripClearOfKeptNoteAt320 = {
+  name: 'Working strip leaves the kept-edits note clear at 320px',
+  render: () => <OnPage id="kept-working-320" setup={keptWhileWorking('kept-working-320')} />,
+  play: ({ canvasElement }) => stripClearOfKept(canvasElement, 320),
+}
+
 async function holdsPlace(canvasElement, id) {
   const c = within(canvasElement)
   const firstBlock = await c.findByText(NOTES[0][0])
@@ -965,6 +1179,9 @@ async function deckClearAtRest(canvasElement) {
     })
     await settle()
     await clearAtRest(strip, canvasElement)
+    await expect(strip.getBoundingClientRect().height, 'strip on one row in ' + view).toBeLessThanOrEqual(strip.querySelector('.btn').getBoundingClientRect().height + 1)
+    const title = canvasElement.querySelector('.dk-title')
+    if (title) await expect(title.getBoundingClientRect().top - strip.getBoundingClientRect().bottom, 'room above the deck title').toBeGreaterThanOrEqual(4)
   }
 }
 
@@ -977,9 +1194,299 @@ export const WorkingStripClearOfDeckAt320 = {
   play: ({ canvasElement }) => atWidth(canvasElement, 320, () => deckClearAtRest(canvasElement)),
 }
 
+export const WorkingStripClearOfDeckInPane = {
+  name: 'Working strip clear of a deck title at pane width',
+  beforeEach: forget('deck-strip-pane'),
+  render: () => <Start setup={workingDeck('deck-strip-pane')}><Surface id="deck-strip-pane" width={420} ask={false} /></Start>,
+  play: ({ canvasElement }) => deckClearAtRest(canvasElement),
+}
+
 export const WorkingStripClearOfDeckWide = {
   name: 'Working strip clear of a deck title when wide',
   beforeEach: forget('deck-strip-wide'),
   render: () => <OnPage id="deck-strip-wide" setup={workingDeck('deck-strip-wide')} />,
   play: ({ canvasElement }) => deckClearAtRest(canvasElement),
+}
+
+const keptDeckWhileWorking = id => () => {
+  workingDeck(id)()
+  update(s => ({ keptEdits: { ...s.keptEdits, [id]: 3 } }))
+}
+async function deckStripClearOfKept(canvasElement) {
+  const c = within(canvasElement)
+  for (const view of ['Layout', 'Reading']) {
+    await userEvent.click(await c.findByRole('radio', { name: view }))
+    await waitFor(() => expect(c.getByRole('radio', { name: view })).toBeChecked())
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    const note = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-kept .banner')
+      expect(found).not.toBeNull()
+      return found
+    })
+    await settle()
+    await expect(overlaps(strip.getBoundingClientRect(), note.getBoundingClientRect()), 'strip over the kept note in ' + view).toBe(false)
+    await clearAtRest(strip, canvasElement)
+    await expect(strip.getBoundingClientRect().height, 'strip on one row in ' + view).toBeLessThanOrEqual(strip.querySelector('.btn').getBoundingClientRect().height + 1)
+    const text = note.querySelector('.banner-text').getBoundingClientRect(), box = note.getBoundingClientRect()
+    await expect(text.top >= box.top - 0.5 && text.bottom <= box.bottom + 0.5, 'kept note text inside its banner in ' + view).toBe(true)
+  }
+  await userEvent.click(within(canvasElement.querySelector('.ws-kept')).getByRole('button', { name: 'Dismiss note' }))
+  await waitFor(() => expect(canvasElement.querySelector('.ws-kept')).toBeNull())
+}
+
+export const WorkingStripClearOfDeckKeptNoteWide = {
+  name: 'Working strip leaves a deck’s kept-edits note clear',
+  beforeEach: forget('deck-kept-wide'),
+  render: () => <OnPage id="deck-kept-wide" setup={keptDeckWhileWorking('deck-kept-wide')} />,
+  play: ({ canvasElement }) => deckStripClearOfKept(canvasElement),
+}
+
+export const WorkingStripClearOfDeckKeptNoteAt320 = {
+  name: 'Working strip leaves a deck’s kept-edits note clear at 320px',
+  beforeEach: forget('deck-kept-320'),
+  render: () => <OnPage id="deck-kept-320" setup={keptDeckWhileWorking('deck-kept-320')} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => deckStripClearOfKept(canvasElement)),
+}
+
+const middle = el => {
+  const rect = el.getBoundingClientRect()
+  return rect.top + rect.height / 2
+}
+const rowSpread = els => {
+  const spread = xs => Math.max(...xs) - Math.min(...xs)
+  return Math.min(spread(els.map(el => el.getBoundingClientRect().top)), spread(els.map(middle)))
+}
+const barControls = tools => [...tools.children].flatMap(el => {
+  const style = getComputedStyle(el)
+  if (style.display === 'contents') return barControls(el)
+  return style.display !== 'none' && style.position !== 'absolute' && !el.classList.contains('spacer') && el.getBoundingClientRect().width > 0 ? [el] : []
+})
+const insideBar = tools => {
+  const edge = tools.getBoundingClientRect().right
+  return Math.max(...barControls(tools).map(el => el.getBoundingClientRect().right)) - edge
+}
+
+export const DeckBarOneRowInReview = {
+  name: 'Deck bar keeps one row with Review on, pane width to wide',
+  beforeEach: forget('deck-bar-row'),
+  render: () => <Start setup={() => { addRunDeck('deck-bar-row'); requestReview('deck-bar-row', 3) }}><Surface id="deck-bar-row" view="reading" width={420} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    const box = canvasElement.querySelector('.story-surface')
+    const tools = canvasElement.querySelector('.ds-tools')
+    for (const width of [420, 480, 560, 640, 720, 840, 1392]) {
+      box.style.width = width + 'px'
+      await settle()
+      await expect(rowSpread(barControls(tools)), `bar rows at ${width}px`).toBeLessThanOrEqual(1)
+      await expect(c.getByRole('button', { name: /^Review \d+ changes?$/ })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
+      await expect(c.getByRole('radio', { name: 'Layout' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Present' })).toBeVisible()
+    }
+    await expect(c.getByRole('button', { name: 'Present' })).toHaveTextContent('Present')
+    const saved = tools.querySelector('.dk-save-state')
+    if (saved?.textContent) await expect(saved).toBeVisible()
+    box.style.width = '420px'
+    await settle()
+    const scroller = canvasElement.querySelector('.ds-body')
+    scroller.scrollTop = 160
+    await settle()
+    await expect(scroller.scrollTop).toBeGreaterThan(0)
+    const body = scroller.getBoundingClientRect().top
+    for (const el of barControls(tools)) await expect(el.getBoundingClientRect().bottom, 'bar over the body: ' + el.className).toBeLessThanOrEqual(body)
+    await userEvent.click(c.getByRole('button', { name: /^Review \d+ changes?$/ }))
+    await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Version history' }))
+    await settle()
+    await expect(rowSpread(barControls(canvasElement.querySelector('.ds-tools'))), 'bar rows with history open').toBeLessThanOrEqual(1)
+  },
+}
+
+const reviewedDeckPage = id => () => { addRunDeck(id); requestReview(id, 3) }
+
+const unsavedReviewedDeck = id => () => {
+  addRunDeck(id)
+  requestReview(id, 3)
+  update(s => ({ documents: s.documents.map(d => d.id !== id ? d : { ...d, slides: d.slides.map((slide, i) => (i === 1 ? { ...slide, notes: 'Open with the pharmacy count.' } : slide)) }) }))
+}
+
+async function thumbOnChecked(canvasElement, label) {
+  const group = canvasElement.querySelector('.ds-views')
+  await waitFor(() => {
+    const thumb = group.querySelector('.segment-thumb')
+    const checked = group.querySelector('[role=radio][aria-checked=true]')
+    expect(thumb, `${label}: the pill is drawn`).not.toBeNull()
+    const t = thumb.getBoundingClientRect()
+    const r = checked.getBoundingClientRect()
+    expect(Math.abs(t.width - r.width), `${label}: the pill is as wide as ${checked.textContent}`).toBeLessThanOrEqual(1)
+    expect(Math.abs(t.left - r.left), `${label}: the pill sits on ${checked.textContent}`).toBeLessThanOrEqual(1)
+  })
+}
+
+export const DeckPageViewPillFollowsFold = {
+  name: 'Deck page view pill stays on the chosen view as the bar folds',
+  beforeEach: forget('deck-page-pill'),
+  render: () => <OnPage id="deck-page-pill" setup={reviewedDeckPage('deck-page-pill')} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    const page = canvasElement.querySelector('.story-page')
+    const was = page.style.flex
+    try {
+      for (const width of [320, 1392, 320]) {
+        page.style.flex = '0 0 ' + width + 'px'
+        await settle()
+        await settle()
+        await thumbOnChecked(canvasElement, `at ${width}px`)
+      }
+      await userEvent.click(c.getByRole('radio', { name: 'Layout' }))
+      await waitFor(() => expect(c.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
+      await thumbOnChecked(canvasElement, 'after choosing Layout at 320px')
+    } finally {
+      page.style.flex = was
+    }
+  },
+}
+
+const unsavedReviewedReport = id => () => {
+  addRunNotes(id)
+  requestReview(id, 2)
+  update(s => ({ documents: s.documents.map(d => d.id !== id ? d : { ...d, body: d.body.map((block, i) => (i === 1 ? { ...block, text: block.text + ' Both counters agreed.' } : block)) }) }))
+}
+
+const SAVE_KINDS = {
+  deck: {
+    setup: unsavedReviewedDeck,
+    view: 'reading',
+    saved: async () => {
+      const dialog = await screen.findByRole('dialog', { name: 'Save version' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save version' })).toBeNull())
+    },
+  },
+  report: {
+    setup: unsavedReviewedReport,
+    view: undefined,
+    saved: async c => waitFor(() => expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()),
+  },
+}
+
+async function saveVersionOnOneRow(canvasElement, bar, kind, label) {
+  const c = within(canvasElement)
+  await c.findByRole('toolbar', { name: 'Review changes' })
+  const save = await c.findByRole('button', { name: 'Save version' })
+  await settle()
+  await settle()
+  const tools = canvasElement.querySelector(bar)
+  await expect(rowSpread(barControls(tools)), `bar rows ${label}`).toBeLessThanOrEqual(1)
+  await expect(insideBar(tools), `bar overflow ${label}`).toBeLessThanOrEqual(0.5)
+  await expect(save).toBeVisible()
+  await expect(c.getByRole('button', { name: /^Review \d+ changes?$/ })).toBeVisible()
+  await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
+  if (!c.queryByRole('button', { name: 'More' })) await expect(c.getByRole('button', { name: 'Version history' })).toBeVisible()
+  await userEvent.click(save)
+  await SAVE_KINDS[kind].saved(c)
+  await expect(rowSpread(barControls(tools)), `bar rows after saving ${label}`).toBeLessThanOrEqual(1)
+}
+
+const savePageAt320 = kind => ({
+  name: `${kind === 'deck' ? 'Deck' : 'Report'} page bar with unsaved edits, Review and Ask keeps one row at 320px`,
+  beforeEach: forget(`${kind}-page-save-320`),
+  render: () => <OverlayHost><OnPage id={`${kind}-page-save-320`} setup={SAVE_KINDS[kind].setup(`${kind}-page-save-320`)} /></OverlayHost>,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    await c.findByRole('button', { name: 'Save version' })
+    await settle()
+    await settle()
+    await expect(c.getByRole('button', { name: /^(Ask Legan|Agent)$/ })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Document options' })).toBeVisible()
+    const more = c.queryByRole('button', { name: 'More' })
+    if (kind === 'deck') {
+      more.focus()
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}')
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^More$/))
+      more.blur()
+    }
+    await saveVersionOnOneRow(canvasElement, '.panel-tools', kind, 'on the page at 320px')
+  }),
+})
+
+const savePaneAt420 = kind => ({
+  name: `${kind === 'deck' ? 'Deck' : 'Report'} pane bar with unsaved edits and Review keeps one row at 420px`,
+  beforeEach: forget(`${kind}-pane-save-420`),
+  render: () => <OverlayHost><Start setup={SAVE_KINDS[kind].setup(`${kind}-pane-save-420`)}><Surface id={`${kind}-pane-save-420`} view={SAVE_KINDS[kind].view} width={420} ask={false} /></Start></OverlayHost>,
+  play: ({ canvasElement }) => saveVersionOnOneRow(canvasElement, '.ds-tools', kind, 'in the pane at 420px'),
+})
+
+export const DeckPageSaveVersionAt320 = savePageAt320('deck')
+export const ReportPageSaveVersionAt320 = savePageAt320('report')
+export const DeckPaneSaveVersionAt420 = savePaneAt420('deck')
+export const ReportPaneSaveVersionAt420 = savePaneAt420('report')
+
+async function scrollSettled(box) {
+  let last = -1
+  await waitFor(async () => {
+    await settle()
+    const now = box.scrollTop
+    const still = now === last
+    last = now
+    expect(still).toBe(true)
+  }, { timeout: 3000 })
+}
+async function pageBarOneRow(canvasElement, width) {
+  await atWidth(canvasElement, width, async () => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    await settle()
+    await settle()
+    const tools = canvasElement.querySelector('.panel-tools')
+    await expect(rowSpread(barControls(tools)), `bar rows at ${width}px`).toBeLessThanOrEqual(1)
+    await expect(insideBar(tools), `bar overflow at ${width}px`).toBeLessThanOrEqual(0.5)
+    const steps = c.getByRole('toolbar', { name: 'Review changes' })
+    const body = canvasElement.querySelector('.panel-body')
+    for (const el of steps.querySelectorAll('button')) await expect(el.getBoundingClientRect().right, 'step bar inside the page: ' + el.textContent).toBeLessThanOrEqual(body.getBoundingClientRect().right)
+    await userEvent.click(within(steps).getByRole('button', { name: 'Next change' }))
+    await userEvent.click(within(steps).getByRole('button', { name: 'Previous change' }))
+    await waitFor(() => expect(steps).toHaveTextContent(/^1 of /))
+    await scrollSettled(body)
+    const target = canvasElement.querySelector('.ws-reviewing [data-changed]')
+    const margin = parseFloat(getComputedStyle(target).scrollMarginTop)
+    const top = target.getBoundingClientRect().top
+    await expect(top, `review target below the bar at ${width}px`).toBeGreaterThanOrEqual(tools.getBoundingClientRect().bottom)
+    const atEnd = body.scrollTop >= body.scrollHeight - body.clientHeight - 1
+    const atMargin = Math.abs(top - body.getBoundingClientRect().top - margin) <= 1
+    const inView = top >= body.getBoundingClientRect().top + margin - 1 && target.getBoundingClientRect().bottom <= steps.getBoundingClientRect().top
+    if (!atEnd && body.scrollTop > 0) await expect(atMargin || inView, `review target at its scroll margin, or already in view above the step bar, at ${width}px`).toBe(true)
+    for (const name of [/^Review \d+ changes?$/, 'Dismiss changes', /^(Ask Legan|Agent)$/]) await expect(c.getByRole('button', { name })).toBeVisible()
+    for (const name of ['Reading', 'Layout']) await expect(c.getByRole('radio', { name })).toBeVisible()
+    const more = c.queryByRole('button', { name: 'More' })
+    if (more && more.checkVisibility()) {
+      await userEvent.click(more)
+      const menu = within(await waitFor(() => document.querySelector('[role=menu]')))
+      for (const name of ['Version history', 'Present']) await waitFor(() => expect(menu.getByRole('menuitem', { name })).toBeVisible())
+      await userEvent.keyboard('{Escape}')
+    } else {
+      for (const name of ['Version history', 'Present']) await expect(c.getByRole('button', { name })).toBeVisible()
+    }
+  })
+}
+
+export const DeckPageBarOneRowAt768 = {
+  name: 'Deck page bar keeps one row with Review and Ask at 768px',
+  beforeEach: forget('deck-page-bar-768'),
+  render: () => <OnPage id="deck-page-bar-768" setup={reviewedDeckPage('deck-page-bar-768')} />,
+  play: ({ canvasElement }) => pageBarOneRow(canvasElement, 768),
+}
+
+export const DeckPageBarOneRowAt320 = {
+  name: 'Deck page bar keeps one row with Review and Ask at 320px',
+  beforeEach: forget('deck-page-bar-320'),
+  render: () => <OnPage id="deck-page-bar-320" setup={reviewedDeckPage('deck-page-bar-320')} />,
+  play: ({ canvasElement }) => pageBarOneRow(canvasElement, 320),
 }

@@ -147,6 +147,11 @@ const holdStop = behave => () => {
   return () => { transport.stop = real }
 }
 const thread = canvasElement => canvasElement.querySelector('.as-sess-scroll')
+const runStatus = scope => {
+  const shown = scope.getAllByRole('status').filter(el => !el.matches('.ses-thread > [role="status"]'))
+  if (shown.length !== 1) throw new Error(`Expected one run status, found ${shown.length}`)
+  return shown[0]
+}
 const sidebarRow = async (c, title) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')
 const RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
 const computersLink = el => within(el).queryByRole('link', { name: /^Open / })
@@ -177,7 +182,7 @@ export const SessionRunning = {
     await userEvent.click(stop)
     await waitFor(() => expect(stop).toHaveAttribute('aria-disabled', 'true'))
     await expect(stop).toHaveAccessibleName('Stopping…')
-    await expect(within(thread(canvasElement)).getByRole('status')).toBe(shimmer)
+    await expect(runStatus(within(thread(canvasElement)))).toBe(shimmer)
     await expect(shimmer).toHaveTextContent(said)
     await userEvent.click(stop)
     await expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.at(-1).state).toBe('running')
@@ -1106,7 +1111,7 @@ export const IssueSessionWorking = {
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
     const inside = within(card)
-    await waitFor(() => expect(inside.getByRole('status')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await waitFor(() => expect(runStatus(inside)).toHaveTextContent('Edited settings/Preferences.jsx'))
     await expect(inside.getAllByText(/working|thinking/i)).toHaveLength(1)
     await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
   },
@@ -1162,8 +1167,8 @@ export const IssueSessionCheckingOnComputer = {
     const card = await issueCard(within(canvasElement), 'is checking on Bàn làm việc…')
     const inside = within(card)
     await expect(card.querySelector('.ses-state')).toHaveAttribute('data-state', 'waiting')
-    await waitFor(() => expect(inside.getByRole('status')).toHaveTextContent(CHECKING))
-    await expect(inside.getByRole('status')).toHaveClass('is-still')
+    await waitFor(() => expect(runStatus(inside)).toHaveTextContent(CHECKING))
+    await expect(runStatus(inside)).toHaveClass('is-still')
     await expect(inside.queryByText(/thinking|is working/i)).toBeNull()
     update(s => ({ computer: { ...s.computer, status: 'online' } }))
     await waitFor(() => expect(card.querySelector('.ses-state')).toHaveTextContent('is working'))
@@ -1316,6 +1321,27 @@ export const SessionCardAfterRestoreBySomeoneElse = {
   },
 }
 
+const LIVE_ACCOUNT = 'acct_01JFQ7Z8K3M2N4P5R6S7T8V9W0'
+
+export const SessionCardAfterRestoreByAccount = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(LIVE_ACCOUNT); return to } }),
+  name: 'Session card says you restored, from the account id the server records',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    await expect(card).not.toHaveTextContent(/former member/i)
+  },
+}
+
+export const SessionCardAfterRestoreByFormerMember = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
+  name: 'Session card names a former member only for someone who left',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*A former member restored version 1/ })).toBeVisible()
+  },
+}
+
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
@@ -1352,9 +1378,11 @@ const saved = ({ document = true } = {}) => update(s => ({
 }))
 
 const savingSlot = async canvasElement => {
-  const slot = await within(canvasElement).findByText('Saving…')
-  return slot.closest('.ses-doc')
+  await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-saving')).not.toBeNull())
+  return canvasElement.querySelector('.ses-doc.is-saving')
 }
+const savingGone = canvasElement => expect(canvasElement.querySelector('.ses-doc.is-saving')).toBeNull()
+const threadStatus = canvasElement => thread(canvasElement).querySelector('.ses-thread > [role="status"]')
 
 const savingStory = (name, play) => ({
   ...page('/workbench', { setup: () => savingSession() + '?pane=details' }),
@@ -1390,7 +1418,7 @@ export const SessionResultSavedInPlace = savingStory('Session result saved in pl
   const icon = box(slot.querySelector('.ses-doc-icon'))
   saved()
   const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
-  await expect(within(canvasElement).queryByText('Saving…')).toBeNull()
+  await savingGone(canvasElement)
   await expect(card.closest('.ses-seg')).toBe(seg)
   const now = box(card)
   for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
@@ -1402,7 +1430,7 @@ export const SessionResultSavedInPlace = savingStory('Session result saved in pl
 export const SessionResultSavingEnds = savingStory('Session result saving ends with no document', async ({ canvasElement }) => {
   const seg = (await savingSlot(canvasElement)).closest('.ses-seg')
   saved({ document: false })
-  await waitFor(() => expect(within(canvasElement).queryByText('Saving…')).toBeNull())
+  await waitFor(() => savingGone(canvasElement))
   await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(0)
   await expect(within(seg).getByText(/^The section is called/)).toBeVisible()
 })
@@ -1423,6 +1451,96 @@ export const SessionResultSavingComputerOffline = {
     await expect(row).not.toHaveTextContent(CHECKING)
   },
 }
+
+export const SessionResultSavingSays = savingStory('Session result saving says what it saves', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Saving the result…$/)
+  await expect(threadStatus(canvasElement)).toHaveTextContent(/^Saving the result…$/)
+  await expect(threadStatus(canvasElement)).toHaveClass('sr-only')
+})
+
+export const SessionResultSavingWaitsForComputer = {
+  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  name: 'Session result saving says it waits for its computer',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const slot = await savingSlot(canvasElement)
+    await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Waiting for Bàn làm việc to come back…$/)
+    await expect(threadStatus(canvasElement)).toHaveTextContent(/^Waiting for Bàn làm việc to come back…$/)
+  },
+}
+
+export const SessionResultSavedAnnounced = savingStory('Session result saving and saved are both announced, once', async ({ canvasElement }) => {
+  await savingSlot(canvasElement)
+  const status = threadStatus(canvasElement)
+  await expect(status).toHaveTextContent('Saving the result…')
+  saved()
+  const card = await within(thread(canvasElement)).findByRole('button', { name: /^Launch email plan/ })
+  await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
+  await expect(threadStatus(canvasElement)).toBe(status)
+  await expect(card.closest('[role="status"], [aria-live]')).toBeNull()
+  const live = [...thread(canvasElement).querySelectorAll('[role="status"], [aria-live]')].filter(el => el.textContent.includes('Launch email plan'))
+  await expect(live).toEqual([status])
+})
+
+const NOT_SAVED = 'The result wasn’t saved as a document.'
+
+function notKeptSession() {
+  const to = savingSession()
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: false, notKept: true } : r) } : x) }))
+  return to
+}
+
+const notKeptStory = (name, play) => ({
+  ...page('/workbench', { setup: () => notKeptSession() + '?pane=details' }),
+  name,
+  beforeEach: forgetSplit,
+  play,
+})
+
+const notKeptSlot = async canvasElement => {
+  await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-not-kept')).not.toBeNull())
+  return canvasElement.querySelector('.ses-doc.is-not-kept')
+}
+
+export const SessionResultNotSaved = notKeptStory('Session result not saved', async ({ canvasElement }) => {
+  const slot = await notKeptSlot(canvasElement)
+  await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(NOT_SAVED)
+  await expect(slot.closest('button')).toBeNull()
+  await expect(within(slot).queryByRole('button')).toBeNull()
+  await expect(slot.closest('.ses-seg')).toHaveTextContent('Use the word Appearance for the section')
+  await expect(threadStatus(canvasElement)).toHaveTextContent(NOT_SAVED)
+  await expect(slot.closest('[role="status"], [aria-live]')).toBeNull()
+  await savingGone(canvasElement)
+})
+
+export const SessionResultSavedLate = notKeptStory('Session result saved late takes the not-saved line’s place', async ({ canvasElement }) => {
+  const slot = await notKeptSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  const status = threadStatus(canvasElement)
+  const box = el => {
+    const r = el.getBoundingClientRect()
+    const above = el.closest('.ses-doc').previousElementSibling.getBoundingClientRect()
+    return { top: r.top - above.bottom, left: r.left, width: r.width, height: r.height }
+  }
+  const was = box(slot)
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, notKept: undefined } : r) } : x) }))
+  saved()
+  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  await expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull()
+  await expect(seg).not.toHaveTextContent(NOT_SAVED)
+  const now = box(card)
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
+  await expect(threadStatus(canvasElement)).toBe(status)
+})
+
+export const SessionResultSavingNotNotSaved = savingStory('Session result saving shows the waiting copy, not the not-saved line', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Saving the result…$/)
+  await expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull()
+  await expect(thread(canvasElement)).not.toHaveTextContent(NOT_SAVED)
+})
 
 export const SessionPaneDetailsOnly = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),

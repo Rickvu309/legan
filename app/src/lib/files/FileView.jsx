@@ -25,7 +25,7 @@ export function downloadFile({ fileId, name }) {
   link.remove()
 }
 
-function useFileText(fileId, localLines) {
+function useFileText(fileId, localLines, text) {
   const stored = !!fileHref(fileId)
   const [read, setRead] = useState(null)
   useEffect(() => {
@@ -37,12 +37,12 @@ function useFileText(fileId, localLines) {
     )
     return () => controller.abort()
   }, [stored, fileId])
-  if (!stored) return { status: 'ok', lines: localLines || [] }
+  if (!stored) return { status: text === 'failed' || text === 'unsupported' ? text : 'ok', lines: localLines || [] }
   return read ?? { status: 'loading', lines: [] }
 }
 
-export function FilePreview({ fileId, name, size, kind = kindOf(name), note, meta, lines: localLines, children, onDelete, onClose }) {
-  const read = useFileText(fileId, localLines)
+export function FilePreview({ fileId, name, size, kind = kindOf(name), text, note, meta, lines: localLines, children, onDelete, onClose }) {
+  const read = useFileText(fileId, localLines, text)
   const shown = previewText({ kind, ...read })
   const href = fileHref(fileId)
   const textId = `file-view-text-${fileId || 'local'}`
@@ -74,7 +74,7 @@ export const openFilePreview = props => openDialog(close => <FilePreview {...pro
 export function FileRow({ file, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }) {
   const note = fileNote(file)
   const size = formatSize(file.size)
-  const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>} <span className={`reslink-dot is-${note.tone}`} aria-hidden="true" /> {note.text}</> : fileSubtitle(file, { used })
+  const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>}<span className={`reslink-dot is-${note.tone}`} aria-hidden="true" />{note.text}</> : fileSubtitle(file, { used })
   const canDownload = !!fileHref(file.fileId)
   const menu = [
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),

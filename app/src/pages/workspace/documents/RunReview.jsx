@@ -120,9 +120,9 @@ export function bringIntoView(target, bar = null) {
   if (!box) return
   const view = box.getBoundingClientRect()
   const r = target.getBoundingClientRect()
+  const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || ROOM
   const floor = (bar ? bar.getBoundingClientRect().top : view.bottom) - ROOM
-  const shift = r.top < view.top + ROOM || r.height > floor - view.top - ROOM ? r.top - view.top - ROOM
-    : r.bottom > floor ? r.bottom - floor : 0
+  const shift = r.top < view.top + margin || r.bottom > floor ? r.top - view.top - margin : 0
   if (shift) box.scrollBy({ top: shift, behavior: reduced() ? 'instant' : 'smooth' })
 }
 
@@ -218,7 +218,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
           {state ?? <>
             <ChangeSteps total={steps.length} at={Math.max(at, 0)} onGo={go} />
             <i />
-            {canRestore && <Button size="sm" disabled={restoring} onClick={restore}>Restore previous version</Button>}
+            {canRestore && <Button size="sm" disabled={restoring} aria-label="Restore previous version" onClick={restore}><span>Restore<span className="ws-review-restore-more"> previous version</span></span></Button>}
           </>}
           {doneButton}
         </div>
