@@ -144,13 +144,13 @@ function ChartText({ slide, set, name, quiet, onOpen }) {
     <>
       {points.length > 0 && (
         <div className="dr-table-scroll">
-          <table className="dr-table dr-chart">
+          <table className="dr-table dr-chart" role="table">
             <caption>{chart.label}</caption>
-            <tbody>
+            <tbody role="rowgroup">
               {points.map((p, i) => (
-                <tr key={i}>
-                  <th scope="row">{p.label}</th>
-                  <td className="num">{format(p.value)}</td>
+                <tr key={i} role="row">
+                  <th scope="row" role="rowheader">{p.label}</th>
+                  <td className="num" role="cell">{format(p.value)}</td>
                   <td className={'dr-chart-bar' + (split ? ' dr-chart-split' : '')} aria-hidden="true">
                     <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={bar(p.value)} />
                   </td>
