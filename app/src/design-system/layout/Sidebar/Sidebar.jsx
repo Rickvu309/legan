@@ -5,6 +5,7 @@ import { useLayer } from '../../overlays/layers.js'
 import { useExit } from '../../overlays/exit.js'
 import { useHotkey } from '../../hooks/useHotkey.js'
 import { clampSize as clamp, loadStored as load, saveStored as save, sizeFromKey, useStoredSize } from '../../hooks/useStoredSize.js'
+import { SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../../frameSizes.js'
 import './Sidebar.css'
 
 const CLOSE_BELOW = 48
@@ -15,8 +16,8 @@ export function Sidebar(props) {
   return <ResizableSidebar key={props.id} {...props} />
 }
 
-function ResizableSidebar({ id, label, children, initial = 244, min = 200, max = 480, navigation = false, className = '' }) {
-  const wKey = 'legan.sidebar.' + id, hKey = wKey + '.hidden'
+function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial, min = SIDEBAR_SIZE.min, max = SIDEBAR_SIZE.max, navigation = false, className = '' }) {
+  const wKey = sidebarKey(id), hKey = sidebarHiddenKey(id)
   const [width, setW] = useStoredSize(wKey, { initial, min, max })
   const [drag, setDrag] = useState(null)
   const start = useRef(null)
