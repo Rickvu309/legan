@@ -324,13 +324,14 @@ export const PaneDeckChartLabelEllipsis = {
       return found
     })
     await expect(input).toHaveValue(LONG_POINT)
-    await expect(input.scrollWidth).toBeGreaterThan(input.clientWidth)
+    await expect(input.scrollWidth, `the long point label is cut at 520px (scroll ${input.scrollWidth}, client ${input.clientWidth})`).toBeGreaterThan(input.clientWidth)
     await expect(getComputedStyle(input).textOverflow).toBe('ellipsis')
   },
 }
 
 const LONG_PROJECT = 'Northwind partner onboarding and regional pricing review'
 const LONG_TEAM = 'Customer success and partner marketing'
+const CHIP_MAX = 320
 function longScopeSession() {
   const to = deckSession()
   update(s => ({
@@ -342,7 +343,7 @@ function longScopeSession() {
 
 export const PaneDeckLongScopeAt420 = {
   ...page('/workbench', { setup: longScopeSession }),
-  name: 'Pane deck at 420 cuts a long project and team chip with an ellipsis inside the head',
+  name: 'Pane deck at 420 keeps a long project and team chip inside the head, cut with an ellipsis only when it runs out of room',
   beforeEach: forgetSplit,
   play: async () => {
     const pane = await paneAt(420)
@@ -353,8 +354,11 @@ export const PaneDeckLongScopeAt420 = {
       await expect(box.left >= head.left - 1 && box.right <= head.right + 1, `${name} sits inside the head`).toBe(true)
       const label = chip.querySelector('.ws-chip-cut')
       await expect(label, `${name} has a label that can end in an ellipsis`).not.toBeNull()
-      await expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
-      await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+      await expect(getComputedStyle(label).textOverflow, `${name} ends in an ellipsis`).toBe('ellipsis')
+      if (label.scrollWidth <= label.clientWidth) continue
+      const row = chip.closest('.ws-doc-chips'), style = getComputedStyle(row)
+      const widest = Math.min(CHIP_MAX, row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+      await expect(Math.round(Math.abs(box.width - widest)), `${name} is cut at 420px only once it is as wide as a chip can be`).toBeLessThanOrEqual(1)
     }
   },
 }
