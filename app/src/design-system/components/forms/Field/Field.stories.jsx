@@ -14,7 +14,7 @@ export default {
     label: { description: 'Visible label for the single control.' },
     description: { description: 'Hint announced with the field.' },
     required: { description: 'Marks both the label and the control as required.' },
-    error: { description: 'Replaces the hint and marks the control invalid.' },
+    error: { description: 'Replaces the hint in place and marks the control invalid. Pass it while empty too (undefined or false): the field then keeps one line for it, so an error never moves the fields below.' },
     htmlFor: { description: 'Optional id. A child with its own id takes precedence.' },
   },
   decorators: [Story => <div style={{ width: 'min(320px, 85vw)' }}><Story /></div>],
@@ -63,4 +63,39 @@ export const Validation = {
     await expect(input).toBeValid()
     await expect(c.queryByRole('alert')).toBeNull()
   },
+}
+
+function TeamForm({ start = 'Launch' }) {
+  const [name, setName] = useState(start)
+  return (
+    <Stack gap={4}>
+      <Field label="Team name" required error={name ? undefined : 'Enter a team name.'}>
+        <Input value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+      <Field label="Identifier" description="Two to five letters.">
+        <Input defaultValue="LAU" />
+      </Field>
+    </Stack>
+  )
+}
+
+const top = el => el.getBoundingClientRect().top
+
+export const ErrorKeepsPlace = {
+  render: () => <TeamForm />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const next = c.getByRole('textbox', { name: 'Identifier' })
+    const rest = top(next)
+    await userEvent.clear(c.getByRole('textbox', { name: /Team name/ }))
+    await expect(c.getByRole('alert')).toHaveTextContent('Enter a team name.')
+    await expect(Math.abs(top(next) - rest)).toBeLessThanOrEqual(1)
+    await userEvent.type(c.getByRole('textbox', { name: /Team name/ }), 'Marketing')
+    await expect(c.queryByRole('alert')).toBeNull()
+    await expect(Math.abs(top(next) - rest)).toBeLessThanOrEqual(1)
+  },
+}
+export const ErrorKeepsPlaceAtRest = {
+  decorators: [Story => <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, alignItems: 'start' }}><Story /></div>],
+  render: () => <><TeamForm /><TeamForm start="" /></>,
 }
