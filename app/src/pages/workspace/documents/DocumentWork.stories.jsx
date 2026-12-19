@@ -216,8 +216,13 @@ const longScope = threads => () => {
 const nextFrame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 const isCut = label => label.scrollWidth > label.clientWidth
 const headChips = canvasElement => [...canvasElement.querySelectorAll('.dk-head .ws-doc-chips .ws-chip')]
+const contentRight = node => {
+  const style = getComputedStyle(node)
+  return node.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
+}
 const headChipsFit = async (canvasElement, width) => {
   await atWidth(canvasElement, width, async () => {
+    const head = canvasElement.querySelector('.dk-head')
     const chips = headChips(canvasElement)
     await expect(chips.length).toBeGreaterThan(2)
     for (const chip of chips) await expect(insideHead(chip, canvasElement), `${chip.textContent} sits inside the head at ${width}px`).toBe(true)
@@ -225,8 +230,10 @@ const headChipsFit = async (canvasElement, width) => {
       const chip = chips.find(c => c.textContent.includes(name))
       const cut = chip.querySelector('.ws-chip-cut')
       await expect(cut, `${name} has a label that can end in an ellipsis at ${width}px`).not.toBeNull()
-      await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
-      await expect(isCut(cut)).toBe(true)
+      await expect(getComputedStyle(cut).textOverflow, `${name} ends in an ellipsis at ${width}px`).toBe('ellipsis')
+      if (!isCut(cut)) continue
+      const room = Math.round(Math.abs(chip.getBoundingClientRect().right - contentRight(head)))
+      await expect(room, `${name} is cut at ${width}px only after using the head's free room`).toBeLessThanOrEqual(1)
     }
   })
 }
