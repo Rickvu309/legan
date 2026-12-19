@@ -14,7 +14,7 @@ import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import type { SaveResult } from './store.ts'
-import type { DocumentVersion, VersionSummary } from './versions.ts'
+import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
 
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
@@ -1153,4 +1153,42 @@ test('a run whose results are never confirmed stops saying it is saving after fi
   s.platform.clock.advance(2000)
   for (let i = 0; i < 5; i++) await s.runs.sweep()
   assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, false)
+})
+
+const keptShape = (v: { n?: unknown; reason?: unknown; kept?: unknown }) => [v.n, v.reason, v.kept]
+
+test('every version summary says whether someone chose to keep it, in the save result, the list and the synced record', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-k', { title: 'Báo cáo', body: BODY })
+  const synced = async (n: number) => (await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-k', n)))?.data ?? {}
+
+  const auto = await s.save(browser, 'doc-k', { requestId: 'k-auto', baseRev: 1, body: TAB_A })
+  s.platform.clock.advance(60_000)
+  const chosen = await s.save(browser, 'doc-k', { requestId: 'k-click', baseRev: 2, body: TAB_B, newVersion: true })
+  assert.deepEqual(keptShape(auto.version), [2, 'saved', false])
+  assert.deepEqual(keptShape(chosen.version), [3, 'saved', true])
+  const listed = await s.versions(browser, 'doc-k')
+  assert.deepEqual(listed.map(keptShape), [[3, 'saved', true], [2, 'saved', false], [1, 'saved', false]])
+  assert.deepEqual(keptShape(await s.version(browser, 'doc-k', 3)), [3, 'saved', true])
+  assert.deepEqual(keptShape(await synced(2)), [2, 'saved', false])
+  assert.deepEqual(keptShape(await synced(3)), [3, 'saved', true])
+})
+
+test('Save version on an autosave that already holds every edit keeps that version and the synced record says so at once', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-m', { title: 'Báo cáo', body: BODY })
+  const auto = await s.save(browser, 'doc-m', { requestId: 'm-auto', baseRev: 1, body: TAB_A })
+  assert.deepEqual([auto.version.n, auto.version.kept], [2, false])
+  const unkept = await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-m', 2))
+  assert.equal(unkept?.data?.['kept'], false)
+
+  s.platform.clock.advance(60_000)
+  const chosen = await s.save(browser, 'doc-m', { requestId: 'm-click', baseRev: 2, body: TAB_A, newVersion: true })
+  assert.deepEqual([chosen.status, chosen.rev, chosen.version.n, chosen.version.reason, chosen.version.kept], ['saved', 2, 2, 'saved', true])
+  const nowKept = await s.records.get(browser.accountId, VERSIONS_COLLECTION, versionRecordId('doc-m', 2))
+  assert.deepEqual([nowKept?.data?.['n'], nowKept?.data?.['reason'], nowKept?.data?.['kept']], [2, 'saved', true])
+  assert.deepEqual((await s.versions(browser, 'doc-m')).map(v => [v.n, v.kept]), [[2, true], [1, false]])
+  assert.equal((await s.doc(browser.accountId, 'doc-m')).rev, 2)
 })
