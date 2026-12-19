@@ -514,6 +514,13 @@ export const DeckOldTabNoteLayout = {
     await deckNote(c)
     await onTitleEdge(canvasElement, c.getByRole('textbox', { name: 'Title' }))
     await oneRowBar(canvasElement)
+    const note = canvasElement.querySelector('.ws-kept').getBoundingClientRect()
+    const title = c.getByRole('textbox', { name: 'Title' }).getBoundingClientRect()
+    await expect(note.top).toBeGreaterThanOrEqual(title.bottom - 2)
+    for (const control of [...canvasElement.querySelectorAll('.dk-stage button')].filter(el => !el.closest('.dk-head'))) {
+      const r = control.getBoundingClientRect()
+      if (r.height && r.top < note.bottom && r.bottom > note.top && r.left < note.right && r.right > note.left) await expect(control).toBeNull()
+    }
     const canvas = () => canvasElement.querySelector('.dk-canvas-wrap').getBoundingClientRect()
     const before = canvas()
     await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
