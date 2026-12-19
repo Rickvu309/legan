@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
@@ -55,7 +55,7 @@ async function buildSite() {
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
-function eml({ from, to, subject, text, attachment }) {
+function eml({ from, to, subject, text, attachment, inReplyTo = null }) {
   const domain = from.split('@')[1]
   const boundary = `vl-${randomBytes(6).toString('hex')}`
   const head = [
@@ -68,6 +68,7 @@ function eml({ from, to, subject, text, attachment }) {
     `Subject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <vl.${randomBytes(6).toString('hex')}@${domain}>`,
+    ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []),
     'MIME-Version: 1.0',
   ]
   const wrap = bytes => Buffer.from(bytes).toString('base64').replace(/.{76}/g, '$&\r\n')
@@ -94,6 +95,8 @@ function postEmail(serverUrl, raw, { from, to }) {
   })
 }
 
+const alive = child => child.exitCode === null && child.signalCode === null
+
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_|ACCEPTANCE_)/.test(key)))
 
 async function main() {
@@ -104,14 +107,14 @@ async function main() {
     if (stopping) return
     stopping = true
     say(`stopping on ${signal}`)
-    for (const child of runners) if (child.exitCode === null) child.kill('SIGTERM')
+    for (const child of runners) if (alive(child)) child.kill('SIGTERM')
     for (const call of agentCalls(join(work, 'agent-calls.jsonl'))) {
       try {
         process.kill(call.pid, 'SIGKILL')
       } catch {}
     }
     await sleep(300)
-    for (const child of runners) if (child.exitCode === null) child.kill('SIGKILL')
+    for (const child of runners) if (alive(child)) child.kill('SIGKILL')
     for (const stop of stops.reverse()) await Promise.resolve().then(stop).catch(error => say(`stop failed: ${error.message}`))
     say('stopped')
     if (signal === 'idle') rmSync(work, { recursive: true, force: true })
@@ -130,13 +133,14 @@ async function main() {
   const { telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
   const mail = mailbox(server.mailLog)
   const agent = agentCommand(work, options.claude ?? '')
-  const telegramUser = 700_000_000 + Math.floor(Math.random() * 1_000_000)
+  const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })
+  let bot = { token: SECRETS.botToken, user: newBot().user }
   let updateId = 880_000
 
   const runnerCli = (args, logName) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
     const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(), LEGAN_HOME: join(work, 'runner-home'), LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '' },
+      env: { ...cleanEnv(), LEGAN_HOME: join(work, 'runner-home'), LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.pipe(log, { end: false })
@@ -146,8 +150,8 @@ async function main() {
   }
 
   const routes = {
-    'GET /health': async () => ({ ok: true, runners: runners.filter(c => c.exitCode === null).map(c => c.pid) }),
-    'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key })),
+    'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
+    'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
     'POST /mail/code': async ({ to }) => {
       for (let tries = 0; tries < 60; tries++) {
         const code = mail.to(to).map(m => /\b(\d{6})\b/.exec(m.body.text ?? '')?.[1]).filter(Boolean).at(-1)
@@ -157,9 +161,9 @@ async function main() {
       return { error: `no sign-in mail reached ${to}` }
     },
     'POST /runner': async ({ code, name }) => {
-      for (const child of runners.filter(c => c.exitCode === null)) {
+      for (const child of runners.filter(alive)) {
         child.kill('SIGTERM')
-        if (child.exitCode === null) await once(child, 'exit')
+        if (alive(child)) await once(child, 'exit')
       }
       const paired = runnerCli(['pair', code, '--server', site.origin, '--name', name || 'Verify computer'], 'runner-pair.log')
       const [exit] = await once(paired, 'exit')
@@ -177,18 +181,42 @@ async function main() {
       return { exitCode, stopMs, startMs: Date.now() - t }
     },
     'POST /runner/stop': async () => {
-      const live = runners.filter(c => c.exitCode === null)
-      for (const child of live) child.kill('SIGTERM')
+      const live = runners.filter(alive)
+      for (const child of live) child.kill('SIGKILL')
+      const agents = agentCalls(agent.calls).filter(call => !call.ended).map(call => call.pid)
+      for (const pid of agents) {
+        try {
+          process.kill(pid, 'SIGKILL')
+        } catch {}
+      }
+      for (const child of live) if (alive(child)) await once(child, 'exit')
       return { stopped: live.length }
     },
-    'GET /telegram': async () => ({ bot: SECRETS.botName, user: telegramUser, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),
-    'POST /telegram/token': async () => ({ token: SECRETS.botToken }),
+    'POST /runner/start': async () => {
+      if (runners.some(c => alive(c))) return { error: 'the runner is still running; stop-computer first' }
+      if (!existsSync(join(work, 'runner-home', 'runner.json'))) return { error: 'no computer was paired yet; connect-computer first' }
+      const started = runnerCli(['start'], 'runner.log')
+      return { started: true, pid: started.pid }
+    },
+    'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),
+    'POST /telegram/token': async () => {
+      bot = newBot()
+      return { token: bot.token }
+    },
     'POST /telegram/say': async ({ text }) => {
-      const hook = telegram.webhooks.get(SECRETS.botToken)
+      const hook = telegram.webhooks.get(bot.token)
       if (!hook) return { error: 'no bot is connected yet; connect it in Settings first' }
-      const update = { update_id: ++updateId, message: { message_id: updateId, date: Math.floor(Date.now() / 1000), from: { id: telegramUser, is_bot: false, first_name: 'Verify', username: 'verify_owner' }, chat: { id: telegramUser, type: 'private' }, text } }
+      const update = { update_id: ++updateId, message: { message_id: updateId, date: Math.floor(Date.now() / 1000), from: { id: bot.user, is_bot: false, first_name: 'Verify', username: 'verify_owner' }, chat: { id: bot.user, type: 'private' }, text } }
       const res = await fetch(`${server.url}${new URL(hook.url).pathname}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': hook.secret }, body: JSON.stringify(update) })
       return { status: res.status, body: await res.json().catch(() => null) }
+    },
+    'POST /email/reply': async ({ from, text }) => {
+      const sent = mail.to(from).filter(m => String(m.body.reply_to ?? '').startsWith('task+')).at(-1)
+      if (!sent) return { error: `Legan sent no task email to ${from} yet` }
+      const subject = /^re:/i.test(sent.body.subject) ? sent.body.subject : `Re: ${sent.body.subject}`
+      const to = sent.body.reply_to
+      const res = await postEmail(server.url, eml({ from, to, subject, text, inReplyTo: sent.body.headers?.['Message-ID'] ?? null }), { from, to })
+      return { status: res.status, subject, body: await res.json().catch(() => null) }
     },
     'POST /email': async ({ from, to = 'task@in.legan.app', subject, text, attachment }) => {
       const res = await postEmail(server.url, eml({ from, to, subject, text, attachment }), { from, to })
@@ -211,7 +239,7 @@ async function main() {
   writeState({
     run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref, source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
     site: site.origin, server: server.url, control: `http://127.0.0.1:${control.address().port}`,
-    agent: options.claude ? 'claude' : 'stand-in', evidence: evidenceDir(run), scratch: work,
+    agent: options.claude ? 'claude' : 'stand-in', ...(options.claude ? { model: options.model ?? 'haiku' } : {}), evidence: evidenceDir(run), scratch: work,
   })
   say(`ready at ${site.origin}`)
   stopWhenIdle(statePath(run), limit => {

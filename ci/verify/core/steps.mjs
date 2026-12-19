@@ -32,7 +32,8 @@ export const GRAMMAR = [
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
   ['server [new] <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
-  ['wait run settled', 'wait until a run made or changed since the drive began, or since the last wait run settled, is done, failed, stopped or waiting for an answer; fail when no step started one'],
+  ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
+  ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
@@ -42,15 +43,25 @@ export const GRAMMAR = [
   ['steady <role> <name>', "in the last film, that control's box moved at most 1px in every frame"],
   ['downloads', 'save downloads from now on into the drive folder'],
   ['see-download <ext>', 'wait until a downloaded file with that extension is in the drive folder'],
-  ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it'],
-  ['stop-computer', 'stop the runner this run started'],
+  ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
+  ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run'],
+  ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
+  ['email-reply <text>', "reply to Legan's latest task email, to its reply address and in its thread, as a person replies in their mail app"],
+  ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
+  ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'connect-computer', 'stop-computer', 'telegram-start', 'telegram', 'email']
+export const LOCAL_ONLY = ['sign-in', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
+
+const STAND_IN_SLOT = /\{stand-in:([a-z-]+)\} ?/g
+const ONLY = /^\{(real|stand-in)\} /
+export const forAgent = (lines, real) => lines
+  .filter(line => !ONLY.test(line) || ONLY.exec(line)[1] === (real ? 'real' : 'stand-in'))
+  .map(line => line.replace(ONLY, '').replace(STAND_IN_SLOT, (_, marker) => (real ? '' : `[stand-in:${marker}] `)))
 
 export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nWhile a modal dialog is open, a control step looks in the topmost one first, and outside it only at controls nothing covers. A step that matches more than one control says how many and which it took.\nThere are no time waits. Wait for what a person would see.\nA film holds only CSS transitions, CSS animations and Web Animations. Motion driven by JavaScript runs in real time during the step; the film names it as not held, and moved fails on it rather than guess. Frames are sampled states: they prove values and geometry, not how motion feels.`
 
@@ -148,6 +159,8 @@ const PARSERS = {
   },
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }
+    const ended = /^run settled (done|failed|stopped|lost|waiting_input)$/.exec(rest)
+    if (ended) return { verb: 'wait-run', state: ended[1] }
     return refuse(`"wait ${rest}": ${NO_WAIT}`)
   },
   sleep: rest => refuse(`"sleep ${rest}": ${NO_WAIT}`),
@@ -182,6 +195,7 @@ const PARSERS = {
   'see-download': rest => ({ ext: needs('see-download', rest, 'see-download <ext>').replace(/^\./, '') }),
   'connect-computer': rest => ({ name: rest || 'Verify computer' }),
   'stop-computer': () => ({}),
+  'start-computer': () => ({}),
   'agent-started': rest => {
     const found = /^with model (\S+)(?: and file (.+))?$/.exec(rest)
     if (!found) refuse(`"agent-started ${rest}" reads as agent-started with model <model> [and file <name>], such as agent-started with model sonnet and file brief.md`)
@@ -189,6 +203,9 @@ const PARSERS = {
   },
   'telegram-start': rest => ({ name: needs('telegram-start', rest, 'telegram-start <link name>') }),
   telegram: rest => ({ text: needs('telegram', rest, 'telegram <text>') }),
+  'mail-sent': rest => ({ words: needs('mail-sent', rest, 'mail-sent <words>') }),
+  'telegram-sent': rest => ({ words: needs('telegram-sent', rest, 'telegram-sent <words>') }),
+  'email-reply': rest => ({ text: needs('email-reply', rest, 'email-reply <text>') }),
   email: rest => {
     const [subject, text] = valued('email', rest, 'Weekly note = Please write it')
     return { subject, text }

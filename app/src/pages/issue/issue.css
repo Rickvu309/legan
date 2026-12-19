@@ -231,3 +231,5 @@
 .iss-title:focus-visible, .iss-desc:focus-visible, .ni-body :is(input, textarea):focus-visible, .lm-search input:focus-visible { outline: none; }
 .iss-delegate { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
 .cm-body.legan { white-space: normal; }
+.cm-unsent { margin-top: var(--space-2); }
+.cm-unsent .callout-text { display: flex; flex-direction: column; align-items: flex-start; }
