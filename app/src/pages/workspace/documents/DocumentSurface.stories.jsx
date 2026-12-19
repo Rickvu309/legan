@@ -25,11 +25,11 @@ const NOTES = [
   ['Next steps', 'Trial the phone stamp card for four weeks starting the second Monday of January.', 'Price the small cup and test it on Tuesdays and Thursdays only.'],
 ]
 
-function addFieldNotes(id = 'field-notes') {
+function addFieldNotes(id = 'field-notes', notes = NOTES) {
   const me = getState().session.me
   let n = 0
   const block = (type, text) => ({ id: 'notes-' + ++n, type, text })
-  const body = NOTES.flatMap(([heading, ...lines]) => [block('h', heading), ...lines.map(line => block('p', line))])
+  const body = notes.flatMap(([heading, ...lines]) => [block('h', heading), ...lines.map(line => block('p', line))])
   update(s => ({ documents: [{
     id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
@@ -96,6 +96,48 @@ export const Reading = {
     await userEvent.keyboard('{ArrowLeft}')
     await waitFor(() => expect(c.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
     await expect(c.getByRole('radio', { name: 'Reading' })).toHaveFocus()
+  },
+}
+
+const outline = canvasElement => within(canvasElement).queryByRole('navigation', { name: 'Document outline' })
+
+export const ReadingOneHeading = {
+  name: 'Reading, one heading',
+  render: () => <Start setup={() => addFieldNotes('one-heading', NOTES.slice(0, 1))}><Surface id="one-heading" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('The new oat milk option now makes up one order in five.')).toBeVisible())
+    await expect(c.getByText('Where the kiosk stands')).toBeVisible()
+    await expect(outline(canvasElement)).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Open table of contents' })).toBeNull()
+    await expect(canvasElement.querySelector('.dr-rail')).toBeNull()
+  },
+}
+
+export const ReadingTwoHeadings = {
+  name: 'Reading, two headings',
+  render: () => <Start setup={() => addFieldNotes('two-headings', NOTES.slice(0, 2))}><Surface id="two-headings" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(outline(canvasElement)).toBeVisible())
+    const rail = within(outline(canvasElement))
+    const trigger = rail.getByRole('button', { name: 'Open table of contents' })
+    await expect(trigger.children).toHaveLength(2)
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.hover(outline(canvasElement))
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'))
+    await expect(rail.getByRole('button', { name: 'Where the kiosk stands' })).toBeVisible()
+    await expect(rail.getByRole('button', { name: 'What changed in December' })).toBeVisible()
+    await userEvent.unhover(outline(canvasElement))
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'))
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(rail.getByRole('button', { name: 'Where the kiosk stands' })).toHaveFocus())
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(rail.getByRole('button', { name: 'What changed in December' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await expect(c.queryByRole('button', { name: 'What changed in December' })).toBeNull()
   },
 }
 
