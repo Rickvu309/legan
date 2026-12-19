@@ -14,7 +14,7 @@ import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
 import { KeptNote } from './KeptNote.jsx'
-import { DeckBody, DeckSaveControls, Presenter } from './DeckDoc.jsx'
+import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.jsx'
@@ -558,7 +558,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {viewSwitch}
         {note}
         {runLine}
-        <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
+        <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
         <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
         {askButton}
@@ -616,6 +616,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {viewSwitch}
       {note}
       {runLine}
+      {doc && canHistory && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={openHistory} />}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {askButton}
       {lock.line}

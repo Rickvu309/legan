@@ -7,7 +7,7 @@ import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/ag
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.js'
 import { AGENTS, AGENT_IDS, computersOf, modelName, modelOf, workTarget } from '../../../lib/agent/computer.js'
 import { dayAt, duration, useMinute } from '../time.js'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
+import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
 import { DocumentPane } from './DocumentPane.jsx'
 import { DETAILS, paneHref, paneOf } from './paneQuery.js'
@@ -22,6 +22,7 @@ import { readOnSight } from '../../../lib/inbox.js'
 import { replyDraftKey, usePendingReply, useReplySending } from '../replies.js'
 import { promptTitle } from '../quote.js'
 import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.jsx'
+import { useReplySources } from '../replySources.js'
 import './session-page.css'
 
 const NO_COMPUTER = {}
@@ -142,7 +143,7 @@ function useQuoteBack(session, setQuote) {
   }, [failed?.requestId]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function SessionPage({ session }) {
+export function SessionPage({ session, back = null }) {
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const toggle = useRef(null)
   const reply = useRef(null)
@@ -151,6 +152,7 @@ export function SessionPage({ session }) {
   const foot = useRef(null)
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
+  const attach = useReplySources(session)
   const [quote, setQuote] = useState(null)
   useQuoteBack(session, setQuote)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
@@ -163,6 +165,7 @@ export function SessionPage({ session }) {
   const live = isLive(run)
   const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)
+  const checking = useCheckingOn(run)
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   const name = sessionName(session, issue)
   useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
@@ -178,7 +181,8 @@ export function SessionPage({ session }) {
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
     const asked = quote && { label: quote.label, text: quote.text }
-    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked })) {
+    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked, ...attach.sent() })) {
+      attach.clear()
       if (asked) setQuote(null)
       follow.toEnd()
     }
@@ -195,7 +199,7 @@ export function SessionPage({ session }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
-      <span className="as-sess-mark">{starting || (live && !waiting && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? (isDeck(docs.find(d => d.id === session.document) ?? docs.at(-1)) ? 'deck' : 'documents') : 'server'} />}</span>
+      <span className="as-sess-mark">{starting || (live && !waiting && !checking && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? (isDeck(docs.find(d => d.id === session.document) ?? docs.at(-1)) ? 'deck' : 'documents') : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
@@ -214,7 +218,7 @@ export function SessionPage({ session }) {
   ))
   return (
     <SplitView id="work-session" label={docs.length ? 'document pane' : 'session details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
-      <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={title} bodyClassName="as-sess-body"
+      <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={back ? <>{back}{title}</> : title} bodyClassName="as-sess-body"
         actions={<IconButton ref={toggle} icon="asSideRight" label={paneLabel} aria-expanded={pane.open} pressed={pane.open} onClick={() => (pane.open ? closePane() : pane.show())} />}>
         <div ref={follow.ref} className="as-sess-scroll">
           <div ref={column} className="as-sess-col as-ses-col">
@@ -228,7 +232,7 @@ export function SessionPage({ session }) {
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} {...attach.pill} />
         </div>
       </Panel>
     </SplitView>

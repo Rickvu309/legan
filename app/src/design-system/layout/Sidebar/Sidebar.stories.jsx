@@ -18,25 +18,26 @@ export default {
     min: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '180' } } },
     max: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '360' } } },
     navigation: { control: 'boolean', table: { defaultValue: { summary: 'false' } }, description: 'Marks the app\'s main navigation. Like Linear\'s, it becomes a drawer below 900px; other sidebars wait until 760px.' },
+    page: { control: 'boolean', table: { defaultValue: { summary: 'false' } }, description: 'Marks a list that is the page itself, like the Inbox. Below 760px it fills the frame in place instead of becoming a drawer, so there is no toggle and [ does nothing; the page decides when to hide it for an open item.' },
     children: { control: false, table: { type: { summary: 'ReactNode' } } },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: hovering the right edge shows a faint line with a dark band that follows the pointer. Drag the edge to resize (200 to 480px): it follows the pointer and stops at either limit. Keep dragging toward the rail and, once the width you ask for falls under 48px, the sidebar slides away under the rail; drag back out and it slides in again. Letting go keeps what you see. Or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; a section head never fills on hover, its label and caret only darken. The header stays put while the list scrolls; its 8px fade appears only once the list has scrolled under it, so the first row is drawn whole at the top. Below 760px every sidebar becomes a drawer; a navigation sidebar does so below 900px. The drawer is 330px wide and runs the full height beside the rail.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: hovering the right edge shows a faint line with a dark band that follows the pointer. Drag the edge to resize (200 to 480px): it follows the pointer and stops at either limit. Keep dragging toward the rail and, once the width you ask for falls under 48px, the sidebar slides away under the rail; drag back out and it slides in again. Letting go keeps what you see. Or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; a section head never fills on hover, its label and caret only darken. The header stays put while the list scrolls; its 8px fade appears only once the list has scrolled under it, so the first row is drawn whole at the top. Below 760px every sidebar becomes a drawer, unless it is marked page; a navigation sidebar does so below 900px. The drawer is 330px wide and runs the full height beside the rail.' } } },
 }
 
 const NAV = [['home', 'Home'], ['initiatives', 'Initiatives'], ['projects', 'Projects'], ['views', 'Views'], ['automations', 'Automations']]
 
-function SidebarDemo({ start = 'projects', height = 420, ...args }) {
+function SidebarDemo({ start = 'projects', height = 420, width, alone = false, ...args }) {
   const [current, setCurrent] = useState(start)
   const [open, setOpen] = useState(true)
   return (
-    <Frame style={{ height }}>
+    <Frame style={{ height, width }}>
       <Sidebar {...args}>
         <div className="side-head"><span className="side-title">{args.label}</span></div>
         <button className="nav-item" aria-current={current === 'issues' ? 'page' : undefined} onClick={() => setCurrent('issues')}><Icon name="issues" />Issues</button>
         <button className="side-section" aria-expanded={open} onClick={() => setOpen(o => !o)}>Workspace <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></button>
         <Collapse open={open}>{NAV.map(([id, label]) => <button key={id} className="nav-item" aria-current={current === id ? 'page' : undefined} onClick={() => setCurrent(id)}><Icon name={id} />{label}</button>)}</Collapse>
       </Sidebar>
-      <Panel title={current === 'issues' ? 'Issues' : NAV.find(item => item[0] === current)?.[1]} />
+      {!alone && <Panel title={current === 'issues' ? 'Issues' : NAV.find(item => item[0] === current)?.[1]} />}
     </Frame>
   )
 }
@@ -68,5 +69,20 @@ export const FirstRow = {
     await waitFor(() => expect(fade()).toBe('1'))
     side.scrollTop = 0
     await waitFor(() => expect(fade()).toBe('0'))
+  },
+}
+export const PageAtCompactWidth = {
+  render: args => <SidebarDemo {...args} width={360} alone />,
+  args: { id: 'story-page', label: 'Inbox', page: true },
+  parameters: { docs: { description: { story: 'A sidebar marked page, in a 360px frame: it fills the frame in place of a drawer, with no toggle and no resize edge. The page hides it when an item opens.' } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const side = await c.findByRole('complementary', { name: 'Inbox' })
+    await expect(side).toBeVisible()
+    await expect(side.getBoundingClientRect().width).toBeGreaterThan(300)
+    await expect(c.queryByRole('button', { name: 'Expand navigation sidebar' })).toBeNull()
+    await expect(c.queryByRole('separator', { name: 'Resize Inbox' })).toBeNull()
+    await userEvent.click(within(side).getByRole('button', { name: 'Views' }))
+    await expect(within(side).getByRole('button', { name: 'Views' })).toHaveAttribute('aria-current', 'page')
   },
 }
