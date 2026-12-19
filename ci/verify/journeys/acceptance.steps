@@ -181,6 +181,9 @@ click button Document options
 click menuitem Download
 click menuitem Download as PowerPoint
 see-download pptx
+downloads
+click button Download as PowerPoint
+see-download pptx
 note VII.g: stop a run and run it again, then lose the computer mid-run, bring it back and run again
 go /projects
 drawn
