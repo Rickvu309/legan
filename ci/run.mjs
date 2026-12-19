@@ -12,6 +12,7 @@ import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { LANE as JOURNEYS } from './journeys-lane.mjs'
+import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './ui-tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -27,7 +28,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>] [--no-build] [--full] [--install] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<ui test name pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -53,8 +54,12 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
+if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
+  console.error(noUiTest(only))
+  process.exit(2)
+}
 if (json && (only !== undefined || extra.length)) usage()
 if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
@@ -231,7 +236,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -276,7 +281,9 @@ const STEPS = {
     inApp('test:contracts', 'npm run -s test:contracts'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
-  ui: [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', 'node --test ci/verify/core/*.ui-test.mjs')],
+  ui: only
+    ? [atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`)]
+    : [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', `node --test ${UI_TEST_FILES}`)],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
   'cli:stories': [atRoot('cli:stories', 'npm --prefix cli run test:stories')],
   cli: [
