@@ -371,3 +371,17 @@ test('a running session whose computer is offline waits without a spinner, and r
   assert.equal(back.status, 'running')
   assert.notEqual(back.subtitle, 'Checking on Máy quầy…')
 })
+
+test('a thread is named by its own document when it has one, and by the last one it touched when not', () => {
+  const decks = new Set(['deck-1'])
+  const list = workList({
+    sessions: [
+      finished('picked', { document: 'doc-1', documents: ['doc-1', 'deck-1'] }),
+      finished('loose', { document: null, documents: ['doc-1', 'deck-1'] }),
+      finished('gone', { document: 'doc-9', documents: ['deck-1'] }),
+    ],
+    decks, now: NOW,
+  })
+  const icon = id => [...list.loose, ...list.done].find(i => i.id === id).icon
+  assert.deepEqual([icon('picked'), icon('loose'), icon('gone')], ['documents', 'deck', 'deck'])
+})

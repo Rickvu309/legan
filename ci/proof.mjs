@@ -131,8 +131,8 @@ export async function onCi(values, io) {
   }
   const folderPath = join(manifestFile, '..')
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
-  for (const pair of manifest.pairs) io.out(`pair    ${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`)
-  const pictures = manifest.pairs.every(pair => pair.identical) ? [] : manifest.pairs.flatMap(pair => [pair.before, pair.after].filter(Boolean))
+  for (const pair of manifest.pairs) io.out(`pair    ${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}${pair.marked ? `; marked in ${pair.marked}` : ''}${pair.markedError ? `; could not mark it: ${pair.markedError}` : ''}`)
+  const pictures = manifest.pairs.every(pair => pair.identical) ? [] : manifest.pairs.flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
   const urls = new Map()
   try {
     if (pictures.length) {
