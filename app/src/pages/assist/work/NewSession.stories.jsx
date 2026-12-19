@@ -1322,6 +1322,10 @@ export const WorkHomeNoMark = {
 
 export const WorkHomeNoComputerNarrow = { ...page('/workbench', { setup: () => demoState('not_connected') }), name: 'Work home, no computer, still' }
 
+const visibleChip = root => [...root.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+const box = (story, width) => () => <div className="as-story-box" style={{ width, height: '100dvh', overflow: 'hidden' }}>{story.render()}</div>
+const roomOf = chip => chip.closest('.composer-modes-row').getBoundingClientRect().right - chip.getBoundingClientRect().left
+
 const noScrollbar = async (outer, when) => {
   await expect(outer.scrollHeight, 'the ' + outer.style.width + ' box scrolls ' + when).toBeLessThanOrEqual(outer.clientHeight)
   const scrollers = [...outer.querySelectorAll('*')].filter(el => ['auto', 'scroll'].includes(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1)
@@ -1329,7 +1333,7 @@ const noScrollbar = async (outer, when) => {
 }
 
 const chipAt = width => ({
-  render: () => <div className="as-story-box" style={{ width, height: '100dvh', overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  render: box(WorkHomeNoComputerNarrow, width),
   name: 'Work home at ' + width + 'px, the Add computer chip shows its whole label or folds to its icon',
   play: async ({ canvasElement }) => {
     const outer = canvasElement.querySelector('.as-story-box')
@@ -1354,3 +1358,82 @@ const chipAt = width => ({
 export const WorkHomeAddComputerAt360 = chipAt(360)
 export const WorkHomeAddComputerAt390 = chipAt(390)
 export const WorkHomeAddComputerAt420 = chipAt(420)
+
+const LONG_COMPUTER = 'Studio Mac mini in the back office'
+
+export const WorkHomeLongComputerName = {
+  ...page('/workbench', { setup: () => update(s => ({ computer: { ...s.computer, name: LONG_COMPUTER }, ...(s.computers && { computers: s.computers.map(c => ({ ...c, name: LONG_COMPUTER })) }) })) }),
+  name: 'Work home, a long computer name, still',
+}
+
+const inBox = play => async ({ canvasElement }) => {
+  const outer = canvasElement.querySelector('.as-story-box')
+  try {
+    await play(canvasElement, outer)
+  } finally {
+    outer.style.width = ''
+    await frames()
+  }
+}
+
+export const WorkHomeLongComputerNameAt390 = {
+  render: box(WorkHomeLongComputerName, 390),
+  name: 'Work home at 390px, a cut computer name shows in full on hover',
+  play: inBox(async (canvasElement, outer) => {
+    const chip = await within(canvasElement).findByRole('button', { name: 'Computer: ' + LONG_COMPUTER })
+    await noScrollbar(outer, 'at load')
+    const row = chip.closest('.composer-modes-row')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+    const name = chip.querySelector('.as-computer-name')
+    await expect(name.scrollWidth, 'the name is cut at 390px').toBeGreaterThan(name.clientWidth)
+    await userEvent.hover(chip)
+    await waitFor(() => expect(document.querySelector('[role=tooltip]')?.textContent).toBe(LONG_COMPUTER), { timeout: 3000 })
+    await userEvent.unhover(chip)
+  }),
+}
+
+const unfoldsWhenWidened = (from, to) => ({
+  render: box(WorkHomeNoComputerNarrow, from),
+  name: 'Work home, the folded Add computer chip unfolds when the page widens from ' + from + 'px to ' + to + 'px',
+  play: inBox(async (canvasElement, outer) => {
+    const folded = await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await expect(folded).toHaveAttribute('aria-label', 'Add computer')
+    await noScrollbar(outer, 'while folded')
+    outer.style.width = to + 'px'
+    await waitFor(() => expect(visibleChip(canvasElement).matches('.is-folded')).toBe(false))
+    const chip = visibleChip(canvasElement)
+    await expect(chip).not.toHaveAttribute('aria-label')
+    await expect(chip).toHaveAccessibleName('Add computer')
+    const label = chip.querySelector('.as-computer-label')
+    await expect(label.checkVisibility()).toBe(true)
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+    await noScrollbar(outer, 'once unfolded')
+  }),
+})
+
+export const WorkHomeAddComputerUnfolds = unfoldsWhenWidened(390, 640)
+export const WorkHomeAddComputerUnfoldsFrom420 = unfoldsWhenWidened(420, 460)
+
+export const WorkHomeAddComputerUnfoldsWhereItFits = {
+  render: box(WorkHomeNoComputerNarrow, 420),
+  name: 'Work home, widening a pixel at a time, the Add computer chip unfolds where its whole label first fits',
+  play: inBox(async (canvasElement, outer) => {
+    await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await document.fonts.ready
+    await noScrollbar(outer, 'while folded')
+    const rooms = []
+    let unfoldedAt = null
+    for (let width = 420; width <= 520 && unfoldedAt === null; width++) {
+      outer.style.width = width + 'px'
+      await frames()
+      const chip = visibleChip(canvasElement)
+      rooms.push([width, roomOf(chip)])
+      if (!chip.matches('.is-folded')) unfoldedAt = width
+    }
+    await expect(unfoldedAt, 'the chip unfolds by 520px').not.toBeNull()
+    await noScrollbar(outer, 'once unfolded')
+    const whole = visibleChip(canvasElement).offsetWidth
+    const fits = rooms.find(([, room]) => room >= whole)[0]
+    await expect(Math.abs(unfoldedAt - fits), 'unfolds at ' + unfoldedAt + 'px, the label fits from ' + fits + 'px').toBeLessThanOrEqual(2)
+  }),
+}
