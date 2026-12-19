@@ -18,3 +18,4 @@ html, body { margin: 0; height: 100%; background: #EFEFF0; }
   .boot-slow { animation: boot-say 1ms linear 4s forwards !important; }
 }
 .boot-out .boot { display: none; }
+body:has(#root > [data-recover]) .boot { display: none; }
