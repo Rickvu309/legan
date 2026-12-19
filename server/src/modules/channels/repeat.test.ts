@@ -88,3 +88,113 @@ test('the same answer to two questions is two answers, not a repeat', async t =>
   assert.ok(!receipts.some(text => text.startsWith('You already sent this')))
   assert.equal(await runCount(s, accountId), 3)
 })
+
+const csvMail = (messageId: string, csv: string) =>
+  [
+    'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn header.s=s1 header.b=abc; spf=pass smtp.mailfrom=an@khachhang.vn; dmarc=pass header.from=khachhang.vn policy.dmarc=reject',
+    'From: An <an@khachhang.vn>',
+    'To: task@in.legan.app',
+    'Subject: Doanh thu quý 4',
+    'Date: Tue, 15 Dec 2026 09:12:00 +0700',
+    `Message-ID: <${messageId}@mail.khachhang.vn>`,
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="b1"',
+    '',
+    '--b1',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    'Tổng hợp giúp tôi file này.',
+    '--b1',
+    'Content-Type: text/csv; name="report.csv"',
+    'Content-Disposition: attachment; filename="report.csv"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(csv).toString('base64'),
+    '--b1--',
+    '',
+  ].join('\r\n')
+
+async function inputText(s: Setup, accountId: AccountId, fileId: string) {
+  const opened = await s.files.open(accountId, fileId as never)
+  assert.ok(opened)
+  const chunks: Buffer[] = []
+  for await (const chunk of opened.stream) chunks.push(Buffer.from(chunk))
+  return Buffer.concat(chunks).toString()
+}
+
+test('a corrected file with the same name, size and words is new work, and its run gets the corrected file', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, csvMail('CSV1', 'quy,doanh thu\nQ4,1200\n'))
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  const [first] = await computer.claim()
+  assert.ok(first)
+  s.platform.clock.advance(2 * 60_000)
+
+  await sendEmail(s, csvMail('CSV2', 'quy,doanh thu\nQ4,1300\n'))
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  assert.ok(first)
+  assert.equal(await runCount(s, accountId), 2)
+  const [second] = await computer.claim([first.id])
+  assert.ok(second)
+  const csv = second.inputs.find(i => i.path.endsWith('report.csv'))
+  assert.ok(csv)
+  assert.equal(await inputText(s, accountId, csv.fileId), 'quy,doanh thu\nQ4,1300\n')
+})
+
+test('the same file sent twice to the same place within ten minutes is answered once', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, csvMail('CSV1', 'quy,doanh thu\nQ4,1200\n'))
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  s.platform.clock.advance(2 * 60_000)
+  await sendEmail(s, csvMail('CSV2', 'quy,doanh thu\nQ4,1200\n'))
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  assert.deepEqual(await items(s, accountId), ['ISS-1'])
+  assert.equal(await runCount(s, accountId), 1)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['You already sent this. It is ISS-1 (Doanh thu quý 4).'])
+})
+
+test('the same reply to two different tasks reaches each task and starts a run on each', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkBot(s, accountId, an)
+  await drain(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await say(s, 'Làm báo cáo quý 4', 5201)
+  await say(s, '/new Soạn slide giới thiệu', 5202)
+  const started = await computer.claim()
+  assert.equal(started.length, 2)
+  for (const run of started) await computer.finish(run, 'Xong. Gửi luôn nhé?')
+  await drain(s)
+  const lastSent = async (item: string) =>
+    Number((await s.platform.db.query<{ telegram_message_id: string }>('select telegram_message_id from channels_outbound where work_item_id = $1 order by telegram_message_id desc limit 1', [item])).rows[0]?.telegram_message_id)
+  const [toFirst, toSecond] = [await lastSent('ISS-1'), await lastSent('ISS-2')]
+
+  const reply = async (messageId: number, id: number) => {
+    s.telegramCalls.length = 0
+    await postUpdate(s, privateMessage(an, { text: 'Yes, go ahead.', reply_to_message: { message_id: messageId } }, id))
+    while (await s.handle.processNext()) {}
+    await drain(s)
+    return s.telegramCalls.filter(c => c.method === 'sendMessage').map(c => String(c.body['text']))
+  }
+  await reply(toFirst, 5203)
+  s.platform.clock.advance(2 * 60_000)
+  const receipts = await reply(toSecond, 5204)
+  assert.ok(!receipts.some(text => text.startsWith('You already sent this')))
+  const said = (await s.records.list(accountId, 'activity')).filter(r => r.data?.['kind'] === 'comment' && r.data['source']).map(r => [r.data?.['issue'], r.data?.['text']]).toSorted()
+  assert.deepEqual(said, [['ISS-1', 'Yes, go ahead.'], ['ISS-2', 'Yes, go ahead.']])
+  const next = await computer.claim()
+  const asked = await Promise.all(next.map(async r => s.runs.get(accountId, r.id).then(v => [v?.issueId, v?.message])))
+  assert.deepEqual(asked.toSorted(), [['ISS-1', 'Yes, go ahead.'], ['ISS-2', 'Yes, go ahead.']])
+  assert.equal(await runCount(s, accountId), 4)
+})
