@@ -314,6 +314,48 @@ export const DeckDocumentReading = {
     await expect(c.queryByRole('listbox', { name: 'Slides' })).toBeNull()
   },
 }
+const deckTitleOnce = () => getDeck('market-entry-deck').title
+export const DeckReadingCoverTitleOnce = {
+  ...page('/document/market-entry-deck?view=reading', { setup: addDeck }), name: 'Deck, reading, the cover does not repeat the title',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 2 title' })).toBeVisible())
+    const reading = canvasElement.querySelector('.dr')
+    await expect(within(reading).queryByRole('textbox', { name: 'Slide 1 title' })).toBeNull()
+    await expect(within(reading).queryAllByText(deckTitleOnce())).toEqual([])
+    await expect(within(reading).getByText('Slide 1')).toBeVisible()
+  },
+}
+export const DeckReadingCoverTitleWhileRenaming = {
+  ...page('/document/market-entry-deck?view=reading', { setup: addDeck }), name: 'Deck, reading, renaming the deck keeps the slides in place',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const second = await waitFor(() => {
+      const found = canvasElement.querySelectorAll('.dr-slide')[1]
+      expect(found).toBeTruthy()
+      return found
+    })
+    const top = second.getBoundingClientRect().top
+    const field = c.getByRole('textbox', { name: 'Title' })
+    await userEvent.click(field)
+    await userEvent.keyboard('{End} 2027')
+    await waitFor(() => expect(field.value).toMatch(/ 2027$/))
+    await expect(Math.abs(second.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+    await expect(within(canvasElement.querySelector('.dr')).queryByRole('textbox', { name: 'Slide 1 title' })).toBeNull()
+  },
+}
+const renamedCover = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 0 ? { ...s, title: 'Board meeting, January 2027' } : s))
+}
+export const DeckReadingCoverTitleDiffers = {
+  ...page('/document/market-entry-deck?view=reading', { setup: renamedCover }), name: 'Deck, reading, a cover with its own title keeps it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Slide 1 title' })).toHaveValue('Board meeting, January 2027'))
+  },
+}
 export const ServerMadeDocuments = {
   ...page('/documents', { setup: addServerDocuments }), name: 'Documents the server made',
   play: async ({ canvasElement }) => {

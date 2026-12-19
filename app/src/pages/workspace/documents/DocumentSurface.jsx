@@ -579,7 +579,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
-                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
+                <DeckReading slides={doc.slides} title={doc.title} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
                 {review.layer}
               </div>
