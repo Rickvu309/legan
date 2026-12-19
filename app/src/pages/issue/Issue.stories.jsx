@@ -366,8 +366,14 @@ const panelWithToast = () => {
   return '/issue/MKT-1'
 }
 
-export const ToastInsideAgentPanel = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel' }
-export const ToastInsideAgentPanelDark = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' } }
+const toastBox = text => getComputedStyle(text.closest('.toast'))
+const toastSettles = async () => {
+  const text = await screen.findByText('VER-1 created')
+  await waitFor(() => expect([toastBox(text).opacity, toastBox(text).transform]).toEqual(['1', 'none']), { timeout: 3000 })
+}
+
+export const ToastInsideAgentPanel = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel', play: toastSettles }
+export const ToastInsideAgentPanelDark = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' }, play: toastSettles }
 
 const ISSUE_FILES = [
   { fileId: 'file_story_notes', name: 'meeting-notes.txt', size: 2048, text: 'ok', lineCount: 40, truncated: false },
