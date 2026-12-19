@@ -18,6 +18,7 @@ export const ACCEPT = Object.keys(EXTENSIONS).map(ext => '.' + ext).join(',')
 export const kindOf = name => EXTENSIONS[String(name).split('.').pop()?.toLowerCase()] ?? null
 
 export function formatSize(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return null
   if (bytes < KB) return bytes + ' B'
   if (bytes < MB) return Math.round(bytes / KB) + ' KB'
   return (bytes / MB).toFixed(1).replace(/\.0$/, '') + ' MB'
