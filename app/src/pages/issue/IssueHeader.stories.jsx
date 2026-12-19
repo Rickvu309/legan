@@ -1,5 +1,6 @@
 import { expect, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { update } from '../../lib/store.js'
 
 export default {
   title: 'Pages/Issue header',
@@ -10,21 +11,17 @@ export default {
 
 export const IssueHeaderPhone = { ...page('/team/mkt/issues'), name: 'Issue header, phone base, a team list whose issues show three crumbs' }
 export const IssueHeaderPhoneMine = { ...page('/issues'), name: 'Issue header, phone base, my issues whose issues show two crumbs' }
+export const IssueHeaderPhoneDirect = { ...page('/issue/MKT-82'), name: 'Issue header, phone base, an issue opened on its own with its team and its id' }
+const LONG_TEAM = 'Phòng Kinh doanh và Chăm sóc khách hàng'
+const longTeam = () => update(s => ({ teams: s.teams.map(t => t.id === 'mkt' ? { ...t, name: LONG_TEAM } : t) }))
+export const IssueHeaderPhoneDirectLong = { ...page('/issue/MKT-82', { setup: longTeam }), name: 'Issue header, phone base, an issue opened on its own whose team has a long name' }
 
 const box = el => el.getBoundingClientRect()
 const shownIn = el => !!el && el.checkVisibility() && el.getClientRects().length > 0 && box(el).width > 0
 const cut = el => el.scrollWidth > el.clientWidth + 1
 
-const innerRendered = id => waitFor(() => expect(window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0], 'the story inside the frame has rendered').toBe(id), { timeout: 8000 })
-
 async function openIn(canvasElement, base, row) {
-  const frame = canvasElement.querySelector('iframe')
-  const doc = await waitFor(() => {
-    const found = frame.contentDocument
-    expect(found?.querySelector('.app .panel'), 'the page inside the window').toBeTruthy()
-    return found
-  }, { timeout: 8000 })
-  await innerRendered(base)
+  const { doc } = await frameReady(canvasElement, base, found => found.querySelector('.app .panel'))
   const open = await within(doc.body).findByRole('button', { name: row }, { timeout: 5000 })
   open.click()
   await waitFor(() => expect(doc.querySelector('.iss-page .panel-head .iss-pager [aria-label="Next issue"]'), 'the header has its counter').toBeTruthy(), { timeout: 5000 })
@@ -67,7 +64,7 @@ function checkHeader(doc, { width, items }) {
 }
 
 const headerAt = (width, { base, row, items }) => ({
-  render: () => <iframe title={'Issue header at ' + width + 'px'} src={'iframe.html?id=' + base + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame(base, width, 'Issue header at ' + width + 'px'),
   name: 'Issue header in a ' + width + 'px window with ' + items + ' crumbs keeps Issue options apart from the counter and leaves no lone chevron',
   play: async ({ canvasElement }) => {
     const doc = await openIn(canvasElement, base, row)
@@ -92,3 +89,94 @@ export const IssueHeaderAt320Team = headerAt(320, team)
 export const IssueHeaderAt320Mine = headerAt(320, mine)
 export const IssueHeaderAt390Team = headerAt(390, team)
 export const IssueHeaderAt390Mine = headerAt(390, mine)
+
+const pause = ms => new Promise(done => setTimeout(done, ms))
+
+async function teamTip(canvasElement, { base, row }) {
+  const doc = row ? await openIn(canvasElement, base, row) : (await frameReady(canvasElement, base, found => found.querySelector('.iss-page .panel-head .iss-crumb-team'))).doc
+  const icon = doc.querySelector('.iss-page .panel-head .iss-crumb-team .ico')
+  const win = doc.defaultView
+  icon.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true, relatedTarget: doc.body }))
+  icon.dispatchEvent(new win.MouseEvent('mouseenter', { relatedTarget: doc.body }))
+  return doc
+}
+
+function focusTeam(doc) {
+  const win = doc.defaultView
+  const link = doc.querySelector('.iss-page .panel-head .crumb-item:first-child .crumb-label')
+  const here = doc.activeElement || doc.body
+  here.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+  link.focus()
+  return link
+}
+
+const tipAt = (width, { base, row, crumbs, team = 'Marketing', cutName = false }, shows) => ({
+  ...inFrame(base, width, 'Issue header team crumb at ' + width + 'px'),
+  name: 'Issue header team crumb in a ' + width + 'px window with ' + crumbs + ' crumbs ' + (cutName ? 'and a cut team name ' : '') + (shows ? 'names the team in a tooltip on hover and on focus' : 'shows its name and no tooltip'),
+  play: async ({ canvasElement }) => {
+    const doc = await teamTip(canvasElement, { base, row })
+    const name = doc.querySelector('.iss-page .panel-head .iss-crumb-team-name')
+    if (cutName) await expect(box(name).width > 1 && name.scrollWidth > name.clientWidth, 'the team name is cut, not folded').toBe(true)
+    if (shows) {
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]')?.textContent, 'the team crumb tooltip on hover').toBe(team), { timeout: 3000 })
+      const win = doc.defaultView
+      const icon = doc.querySelector('.iss-page .panel-head .iss-crumb-team .ico')
+      icon.dispatchEvent(new win.MouseEvent('mouseout', { bubbles: true, relatedTarget: doc.body }))
+      icon.dispatchEvent(new win.MouseEvent('mouseleave', { relatedTarget: doc.body }))
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]'), 'the hover tooltip closes').toBeNull())
+      focusTeam(doc)
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]')?.textContent, 'the team crumb tooltip on keyboard focus').toBe(team), { timeout: 3000 })
+    } else {
+      await pause(900)
+      await expect(doc.querySelector('[role=tooltip]'), 'no tooltip on the team crumb').toBeNull()
+      await expect(shownIn(name) && box(name).width > 1 && name.scrollWidth <= name.clientWidth, 'the team name shows whole').toBe(true)
+    }
+  },
+})
+
+const teamList = { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', crumbs: 3 }
+const direct = { base: 'pages--issue-header-phone-direct', row: null, crumbs: 2 }
+
+export const IssueHeaderTeamTipAt390 = tipAt(390, teamList, true)
+export const IssueHeaderTeamNoTipAt390Two = tipAt(390, direct, false)
+export const IssueHeaderTeamNoTipWide = tipAt(1100, teamList, false)
+export const IssueHeaderTeamTipCutAt390 = tipAt(390, { base: 'pages--issue-header-phone-direct-long', row: null, crumbs: 2, team: LONG_TEAM, cutName: true }, true)
+
+const near = (a, b) => Math.abs(a - b) <= .5
+const at = (el, head) => Math.round((box(el).left - box(head).left) * 2) / 2
+
+const foldedBoxAt = width => ({
+  ...inFrame(teamList.base, width, 'Issue header folded team crumb at ' + width + 'px'),
+  name: 'Issue header in a ' + width + 'px window gives a folded team crumb the same round box as the star and still fits',
+  play: async ({ canvasElement }) => {
+    const doc = await openIn(canvasElement, teamList.base, teamList.row)
+    const head = doc.querySelector('.iss-page .panel-head')
+    const team = head.querySelector('.crumb-item:first-child')
+    const wide = box(head).width > 300
+    if (wide) {
+      const link = team.querySelector('.crumb-label')
+      const star = head.querySelector('.icon-btn.star')
+      const sep = head.querySelector('.crumb-item:has(.iss-crumb-record) > .sep')
+      const id = head.querySelector('.iss-crumb-id')
+      await expect({ sep: at(sep, head), id: at(id, head) }).toEqual({ sep: 82, id: 93 })
+      await waitFor(() => {
+        const l = box(link), r = box(star)
+        expect(l.width >= 24 && l.height >= 24, 'the folded team link is at least 24 by 24: ' + l.width + ' by ' + l.height).toBe(true)
+        expect(near(l.width, r.width) && near(l.height, r.height), 'the folded team link is the star\'s size: ' + l.width + 'x' + l.height + ' and ' + r.width + 'x' + r.height).toBe(true)
+        expect(near(l.top + l.height / 2, r.top + r.height / 2), 'the folded team link sits on the star\'s centre line').toBe(true)
+        expect(getComputedStyle(link).borderRadius, 'the folded team link is round like the star').toBe(getComputedStyle(star).borderRadius)
+      }, { timeout: 3000 })
+    } else {
+      await expect(shownIn(team), 'at 320 the team crumb folds away').toBe(false)
+    }
+    expect(head.scrollWidth, 'the header does not overflow').toBeLessThanOrEqual(head.clientWidth)
+    for (const label of ['Issue options', 'Previous issue', 'Next issue']) expect(box(head.querySelector('[aria-label="' + label + '"]')).right, label + ' stays inside the header').toBeLessThanOrEqual(box(head).right + .5)
+    if (wide) {
+      focusTeam(doc)
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]')?.textContent).toBe('Marketing'), { timeout: 3000 })
+    }
+  },
+})
+
+export const IssueHeaderTeamFoldedBoxAt390 = foldedBoxAt(390)
+export const IssueHeaderTeamFoldedBoxAt320 = foldedBoxAt(320)

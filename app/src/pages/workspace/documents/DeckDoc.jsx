@@ -93,7 +93,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
               onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(drag?.over ?? i) }}>
               <span className="sr-only">{`Slide ${i + 1}, ${layoutLabel(slide.layout)}: ${slide.title || 'Untitled'}`}</span>
               <span className="dk-thumb-no" aria-hidden="true">{i + 1}</span>
-              <SlideView slide={slide} number={i + 1} section={sectionNumber(slides, i)} className="dk-thumb-slide" label="" />
+              <SlideView slide={slide} number={i + 1} section={sectionNumber(slides, i)} className="dk-thumb-slide" label="" skeleton />
             </div>
           )
           return readOnly ? <div key={slide.id}>{thumb}</div> : <ContextMenu key={slide.id} items={itemsFor(slide, i)} width={220}>{thumb}</ContextMenu>
