@@ -66,10 +66,13 @@ const slideFields = {
 
 type SlideShape = Pick<Slide, 'layout' | 'chart' | 'columns' | 'table'>
 
-function layoutRules(slide: SlideShape, ctx: z.RefinementCtx, at: (string | number)[]) {
+type DeckSlideShape = SlideShape & { id?: string | undefined }
+export type EmptyChartAllowed = (slide: DeckSlideShape) => boolean
+
+function layoutRules(slide: DeckSlideShape, ctx: z.RefinementCtx, at: (string | number)[], emptyChart: EmptyChartAllowed) {
   if (slide.layout === 'chart') {
     if (!slide.chart) ctx.addIssue({ code: 'custom', path: [...at, 'chart'], message: 'is missing: a chart slide needs a chart' })
-    else if (!slide.chart.series.length) ctx.addIssue({ code: 'custom', path: [...at, 'chart', 'series'], message: 'needs at least one point' })
+    else if (!slide.chart.series.length && !emptyChart(slide)) ctx.addIssue({ code: 'custom', path: [...at, 'chart', 'series'], message: 'needs at least one point' })
   }
   if (slide.layout === 'twoColumn' && slide.columns?.length !== 2) {
     ctx.addIssue({ code: 'custom', path: [...at, 'columns'], message: `must hold exactly two columns, not ${slide.columns?.length ?? 0}` })
@@ -88,10 +91,10 @@ function layoutRules(slide: SlideShape, ctx: z.RefinementCtx, at: (string | numb
 
 const SlideSchema = z.strictObject({ id, title: text, body: text, notes: text, source: text, ...slideFields })
 
-function deckRules(slides: (SlideShape & { id?: string | undefined })[], ctx: z.RefinementCtx) {
+function deckRules(slides: DeckSlideShape[], ctx: z.RefinementCtx, emptyChart: EmptyChartAllowed) {
   const seen = new Map<string, number>()
   slides.forEach((s, i) => {
-    layoutRules(s, ctx, ['slides', i])
+    layoutRules(s, ctx, ['slides', i], emptyChart)
     if (s.id === undefined) return
     const first = seen.get(s.id)
     if (first !== undefined) ctx.addIssue({ code: 'custom', path: ['slides', i, 'id'], message: `"${s.id}" is already used by slide ${first + 1}` })
@@ -99,9 +102,9 @@ function deckRules(slides: (SlideShape & { id?: string | undefined })[], ctx: z.
   })
 }
 
-const deckShape = z.strictObject({ slides: z.array(SlideSchema).max(LIMITS.slides) }).superRefine((deck, ctx) => deckRules(deck.slides, ctx))
+const deckShape = z.strictObject({ slides: z.array(SlideSchema).max(LIMITS.slides) }).superRefine((deck, ctx) => deckRules(deck.slides, ctx, () => true))
 
-const deckFileShape = z.strictObject({
+const deckFileSchema = (emptyChart: EmptyChartAllowed) => z.strictObject({
   slides: z.array(z.strictObject({
     id: id.optional(),
     title: text.optional(),
@@ -110,11 +113,13 @@ const deckFileShape = z.strictObject({
     source: text.optional(),
     ...slideFields,
   })).max(LIMITS.slides),
-}).superRefine((deck, ctx) => deckRules(deck.slides, ctx))
+}).superRefine((deck, ctx) => deckRules(deck.slides, ctx, emptyChart))
+
+const deckFileShape = deckFileSchema(() => false)
 
 export const DocumentBodySchema: z.ZodType<DocumentBody> = documentBody
 export const DeckSchema: z.ZodType<Deck> = deckShape
-export const DeckFileSchema: z.ZodType<DeckFile> = deckFileShape
+export const DeckFileSchema = (emptyChart: EmptyChartAllowed = () => false): z.ZodType<DeckFile> => deckFileSchema(emptyChart)
 
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 type Expect<T extends true> = T
