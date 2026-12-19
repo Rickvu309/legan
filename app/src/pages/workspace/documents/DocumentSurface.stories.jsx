@@ -1283,22 +1283,51 @@ export const DeckPageViewPillFollowsFold = {
   },
 }
 
-async function saveVersionOnOneRow(canvasElement, tools, label) {
-  const c = within(canvasElement)
-  await expect(rowSpread(barControls(tools)), `bar rows ${label}`).toBeLessThanOrEqual(1)
-  await expect(insideBar(tools), `bar overflow ${label}`).toBeLessThanOrEqual(0.5)
-  const save = c.getByRole('button', { name: 'Save version' })
-  await expect(save).toBeVisible()
-  await userEvent.click(save)
-  const dialog = await screen.findByRole('dialog', { name: 'Save version' })
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save version' })).toBeNull())
+const unsavedReviewedReport = id => () => {
+  addRunNotes(id)
+  requestReview(id, 2)
+  update(s => ({ documents: s.documents.map(d => d.id !== id ? d : { ...d, body: d.body.map((block, i) => (i === 1 ? { ...block, text: block.text + ' Both counters agreed.' } : block)) }) }))
 }
 
-export const DeckPageSaveVersionAt320 = {
-  name: 'Deck page bar with unsaved edits, Review and Ask keeps one row at 320px',
-  beforeEach: forget('deck-page-save-320'),
-  render: () => <OverlayHost><OnPage id="deck-page-save-320" setup={unsavedReviewedDeck('deck-page-save-320')} /></OverlayHost>,
+const SAVE_KINDS = {
+  deck: {
+    setup: unsavedReviewedDeck,
+    view: 'reading',
+    saved: async () => {
+      const dialog = await screen.findByRole('dialog', { name: 'Save version' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save version' })).toBeNull())
+    },
+  },
+  report: {
+    setup: unsavedReviewedReport,
+    view: undefined,
+    saved: async c => waitFor(() => expect(c.queryByRole('button', { name: 'Save version' })).toBeNull()),
+  },
+}
+
+async function saveVersionOnOneRow(canvasElement, bar, kind, label) {
+  const c = within(canvasElement)
+  await c.findByRole('toolbar', { name: 'Review changes' })
+  const save = await c.findByRole('button', { name: 'Save version' })
+  await settle()
+  await settle()
+  const tools = canvasElement.querySelector(bar)
+  await expect(rowSpread(barControls(tools)), `bar rows ${label}`).toBeLessThanOrEqual(1)
+  await expect(insideBar(tools), `bar overflow ${label}`).toBeLessThanOrEqual(0.5)
+  await expect(save).toBeVisible()
+  await expect(c.getByRole('button', { name: /^Review \d+ changes?$/ })).toBeVisible()
+  await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
+  if (!c.queryByRole('button', { name: 'More' })) await expect(c.getByRole('button', { name: 'Version history' })).toBeVisible()
+  await userEvent.click(save)
+  await SAVE_KINDS[kind].saved(c)
+  await expect(rowSpread(barControls(tools)), `bar rows after saving ${label}`).toBeLessThanOrEqual(1)
+}
+
+const savePageAt320 = kind => ({
+  name: `${kind === 'deck' ? 'Deck' : 'Report'} page bar with unsaved edits, Review and Ask keeps one row at 320px`,
+  beforeEach: forget(`${kind}-page-save-320`),
+  render: () => <OverlayHost><OnPage id={`${kind}-page-save-320`} setup={SAVE_KINDS[kind].setup(`${kind}-page-save-320`)} /></OverlayHost>,
   play: ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
     const c = within(canvasElement)
     await c.findByRole('toolbar', { name: 'Review changes' })
@@ -1306,29 +1335,29 @@ export const DeckPageSaveVersionAt320 = {
     await settle()
     await settle()
     await expect(c.getByRole('button', { name: /^(Ask Legan|Agent)$/ })).toBeVisible()
-    const more = c.getByRole('button', { name: 'More' })
     await expect(c.getByRole('button', { name: 'Document options' })).toBeVisible()
-    more.focus()
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}')
-    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^More$/))
-    more.blur()
-    await saveVersionOnOneRow(canvasElement, canvasElement.querySelector('.panel-tools'), 'on the page at 320px')
+    const more = c.queryByRole('button', { name: 'More' })
+    if (kind === 'deck') {
+      more.focus()
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}')
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^More$/))
+      more.blur()
+    }
+    await saveVersionOnOneRow(canvasElement, '.panel-tools', kind, 'on the page at 320px')
   }),
-}
+})
 
-export const DeckPaneSaveVersionAt420 = {
-  name: 'Deck pane bar with unsaved edits and Review keeps one row at 420px',
-  beforeEach: forget('deck-pane-save-420'),
-  render: () => <OverlayHost><Start setup={unsavedReviewedDeck('deck-pane-save-420')}><Surface id="deck-pane-save-420" view="reading" width={420} ask={false} /></Start></OverlayHost>,
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await c.findByRole('toolbar', { name: 'Review changes' })
-    await c.findByRole('button', { name: 'Save version' })
-    await settle()
-    await settle()
-    await saveVersionOnOneRow(canvasElement, canvasElement.querySelector('.ds-tools'), 'in the pane at 420px')
-  },
-}
+const savePaneAt420 = kind => ({
+  name: `${kind === 'deck' ? 'Deck' : 'Report'} pane bar with unsaved edits and Review keeps one row at 420px`,
+  beforeEach: forget(`${kind}-pane-save-420`),
+  render: () => <OverlayHost><Start setup={SAVE_KINDS[kind].setup(`${kind}-pane-save-420`)}><Surface id={`${kind}-pane-save-420`} view={SAVE_KINDS[kind].view} width={420} ask={false} /></Start></OverlayHost>,
+  play: ({ canvasElement }) => saveVersionOnOneRow(canvasElement, '.ds-tools', kind, 'in the pane at 420px'),
+})
+
+export const DeckPageSaveVersionAt320 = savePageAt320('deck')
+export const ReportPageSaveVersionAt320 = savePageAt320('report')
+export const DeckPaneSaveVersionAt420 = savePaneAt420('deck')
+export const ReportPaneSaveVersionAt420 = savePaneAt420('report')
 
 async function scrollSettled(box) {
   let last = -1

@@ -113,7 +113,8 @@ function WorkingText() {
   )
 }
 
-const SHORTER = ['saved', 'present', 'ask', 'views', 'more', 'count', 'tight']
+const DECK_STEPS = ['saved', 'present', 'ask', 'views', 'more', 'count', 'tight']
+const DOCUMENT_STEPS = ['saved', 'ask', 'views', 'count', 'tight']
 
 function rowItems(parent) {
   return [...parent.children].flatMap(el => {
@@ -130,19 +131,19 @@ function oneRow(bar) {
   return rects.every(rect => rect.top < top)
 }
 
-function useOneRow(anchor, shown) {
-  const [steps, setSteps] = useState('')
+function useOneRow(anchor, shown, steps) {
+  const [fitted, setFitted] = useState('')
   useLayoutEffect(() => {
     const bar = anchor.current?.parentElement
     if (!bar) return undefined
     const fit = () => {
       delete bar.dataset.fit
       let taken = 0
-      while (taken < SHORTER.length && !oneRow(bar)) {
+      while (taken < steps.length && !oneRow(bar)) {
         taken += 1
-        bar.dataset.fit = SHORTER.slice(0, taken).join(' ')
+        bar.dataset.fit = steps.slice(0, taken).join(' ')
       }
-      setSteps(bar.dataset.fit ?? '')
+      setFitted(bar.dataset.fit ?? '')
     }
     let frame = 0
     const later = () => {
@@ -159,10 +160,10 @@ function useOneRow(anchor, shown) {
       resize.disconnect()
       change.disconnect()
       delete bar.dataset.fit
-      setSteps('')
+      setFitted('')
     }
-  }, [anchor, shown])
-  return steps.split(' ')
+  }, [anchor, shown, steps])
+  return fitted.split(' ')
 }
 
 function useRunLock(id, { stop }) {
@@ -534,7 +535,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const onBody = body => { touched(); editing.onBody(body) }
   const first = useRef(null)
   const docRoot = useRef(null)
-  const present = useRef(null)
+  const rowEnd = useRef(null)
   const rail = useRef(null)
   const railed = deck && view === 'layout'
   useLayoutEffect(() => {
@@ -559,7 +560,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const [presenting, setPresenting] = useState(false)
   const [flagged, setFlagged] = useState(false)
   const showHistory = history && !!doc && preferences?.history !== false
-  const shorter = useOneRow(present, `${deck}-${view}-${showHistory}`)
+  const shorter = useOneRow(rowEnd, `${deck}-${view}-${showHistory}`, deck ? DECK_STEPS : DOCUMENT_STEPS)
 
   useLayoutEffect(() => {
     if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
@@ -606,7 +607,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const historyDialog = showHistory && (deck || !available('localDocuments') || !!doc.revisions?.length)
     && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
-  const runLine = <><div className="spacer" />{!lock.busy && marks.group}</>
+  const runLine = <><div className="spacer" ref={rowEnd} />{!lock.busy && marks.group}</>
   const historyButton = open => canHistory && <IconButton icon="docHistory" kind="secondary" className="ds-history" label="Version history" onClick={open} />
 
   if (deck) {
@@ -617,9 +618,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {runLine}
         <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         {historyButton(() => onHistoryChange?.(true))}
-        <Button ref={present} kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
+        <Button kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
         <ActionMenu className="ds-more" kind="secondary" label="More" width={180}
-          items={[canHistory && { id: 'history', label: 'Version history', icon: 'clock', onSelect: () => onHistoryChange?.(true) }, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }].filter(Boolean)} />
+          items={[canHistory && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => onHistoryChange?.(true) }, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }].filter(Boolean)} />
         {askButton}
         {lock.line}
       </>
