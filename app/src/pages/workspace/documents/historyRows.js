@@ -27,9 +27,9 @@ export const localDeckVersions = versions => (versions ?? []).map(v => {
     n: v.n,
     at: v.at,
     author: v.by ?? null,
-    reason: restored ? 'restore' : v.by === 'legan' ? 'agent' : 'edit',
+    reason: v.applied === false ? 'conflict' : restored ? 'restore' : v.by === 'legan' ? 'agent' : 'edit',
     restoredFrom: restored ? Number(restored[1]) : null,
-    applied: true,
+    applied: v.applied !== false,
     note: restored || v.note === 'Saved by you' ? '' : v.note ?? '',
   }
 })

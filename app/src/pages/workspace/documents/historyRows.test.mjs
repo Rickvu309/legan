@@ -65,3 +65,13 @@ test('a deck version kept on this device reads like any other version, and its s
   assert.equal(historyRow(first, ctx).note, 'Created from Storyline')
   assert.equal(restoreSentence(1, { takesOut: 2, bringsBack: 0, rewrites: 0 }, 'slide'), 'Restoring version 1 takes out 2 slides you have now.')
 })
+
+test('a deck version an old tab could not apply reads as not applied, edited elsewhere', () => {
+  const [kept, current] = localDeckVersions([
+    { n: 3, at: '2027-01-15T10:30:00', by: 'mv', note: '', slides: [], applied: false },
+    { n: 2, at: '2027-01-15T10:20:00', by: 'legan', note: '', slides: [] },
+  ])
+  assert.equal(kept.applied, false)
+  assert.equal(historyRow(kept, ctx).note, 'Not applied, edited elsewhere')
+  assert.equal(current.applied, true)
+})
