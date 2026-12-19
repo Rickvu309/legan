@@ -3,6 +3,7 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { Input } from '../Input/Input.jsx'
 import { Menu } from '../../../overlays/Menu/Menu.jsx'
 import { usePopover } from '../../../overlays/Popover/Popover.jsx'
+import { Tooltip } from '../../../overlays/Tooltip/Tooltip.jsx'
 import { useFlip } from '../../../hooks/useFlip.js'
 import './FilterBar.css'
 
@@ -38,11 +39,13 @@ export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, 
   useFlip(barRef, [filters.map(f => f.id).join(',')], { duration: 200 })
   return (
     <div ref={barRef} className={'fbar ' + className} role="toolbar" aria-label="Filters">
-      <button ref={p.ref} type="button" data-flip-key="_add" className={'fbar-add' + (filters.length ? ' compact' : '')}
-        aria-haspopup="menu" aria-expanded={p.open} aria-label={filters.length ? 'Add filter' : 'Filter'}
-        disabled={!availableFilters.length} onClick={p.toggle}>
-        <Icon name="filter" />{!filters.length && 'Filter'}
-      </button>
+      <Tooltip label={filters.length ? 'Add filter' : null}>
+        <button ref={p.ref} type="button" data-flip-key="_add" className={'fbar-add' + (filters.length ? ' compact' : '')}
+          aria-haspopup="menu" aria-expanded={p.open} aria-label={filters.length ? 'Add filter' : undefined}
+          disabled={!availableFilters.length} onClick={p.toggle}>
+          <Icon name="filter" />{!filters.length && 'Add filter'}
+        </button>
+      </Tooltip>
       {filters.map(f => (
         <div key={f.id} data-flip-key={f.id} className="fbar-pill" role="group" aria-label={`${f.field} filter`}>
           <span className="fbar-field">{f.fieldIcon && <Icon name={f.fieldIcon} />}{f.field}</span>
@@ -66,7 +69,7 @@ export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, 
           </button>
         </div>
       ))}
-      {filters.length > 0 && <button type="button" className="fbar-clear" onClick={() => onClear?.()}>Clear all</button>}
+      {filters.length > 0 && <button type="button" className="fbar-clear" onClick={() => onClear?.()}>Clear filters</button>}
       {p.open && <FilterMenu anchor={p.anchor} onClose={p.close} availableFilters={availableFilters} onAdd={onAdd} onText={onText} />}
     </div>
   )
