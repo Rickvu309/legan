@@ -1516,6 +1516,18 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
   await expect(threadStatus(canvasElement)).toHaveTextContent(NOT_SAVED)
   await expect(slot.closest('[role="status"], [aria-live]')).toBeNull()
   await savingGone(canvasElement)
+  await expect(slot.querySelector('.ses-doc-icon')).toBeNull()
+  const look = getComputedStyle(slot)
+  await expect([look.boxShadow, look.backgroundColor]).toEqual(['none', 'rgba(0, 0, 0, 0)'])
+  const title = slot.querySelector('.ses-doc-title')
+  const answer = within(slot.closest('.ses-seg')).getByText(/^The section is called/)
+  await expect(Math.abs(title.getBoundingClientRect().left - answer.getBoundingClientRect().left)).toBeLessThanOrEqual(1)
+  const worked = getComputedStyle(slot.closest('.ses-seg').querySelector('.as-worked .as-fold-head'))
+  const type = getComputedStyle(title)
+  await expect([type.fontSize, type.fontWeight, type.color]).toEqual([worked.fontSize, worked.fontWeight, worked.color])
+  const line = title.getBoundingClientRect()
+  const box = slot.getBoundingClientRect()
+  await expect(Math.abs((line.top - box.top) - (box.bottom - line.bottom))).toBeLessThanOrEqual(1)
 })
 
 export const SessionResultSavedLate = notKeptStory('Session result saved late takes the not-saved line’s place', async ({ canvasElement }) => {
@@ -1528,6 +1540,7 @@ export const SessionResultSavedLate = notKeptStory('Session result saved late ta
     return { top: r.top - above.bottom, left: r.left, width: r.width, height: r.height }
   }
   const was = box(slot)
+  const answerTop = within(seg).getByText(/^The section is called/).getBoundingClientRect().top
   update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, notKept: undefined } : r) } : x) }))
   saved()
   const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
@@ -1535,6 +1548,7 @@ export const SessionResultSavedLate = notKeptStory('Session result saved late ta
   await expect(seg).not.toHaveTextContent(NOT_SAVED)
   const now = box(card)
   for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await expect(Math.abs(within(seg).getByText(/^The section is called/).getBoundingClientRect().top - answerTop)).toBeLessThan(1)
   await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
   await expect(threadStatus(canvasElement)).toBe(status)
 })
@@ -1542,6 +1556,8 @@ export const SessionResultSavedLate = notKeptStory('Session result saved late ta
 export const SessionResultSavingNotNotSaved = savingStory('Session result saving shows the waiting copy, not the not-saved line', async ({ canvasElement }) => {
   const slot = await savingSlot(canvasElement)
   await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Saving the result…$/)
+  await expect(slot.querySelector('.ses-doc-icon svg')).not.toBeNull()
+  await expect(getComputedStyle(slot).boxShadow).not.toBe('none')
   await expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull()
   await expect(thread(canvasElement)).not.toHaveTextContent(NOT_SAVED)
 })
