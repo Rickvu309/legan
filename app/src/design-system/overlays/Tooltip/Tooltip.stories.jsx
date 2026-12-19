@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useHotkey } from '../../hooks/useHotkey.js'
+import { useCut } from '../../hooks/useCut.js'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { IssueList } from '../../docs/IssueList.jsx'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -176,5 +177,84 @@ export const EscapeClosesDialogUnderPointerTip = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Version history' })).toBeNull())
     await expect(screen.queryByRole('tooltip')).toBeNull()
+  },
+}
+
+const LONG_NAME = 'Biên bản họp hội đồng quản trị về kế hoạch mở rộng thị trường'
+const SHORT_NAME = 'Biên bản'
+const nameBox = { display: 'block', width: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+
+function CutName({ start, next }) {
+  const [name, setName] = useState(start)
+  const [ref, cut] = useCut()
+  return (
+    <Stack align="center">
+      <Tooltip label={cut ? name : ''}>
+        <Button data-cut={cut}><span ref={ref} style={nameBox}>{name}</span></Button>
+      </Tooltip>
+      <Button variant="secondary" onClick={() => setName(next)}>Rename</Button>
+    </Stack>
+  )
+}
+
+const pause = ms => new Promise(done => setTimeout(done, ms))
+const named = canvasElement => within(canvasElement).getAllByRole('button')[0]
+const rename = canvasElement => userEvent.click(within(canvasElement).getByRole('button', { name: 'Rename' }))
+const tipShown = async (trigger, text) => {
+  await userEvent.hover(trigger)
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text), { timeout: 3000 })
+  await userEvent.unhover(trigger)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+const noTip = async trigger => {
+  await userEvent.hover(trigger)
+  await pause(900)
+  expect(screen.queryByRole('tooltip')).toBeNull()
+  await userEvent.unhover(trigger)
+}
+
+export const CutNameRenamedShort = {
+  name: 'A cut name renamed to a short one loses its tooltip',
+  render: () => <CutName start={LONG_NAME} next={SHORT_NAME} />,
+  play: async ({ canvasElement }) => {
+    const trigger = named(canvasElement)
+    await waitFor(() => expect(trigger).toHaveAttribute('data-cut', 'true'))
+    await tipShown(trigger, LONG_NAME)
+    await rename(canvasElement)
+    await waitFor(() => expect(trigger, 'the short name is not cut').toHaveAttribute('data-cut', 'false'))
+    await noTip(trigger)
+  },
+}
+
+export const CutNameRenamedLong = {
+  name: 'A short name renamed to a long one gains a tooltip',
+  render: () => <CutName start={SHORT_NAME} next={LONG_NAME} />,
+  play: async ({ canvasElement }) => {
+    const trigger = named(canvasElement)
+    await pause(100)
+    expect(trigger).toHaveAttribute('data-cut', 'false')
+    await rename(canvasElement)
+    await waitFor(() => expect(trigger, 'the long name is cut').toHaveAttribute('data-cut', 'true'))
+    await tipShown(trigger, LONG_NAME)
+  },
+}
+
+function UnderAPixel() {
+  const [ref, cut] = useCut()
+  return (
+    <span ref={ref} role="group" aria-label="Under a pixel" data-cut={cut} style={{ display: 'block', width: 100, overflow: 'hidden' }}>
+      <span style={{ display: 'inline-block', width: 100.6, height: 12 }} />
+    </span>
+  )
+}
+
+export const CutNameUnderAPixel = {
+  name: 'Content that overflows by under a pixel is not cut',
+  render: () => <UnderAPixel />,
+  play: async ({ canvasElement }) => {
+    const box = within(canvasElement).getByRole('group', { name: 'Under a pixel' })
+    await pause(100)
+    expect(box.scrollWidth - box.clientWidth, 'it overflows by one rounded pixel').toBeGreaterThan(0)
+    expect(box, 'under a pixel is not cut').toHaveAttribute('data-cut', 'false')
   },
 }
