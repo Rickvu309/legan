@@ -1,10 +1,10 @@
-import { AGENTS, AGENT_IDS, modelOf } from '../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, modelOf, modelShortName } from '../../lib/agent/computer.js'
 import { latestRun } from '../../lib/agent/agentSession.js'
 
 const known = (agent, value) => {
   if (!value) return null
-  const options = AGENTS[agent].models
-  return (options.find(m => m.value === value) ?? options.find(m => value.includes(m.value)))?.value ?? null
+  const short = modelShortName(value)
+  return AGENTS[agent].models.find(m => m.value === value || m.short === short)?.value ?? null
 }
 
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }) {

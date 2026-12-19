@@ -90,6 +90,8 @@
 .iss-pager-at b { font-weight: inherit; color: var(--muted); }
 .iss-tools { position: absolute; top: 8px; right: var(--space-2); display: flex; align-items: center; gap: 6px; z-index: 2; }
 .iss-agent { height: 28px; padding: 0 var(--space-2-5) 0 var(--space-2); }
+.iss-agent.is-icon { width: 28px; padding: 0; }
+.iss-agent.is-icon .agent-label { display: none; }
 .iss-grid {
   --column-gap: clamp(var(--space-5), 8cqi - var(--space-12), 56px);
   display: grid;
@@ -208,11 +210,6 @@
     padding-inline: var(--space-6) 428px;
     margin-inline: auto 0;
   }
-}
-@container issue-detail (max-width: 336px) {
-  .iss-page[data-inline] .iss-tools { gap: var(--space-1); right: var(--space-2); }
-  .iss-page[data-inline] .iss-agent { width: var(--control-md); padding: 0; }
-  .iss-page[data-inline] .agent-label { display: none; }
 }
 .iss-muted { color: var(--caption); font-weight: 400; }
 .iss-proj { color: var(--pending); }

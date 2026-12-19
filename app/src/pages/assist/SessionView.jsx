@@ -103,6 +103,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const waiting = useWaiting(session)
   const computer = useRunComputer(last)
   const checking = useCheckingOn(last)
+  const savingStatus = useSavingStatus(last, made)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef(null)
@@ -125,6 +126,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
+      <p className="sr-only" role="status">{savingStatus}</p>
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -145,7 +147,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
-          ...(run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length ? [<SavingTurn key="doc:saving" />] : []),
+          ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
@@ -463,13 +465,32 @@ function turnLine(item, changes, restorer) {
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
 }
 
-function SavingTurn() {
+const isSaving = (run, made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
+const savingLine = computer => computer ? `Waiting for ${computer} to come back…` : 'Saving the result…'
+const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
+
+function useSavingOn(run) {
+  return useCheckingOn(run ? { ...run, state: 'running' } : null)
+}
+
+function SavingTurn({ run }) {
+  const computer = useSavingOn(run)
   return (
     <div className="ses-doc is-saving">
       <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
-      <span className="ses-doc-main"><span className="ses-doc-title">Saving…</span></span>
+      <span className="ses-doc-main"><span className="ses-doc-title">{savingLine(computer)}</span></span>
     </div>
   )
+}
+
+function useSavingStatus(last, made) {
+  const watched = useRef(null)
+  const saving = isSaving(last, made)
+  const computer = useSavingOn(saving ? last : null)
+  useEffect(() => { if (saving) watched.current = last.id })
+  if (saving) return savingLine(computer)
+  const landed = last && watched.current === last.id ? made.byRun.get(last.id) ?? [] : []
+  return landed.length ? `${savedList.format(landed.map(item => item.title || 'Untitled'))} saved` : ''
 }
 
 export function DocumentTurn({ item, open = false, onOpen }) {
