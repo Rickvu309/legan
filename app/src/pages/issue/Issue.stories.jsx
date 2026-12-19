@@ -4,7 +4,7 @@ import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { actions } from '../../shell/actions.js'
 import { api } from '../../lib/remote/index.js'
 import { icons, toast } from '../../design-system'
@@ -912,19 +912,12 @@ export const IssueToolbarPhone = { ...page('/issue/MKT-1'), name: 'Issue toolbar
 const shownIn = el => !!el && el.checkVisibility() && el.getClientRects().length > 0
 
 const TOOLBAR_BASE = 'pages--issue-toolbar-phone'
-const innerRendered = id => waitFor(() => expect(window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0], 'the story inside the frame has rendered').toBe(id), { timeout: 8000 })
 
 const toolbarAt = width => ({
-  render: () => <iframe title={'Issue toolbar at ' + width + 'px'} src={'iframe.html?id=' + TOOLBAR_BASE + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame(TOOLBAR_BASE, width, 'Issue toolbar at ' + width + 'px'),
   name: 'Issue toolbar in a ' + width + 'px window keeps Build whole, Build and Agent labelled, and Copy in Issue options',
   play: async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector('iframe')
-    const doc = await waitFor(() => {
-      const found = frame.contentDocument
-      expect(found?.querySelector('.iss-tools .iss-build')).toBeTruthy()
-      return found
-    }, { timeout: 8000 })
-    await innerRendered(TOOLBAR_BASE)
+    const { frame, doc } = await frameReady(canvasElement, TOOLBAR_BASE, found => !!found.querySelector('.iss-tools .iss-build'))
     const tools = doc.querySelector('.iss-tools')
     const body = tools.closest('.iss-body')
     const panel = tools.closest('.panel')
