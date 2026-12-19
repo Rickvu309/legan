@@ -4,7 +4,7 @@ import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
-import { retryStart } from './sessions.js'
+import { retryStart, runAgain } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { DURATION, toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
@@ -320,6 +320,92 @@ export const SessionRerunRefused = {
     await waitFor(() => expect(t.getByText('This computer can’t take work right now.')).toBeVisible())
   },
 }
+const AGAIN_RUN = 'run-story-3'
+const rerunRun = (at, fields) => update(s => ({
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    runs: [...x.runs.filter(r => r.id !== AGAIN_RUN), { id: AGAIN_RUN, startedAt: at, agent: 'claude', model: 'sonnet', ...fields }],
+    activities: fields.state === 'running' ? [...x.activities.filter(a => a.runId !== AGAIN_RUN), step(AGAIN_RUN, 1, 'Read settings/Preferences.jsx', '', 'active')] : x.activities,
+  } : x),
+}))
+
+export const SessionRerunLineLive = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  name: 'Session ran again, line from the click on',
+  beforeEach: () => {
+    const server = {}
+    scriptRuns({ rerun: () => new Promise(ok => { server.ok = ok }) })
+    SessionRerunLineLive.server = server
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    const t = within(root)
+    const oldEnd = await t.findByText('The settings page could not be built.')
+    await userEvent.click(await t.findByRole('button', { name: 'Try again' }))
+    const line = await waitFor(() => { const el = root.querySelector('.ses-rerun'); expect(el).not.toBeNull(); return el })
+    const text = line.textContent
+    const gap = () => line.getBoundingClientRect().top - oldEnd.getBoundingClientRect().top
+    const where = gap()
+    const holds = async () => {
+      await expect(root.querySelector('.ses-rerun')).toBe(line)
+      await expect(line.isConnected).toBe(true)
+      await expect(line).toHaveTextContent(text)
+      await expect(gap()).toBe(where)
+      await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      await expect(endActions(canvasElement)).toEqual([])
+    }
+    await expect(text).toMatch(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await holds()
+    const at = getState().rerunning?.['story-theme']?.at ?? new Date().toISOString()
+    SessionRerunLineLive.server.ok({ run: { id: AGAIN_RUN, state: 'queued' } })
+    await new Promise(ok => setTimeout(ok, 100))
+    await holds()
+    rerunRun(at, { state: 'queued' })
+    await new Promise(ok => setTimeout(ok, 100))
+    await holds()
+    rerunRun(at, { state: 'queued', claimedAt: at })
+    await new Promise(ok => setTimeout(ok, 100))
+    await holds()
+    rerunRun(at, { state: 'running', claimedAt: at })
+    const first = await t.findByText('Read settings/Preferences.jsx')
+    await holds()
+    await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  },
+}
+
+export const SessionRerunPendingStill = {
+  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true }); runAgain('story-theme'); return to } }),
+  name: 'Session ran again, pending, still',
+  beforeEach: () => {
+    scriptRuns({ rerun: () => new Promise(() => {}) })
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const oldEnd = await t.findByText('The settings page could not be built.')
+    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionRerunPendingStillDark = { ...SessionRerunPendingStill, name: 'Session ran again, pending, still, dark', globals: { theme: 'dark' } }
+
+export const SessionRerunRunningStill = {
+  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true }); const at = new Date().toISOString(); rerunRun(at, { state: 'running', claimedAt: at }); return to } }),
+  name: 'Session ran again, running, still',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    const first = await t.findByText('Read settings/Preferences.jsx')
+    await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionRerunRunningStillDark = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
+
 export const SessionFailed = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session failed',
