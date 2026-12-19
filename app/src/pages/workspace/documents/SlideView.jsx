@@ -2,7 +2,7 @@ import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { Button, ContextMenu, Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
-import { cellItems, cellKey, cellKeyDown, useTableActions } from './tableActions.js'
+import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.js'
 import { chartPoints, chartValues, numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
 const DESIGN_WIDTH = 1280
@@ -241,7 +241,7 @@ function TableBody({ slide, editable, set }) {
     if (!editable) return <Tag key={column} {...props}>{value || (skeleton && <Bar />)}</Tag>
     return (
       <ContextMenu as={Tag} key={column} {...props} items={() => cellItems(table, act, row, column)}>
-        <Input bare value={value} aria-label={name} data-cell={cellKey(row, column)} onChange={e => onValue(e.target.value)}
+        <Textarea bare autoSize rows={1} value={value} aria-label={name} data-cell={cellKey(row, column)} onChange={e => onValue(oneLine(e.target.value))}
           onKeyDown={e => cellKeyDown(e, table, act, row, column)} />
       </ContextMenu>
     )

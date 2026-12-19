@@ -42,7 +42,7 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 :is(.dr-table > thead, .dr-table:not(:has(> thead)) > tbody) > tr:first-child > :last-child { border-start-end-radius: calc(var(--r-card) - 1px); }
 .dr-table > tbody > tr:last-child > :first-child { border-end-start-radius: calc(var(--r-card) - 1px); }
 .dr-table > tbody > tr:last-child > :last-child { border-end-end-radius: calc(var(--r-card) - 1px); }
-.dr-table .num, .dr-table .num input { text-align: end; font-variant-numeric: tabular-nums; }
+.dr-table .num, .dr-table .num :is(input, textarea) { text-align: end; font-variant-numeric: tabular-nums; }
 .dr-table caption { caption-side: top; padding-bottom: var(--space-1-5); text-align: start; font: var(--type-caption); color: var(--muted); }
 .dr-chart th { color: var(--heading); }
 .dr-chart .num { width: 1%; white-space: nowrap; }
