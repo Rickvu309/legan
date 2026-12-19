@@ -975,3 +975,81 @@ export const IssueToolbarWide = {
     expect(document.querySelector('.iss-run').textContent).toContain('Build')
   },
 }
+
+const MANY_LABELS = [
+  ['ml-launch', '🚀 Ra mắt sản phẩm', '#43987C'],
+  ['ml-enterprise', 'Khách hàng doanh nghiệp lớn', '#CD8654'],
+  ['ml-mail', '📧 Thư khách hàng', '#BA6666'],
+  ['ml-top', 'Ưu tiên cao nhất quý này', '#7394B8'],
+  ['ml-legal', 'Pháp lý & hợp đồng', '#43987C'],
+  ['ml-money', '💰 Tài chính', '#CD8654'],
+  ['ml-region', 'Đông Nam Á', '#BA6666'],
+  ['ml-review', 'Cần Tuấn duyệt', '#7394B8'],
+  ['ml-bill', '🧾 Hoá đơn', '#43987C'],
+  ['ml-wait', 'Chờ phản hồi từ khách', '#CD8654'],
+  ['ml-report', 'Báo cáo', '#BA6666'],
+  ['ml-late', '🔥 Trễ hạn', '#7394B8'],
+].map(([id, name, color]) => ({ id, name, color }))
+
+const withLabels = ids => () => update(s => ({
+  labels: [...s.labels, ...MANY_LABELS],
+  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, labels: ids } : i),
+}))
+
+export const IssueTwelveLabels = { ...page('/issue/MKT-1', { setup: withLabels(MANY_LABELS.map(l => l.id)) }), name: 'A work item with twelve labels' }
+export const IssueThreeLabels = { ...page('/issue/MKT-1', { setup: withLabels(['email', 'audience', 'invoice']) }), name: 'A work item with three labels' }
+
+const labelsIn = async (canvasElement, id) => {
+  const { frame, doc } = await frameReady(canvasElement, id, found => found.querySelectorAll('.iss-inline .iss-label').length > 0 && !!found.querySelector('.iss-desc'))
+  return { frame, doc, labels: [...doc.querySelectorAll('.iss-inline .iss-label')], add: doc.querySelector('.iss-inline [aria-label="Add label"]') }
+}
+
+const labelsClear = async (canvasElement, id, count) => {
+  const { frame, doc, labels, add } = await labelsIn(canvasElement, id)
+  expect(labels).toHaveLength(count)
+  const chips = [...doc.querySelectorAll('.iss-inline :is(.proplist-row, .iss-label)'), add]
+  const boxes = chips.map(box)
+  const clash = []
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => { if (overlaps(a, b)) clash.push((chips[i].textContent || 'Add label') + ' / ' + (chips[i + 1 + j].textContent || 'Add label')) }))
+  expect(clash.join(', '), 'no two chips overlap').toBe('')
+  const next = doc.querySelector('.iss-main > .iss-sends') ?? doc.querySelector('.iss-desc')
+  const end = Math.max(...boxes.map(r => r.bottom))
+  expect(end, 'the chips end above ' + next.className).toBeLessThanOrEqual(box(next).top + .5)
+  const column = box(doc.querySelector('.iss-main'))
+  for (const r of boxes) expect(r.right, 'every chip ends inside the column').toBeLessThanOrEqual(column.right + .5)
+  return { frame, doc, labels, add }
+}
+
+const twelveLabelsAt = width => ({
+  ...inFrame('pages--issue-twelve-labels', width, 'Twelve labels at ' + width + 'px'),
+  name: 'Twelve labels at ' + width + 'px wrap clear of each other and of what follows, and + opens the labels menu at itself',
+  play: async ({ canvasElement }) => {
+    const { frame, doc, add } = await labelsClear(canvasElement, 'pages--issue-twelve-labels', 12)
+    add.scrollIntoView({ block: 'center' })
+    add.click()
+    const menu = await waitFor(() => {
+      const found = doc.querySelector('[role=menu]')
+      expect(found, 'the labels menu opens').toBeTruthy()
+      return found
+    })
+    const at = box(add)
+    const shown = box(menu)
+    const apart = (a0, a1, b0, b1) => Math.max(0, b0 - a1, a0 - b1)
+    expect(apart(at.top, at.bottom, shown.top, shown.bottom), 'the menu opens at + top to bottom').toBeLessThanOrEqual(12)
+    expect(apart(at.left, at.right, shown.left, shown.right), 'the menu opens at + side to side').toBeLessThanOrEqual(12)
+    doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  },
+})
+
+export const IssueInline12LabelsAt768 = twelveLabelsAt(768)
+export const IssueInline12LabelsAt390 = twelveLabelsAt(390)
+export const IssueInline12LabelsAt320 = twelveLabelsAt(320)
+
+export const IssueInline3LabelsAt390 = {
+  ...inFrame('pages--issue-three-labels', 390, 'Three labels at 390px'),
+  name: 'Three labels at 390px keep the chip height and stay clear of what follows',
+  play: async ({ canvasElement }) => {
+    const { labels, add } = await labelsClear(canvasElement, 'pages--issue-three-labels', 3)
+    for (const label of labels) expect(Math.round(box(label).height)).toBe(Math.round(box(add).height))
+  },
+}
