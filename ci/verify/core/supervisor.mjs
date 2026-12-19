@@ -212,7 +212,7 @@ async function main() {
     },
     'POST /email/reply': async ({ from, text }) => {
       const sent = mail.to(from).filter(m => String(m.body.reply_to ?? '').startsWith('task+')).at(-1)
-      if (!sent) return { error: `Legan sent no task email to ${from} yet` }
+      if (!sent) return { waiting: true }
       const subject = /^re:/i.test(sent.body.subject) ? sent.body.subject : `Re: ${sent.body.subject}`
       const to = sent.body.reply_to
       const res = await postEmail(server.url, eml({ from, to, subject, text, inReplyTo: sent.body.headers?.['Message-ID'] ?? null }), { from, to })
