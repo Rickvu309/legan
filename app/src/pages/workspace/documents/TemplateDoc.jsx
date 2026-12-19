@@ -1,4 +1,5 @@
-import { Button, Input, Textarea, openDialog, toast } from '../../../design-system'
+import { Button, Textarea, openDialog, toast } from '../../../design-system'
+import { enterAddsNoLine, oneLine } from './tableActions.js'
 import { available } from '../../../lib/available.js'
 import { api, flushDocument, remote } from '../../../lib/remote/index.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -17,13 +18,13 @@ export function TemplateFields({ doc, template, readOnly, flagged }) {
       {template.fields.map(f => {
         const empty = !String(doc.fields?.[f.id] || '').trim()
         const id = `tf-${doc.id}-${f.id}`
-        const Field = f.multiline ? Textarea : Input
         return (
           <div key={f.id} className={'ws-tfield' + (flagged && f.required && empty ? ' wx-missing' : '')}>
             <label htmlFor={id}>{f.label}{f.required && <span className="wx-req" aria-hidden="true">*</span>}</label>
-            <Field bare id={id} value={doc.fields?.[f.id] || ''} placeholder={f.placeholder || (f.required ? 'Required' : 'Optional')}
+            <Textarea bare autoSize rows={1} id={id} value={doc.fields?.[f.id] || ''} placeholder={f.placeholder || (f.required ? 'Required' : 'Optional')}
               readOnly={readOnly} required={f.required} aria-invalid={flagged && f.required && empty ? true : undefined}
-              {...(f.multiline ? { autoSize: true, rows: 1 } : {})} onChange={e => set(f.id, e.target.value)} />
+              onKeyDown={f.multiline ? undefined : enterAddsNoLine}
+              onChange={e => set(f.id, f.multiline ? e.target.value : oneLine(e.target.value))} />
           </div>
         )
       })}
