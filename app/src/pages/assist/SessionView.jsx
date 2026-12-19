@@ -11,7 +11,7 @@ import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
-import { checkingOn, computerList, waitingOf } from './waiting.js'
+import { checkingOn, computerList, waitingForComputer, waitingOf } from './waiting.js'
 import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
@@ -299,7 +299,7 @@ export function useCheckingOn(run) {
 function runLine(run, now, computer, checking) {
   if (run.sending) return { text: 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
-  if (checking) return { text: `Checking on ${checking}…` }
+  if (checking) return { text: waitingForComputer(checking) }
   if (run.state === 'queued') return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
   return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
@@ -468,7 +468,7 @@ function turnLine(item, changes, restorer) {
 
 const isSaving = (run, made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const isNotKept = (run, made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
-const savingLine = computer => computer ? `Waiting for ${computer} to come back…` : 'Saving the result…'
+const savingLine = computer => computer ? waitingForComputer(computer) : 'Saving the result…'
 const NOT_SAVED = 'The result wasn’t saved as a document.'
 const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -619,7 +619,7 @@ export function SessionState({ session: stored }) {
   const waiting = useWaiting(session)
   const checking = useCheckingOn(latestRun(session))
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>
-  if (checking) return <span className="ses-state" data-state="waiting">is checking on {checking}…</span>
+  if (checking) return <span className="ses-state" data-state="waiting">is {lowerFirst(waitingForComputer(checking))}</span>
   return <span className="ses-state" data-state={state}>{DOING[state]}</span>
 }
 
