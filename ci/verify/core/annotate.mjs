@@ -317,7 +317,7 @@ export function layout({ viewport, crop = null, obstacles = [], items, widthOf }
         const shade = shades.filter(r => meets(box, r)).length
         if (!touched.length && !crossed.length) return { tier: 0, cost: 0, shade }
         if (crop && !meets(box, crop) && !crossed.length && !touched.some(o => meets(o, crop))) return { tier: 1, cost: 0, shade }
-        return { tier: 2, cost: touched.reduce((sum, o) => sum + overlap(pad(box, 2), o), 0) + crossed.length * 200 }
+        return { tier: 2, cost: touched.length * 1000 + touched.reduce((sum, o) => sum + overlap(pad(box, 2), o), 0) + crossed.length * 40 + (join ? Math.hypot(join.to.x - join.from.x, join.to.y - join.from.y) : 0) }
       }
       const onTheLine = onLine.length ? choose(onLine, judge) : null
       const best = onTheLine && onTheLine.tier <= 1 ? onTheLine : choose([...onLine, ...candidates(target, size, STYLE.gap[item.kind], bounds, item.kind === 'arrow' ? 48 : 440)], judge)
