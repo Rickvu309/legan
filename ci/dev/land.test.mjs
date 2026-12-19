@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { recordPass } from '../checked.mjs'
-import { MAX_UPDATES, run } from './land.mjs'
+import { checksOf, MAX_UPDATES, run } from './land.mjs'
 import { closeCover, link, readGraph, related } from './land/areas.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
@@ -333,11 +333,25 @@ test('--status says when every failing test also fails on main, per test, and to
 
 test('--status keeps the newest run of a check that ran twice', async () => {
   const old = { ...check('server', 'FAILURE', 1), startedAt: '2026-12-18T09:00:00Z' }
-  const s = setup({ rules: [view('OPEN', [old, check('server', 'SUCCESS', 2)])] })
+  const s = setup({ rules: [view('OPEN', [old, check('server', 'SUCCESS', 2), check('ci', 'SUCCESS', 3)])] })
   const r = await s.land(['--status'])
   assert.equal(r.code, 1)
   assert.match(r.text, /pass {2}server/)
   assert.doesNotMatch(r.text, /fail/)
+})
+
+test('a queued run of a check, which has no start time yet, counts as its newest run', () => {
+  const done = check('ci', 'SUCCESS', 1)
+  const queued = { ...check('ci', null, 2, 'QUEUED'), startedAt: null }
+  assert.deepEqual(checksOf([done, queued]).map(c => c.state), ['wait'])
+  assert.deepEqual(checksOf([queued, done]).map(c => c.state), ['wait'])
+})
+
+test('--status waits while the ci check has not started, even when every fast check passed', async () => {
+  const s = setup({ rules: [view('OPEN', [check('CodeQL', 'SUCCESS', 1), check('title', 'SUCCESS', 2)])] })
+  const r = await s.land(['--status'])
+  assert.equal(r.code, 0)
+  assert.match(r.lines.at(-1), /^Waiting on the checks/)
 })
 
 test('--status --wait follows until merged and exits 0', async () => {
@@ -433,9 +447,9 @@ test('the dispatcher lists its commands with their summary and refuses an unknow
 
 const GITHUB_VIEW = `import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-const [remote, state, base] = process.argv.slice(2)
+const [remote, state, base, noci] = process.argv.slice(2)
 const head = execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/feat/land'], { encoding: 'utf8' }).trim()
-console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', ...(base ? { baseRefName: base } : {}), headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
+console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', ...(base ? { baseRefName: base } : {}), headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: noci ? 'CodeQL' : 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
 `
 
 const GITHUB_UPDATE = `#!/bin/sh
@@ -909,4 +923,31 @@ test('related gives the first reason found across every pair, or null', () => {
   const tree = fakeTree()
   assert.equal(related(['app/src/pages/search/Search.jsx', 'app/src/pages/docs/Doc.jsx'], ['app/src/lib/address.js'], tree), 'app/src/pages/docs/Doc.jsx imports app/src/lib/address.js')
   assert.equal(related(['app/src/pages/search/Search.jsx'], ['app/src/lib/address.js', 'ci/remote.mjs'], tree), null)
+})
+
+function ciStartsLate(s, { views }) {
+  onGitHub(s)
+  const [list, view, ...rest] = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  const late = { ...view, run: `${view.run} '' noci` }
+  const first = views === Infinity ? [] : Array.from({ length: views }, () => ({ ...late, once: true }))
+  writeFileSync(s.rulesFile, JSON.stringify([list, ...first, views === Infinity ? late : view, ...rest]))
+}
+
+test('land waits while the ci run has not started on the head, and merges only once ci passed', async () => {
+  const s = setup(HOME)
+  ciStartsLate(s, { views: 2 })
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.some(l => /^wait {4}the ci run on [0-9a-f]{7} has not started yet$/.test(l)), r.text)
+  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+test('land stops without merging when no ci run starts on the head in time', async () => {
+  const s = setup(HOME)
+  ciStartsLate(s, { views: Infinity })
+  const r = await s.land([], { LEGAN_LAND_CHECK_START_MS: '0' }, { follow: true })
+  assert.equal(r.code, 1)
+  assert.match(r.lines.at(-1), /^No ci run started on [0-9a-f]{7} within 0 min, and ci is the check that decides the merge\./)
+  assert.equal(mergeCall(s), undefined)
 })

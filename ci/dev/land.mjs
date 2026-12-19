@@ -15,6 +15,8 @@ const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--b
 const POLL_MS = 20000
 const QUEUE = { quiet: 160000, fast: 3000 }
 export const MAX_UPDATES = 10
+export const REQUIRED_CHECK = 'ci'
+const CHECK_START_MS = 10 * 60 * 1000
 const MAX_REFUSALS = 3
 const MAX_FETCH_FAILURES = 5
 export const MAX_MAIN_WAITS = 2
@@ -299,6 +301,7 @@ async function following(io, { git, gh, trees }, number) {
   let queue = null
   let mainWaits = 0
   let rerunUntil = 0
+  let unstarted = { head: null, since: 0 }
   const knob = io.env.LEGAN_LAND_POLL_MS
   const mainPause = pacer({ every: MAIN_POLL_MS, fast: MAIN_POLL_MS, knob })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
@@ -368,8 +371,15 @@ async function following(io, { git, gh, trees }, number) {
       report(io, {}, pull, checks, null, failuresOf(gh, checks))
       return { code: 1, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
     }
-    const waiting = checks.filter(c => c.state === 'wait').length
-    if (waiting || !checks.length) {
+    if (!checks.some(c => c.name === REQUIRED_CHECK)) {
+      if (unstarted.head !== head) unstarted = { head, since: Date.now() }
+      const limit = Number(io.env.LEGAN_LAND_CHECK_START_MS ?? CHECK_START_MS)
+      if (Date.now() - unstarted.since >= limit) return { code: 1, line: `No ${REQUIRED_CHECK} run started on ${head.slice(0, 7)} within ${Math.round(limit / 60000)} min, and ${REQUIRED_CHECK} is the check that decides the merge. Check the Actions tab, then run node ci/dev.mjs land --follow --pr ${number} again.` }
+      say(`wait    the ${REQUIRED_CHECK} run on ${head.slice(0, 7)} has not started yet`)
+      await wait()
+      continue
+    }
+    if (checks.some(c => c.state === 'wait')) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
       await wait()
       continue
@@ -400,7 +410,7 @@ export function checksOf(rollup) {
   const latest = new Map()
   for (const check of (rollup ?? []).map(checkState)) {
     const known = latest.get(check.name)
-    if (!known || (check.started ?? '') >= (known.started ?? '')) latest.set(check.name, check)
+    if (!known || (check.started ?? '\uffff') >= (known.started ?? '\uffff')) latest.set(check.name, check)
   }
   return [...latest.values()]
 }
@@ -448,7 +458,7 @@ function verdictOf(pull, checks, entry = null) {
   if (pull.state === 'CLOSED') return { code: 1, done: true, line: `#${pull.number} was closed without merging.` }
   if (count('fail')) return { code: 1, done: true, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
-  if (count('wait') || !checks.length) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
+  if (count('wait') || !checks.some(c => c.name === REQUIRED_CHECK)) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
   if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
   if ((pull.baseRefName ?? 'main') !== 'main') return { code: 1, done: true, line: stackedLine(pull) }
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
