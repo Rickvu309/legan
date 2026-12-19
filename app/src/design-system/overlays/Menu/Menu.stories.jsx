@@ -428,18 +428,39 @@ const gapBefore = trail => trail.getBoundingClientRect().left - trail.previousEl
 const trails = menu => [...menu.getElementsByClassName('trail')]
 const whole = el => el.scrollWidth <= el.clientWidth
 
+const fileMenu = (args, files) => <div style={{ width: 480 }}><Menu inline label="Files" items={files.map(f => ({ ...f, onSelect: () => args.onSelect(f.id) }))} /></div>
+const trailsKeepRoom = async menu => {
+  for (const trail of trails(menu)) {
+    await expect(whole(trail)).toBe(true)
+    await expect(gapBefore(trail)).toBeGreaterThanOrEqual(12)
+  }
+}
+
 export const TrailKeepsRoom = {
   name: 'Trail keeps its room',
-  parameters: { controls: { disable: true }, docs: { description: { story: 'At the narrowest menu, a long label ends in an ellipsis first. The trail never shrinks, and at least 24px sits between them.' } } },
-  render: args => <div style={{ width: 229 }}><Menu inline label="Files" items={FILES.map(f => ({ ...f, onSelect: () => args.onSelect(f.id) }))} /></div>,
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The menu grows to its content, up to 400px, so a short name stays whole beside its trail. Only a name too long for the widest menu ends in an ellipsis. The trail never shrinks, and 12px sits between them.' } } },
+  render: args => fileMenu(args, FILES),
   play: async ({ canvasElement }) => {
     const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
-    await expect(menu.closest('.menu-inline').offsetWidth).toBe(229)
-    await expect(cut(menu)).toContain('Northwind quarterly supplier reconciliation, March final.xlsx')
-    await expect(cut(menu)).not.toContain('Launch plan.pdf')
-    for (const trail of trails(menu)) {
-      await expect(whole(trail)).toBe(true)
-      await expect(gapBefore(trail)).toBeGreaterThanOrEqual(24)
-    }
+    await expect(menu.closest('.menu-inline').offsetWidth).toBe(400)
+    await expect(cut(menu)).toEqual(['Northwind quarterly supplier reconciliation, March final.xlsx'])
+    await trailsKeepRoom(menu)
+  },
+}
+
+const LONG_BOTH = [
+  { id: 'long', label: 'Northwind quarterly supplier reconciliation, March final.xlsx', icon: 'attach', trail: <Text size="xs" tone="error">Couldn’t read this file</Text> },
+  { id: 'old', label: 'Old ledger.xls', icon: 'attach', trail: <Text size="xs" tone="error">Couldn’t read</Text> },
+]
+
+export const LongNameAndLongTrail = {
+  name: 'Long name and long trail',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'At the widest menu, a long name and a long reason meet. The name gives way and the reason stays whole.' } } },
+  render: args => fileMenu(args, LONG_BOTH),
+  play: async ({ canvasElement }) => {
+    const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
+    await expect(menu.closest('.menu-inline').offsetWidth).toBe(400)
+    await expect(cut(menu)).toEqual(['Northwind quarterly supplier reconciliation, March final.xlsx'])
+    await trailsKeepRoom(menu)
   },
 }
