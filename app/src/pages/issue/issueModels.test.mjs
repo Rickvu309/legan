@@ -39,6 +39,24 @@ test('issue creation uses the current list, project and explicit column defaults
   assert.equal(defaults('/person/ln').assignee, 'ln')
 })
 
+test('in a workspace with one human member, every new work item is assigned to that person', () => {
+  const solo = { ...state, people: [people[0]] }
+  const defaults = (path, query = {}, options) => issueDefaults(solo, { path, query }, options)
+  for (const path of ['/issues', '/team/mkt/issues', '/project/launch', '/issue/MKT-7', '/view/none'])
+    assert.equal(defaults(path, { tab: 'all' }).assignee, 'me', path)
+  assert.equal(defaults('/issues', {}, { assignee: null }).assignee, null)
+  assert.equal(issueDefaults(state, { path: '/project/launch', query: {} }).assignee, null)
+})
+
+test('the Assigned tab and a person page each keep their own default, solo or not', () => {
+  const at = (s, path) => issueDefaults(s, { path, query: { tab: 'assigned' } }).assignee
+  const solo = { ...state, people: [people[0]] }
+  assert.equal(at(state, '/person/ln'), 'ln')
+  assert.equal(at(state, '/issues'), 'me')
+  assert.equal(at(solo, '/person/me'), 'me')
+  assert.equal(at(solo, '/issues'), 'me')
+})
+
 test('deletion reserves the issue number, clears related queues and limits Undo to its workspace', () => {
   const issue = issues[2], child = { ...issues[0], parent: issue.id }
   const s = {
@@ -63,4 +81,31 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
   assert.deepEqual(restored.agentSessions, s.agentSessions)
   assert.equal(restored.inboxUnread, 1)
   assert.equal(restore({ ...next, ...restored }), null)
+})
+
+test('a new label or project id keeps the words of its name, accents folded', async () => {
+  const { labelId, projectId } = await import('./creation.js')
+  assert.equal(labelId('Đối tác', []), 'doi-tac')
+  assert.equal(projectId('Đối tác', []), 'doi-tac')
+  assert.equal(labelId('UI', []), 'ui')
+  assert.equal(projectId('UI', []), 'ui')
+  assert.equal(labelId('!!!', []), 'label')
+  assert.equal(projectId('!!!', []), 'project')
+})
+
+test('an id made by the old rule stays as it is and a new one does not take it', async () => {
+  const { projectId } = await import('./creation.js')
+  const old = [{ id: 'i-t-c', name: 'Đối tác' }]
+  assert.equal(projectId('Đối tác', old), 'doi-tac')
+  assert.deepEqual(old, [{ id: 'i-t-c', name: 'Đối tác' }])
+})
+
+test('a new label or project whose id is taken gets the next number, like teams', async () => {
+  const { labelId, projectId } = await import('./creation.js')
+  assert.equal(projectId('Q1 launch', [{ id: 'q1-launch' }]), 'q1-launch-2')
+  assert.equal(labelId('Q1 launch', [{ id: 'q1-launch' }]), 'q1-launch-2')
+  assert.equal(projectId('Q1 launch', [{ id: 'q1-launch' }, { id: 'q1-launch-2' }]), 'q1-launch-3')
+  assert.equal(labelId('Q1 launch', [{ id: 'q1-launch' }, { id: 'q1-launch-2' }]), 'q1-launch-3')
+  assert.equal(projectId('', [{ id: 'project' }]), 'project-2')
+  assert.equal(labelId('', [{ id: 'label' }]), 'label-2')
 })

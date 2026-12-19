@@ -40,6 +40,7 @@ const { verdict } = await evidence.finish(results, { planned, network, runner })
 | `network.jsonl` | One API call per line: method, path with ids masked, status, and time when known. No body, header, cookie or query string |
 | `NN-name.png` and `NN-name.aria.txt` | A picture and the ARIA snapshot taken with it |
 | `NN-name.png` and `NN-name.json` from a `film` step | The strip: frames left to right (a grid of four columns when the crop is wider than 300px, at most 2400px wide), each labelled under it with its time: `before`, then 8 sampled times from `0ms` to the end of the longest motion, then `after`. The JSON twin (`format: legan-film/1`) holds the step, `reduced`, the frame `labels` and `times`, `cut` when motion ran past 1000ms, the `clip`, and per animated element its `target`, ARIA `role` and `label` when it has them, `start` and `end` boxes, `layoutMoved` (each ancestor or sibling whose layout box changed during the motion) and `ownLayoutMoved`, and per animation its `kind`, `properties`, `duration`, `delay`, `easing`, `iterations`, `fill`, `from`, `to` and `final` values. `layoutProperties` lists animated layout properties such as `height`, `notSeekable` names motion driven by JavaScript that the film could not hold, `summary` is one line per animation, and `limits` says what a film cannot see |
+| `stack-run.json`, `stack-server.txt`, `stack-runner.txt`, `stack-agents.txt` | Written only when a step fails on a local stack. `stack-run.json` holds the newest run's id, `state`, `events`, `createdAt`, `claimedAt`, `lostAt`, `endedAt`, `reason` and `error`, and `unread` for what could not be read. The text files are the last 400 lines of the server log, the last 200 lines of `runner.log` and the last 20 stand-in agent starts (time, pid, marker). Tokens, cookies, codes, pairing codes and outside addresses are stripped before they are written, and a line that still holds one is withheld whole |
 | `before/` | The same layout for the run on the base commit |
 
 The run folder above it keeps the stack's own `proof.md` log. Drive folders written before this format hold only `steps.json`. `evidence <dir>` still shows them, and `--check` refuses them because nothing says where they ran.
@@ -52,7 +53,7 @@ The run folder above it keeps the stack's own `proof.md` log. Drive folders writ
 - A `report.json` that is not CTRF 0.3.0, has no steps, has a step with no result, or names a picture that is not there.
 - A file that is not a picture or text, such as a download. Evidence never holds file contents.
 - A picture with no text twin (`.aria.txt`, `.md`, `.json` or `.html` of the same name), because the scan reads the twin to know what the picture shows.
-- Any line of any text file, or any JSON string decoded from it, that holds a session cookie (`legan_session=` with a value), a `Cookie:` header, a six-digit number within 24 characters of the word "code", a bearer token, a device token (`lgn_`), a Telegram bot token, a Resend key (`re_`), a 43-character random token, or an email address outside the test aliases.
+- Any line of any text file, or any JSON string decoded from it, that holds a session cookie (`legan_session=` with a value), a `Cookie:` header, a six-digit number within 24 characters of the word "code", a bearer token, a device token (`lgn_`), a lease token (`lease_`), a pairing code after `LEGAN_CODE=`, a Telegram bot token, a Resend key (`re_`), a 43-character random token, or an email address outside the test aliases.
 
 The test aliases are addresses at `.test`, `.example`, `.invalid` and `.localhost` domains, at `example.com`, `example.net` and `example.org`, and at `in.legan.app`, the inbound task address. Sign-in on a local stack uses `owner-<hex>@verify-legan.test`.
 
@@ -60,7 +61,7 @@ The test aliases are addresses at `.test`, `.example`, `.invalid` and `.localhos
 
 ## Uploading it from CI
 
-When the `journeys` lane fails, CI runs `node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence` and uploads only `verify-evidence` as the `journeys-evidence` artifact. A folder that fails the check is named in the log by file and line and stays behind.
+CI runs each journey of `LANE` in `ci/journeys-lane.mjs` on its own machine, as the job `journeys (<name>)`. When one fails, that job runs `node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence` and uploads only `verify-evidence` as the `journeys-<name>-evidence` artifact. A folder that fails the check is named in the log by file and line and stays behind.
 
 ## Posting it
 

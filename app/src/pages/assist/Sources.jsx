@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react'
 import { IconButton, Menu, ResourceLink, usePopover } from '../../design-system'
 import { agentDocument, agentIssue } from './access.js'
 import { useStore } from '../../lib/store.js'
+import { isDeck } from './workList.js'
 
 const PER_KIND = 30
 
@@ -46,7 +47,7 @@ export function useSources(ids, onChange, { onFiles } = {}) {
           return [
             ...(onFiles && 'upload files…'.includes(words) ? [{ id: 'upload', label: 'Upload files…', icon: 'attach', onSelect: () => picker.current?.click() }] : []),
             ...(shownDocs.total ? [{ header: 'Documents' }] : []),
-            ...shownDocs.shown.map(d => item(d.id, d.title, 'docLink')),
+            ...shownDocs.shown.map(d => item(d.id, d.title, isDeck(d) ? 'deck' : 'docRow')),
             ...cutRow('more-docs', shownDocs.shown.length, shownDocs.total),
             ...(shownIssues.total ? [{ header: 'Issues' }] : []),
             ...shownIssues.shown.map(i => item(i.id, i.id + ' ' + i.title, 'issues')),
@@ -58,7 +59,7 @@ export function useSources(ids, onChange, { onFiles } = {}) {
   const chips = ids.length > 0 && ids.map(id => {
     const doc = docs.find(d => d.id === id)
     if (!doc && !issues.some(i => i.id === id)) return null
-    return <ResourceLink key={id} title={doc?.title || id} icon={doc ? 'docLink' : 'issues'} onRemove={() => toggle(id)} />
+    return <ResourceLink key={id} title={doc?.title || id} icon={!doc ? 'issues' : isDeck(doc) ? 'deck' : 'docRow'} onRemove={() => toggle(id)} />
   })
   const selected = chips && (
     <div className="as-sources" role="group" aria-label="Chat sources">{chips}</div>

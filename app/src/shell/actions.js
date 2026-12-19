@@ -12,9 +12,12 @@ export const actions = {
   startWork: null,
   stopWork: null,
   canStartWork: null,
+  canMakeDeckFrom: null,
+  makeDeckFrom: null,
   askLegan: null,
   addComputer: null,
   FeedingChannels: null,
   ModelChip: null,
   modelChoice: null,
+  BuildSends: null,
 }

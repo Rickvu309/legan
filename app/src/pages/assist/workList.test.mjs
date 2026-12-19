@@ -354,3 +354,34 @@ test('the demo data seeds the same unread rows on every build, never one that is
   for (let i = 0; i < 2000; i++) seen.add(data().agentSessions.filter(isUnread).map(s => s.id).join(','))
   assert.deepEqual([...seen], ['brief'])
 })
+
+test('a thread working on a deck draws a deck, and one on a report draws a document', () => {
+  const list = workList({ sessions: [finished('deck', { document: 'deck-1' }), finished('report', { document: 'doc-1' }), finished('plain')], decks: new Set(['deck-1']), now: NOW })
+  const icon = id => [...list.loose, ...list.done].find(i => i.id === id).icon
+  assert.deepEqual([icon('deck'), icon('report'), icon('plain')], ['deck', 'documents', 'server'])
+})
+
+test('a running session whose computer is offline waits without a spinner, and runs again once it is back', () => {
+  const session = running('a')
+  const agentRuns = [{ id: 'a-r', machine: 'm-quay', state: 'running' }]
+  const away = workList({ sessions: [session], agentRuns, computers: [{ id: 'm-quay', name: 'Máy quầy', status: 'offline' }] }).loose[0]
+  assert.equal(away.status, 'waiting')
+  assert.equal(away.subtitle, 'Checking on Máy quầy…')
+  const back = workList({ sessions: [session], agentRuns, computers: [{ id: 'm-quay', name: 'Máy quầy', status: 'online' }] }).loose[0]
+  assert.equal(back.status, 'running')
+  assert.notEqual(back.subtitle, 'Checking on Máy quầy…')
+})
+
+test('a thread is named by its own document when it has one, and by the last document to join the thread when not', () => {
+  const decks = new Set(['deck-1'])
+  const list = workList({
+    sessions: [
+      finished('picked', { document: 'doc-1', documents: ['doc-1', 'deck-1'] }),
+      finished('loose', { document: null, documents: ['doc-1', 'deck-1'] }),
+      finished('gone', { document: 'doc-9', documents: ['deck-1'] }),
+    ],
+    decks, now: NOW,
+  })
+  const icon = id => [...list.loose, ...list.done].find(i => i.id === id).icon
+  assert.deepEqual([icon('picked'), icon('loose'), icon('gone')], ['documents', 'deck', 'deck'])
+})

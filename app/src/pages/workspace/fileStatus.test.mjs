@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fileNote, fileSubtitle, previewText } from '../../lib/files/files.js'
+import { fileNote, fileSubtitle, formatSize, previewText } from '../../lib/files/files.js'
 
 const size = 20480
 
@@ -43,4 +43,30 @@ test('the image preview says Legan gets the picture, never that it sees only the
   const { note } = previewText({ kind: 'img', status: 'none', lines: [] })
   assert.match(note, /gets this picture/)
   assert.doesNotMatch(note, /only its name/)
+})
+
+test('a size that is missing, not a number, zero or negative gives no size at all', () => {
+  for (const bytes of [undefined, null, 'abc', '', NaN, Infinity, 0, -1, -2048]) assert.equal(formatSize(bytes), null, String(bytes))
+})
+
+test('a real size reads in bytes, kilobytes or megabytes', () => {
+  assert.equal(formatSize(1), '1 B')
+  assert.equal(formatSize(1023), '1023 B')
+  assert.equal(formatSize(1024), '1 KB')
+  assert.equal(formatSize(48213), '47 KB')
+  assert.equal(formatSize(1048576), '1 MB')
+  assert.equal(formatSize(1310720), '1.3 MB')
+  assert.equal(formatSize(82000000), '78.2 MB')
+})
+
+test('a file row without a size shows only what else is known, never NaN', () => {
+  assert.equal(fileSubtitle({ name: 'live-desc.csv' }), '')
+  assert.equal(fileSubtitle({ name: 'live-desc.csv', size: null }, { used: true }), 'used by Legan')
+  assert.equal(fileSubtitle({ name: 'live-desc.csv', size: 0 }, { used: true }), 'used by Legan')
+  assert.equal(fileSubtitle({ name: 'brief.docx', size: 48213 }, { used: true }), '47 KB, used by Legan')
+})
+
+test('a failed read says to open the file and save it again, the same way in the row and the preview', () => {
+  assert.equal(fileNote({ kind: 'docx', text: 'failed' }).text, 'Couldn’t read the text. Open it and save it again as DOCX or PDF')
+  assert.equal(previewText({ kind: 'docx', status: 'failed' }).note, 'Legan couldn’t read the text in this file, so it sees only its name. Open it, save it again as DOCX or PDF, and upload it.')
 })

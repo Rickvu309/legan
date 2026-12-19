@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, IconButton, Panel, Tabs, WorkSpinner } from '../../../design-system'
+import { ActionMenu, Button, IconButton, Panel, Tabs, Tooltip, WorkSpinner } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.js'
@@ -41,6 +41,18 @@ function useOverflow(ref, text) {
   return over
 }
 
+const MIN_TAB = 112
+const TAB_GAP = 2
+const MORE_MIN = 36
+const MORE = MORE_MIN + 4
+
+function fitTabs(ids, current, room) {
+  const fit = Math.max(1, Math.floor((room + TAB_GAP) / (MIN_TAB + TAB_GAP)))
+  if (ids.length <= fit) return ids
+  const first = ids.slice(0, fit)
+  return !current || first.includes(current) ? first : [...first.slice(0, fit - 1), current]
+}
+
 function TabName({ doc }) {
   const working = useStore(s => !!documentRun(s, doc.id))
   const name = useRef(null)
@@ -77,8 +89,18 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     if (start < strip.scrollLeft) strip.scrollLeft = start
     else if (start + selected.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = start + selected.offsetWidth - strip.clientWidth
   }, [panelId, tab])
+  const strip = useRef(null)
+  const stripWidth = useWidth(strip)
+  const [detailsWidth, setDetailsWidth] = useState(0)
+  useLayoutEffect(() => {
+    const details = document.getElementById(`${panelId}-${DETAILS}`)
+    if (details) setDetailsWidth(details.offsetWidth)
+  }, [panelId, stripWidth])
+  const ids = docs.map(d => d.id)
+  const all = stripWidth == null || ids.length * (MIN_TAB + TAB_GAP) + detailsWidth + 4 <= stripWidth
+  const shown = all ? ids : fitTabs(ids, tab, stripWidth - detailsWidth - MORE - 4 - 2 * TAB_GAP)
   const tabs = [
-    ...docs.map(d => ({ id: d.id, icon: d.kind === 'deck' ? 'deck' : 'docRow', label: <TabName doc={d} /> })),
+    ...docs.filter(d => shown.includes(d.id)).map(d => ({ id: d.id, icon: d.kind === 'deck' ? 'deck' : 'docRow', label: <TabName doc={d} /> })),
     { id: DETAILS, icon: 'details', label: 'Details' },
   ]
   const choose = id => {
@@ -86,6 +108,14 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     setHistory(null)
     onTab(id)
   }
+  const chooseFromMenu = id => {
+    choose(id)
+    requestAnimationFrame(() => document.getElementById(`${panelId}-${id}`)?.focus())
+  }
+  const everyTab = () => [
+    ...docs.map(d => ({ id: d.id, label: d.title || 'Untitled', icon: d.kind === 'deck' ? 'deck' : 'docRow', radio: true, checked: d.id === tab, onSelect: () => chooseFromMenu(d.id) })),
+    { id: DETAILS, label: 'Details', icon: 'details', radio: true, checked: tab === DETAILS, onSelect: () => chooseFromMenu(DETAILS) },
+  ]
   const menu = () => {
     const current = getState().documents.find(d => d.id === tab)
     if (!current) return []
@@ -99,7 +129,18 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
   const title = (
     <>
       {narrow && <IconButton icon="arrowLeft" label="Back to chat" autoFocus onClick={onClose} />}
-      <Tabs className="dp-tabs" variant="compact" label="Documents and details" panelId={panelId} tabs={tabs} value={tab} onChange={choose} />
+      <div ref={strip} className="dp-strip" style={{ '--dp-tab-min': MIN_TAB + 'px' }}>
+        <Tabs className="dp-tabs" variant="compact" label="Documents and details" panelId={panelId} tabs={tabs} value={tab} onChange={choose} />
+        {!all && (
+          <ActionMenu label="More tabs" align="start" width={264} items={everyTab}>
+            {props => (
+              <Tooltip label="More tabs">
+                <Button {...props} kind="ghost" size="sm" className="dp-more" aria-label={`${ids.length - shown.length} more tabs`}>+{ids.length - shown.length}</Button>
+              </Tooltip>
+            )}
+          </ActionMenu>
+        )}
+      </div>
     </>
   )
   const actions = (

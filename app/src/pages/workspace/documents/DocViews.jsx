@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Input, Icon, IconButton, Menu, usePopover } from '../../../design-system'
+import { Input, Icon, IconButton, Menu, useHotkey, usePopover } from '../../../design-system'
 import { useStore } from '../../../lib/store.js'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
 import { toHtml } from './richText.js'
@@ -68,16 +68,15 @@ export function DocRail({ blocks, root }) {
   useEffect(() => {
     if (!open) return
     const close = e => { if (!nav.current?.contains(e.target)) setOpen(false) }
-    const escape = e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); trigger.current.focus() } }
     document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', escape, true)
     nav.current.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', escape, true)
-    }
+    return () => document.removeEventListener('pointerdown', close)
   }, [open])
-  if (!headings.length) return null
+  useHotkey('escape', () => {
+    setOpen(false)
+    trigger.current.focus()
+  }, { enabled: open, within: nav })
+  if (headings.length < 2) return null
   const jump = id => {
     const pane = scrollerOf(root.current)
     const target = [...root.current.querySelectorAll('[data-block]')].find(el => el.dataset.block === id)

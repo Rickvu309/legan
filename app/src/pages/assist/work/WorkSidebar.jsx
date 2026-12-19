@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
+  Button, DisplayPopover, EmptyState, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
   WorkSessionTree, statusLabel, useArrived, useFlip, useHotkey, usePopover,
 } from '../../../design-system'
 import { hrefTo, navigate } from '../../../lib/router.js'
@@ -9,7 +9,9 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.js'
+import { openNewChat } from './newChat.js'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
+import { computerList } from '../waiting.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.js'
@@ -17,7 +19,7 @@ import { WorkPreview } from './WorkPreview.jsx'
 import './sidebar.css'
 
 const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
-const ICON_LABEL = { documents: 'Works on a document', server: 'Runs on this computer' }
+const ICON_LABEL = { documents: 'Works on a document', deck: 'Works on a deck', server: 'Runs on this computer' }
 const AUTO_ARCHIVE = [['never', 'Never'], ['12h', '12 hours'], ['1d', '1 day'], ['1w', '1 week']]
 const PROPERTIES = [['where', 'Where it runs'], ['summary', 'Summary'], ['time', 'Timestamp']]
 const DONE_SIZE = 216
@@ -102,11 +104,14 @@ const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
   const rerunning = useStore(s => s.rerunning)
+  const deckKey = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
+  const decks = useMemo(() => new Set(deckKey.split(' ').filter(Boolean)), [deckKey])
   const pending = useStore(pendingStarts)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const agentRuns = useStore(s => s.agentRuns)
+  const computers = useStore(computerList)
   const view = useStore(s => s.workView) ?? {}
   const collapseRunning = !!view.collapseRunning
   const show = view.show ?? 'all'
@@ -126,8 +131,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))
@@ -198,7 +203,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         ) : (
           <IconButton icon="asSearch14" label="Find chat" keys="Mod F" onClick={() => setFinding(true)} />
         )}
-        <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
+        <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={openNewChat} />
       </div>
       {display.open && (
         <Popover anchor={display.anchor} onClose={display.close} align="start" width={300} label="Display options" className="as-work-display">
@@ -238,7 +243,10 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         ))}
         {tree(list.loose)}
         {list.total === 0 && (
-          <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>
+          q || archived || show !== 'all'
+            ? <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : 'No matching chats'}</p>
+            : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" text="Chats you start with Legan show up here."
+              action={<Button size="sm" onClick={openNewChat}>New chat</Button>} /></div>
         )}
       </nav>
       {list.running.length > 0 && (

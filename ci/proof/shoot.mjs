@@ -1,11 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, extname, join, resolve, sep } from 'node:path'
 import { waitForPreview } from '../../app/scripts/story-probe.mjs'
 import { openBrowser } from '../verify/core/browser.mjs'
-import { compare, describeDifference } from './png.mjs'
+import { layout, measureScript, svgOf, widthOfFrom, widthsFor } from '../verify/core/annotate.mjs'
+import { busyBoxes, compare, decode, describeDifference } from './png.mjs'
+import { lineOf } from './body.mjs'
 import { HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
 
 const SCALE = 2
@@ -64,21 +66,24 @@ async function settle(page) {
 }
 
 async function capture(page, target, { storybook, demo }, file) {
+  let played = null
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: target.width, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false })
   await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }] })
   await page.go('about:blank')
   if (target.story) {
     const url = new URL('/iframe.html', storybook)
-    url.search = new URLSearchParams({ id: target.story, viewMode: 'story', globals: `theme:${target.theme}`, embed: 'true' })
+    url.search = new URLSearchParams({ id: target.story, viewMode: 'story', globals: `theme:${target.theme}`, ...(target.played ? {} : { embed: 'true' }) })
     await page.go(url.href)
     const preview = await waitForPreview(page.js, { id: target.story, type: 'story' }, { timeout: 30000, settle: 300 })
     if (preview?.error || preview?.timeout) throw new Error(`story ${target.story}: ${preview.error ?? 'it did not render in 30 s'}`)
+    if (preview?.play) played = preview.play.split('\n')[0]
   } else {
     await page.go(`file://${join(demo, 'index.html')}?in#${target.route}`)
     await page.js(`new Promise((ok, no) => { const end = Date.now() + 20000; const look = () => document.querySelector('main')?.textContent.trim() ? ok(true) : Date.now() > end ? no(new Error('the route ${target.route.replace(/'/g, '')} drew no main region')) : setTimeout(look, 50); look() })`)
   }
   await settle(page)
   await page.screenshot(file)
+  return played
 }
 
 async function shootPages(targets, sides, out) {
@@ -101,7 +106,8 @@ async function shootPages(targets, sides, out) {
       for (const side of ['before', 'after']) {
         files[side] = join(out, `${side}-${slug}.png`)
         try {
-          await capture(page, target, where[side], files[side])
+          const play = await capture(page, target, where[side], files[side])
+          if (play) files[`${side}Play`] = play
         } catch (error) {
           files[side] = null
           files[`${side}Error`] = error.message.split('\n')[0]
@@ -154,6 +160,74 @@ async function shootDrives(targets, base, out) {
   return shot
 }
 
+const MIN_AREA = 16
+
+export const markedName = after => after.replace(/^after-/, 'marked-')
+
+export function areaItems(areas, scale) {
+  return areas.map((area, i) => {
+    const width = (area.right - area.left + 1) / scale
+    const height = (area.bottom - area.top + 1) / scale
+    const shown = { width: Math.max(width, MIN_AREA), height: Math.max(height, MIN_AREA) }
+    const box = { x: area.left / scale - (shown.width - width) / 2, y: area.top / scale - (shown.height - height) / 2, ...shown }
+    return { kind: 'mark', box, target: { role: 'area', name: String(i + 1) }, note: `Changed, ${area.right - area.left + 1}x${area.bottom - area.top + 1} picture px` }
+  })
+}
+
+export async function markDifferences(page, after, areas, file) {
+  const png = readFileSync(after)
+  const picture = decode(png)
+  const scale = picture.width % SCALE || picture.height % SCALE ? 1 : SCALE
+  const viewport = { width: picture.width / scale, height: picture.height / scale }
+  await page.cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
+  await page.go('about:blank')
+  const items = areaItems(areas, scale)
+  const notes = items.map(item => item.note)
+  const { words } = widthsFor(notes, [])
+  const widths = await page.js(measureScript([...words, ' ']))
+  const obstacles = busyBoxes(picture).map(b => ({ x: b.x / scale, y: b.y / scale, width: b.width / scale, height: b.height / scale }))
+  const plan = layout({ viewport, obstacles, items, widthOf: widthOfFrom(widthsFor(notes, widths)) })
+  const html = `<!doctype html><html><body style="margin:0;overflow:hidden"><img alt="" src="data:image/png;base64,${png.toString('base64')}" style="display:block;width:${viewport.width}px;height:${viewport.height}px">${svgOf(plan, viewport)}</body></html>`
+  await page.js(`document.open(); document.write(${JSON.stringify(html)}); document.close(); true`)
+  await page.js('new Promise(ok => { const img = document.images[0]; if (img.complete) ok(true); else img.onload = () => ok(true) }).then(() => document.fonts.ready).then(() => true)')
+  await page.screenshot(file)
+  return plan
+}
+
+async function markAll(pairs, out) {
+  const page = await openBrowser({ width: 1440, height: HEIGHT, scale: SCALE })
+  try {
+    for (const pair of pairs) {
+      const file = markedName(pair.after)
+      try {
+        await markDifferences(page, join(out, pair.after), pair.areas, join(out, file))
+        pair.marked = file
+      } catch (error) {
+        pair.markedError = error.message.split('\n')[0]
+      }
+    }
+  } finally {
+    await page.close()
+  }
+}
+
+const unchanged = entry => Boolean(entry.before && entry.after && !entry.beforePlay && !entry.afterPlay && compare(readFileSync(entry.before), readFileSync(entry.after)).identical)
+
+export async function playStill(rest, shootAgain) {
+  const still = rest.filter(entry => entry.target.story && !entry.target.played && unchanged(entry))
+  if (!still.length) return rest
+  const started = Date.now()
+  const again = await shootAgain(still.map(({ at, target }) => ({ at, target: { ...target, played: true } })))
+  console.log(`shot ${still.length} ${still.length === 1 ? 'story' : 'stories'} identical at rest again after the play in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+  return rest.map(entry => {
+    const played = again.find(other => other.at === entry.at)
+    if (!played) return entry
+    if (!unchanged(played)) return { ...played, restIdentical: true }
+    for (const file of [played.before, played.after]) rmSync(file, { force: true })
+    return { ...entry, alsoPlayed: true }
+  })
+}
+
 export async function shoot({ targets, root, out }) {
   mkdirSync(out, { recursive: true })
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout.trim()
@@ -174,7 +248,7 @@ export async function shoot({ targets, root, out }) {
       before: await buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),
     }
-    shot.push(...await shootPages(pages, sides, out))
+    shot.push(...await playStill(await shootPages(pages, sides, out), again => shootPages(again, sides, out)))
   }
   if (drives.length) shot.push(...await shootDrives(drives, base, out))
   shot.sort((a, b) => a.at - b.at)
@@ -187,12 +261,19 @@ export async function shoot({ targets, root, out }) {
       after: entry.after && entry.after.slice(out.length + 1),
       ...(entry.beforeError ? { beforeError: entry.beforeError } : {}),
       ...(entry.afterError ? { afterError: entry.afterError } : {}),
+      ...(entry.beforePlay ? { beforePlay: entry.beforePlay } : {}),
+      ...(entry.afterPlay ? { afterPlay: entry.afterPlay } : {}),
+      ...(entry.restIdentical ? { restIdentical: true } : {}),
+      ...(entry.alsoPlayed ? { alsoPlayed: true } : {}),
       identical: difference?.identical ?? false,
-      difference: difference ? describeDifference(difference) : null,
+      difference: difference ? entry.alsoPlayed ? 'identical at rest and after the play, pixel for pixel' : describeDifference(difference) : null,
+      ...(difference?.small ? { areas: difference.areas } : {}),
     }
   })
+  const small = pairs.filter(pair => pair.areas)
+  if (small.length) await markAll(small, out)
   const manifest = { format: 'legan-proof/1', base, head, viewport: { height: HEIGHT, scale: SCALE }, pairs }
   writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  for (const pair of pairs) console.log(`${pair.label}: ${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`)
+  for (const pair of pairs) console.log(lineOf(pair))
   return manifest
 }

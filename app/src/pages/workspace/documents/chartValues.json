@@ -1,0 +1,32 @@
+{
+  "vectors": [
+    {"value": 1234567, "unit": "", "locale": "vi-VN", "text": "1.234.567"},
+    {"value": 0.5, "unit": "", "locale": "vi-VN", "text": "0,5"},
+    {"value": 131.2, "unit": "million VND", "locale": "vi-VN", "text": "131,2\u00a0million VND"},
+    {"value": 22, "unit": "%", "locale": "vi-VN", "text": "22%"},
+    {"value": 3.5, "unit": "‰", "locale": "vi-VN", "text": "3,5‰"},
+    {"value": 21.5, "unit": "°C", "locale": "vi-VN", "text": "21,5°C"},
+    {"value": 4, "unit": "k", "locale": "vi-VN", "text": "4k"},
+    {"value": 2.5, "unit": "M", "locale": "vi-VN", "text": "2,5M"},
+    {"value": 1.2, "unit": "B", "locale": "vi-VN", "text": "1,2B"},
+    {"value": 40, "unit": "$", "locale": "vi-VN", "text": "$40"},
+    {"value": -40, "unit": "$", "locale": "vi-VN", "text": "-$40"},
+    {"value": -1234.5, "unit": "€", "locale": "vi-VN", "text": "-€1.234,5"},
+    {"value": 40000, "unit": "₫", "locale": "vi-VN", "text": "40.000\u00a0₫"},
+    {"value": 12, "unit": "  cups  ", "locale": "vi-VN", "text": "12\u00a0cups"},
+    {"value": 1234567, "unit": "", "locale": "en-US", "text": "1,234,567"},
+    {"value": 0.5, "unit": "", "locale": "en-US", "text": "0.5"},
+    {"value": 131.2, "unit": "million VND", "locale": "en-US", "text": "131.2\u00a0million VND"},
+    {"value": 22, "unit": "%", "locale": "en-US", "text": "22%"},
+    {"value": 3.5, "unit": "‰", "locale": "en-US", "text": "3.5‰"},
+    {"value": 21.5, "unit": "°C", "locale": "en-US", "text": "21.5°C"},
+    {"value": 4, "unit": "k", "locale": "en-US", "text": "4k"},
+    {"value": 2.5, "unit": "M", "locale": "en-US", "text": "2.5M"},
+    {"value": 1.2, "unit": "B", "locale": "en-US", "text": "1.2B"},
+    {"value": 40, "unit": "$", "locale": "en-US", "text": "$40"},
+    {"value": -40, "unit": "$", "locale": "en-US", "text": "-$40"},
+    {"value": -1234.5, "unit": "€", "locale": "en-US", "text": "-€1,234.5"},
+    {"value": 40000, "unit": "₫", "locale": "en-US", "text": "40,000\u00a0₫"},
+    {"value": 12, "unit": "  cups  ", "locale": "en-US", "text": "12\u00a0cups"}
+  ]
+}

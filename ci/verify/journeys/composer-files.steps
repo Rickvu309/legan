@@ -1,0 +1,18 @@
+sign-in
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Composer files check
+upload ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/unreadable.docx to Attach files
+click button Create issue
+find-no dialog New issue
+server new issues has Composer files check
+click button Composer files check
+url /issue/
+drawn
+find button ~customer-notes.md 325 B
+find button ~unreadable.docx
+see again as DOCX or PDF
+server new issues has "size":
+shot files-on-item

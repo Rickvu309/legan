@@ -1,11 +1,13 @@
 .dp > .panel-head { gap: var(--space-1); padding-left: var(--space-2); }
 .dp > .panel-head > .panel-title { flex: 1; gap: var(--space-1); }
 .dp > .panel-head > .spacer { display: none; }
+.dp-strip { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-1); min-width: 0; }
+.dp-more.btn { flex: none; min-width: 36px; height: 26px; padding-inline: var(--space-1-5); border-radius: var(--r-item); justify-content: center; font-variant-numeric: tabular-nums; color: var(--muted); }
 .dp-tabs { flex-wrap: nowrap; min-width: 0; margin: -2px 0; padding: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .dp-tabs::-webkit-scrollbar { display: none; }
-.dp-tabs .tab { flex: 0 1 auto; min-width: 32px; max-width: 200px; height: 26px; padding-inline: var(--space-2) var(--space-2-5); border-radius: var(--r-item); gap: var(--space-1-5); }
+.dp-tabs .tab { flex: 0 1 auto; min-width: var(--dp-tab-min, 32px); max-width: 200px; height: 26px; padding-inline: var(--space-2) var(--space-2-5); border-radius: var(--r-item); gap: var(--space-1-5); }
 .dp-tabs .tab > .ico { flex: none; }
-.dp-tabs .tab:last-child { flex: none; }
+.dp-tabs .tab:last-child { flex: none; min-width: 0; }
 .dp-tab-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; }
 .dp-tab-name[data-overflow] { mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-4)), transparent); }
 .dp-tabs .dp-tab-busy { flex: none; color: var(--accent); }
@@ -13,3 +15,7 @@
 .dp-body { display: flex; flex-direction: column; overflow: hidden; }
 .dp-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
 .dp-panel > .as-ses-side { flex: 1; min-height: 0; overflow: auto; }
+.dp .dk-stage { overflow-y: auto; }
+.dp .dk-canvas-wrap { flex: 0 1 auto; box-sizing: content-box; aspect-ratio: 16 / 9; min-height: min(calc(320px * 9 / 16), (100cqw - var(--dk-strip) - 2 * var(--space-6)) * 9 / 16); place-items: start center; }
+.dp .dk-notes { flex: 1 0 auto; max-height: none; }
+.dp .dk-notes-input { min-height: 2lh; }

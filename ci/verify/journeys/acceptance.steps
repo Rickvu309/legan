@@ -96,7 +96,7 @@ shot d-agent-edit
 click button Document options
 click menuitem Version history
 find listbox Versions
-click option ~You
+click option ~Autosaved
 shot d-history
 click button Restore version
 server documents has no Monday checklist
@@ -143,7 +143,7 @@ fill textbox Slide title = Q1 at a glance
 find option ~Q1 at a glance
 click option ~Slide 2,
 click button ~Layout:
-click menuitemcheckbox Two columns
+click menuitemradio Two columns
 find button Layout: Two columns
 shot e-hand-edit
 click button Save version

@@ -4,17 +4,21 @@ import { Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textare
 import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
+import { ChartData } from './ChartData.jsx'
 import { SlideView, sectionNumber } from './SlideView.jsx'
+import { isAutosave, localDeckVersions, localVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
 import { contentOf, headerState, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
+import { getState, patch } from '../../../lib/store.js'
+import { timeNow, todayLong } from './documentDates.js'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
-  id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
+  id: l.id, label: l.label, icon: l.icon, radio: true, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
 }))
 
-function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly }) {
+function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly, railRef }) {
   const list = useRef(null)
   const [drag, setDrag] = useState(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
@@ -62,7 +66,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
   }
 
   return (
-    <nav className="dk-strip" aria-label="Slides">
+    <nav ref={railRef} className="dk-strip" aria-label="Slides">
       <div ref={list} className="dk-strip-list" role="listbox" aria-label="Slides" onKeyDown={keyDown}
         onDragOver={e => { if (drag) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); drop(drag?.over ?? slides.length) }}>
@@ -112,7 +116,7 @@ function AddSlideButton({ onAdd }) {
   )
 }
 
-export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
+export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railRef }) {
   const slides = doc.slides
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const slide = slides[index]
@@ -164,7 +168,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
 
   return (
     <div className="dk-doc">
-      <SlideStrip slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
+      <SlideStrip railRef={railRef} slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
         onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
       <div className="dk-stage">
         {head}
@@ -188,6 +192,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
               label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)} />
           </div>
         </div>
+        {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
         <div className="dk-notes">
           <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
           <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
@@ -214,21 +219,25 @@ export function DeckSaveControl({ status, saving, onSave }) {
     <span className="dk-save-controls">
       <span ref={text} className="dk-save-state" role="status" tabIndex={-1}>{shown}</span>
       {status?.save && (
-        <Button kind="secondary" icon="dkSaveVersion" loading={saving} onClick={onSave} onFocus={() => { pressed.current = true }}>Save version</Button>
+        <Button kind="secondary" icon="dkSaveVersion" loading={saving} title="Save version" onClick={onSave} onFocus={() => { pressed.current = true }}><span className="dk-save-word">Save version</span></Button>
       )}
     </span>
   )
 }
 
+const kindOf = doc => (doc.kind === 'deck' ? 'deck' : 'document')
+const currentOf = doc => (doc.kind === 'deck' ? doc.slides : doc.body)
+const blocksKey = blocks => JSON.stringify((blocks ?? []).map(({ id, ...rest }) => rest))
+
 function useServerHeader(doc) {
   const versions = useServerVersions(doc.id)
   const shown = newestApplied(versions)
   const loaded = useVersionContent(doc.id, shown)
-  const newest = loaded.status === 'ready' ? { n: loaded.version.n, content: contentOf('deck', loaded.version) } : null
-  return headerState(versions, newest, doc.slides)
+  const newest = loaded.status === 'ready' ? { n: loaded.version.n, content: contentOf(kindOf(doc), loaded.version) } : null
+  return headerState(versions, newest, currentOf(doc))
 }
 
-function ServerDeckSave({ doc, readOnly, onOpenHistory }) {
+function ServerSave({ doc, readOnly, onOpenHistory }) {
   const header = useServerHeader(doc)
   const [saving, setSaving] = useState(false)
   const [savedAs, setSavedAs] = useState(null)
@@ -237,22 +246,46 @@ function ServerDeckSave({ doc, readOnly, onOpenHistory }) {
     try {
       const result = await saveDocument(doc.id, { newVersion: true })
       if (!result) return
-      if (result.status === 'conflict') toast(savedText(result, 'deck'), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
-      else setSavedAs({ n: result.version.n, slides: doc.slides })
+      if (result.status === 'conflict') toast(savedText(result, kindOf(doc)), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
+      else setSavedAs({ n: result.version.n, content: currentOf(doc) })
     } catch (error) {
       toast(refusalText(error, 'save'), { tone: 'error' })
     } finally {
       setSaving(false)
     }
   }
-  const fresh = savedAs?.slides === doc.slides && !(header?.edited === false && header.n >= savedAs.n)
+  const fresh = !!savedAs && savedAs.content === currentOf(doc) && !(header?.edited === false && header.n >= savedAs.n)
   return <DeckSaveControl status={fresh ? { text: `Version ${savedAs.n} saved` } : saveStatus(header, readOnly)} saving={saving} onSave={save} />
 }
 
-export function DeckSaveControls({ doc, readOnly, onOpenHistory }) {
-  if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
-  const header = { n: versionsOf(doc)[0]?.n || 1, edited: isDirty(doc) }
-  return <DeckSaveControl status={saveStatus(header, readOnly)} onSave={() => openSaveVersion(doc.id)} />
+function localHeader(doc) {
+  const saved = versionsOf(doc)
+  const versions = localDeckVersions(saved)
+  if (!isAutosave(versions[0])) return { n: saved[0]?.n || 1, edited: isDirty(doc) }
+  return headerState(versions, { n: saved[0].n, content: saved[0].slides }, doc.slides)
+}
+
+function localDocumentHeader(doc) {
+  const revisions = doc.revisions ?? []
+  const versions = localVersions(revisions)
+  if (!isAutosave(versions[0])) return { n: revisions[0]?.n || 1, edited: blocksKey(revisions[0]?.body) !== blocksKey(doc.body) }
+  return headerState(versions, { n: revisions[0].n, content: revisions[0].body }, doc.body)
+}
+
+function saveLocalDocument(doc) {
+  const [top, ...rest] = doc.revisions ?? []
+  if (top && isAutosave(localVersions([top])[0]) && blocksKey(top.body) === blocksKey(doc.body)) {
+    patch('documents', doc.id, { revisions: [{ ...top, kept: true }, ...rest] })
+    return
+  }
+  const n = (top?.n ?? 0) + 1
+  patch('documents', doc.id, { revision: n, revisions: [{ n, who: getState().session.me, date: todayLong(), time: timeNow(), body: structuredClone(doc.body ?? []) }, ...doc.revisions ?? []] })
+}
+
+export function SaveVersionControls({ doc, readOnly, onOpenHistory }) {
+  if (!available('localDocuments')) return <ServerSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
+  if (doc.kind === 'deck') return <DeckSaveControl status={saveStatus(localHeader(doc), readOnly)} onSave={() => openSaveVersion(doc.id)} />
+  return <DeckSaveControl status={saveStatus(localDocumentHeader(doc), readOnly)} onSave={() => saveLocalDocument(doc)} />
 }
 
 function SaveVersionDialog({ id, close }) {

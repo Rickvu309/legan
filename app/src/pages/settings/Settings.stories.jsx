@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { api } from '../../lib/remote/index.js'
 import { demoState } from '../../lib/agent/computer.js'
 import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
+import { Input } from '../../design-system'
+import { openAddComputer } from './addComputer.jsx'
 
 export default {
   title: 'Pages/Settings',
@@ -230,6 +234,51 @@ export const SettingsComputersEmpty = {
     await expect(c.getByRole('button', { name: /^Codex model/ }).closest('[aria-disabled="true"]')).not.toBeNull()
     await expect(c.getByRole('button', { name: /^Default agent/ })).toBeDisabled()
     await expect(c.getByRole('button', { name: /^Codex model/ })).toBeDisabled()
+  },
+}
+
+const pairingCode = async () => ({ code: 'ABCD2345', expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash', windows: "$env:LEGAN_CODE='ABCD2345'; irm https://legan.app/install.ps1 | iex" } })
+function WithPairing({ Story }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const machines = api().machines
+    const before = machines.pairingCode
+    machines.pairingCode = pairingCode
+    setReady(true)
+    return () => { machines.pairingCode = before }
+  }, [])
+  return ready && <Story />
+}
+const withPairing = Story => <WithPairing Story={Story} />
+
+export const SettingsAddComputerOnClose = {
+  ...page('/settings/agents/computer', { setup: () => update({ computers: [] }) }),
+  name: 'Add computer runs onClose once after it closes',
+  decorators: [Story => <><Story /><Input aria-label="Draft" /></>, withPairing],
+  play: async ({ canvasElement }) => {
+    const { c } = await oneSurface(canvasElement)
+    const trigger = await c.findByRole('button', { name: 'Add computer' })
+    const draft = () => screen.getByRole('textbox', { name: 'Draft' })
+    let closed = 0
+    const round = async (shut, expected) => {
+      trigger.focus()
+      openAddComputer({ onClose: () => { closed += 1; draft().focus() } })
+      const box = await screen.findByRole('dialog', { name: 'Add computer' })
+      await waitFor(() => expect(box).toBeVisible())
+      await expect(closed).toBe(expected - 1)
+      await shut(within(box))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull())
+      await waitFor(() => expect(closed).toBe(expected))
+      await new Promise(done => setTimeout(done, 300))
+      await expect(closed).toBe(expected)
+      await expect(draft()).toHaveFocus()
+    }
+    await round(dialog => userEvent.click(dialog.getByRole('button', { name: 'Close' })), 1)
+    await round(() => userEvent.keyboard('{Escape}'), 2)
+    await round(async dialog => {
+      update({ computers: [{ id: 'mach_new', name: 'New Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: new Date().toISOString(), runnerVersion: '0.2.0', updateAvailable: false, agents: [] }] })
+      await userEvent.click(await dialog.findByRole('button', { name: 'Done' }))
+    }, 3)
   },
 }
 

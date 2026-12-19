@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes, storiesReason } from './changes.mjs'
@@ -9,8 +10,12 @@ import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickPlan } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
-import { TEST_GLOBS, selectTests } from './tests.mjs'
+import { DEV_TESTS, TEST_GLOBS, selectTests } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
+import { LANE as JOURNEYS } from './journeys-lane.mjs'
+import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
+import { noteShaky } from '../app/scripts/retry-once.mjs'
+import { SHAKY_DIR, firstFailureOf, passedOnRetry, readShaky, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -26,7 +31,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<ui test name pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -52,7 +57,12 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-if (only !== undefined && !(['stories', 'stories:all', 'a11y', 'parity'].includes(mode) && storyPattern(only))) usage()
+const onlyFits = mode === 'journeys' ? JOURNEYS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+if (only !== undefined && !onlyFits) usage()
+if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
+  console.error(noUiTest(only))
+  process.exit(2)
+}
 if (json && (only !== undefined || extra.length)) usage()
 if (shard !== undefined && !((mode.startsWith('stories') || mode === 'a11y' || mode === 'parity') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
@@ -187,7 +197,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), journeys: JOURNEYS, selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -229,7 +239,7 @@ if (preflight) {
 }
 
 const sharded = `${only ? ` --only ${only}` : ''}${shard ? ` ${shard}` : ''}`
-const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) ? lane + sharded : lane
+const label = lane => lane === 'stories' ? `stories:${stories}${sharded}` : STORYBOOK.includes(lane) || lane === 'journeys' || (lane === 'ui' && only) ? lane + sharded : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (picked && lanes.some(l => STORYBOOK.includes(l))) console.log(describe(picked))
@@ -262,6 +272,7 @@ if (order.some(name => !LIGHT_LANES.has(name))) await heavySlot(`node ci/run.mjs
 
 const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
+const testsIn = (dir, step) => ({ ...step, tests: dir })
 const STEPS = {
   comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
   static: [
@@ -274,12 +285,14 @@ const STEPS = {
     inApp('test:contracts', 'npm run -s test:contracts'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
-  ui: [inApp('check:ui', 'npm run -s check:ui'), atRoot('verify:drive', 'node --test ci/verify/core/*.ui-test.mjs')],
-  'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
-  'cli:stories': [atRoot('cli:stories', 'npm --prefix cli run test:stories')],
+  ui: only
+    ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
+    : [inApp('check:ui', 'npm run -s check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
+  'cli-unit': [testsIn('cli', atRoot('cli:unit', 'npm --prefix cli test'))],
+  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'npm --prefix cli run test:stories'))],
   cli: [
-    atRoot('cli:unit', 'npm --prefix cli test'),
-    atRoot('cli:stories', 'npm --prefix cli run test:stories'),
+    testsIn('cli', atRoot('cli:unit', 'npm --prefix cli test')),
+    testsIn('cli', atRoot('cli:stories', 'npm --prefix cli run test:stories')),
   ],
   'server:static': [
     atRoot('server:typecheck', 'npm --prefix server run -s typecheck'),
@@ -290,22 +303,22 @@ const STEPS = {
     atRoot('server:typecheck', 'npm --prefix server run -s typecheck'),
     atRoot('server:lint', 'npm --prefix server run -s lint'),
     atRoot('server:boundaries', 'npm --prefix server run -s check:boundaries'),
-    atRoot('server:test', `npm --prefix server test -- ${serverTests.join(' ')}`),
+    testsIn('server', atRoot('server:test', `npm --prefix server test -- ${serverTests.join(' ')}`)),
   ] : [
-    atRoot('server:check', 'npm --prefix server run -s check'),
+    testsIn('server', atRoot('server:check', 'npm --prefix server run -s check')),
     ...(hasRunner ? [atRoot('runner:test', 'npm --prefix runner test')] : []),
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atRoot('site:check', 'npm --prefix site run check'),
     atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
-    atRoot('dev:stack', 'node --test ci/dev/*.test.mjs'),
+    testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
   ],
   image: [
     atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
-  journeys: [atRoot('journeys', 'node ci/journeys.mjs')],
+  journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [atRoot('install:check', 'node runner/install/check.mjs')],
   windows: [
     atRoot('runner:test', 'npm --prefix runner test'),
@@ -316,8 +329,10 @@ const STEPS = {
   a11y: [inApp('check:a11y', `npm run -s check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
   parity: [inApp('check:parity', `npm run -s check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
+const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
 const env = {
   ...process.env,
+  ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
   ...(only ? { LEGAN_ONLY: only, ONLY: only } : {}),
@@ -325,10 +340,10 @@ const env = {
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
 
-function runOne({ name, cmd, cwd }) {
+function runOne({ name, cmd, cwd }, stepEnv = env) {
   const start = performance.now()
   return new Promise(resolveStep => {
-    const child = spawn(`${cmd} 2>&1`, { cwd, env, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(`${cmd} 2>&1`, { cwd, env: stepEnv, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const chunks = []
     child.stdout.on('data', chunk => chunks.push(chunk))
     child.stderr.on('data', chunk => chunks.push(chunk))
@@ -348,13 +363,29 @@ function runOne({ name, cmd, cwd }) {
   })
 }
 
+async function runTests(lane, step) {
+  if (!shakyFile || step.tests === undefined) return runOne(step)
+  const state = join(tmpdir(), `legan-rerun-${process.pid}-${step.name.replace(/\W+/g, '-')}.json`)
+  rmSync(state, { force: true })
+  const stepEnv = { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ''} --test-rerun-failures=${state}`.trim() }
+  const first = await runOne(step, stepEnv)
+  if (first.ok || !existsSync(state)) return first
+  const second = await runOne(step, stepEnv)
+  const ms = first.ms + second.ms
+  if (!second.ok) return { ...first, ms, output: `${first.output.trimEnd()}\nRan the failed tests once more, and they failed again.\n` }
+  for (const test of passedOnRetry(JSON.parse(readFileSync(state, 'utf8')))) {
+    noteShaky({ lane, name: test.name, files: [join(step.tests, test.file)], error: firstFailureOf(first.output, test.name) }, env)
+  }
+  return { ...second, ms }
+}
+
 async function runSteps(lane, steps) {
   if (PARALLEL_LANES.has(lane)) {
-    return Promise.all(steps.map(runOne))
+    return Promise.all(steps.map(step => runTests(lane, step)))
   }
   const results = []
   for (const step of steps) {
-    const result = await runOne(step)
+    const result = await runTests(lane, step)
     results.push(result)
     if (!result.ok) break
   }
@@ -417,6 +448,15 @@ for (const name of order) {
   if (name === 'storybook') built = false
 }
 
+const shaky = shakyFile ? readShaky(join(root, SHAKY_DIR)) : []
+for (const record of shaky) {
+  console.log(`shaky ${record.lane}: ${record.name} failed, then passed when run once more. The ci check decides if it is this PR's own.`)
+  console.log(shakyAnnotation(`${record.lane} ${record.name} failed, then passed when run once more. First failure: ${record.error}`))
+}
+if (process.env.GITHUB_STEP_SUMMARY && shaky.length) {
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Shaky\n\nFailed, then passed when run once more:\n\n${shaky.map(record => `- ${record.lane} \`${record.name}\`: ${record.error}`).join('\n')}\n`)
+}
+
 if (process.env.GITHUB_STEP_SUMMARY && recorded.length) {
   const rows = [...recorded]
     .sort((a, b) => b.ms - a.ms)
@@ -434,6 +474,7 @@ if (preflight && ciOnly.length) {
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
   if (l === 'a11y' || l === 'parity') return shard ? [`${l} other shards`] : []
+  if (l === 'journeys') return only ? ['other journeys'] : []
   if (l !== 'stories') return []
   if (stories === 'affected') return ['stories no changed file reaches']
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []

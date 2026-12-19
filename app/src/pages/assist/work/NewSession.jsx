@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Composer, Icon, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, WorkSpinner, toast, usePopover } from '../../../design-system'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
+import { holdComposer } from './newChat.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { newRun, patchRun } from '../runs.js'
@@ -10,12 +11,13 @@ import { useSources } from '../Sources.jsx'
 import { WorkFiles } from '../workFiles.jsx'
 import { useUploads } from '../../../lib/uploads/uploads.js'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.js'
+import { runModel } from '../runModel.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { waitingOf } from '../waiting.js'
 import { useDraft } from '../drafts.js'
 import { sendReason } from './sendReason.js'
 import { useFileDrop } from '../fileDrop.js'
-import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, setComputer, workTarget } from '../../../lib/agent/computer.js'
+import { AGENTS, modelName, modelOf, modelShortName, setComputer, workTarget } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import { DockChip, ModelChip } from './ModelChip.jsx'
 import './home.css'
@@ -32,29 +34,58 @@ export const takeSendOrigin = () => {
   return origin
 }
 
+function useFolds(chip, on) {
+  const [folded, setFolded] = useState(false)
+  const whole = useRef(0)
+  useLayoutEffect(() => {
+    const button = chip.current
+    const row = on && button?.closest('.composer-modes-row')
+    if (!row) return
+    const measure = () => {
+      const label = button.querySelector('.as-computer-label')
+      if (!folded) {
+        whole.current = button.offsetWidth - label.clientWidth + label.scrollWidth
+        if (label.scrollWidth > label.clientWidth) setFolded(true)
+        return
+      }
+      const room = button.offsetWidth + row.getBoundingClientRect().right - button.getBoundingClientRect().right
+      if (room >= whole.current) setFolded(false)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [chip, on, folded])
+  return on && folded
+}
+
 function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
   const menu = usePopover()
+  const chip = useRef(null)
+  const folded = useFolds(chip, !chosen)
   const setRef = el => {
     menu.ref.current = el
+    chip.current = el
     if (chipRef) chipRef.current = el
   }
-  if (!chosen) {
-    return (
-      <Button ref={setRef} kind="ghost" size="sm" icon="server" className="as-computer is-add" onClick={onAdd}>
-        <span>Add computer</span>
-      </Button>
-    )
-  }
-  const offline = !checking && chosen.status !== 'online'
-  const state = checking ? 'checking' : offline ? 'offline' : null
+  const offline = !!chosen && !checking && chosen.status !== 'online'
+  const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
+  const tip = folded ? 'Add computer' : ''
+  const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
+  const label = chosen ? `Computer: ${chosen.name}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
   return <>
-    <Button ref={setRef} kind="ghost" size="sm" icon="server" className="as-computer" aria-haspopup="menu" aria-expanded={menu.open}
-      aria-label={`Computer: ${chosen.name}${state ? `, ${state}` : ''}`} onClick={menu.toggle}>
-      <span className="as-computer-name">{chosen.name}</span>
-      {state && <span className="as-computer-dot" data-state={state} aria-hidden="true" />}
-    </Button>
-    {menu.open && (
+    <Tooltip label={tip}>
+      <Button ref={setRef} kind="ghost" size="sm" icon="server" className={className} aria-label={label}
+        aria-haspopup={chosen ? 'menu' : undefined} aria-expanded={chosen ? menu.open : undefined} onClick={chosen ? menu.toggle : onAdd}>
+        {chosen ? <>
+          <span className="as-computer-name">{chosen.name}</span>
+          {state && <span className="as-computer-dot" data-state={state} aria-hidden="true" />}
+        </> : <span className="as-computer-label">Add computer</span>}
+      </Button>
+    </Tooltip>
+    {chosen && menu.open && (
       <Menu anchor={menu.anchor} onClose={menu.close} label="Computer" align="start" width={240}
         items={[
           ...computers.map(c => ({
@@ -129,7 +160,11 @@ export function NewSession({ issue: linked = null }) {
     return () => document.removeEventListener('focusin', land)
   }, [])
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
-  useEffect(() => { focusText() }, [])
+  useEffect(() => {
+    const focus = () => wrap.current?.querySelector('.composer-input')?.focus()
+    focus()
+    return holdComposer(focus)
+  }, [])
   const byKey = () => document.documentElement.dataset.input === 'key'
   const pickMode = id => {
     setMode(id)
@@ -156,8 +191,9 @@ export function NewSession({ issue: linked = null }) {
     setSources(next.filter(id => id !== issueId))
   }
   const { tools, chips } = useSources(issueId ? [issueId, ...sources] : sources, onSources, { onFiles: remote ? uploads.add : undefined })
-  const runsWith = [agent, computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]
-  const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
+  const choice = runModel({ target, agentIds, pick: agent ? picked : null })
+  const runsWith = choice.agent
+  const runs = AGENTS[runsWith].models.find(m => m.value === choice.model) ?? modelOf(target, runsWith)
   const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
   const fallback = modelOf(target, runsWith)
   const known = AGENTS[runsWith].models.some(m => m.value === fallback.value)
@@ -248,7 +284,6 @@ export function NewSession({ issue: linked = null }) {
   return (
     <Panel bodyClassName="as-hero" bodyRef={zone}>
       <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
-        <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
         <Composer className="as-hero-composer" label="Message Legan" rows={1} modes={modes} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           card={issueCard || undefined} attachments={attachments} submitReason={reason?.text}
           placeholder={busy ? `Draft a follow-up for ${issue.id}` : existing ? `Continue ${issue.id} (optional instructions)`

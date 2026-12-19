@@ -7,6 +7,7 @@ import { canAssign } from './access.js'
 import { canStartWork, caughtUp, clearPending, pendingOf, pendingSession, sessionById, startWork } from './sessions.js'
 import { WorkSidebar } from './work/WorkSidebar.jsx'
 import { NewSession } from './work/NewSession.jsx'
+import { openNewChat } from './work/newChat.js'
 import { SessionPage } from './work/SessionPage.jsx'
 import { ChatPage } from './work/ChatPage.jsx'
 
@@ -55,7 +56,7 @@ export function Workbench({ params, query }) {
             : (
               <Panel>
                 <EmptyState illustration="work" variant="compact" title="This chat was deleted or never existed">
-                  <Button kind="primary" onClick={() => navigate('/workbench')}>New chat</Button>
+                  <Button kind="primary" onClick={openNewChat}>New chat</Button>
                 </EmptyState>
               </Panel>
             )}

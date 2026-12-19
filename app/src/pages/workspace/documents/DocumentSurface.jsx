@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSessionMark, WorkSpinner, confirmDialog, reduced, usePopover } from '../../../design-system'
+import { ActionMenu, Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSessionMark, WorkSpinner, confirmDialog, reduced, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -14,7 +14,7 @@ import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
 import { KeptNote } from './KeptNote.jsx'
-import { DeckBody, DeckSaveControls, Presenter } from './DeckDoc.jsx'
+import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { isDeck, setSlides, versionsOf } from './deckModel.js'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.jsx'
@@ -53,10 +53,11 @@ export function settleDocument(id) {
   else void flushDocument(id).catch(() => {})
 }
 
-export const canShowHistory = (doc, preferences) => preferences?.history !== false && !isDeck(doc)
-  && (available('localDocuments') ? !!doc?.revisions?.length : !!doc)
+export const canShowHistory = (doc, preferences) => !!doc && preferences?.history !== false
+  && (isDeck(doc) || !available('localDocuments') || !!doc.revisions?.length)
 
 const VIEW_LABELS = { reading: 'Reading', layout: 'Layout' }
+const VIEW_ICONS = { reading: 'book', layout: 'dkLayoutColumns' }
 
 const VIEWS = ['reading', 'layout']
 
@@ -110,6 +111,59 @@ function WorkingText() {
       <span ref={long} className="ds-working-long" aria-hidden={fit === 'short' || undefined}>{LEGAN_WORKING}</span>
     </span>
   )
+}
+
+const DECK_STEPS = ['saved', 'present', 'ask', 'views', 'more', 'count', 'tight']
+const DOCUMENT_STEPS = ['saved', 'ask', 'views', 'count', 'tight']
+
+function rowItems(parent) {
+  return [...parent.children].flatMap(el => {
+    const style = getComputedStyle(el)
+    if (style.display === 'contents') return rowItems(el)
+    return style.display !== 'none' && style.position !== 'absolute' && !el.classList.contains('spacer') && el.offsetWidth > 0 ? [el] : []
+  })
+}
+
+function oneRow(bar) {
+  const rects = rowItems(bar).map(el => el.getBoundingClientRect())
+  if (rects.some(rect => rect.right > bar.getBoundingClientRect().right + 0.5)) return false
+  const top = Math.min(...rects.map(rect => rect.bottom))
+  return rects.every(rect => rect.top < top)
+}
+
+function useOneRow(anchor, shown, steps) {
+  const [fitted, setFitted] = useState('')
+  useLayoutEffect(() => {
+    const bar = anchor.current?.parentElement
+    if (!bar) return undefined
+    const fit = () => {
+      delete bar.dataset.fit
+      let taken = 0
+      while (taken < steps.length && !oneRow(bar)) {
+        taken += 1
+        bar.dataset.fit = steps.slice(0, taken).join(' ')
+      }
+      setFitted(bar.dataset.fit ?? '')
+    }
+    let frame = 0
+    const later = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    }
+    fit()
+    const resize = new ResizeObserver(later)
+    resize.observe(bar)
+    const change = new MutationObserver(later)
+    change.observe(bar, { childList: true, subtree: true, characterData: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      change.disconnect()
+      delete bar.dataset.fit
+      setFitted('')
+    }
+  }, [anchor, shown, steps])
+  return fitted.split(' ')
 }
 
 function useRunLock(id, { stop }) {
@@ -253,7 +307,12 @@ function ScopeChip({ icon, label, items, readOnly, className = '' }) {
   )
 }
 
-function DeckChips({ doc, readOnly, issue, onOpenPage }) {
+function DeckChips({ doc, readOnly, onOpenPage }) {
+  const sessions = useStore(s => s.agentSessions)
+  const issues = useStore(s => s.issues)
+  const work = workOf(doc, sessions, issues)
+  const { items } = work
+  const chat = !items.length && work.chat
   const project = useStore(s => doc.project ? s.projects.find(p => p.id === doc.project) : undefined)
   const teamId = useStore(s => documentTeam(doc, s.projects))
   const team = useStore(s => s.teams.find(t => t.id === teamId && availableTeam(t)))
@@ -272,7 +331,8 @@ function DeckChips({ doc, readOnly, issue, onOpenPage }) {
     <div className="ws-doc-chips">
       <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
       {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
-      {issue && <a className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>}
+      {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
+      {chat && <a className="ws-chip" title={threadTitle(chat, issues)} href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat)} done={!!chat.doneAt} icon="server" /><span className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}
     </div>
   )
 }
@@ -407,8 +467,8 @@ function useRunMarks(doc, busy) {
   }
   const group = offered && (
     <div className="ds-changes" role="group" aria-label="Changes from Legan">
-      <Button size="sm" kind="ghost" aria-pressed={!!reviewing} onClick={() => setReviewing(reviewing ? null : { n: null })}>
-        <span className="ds-changes-mark" aria-hidden="true" />Review {changesText(changes.count)}
+      <Button size="sm" kind="ghost" aria-pressed={!!reviewing} aria-label={`Review ${changesText(changes.count)}`} onClick={() => setReviewing(reviewing ? null : { n: null })}>
+        <span className="ds-changes-mark" aria-hidden="true" /><span><span className="ds-changes-verb">Review </span>{changesText(changes.count)}</span>
       </Button>
       <IconButton size="sm" kind="ghost" icon="close" label="Dismiss changes" onClick={dismiss} />
     </div>
@@ -443,7 +503,6 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
   const template = useStore(s => templateOf(doc, s))
-  const issue = useStore(s => (doc?.issue ? s.issues.find(i => i.id === doc.issue) : undefined))
   const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session.me)) : []))
   const role = doc && documentRole(doc, me)
   const deck = isDeck(doc)
@@ -462,7 +521,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     onClose: refocus => {
       const host = reviewCol.current?.closest('.ds, .panel')
       marks.closeReview()
-      if (refocus) requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
+      if (refocus) requestAnimationFrame(() => (host?.querySelector('.ds-changes [aria-pressed]') || host?.querySelector('[role=radiogroup] [aria-checked=true]'))?.focus())
     },
   })
   const revealed = useRef(false)
@@ -477,16 +536,18 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const onBody = body => { touched(); editing.onBody(body) }
   const first = useRef(null)
   const docRoot = useRef(null)
+  const rowEnd = useRef(null)
+  const rail = useRef(null)
   const railed = deck && view === 'layout'
   useLayoutEffect(() => {
     const strip = lock.box.current
-    const rail = railed ? strip?.closest('.ds, .panel')?.querySelector('.dk-strip') : null
-    if (!strip || !rail) return undefined
+    const edge = railed ? rail.current : null
+    if (!strip || !edge) return undefined
     const bar = strip.offsetParent
-    const place = () => { strip.style.insetInlineStart = rail.getBoundingClientRect().right - bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingInlineStart) + 'px' }
+    const place = () => { strip.style.insetInlineStart = edge.getBoundingClientRect().right - bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingInlineStart) + 'px' }
     place()
     const observer = new ResizeObserver(place)
-    observer.observe(rail)
+    observer.observe(edge)
     observer.observe(bar)
     return () => {
       observer.disconnect()
@@ -500,6 +561,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const [presenting, setPresenting] = useState(false)
   const [flagged, setFlagged] = useState(false)
   const showHistory = history && !!doc && preferences?.history !== false
+  const shorter = useOneRow(rowEnd, `${deck}-${view}-${showHistory}`, deck ? DECK_STEPS : DOCUMENT_STEPS)
 
   useLayoutEffect(() => {
     if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
@@ -539,14 +601,15 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const canHistory = canShowHistory(doc, preferences)
   const viewSwitch = doc && (
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
-      options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
+      options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v], icon: VIEW_ICONS[v], tip: shorter.includes('views') && VIEW_LABELS[v] }))} />
   )
   const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" context={{ type: 'document', id: doc?.id }} />
 
   const historyDialog = showHistory && (deck || !available('localDocuments') || !!doc.revisions?.length)
     && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
-  const runLine = <><div className="spacer" />{!lock.busy && marks.group}</>
+  const runLine = <><div className="spacer" ref={rowEnd} />{!lock.busy && marks.group}</>
+  const historyButton = open => canHistory && <IconButton icon="docHistory" kind="secondary" className="ds-history" label="Version history" onClick={open} />
 
   if (deck) {
     const deckToolbar = (
@@ -554,9 +617,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {viewSwitch}
         {note}
         {runLine}
-        <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
-        <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
-        <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
+        <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
+        {historyButton(() => onHistoryChange?.(true))}
+        <Button kind="primary" icon="dkPresent" className="ds-present" aria-label="Present" onClick={() => setPresenting(true)}><span className="ds-present-label">Present</span></Button>
+        <ActionMenu className="ds-more" kind="secondary" label="More" width={180}
+          items={[canHistory && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => onHistoryChange?.(true) }, { id: 'present', label: 'Present', icon: 'dkPresent', onSelect: () => setPresenting(true) }].filter(Boolean)} />
         {askButton}
         {lock.line}
       </>
@@ -575,7 +640,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 <div className="ws-doc-metarow"><DocMeta doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
-                <DeckReading slides={doc.slides} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
+                <DeckReading slides={doc.slides} title={doc.title} onChange={readOnly ? undefined : slides => { touched(); setSlides(doc.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />
                 {review.layer}
               </div>
@@ -592,12 +657,12 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       toolbar: deckToolbar,
       body: (
         <>
-          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} head={
+          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={rail} head={
             <div className="dk-head">
               <KeptNote doc={doc} onCompare={openHistory} className="in-head" />
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-              <DeckChips doc={doc} readOnly={readOnly} issue={issue} onOpenPage={onOpenPage} />
+              <DeckChips doc={doc} readOnly={readOnly} onOpenPage={onOpenPage} />
             </div>
           } />
           {presenter}
@@ -612,6 +677,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {viewSwitch}
       {note}
       {runLine}
+      {doc && canHistory && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={openHistory} />}
+      {doc && historyButton(openHistory)}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {askButton}
       {lock.line}

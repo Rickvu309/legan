@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, toast } from '../../design-system'
 import { actions } from '../../shell/actions.js'
 import { getRoute, navigate } from '../../lib/router.js'
+import { openNewChat } from './work/newChat.js'
 import { useStore } from '../../lib/store.js'
 import { hiddenPath } from '../../lib/available.js'
 import { dueChoices } from '../../lib/issueFields.js'
@@ -74,7 +75,7 @@ export function CommandMenu({ onClose }) {
       { id: 'open-doc', group: 'Documents', label: 'Open document…', icon: 'docRow', placeholder: 'Search documents…',
         children: documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue ? 'J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
-      { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: () => navigate('/workbench') },
+      { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: openNewChat },
       ...GO.filter(([, , to]) => features?.[to === '/workbench' ? 'work' : to.slice(1)]?.enabled !== false && !hiddenPath(to)).map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
       ...teams.filter(t => t.joined && !t.archived).map(t => ({ id: 'team-' + t.id, group: 'Navigation', label: `Go to ${t.name} issues`, icon: t.icon, onSelect: () => navigate(`/team/${t.id}/issues`) })),
       { id: 'search', group: 'Search', label: 'Search everything…', iconNode: <Icon name="search" />, shortcut: '/', onSelect: () => navigate('/search') },

@@ -1,16 +1,17 @@
 import { Icon, ResourceLink } from '../../design-system'
-import { splitQuote } from './quote.js'
+import { splitQuote, titledBy } from './quote.js'
 import './quoted-text.css'
 
 export function QuotedText({ text }) {
   const asked = splitQuote(text)
   if (!asked) return text
   const { quote, message } = asked
+  const whole = titledBy(quote)
   return (
     <>
       <figure className="as-quoted" aria-label={`Quote from ${quote.label}`}>
-        <figcaption className="as-quoted-label"><span aria-hidden="true">❝ </span>{quote.label}</figcaption>
-        {quote.text && <blockquote className="as-quoted-text">{quote.text}</blockquote>}
+        <figcaption className={'as-quoted-label' + (whole ? ' is-whole' : '')}><span aria-hidden="true">❝ </span>{whole ? quote.text : quote.label}</figcaption>
+        {quote.text && !whole && <blockquote className="as-quoted-text">{quote.text}</blockquote>}
       </figure>
       {message}
     </>

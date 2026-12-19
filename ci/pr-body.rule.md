@@ -1,6 +1,6 @@
 # A pull request body opens with what is now true and shows the change before and after
 
-`ci/pr-body.mjs` checks the body of every pull request, and the `ci` check fails until it passes. Run `node ci/pr-body.mjs <file>` on the body before `gh pr create`. CI runs `node ci/pr-body.mjs --pr <number>`, which reads the body from GitHub at the time it runs, so a rerun after editing the body checks the new one.
+`ci/pr-body.mjs` checks the body of every pull request, and the `ci` check fails until it passes. `node ci/dev.mjs body new` writes a skeleton that meets this rule once its TODO lines are written, and `node ci/dev.mjs body check` runs the same check on it before `land`, which runs it again. `ci/dev/body.mjs` holds both. CI runs `node ci/pr-body.mjs --pr <number>`, which reads the body from GitHub at the time it runs, so a rerun after editing the body checks the new one.
 
 - The body opens with one of two leads, so a reviewer learns the result and the evidence before any detail. The plain lead is a first line starting with `**Now:**` and a `**Proof:**` line after it. The page lead is the show-legan page: its `**Result.**` line within the first four lines.
 - The body has a `## Before / after` section.
@@ -8,6 +8,7 @@
 - When the branch changes nothing a person sees, the section says before and after in words, or holds the `No visible change:` line.
 - No sentence of the template is left in the body, and no `LEG-<n>`, `<n>`, TODO, TBD or FIXME.
 - No image or path points at this computer (`/home/`, `/Users/`, `/tmp/`, `file://`, a relative image). A reviewer cannot open it. Lines inside fenced code blocks are exempt.
+- Every picture is one GitHub can draw. An image address holds no space. An image on the `proof` release has a name proof gives a file: only letters, digits, dots and dashes, ending in ten characters of its content hash, as in `pr-12-after-board-0123456789.png`. A name written by hand from a picture's label fails. The check then asks GitHub for each such file, in CI and in `node ci/dev.mjs body check`, and a file that answers 404 fails. Only a 404 fails: when GitHub cannot be reached or answers anything else, the check says nothing. Lines inside fenced code blocks are exempt.
 
 A person sees a file under `site/src/`, and a `.jsx`, `.css`, `.html`, `.mdx`, `.svg`, `.png` or `.webp` file under `app/src/` or `app/.storybook/`. Stories count: Storybook is published at design.legan.app. Test files never count. A change to logic in `.js` or `.ts` files can still change what a person sees, so the author still shows it when it does.
 

@@ -12,6 +12,7 @@ import { requestReview } from '../workspace/documents/index.js'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
 import { SessionActivities } from './SessionView.jsx'
+import { openAgentPanel } from './AgentPanel.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
@@ -146,6 +147,11 @@ const holdStop = behave => () => {
   return () => { transport.stop = real }
 }
 const thread = canvasElement => canvasElement.querySelector('.as-sess-scroll')
+const runStatus = scope => {
+  const shown = scope.getAllByRole('status').filter(el => !el.matches('.ses-thread > [role="status"]'))
+  if (shown.length !== 1) throw new Error(`Expected one run status, found ${shown.length}`)
+  return shown[0]
+}
 const sidebarRow = async (c, title) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')
 const RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
 const computersLink = el => within(el).queryByRole('link', { name: /^Open / })
@@ -176,7 +182,7 @@ export const SessionRunning = {
     await userEvent.click(stop)
     await waitFor(() => expect(stop).toHaveAttribute('aria-disabled', 'true'))
     await expect(stop).toHaveAccessibleName('Stopping…')
-    await expect(within(thread(canvasElement)).getByRole('status')).toBe(shimmer)
+    await expect(runStatus(within(thread(canvasElement)))).toBe(shimmer)
     await expect(shimmer).toHaveTextContent(said)
     await userEvent.click(stop)
     await expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.at(-1).state).toBe('running')
@@ -304,7 +310,7 @@ export const SessionRerun = {
   name: 'Session ran again',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    const line = await t.findByText(/^First try finished at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/)
     await expect(line).toBeVisible()
   },
 }
@@ -323,6 +329,7 @@ export const SessionRerunRefused = {
   },
 }
 const AGAIN_RUN = 'run-story-3'
+const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M( on .+)?\.$/
 const rerunRun = (at, fields) => update(s => ({
   agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
     ...x,
@@ -343,21 +350,23 @@ export const SessionRerunLineLive = {
   play: async ({ canvasElement }) => {
     const root = thread(canvasElement)
     const t = within(root)
-    const oldEnd = await t.findByText('The settings page could not be built.')
+    await t.findByText('The settings page could not be built.')
     await userEvent.click(await t.findByRole('button', { name: 'Try again' }))
     const line = await waitFor(() => { const el = root.querySelector('.ses-rerun'); expect(el).not.toBeNull(); return el })
     const text = line.textContent
-    const gap = () => line.getBoundingClientRect().top - oldEnd.getBoundingClientRect().top
+    const tried = line.closest('.ses-seg').previousElementSibling
+    const gap = () => line.getBoundingClientRect().top - tried.getBoundingClientRect().top
     const where = gap()
     const holds = async () => {
       await expect(root.querySelector('.ses-rerun')).toBe(line)
       await expect(line.isConnected).toBe(true)
+      await expect(tried.isConnected).toBe(true)
       await expect(line).toHaveTextContent(text)
       await expect(gap()).toBe(where)
-      await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      await expect(t.queryByText('The settings page could not be built.')).toBeNull()
       await expect(endActions(canvasElement)).toEqual([])
     }
-    await expect(text).toMatch(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    await expect(text).toMatch(FOLDED)
     await holds()
     const at = getState().rerunning?.['story-theme']?.at ?? new Date().toISOString()
     SessionRerunLineLive.server.ok({ run: { id: AGAIN_RUN, state: 'queued' } })
@@ -385,9 +394,8 @@ export const SessionRerunPendingStill = {
   },
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    const oldEnd = await t.findByText('The settings page could not be built.')
-    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
-    await expect(oldEnd.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await t.findByText(FOLDED)
+    await expect(t.queryByText('The settings page could not be built.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual([])
     const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
     await waitFor(() => expect(row).toHaveClass('is-running'))
@@ -405,14 +413,106 @@ export const SessionRerunRunningStill = {
   name: 'Session ran again, running, still',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    const line = await t.findByText(/^Ran again at \d{1,2}:\d{2}\s[AP]M/)
+    const line = await t.findByText(FOLDED)
     const first = await t.findByText('Read settings/Preferences.jsx')
     await expect(line.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(t.queryByText('The settings page could not be built.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual([])
   },
 }
 
 export const SessionRerunRunningStillDark = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionRerunRunningStill = {
+  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
+  name: 'Issue session ran again, running, still',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is working')
+    const inside = within(card)
+    const run = getState().agentSessions.find(x => x.id === 'story-theme').runs.at(-1)
+    await expect((await inside.findAllByText(clockOf(run.claimedAt)))[0]).toBeVisible()
+    await inside.findByText(FOLDED)
+    await expect(inside.queryByText('The settings page could not be built.')).toBeNull()
+  },
+}
+
+export const IssueSessionRerunRunningStillDark = { ...IssueSessionRerunRunningStill, name: 'Issue session ran again, running, still, dark', globals: { theme: 'dark' } }
+
+const clockOf = at => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(at))
+const RECOVERED_END = 'The checklist has twenty steps now, each with a short reason.'
+
+function recovered({ issue = null, tries = ['restarted'] } = {}) {
+  const id = 'story-recovered'
+  const runs = []
+  const activities = [{ id: 'rec-1-ask', runId: 'rec-1', at: ago(30), type: 'prompt', body: 'Write the opening checklist for the shop.' }]
+  tries.forEach((how, n) => {
+    const run = 'rec-' + (n + 1)
+    const startedAt = ago(30 - n * 4)
+    const endedAt = ago(28 - n * 4)
+    runs.push({ id: run, state: how === 'lost' ? 'lost' : 'failed', startedAt, claimedAt: startedAt, ...(how === 'lost' ? { lostAt: endedAt } : { endedAt }), agent: 'claude', model: 'sonnet' })
+    activities.push(step(run, 1, 'Read opening notes', '', 'done'))
+    activities.push(how === 'lost'
+      ? { id: run + '-end', runId: run, at: endedAt, type: 'error', signal: 'lost', computer: 'Máy quầy', title: 'Lost contact with “Máy quầy”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' }
+      : { id: run + '-end', runId: run, at: endedAt, type: 'error', body: how === 'restarted' ? '“Máy quầy” restarted while Legan was working, so this did not finish.' : 'The checklist could not be written.', ...(how === 'restarted' && { reason: 'runner_restarted' }) })
+  })
+  const last = 'rec-' + (tries.length + 1)
+  runs.push({ id: last, state: 'done', startedAt: ago(10), claimedAt: ago(10), endedAt: ago(9), agent: 'claude', model: 'sonnet' })
+  activities.push(step(last, 1, 'Wrote checklist.md', '', 'done'), { id: last + '-end', runId: last, at: ago(9), type: 'response', body: RECOVERED_END })
+  update(s => ({
+    computers: [{ id: 'm-quay', name: 'Máy quầy', os: 'mac', status: 'online' }],
+    agentRuns: runs.map(r => ({ id: r.id, machine: 'm-quay', state: r.state })),
+    agentSessions: [{ id, issue, document: null, project: null, title: 'Write the opening checklist', creator: s.session.me, createdAt: ago(30), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id, runs, activities }, ...s.agentSessions],
+  }))
+  return issue ? '/issue/' + issue : '/workbench/' + id
+}
+
+const recoveredRuns = () => getState().agentSessions.find(x => x.id === 'story-recovered').runs
+const noFailure = scope => expect(within(scope).queryByText(/Legan couldn’t finish|could not be written|Lost contact with/)).toBeNull()
+
+export const SessionRecovered = {
+  ...page('/workbench', { setup: () => recovered() }),
+  name: 'Session ran again after a restart and finished',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText(RECOVERED_END)
+    const line = canvasElement.querySelector('.ses-rerun')
+    const [first, again] = recoveredRuns()
+    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again.claimedAt)} on Máy quầy.`)
+    await noFailure(thread(canvasElement))
+    await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+export const SessionRecoveredDark = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionRecovered = {
+  ...page('/workbench', { setup: () => recovered({ issue: 'MKT-84' }) }),
+  name: 'Issue session ran again after a restart and finished',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await issueCard(c, 'finished')
+    await within(card).findByText(RECOVERED_END)
+    await expect(within(card).getByText(clockOf(recoveredRuns().at(-1).endedAt))).toBeVisible()
+    await expect(card.querySelector('.ses-rerun')).toHaveTextContent(/^First try stopped at .+ when Máy quầy restarted\. Ran again at /)
+    await noFailure(card)
+  },
+}
+
+export const IssueSessionRecoveredDark = { ...IssueSessionRecovered, name: 'Issue session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
+
+export const SessionRecoveredThirdTry = {
+  ...page('/workbench', { setup: () => recovered({ tries: ['lost', 'failed'] }) }),
+  name: 'Session finished on its third try',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText(RECOVERED_END)
+    const lines = [...canvasElement.querySelectorAll('.ses-rerun')].map(l => l.textContent)
+    await expect(lines).toHaveLength(2)
+    await expect(lines[0]).toMatch(/^First try lost contact with Máy quầy at .+\. Ran again at /)
+    await expect(lines[1]).toMatch(/^Second try couldn’t finish at .+\. Ran again at /)
+    await noFailure(thread(canvasElement))
+  },
+}
 
 export const SessionFailed = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
@@ -620,6 +720,42 @@ const replyStory = (name, play) => ({
   },
   play,
 })
+
+const SHORT_QUESTION = 'Which month should the report focus on?'
+const askShort = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, activities: x.activities.map(a => a.type === 'elicitation' ? { ...a, body: SHORT_QUESTION } : a) } : x) }))
+const timesIn = (el, text) => el.textContent.split(text).length - 1
+
+export const SessionQuestionQuotedOnce = {
+  ...replyStory('Session reply to a question quotes it once', async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await questionCard(thread(canvasElement), SHORT_QUESTION)
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
+    const box = c.getByRole('textbox', { name: 'Reply' })
+    await waitFor(() => expect(box).toHaveFocus())
+    await userEvent.type(box, 'The large one.')
+    await userEvent.keyboard('{Enter}')
+    const bubble = (await c.findAllByText('The large one.', { exact: false, selector: '.as-bubble, .as-bubble *' })).at(-1).closest('.ses-prompt')
+    await expect(timesIn(bubble, SHORT_QUESTION)).toBe(1)
+  }),
+  ...page('/workbench', { setup: () => { askShort(); return hostedQuestion() } }),
+}
+
+export const SessionQuestionQuotedOnceStill = {
+  ...page('/workbench', {
+    setup: () => {
+      askShort()
+      update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, runs: [...x.runs, { id: 'run-brief-answer', state: 'done', startedAt: ago(1), endedAt: ago(0), agent: 'claude', model: 'sonnet' }], activities: [...x.activities, { id: 'run-brief-answer-ask', runId: 'run-brief-answer', at: ago(1), type: 'prompt', body: `> **${SHORT_QUESTION}**\n> ${SHORT_QUESTION}\n\nThe large one.` }] } : x) }))
+      return '/workbench/brief'
+    },
+  }),
+  name: 'Session reply to a question quotes it once, still',
+  play: async ({ canvasElement }) => {
+    const bubble = (await within(canvasElement).findAllByText('The large one.', { exact: false, selector: '.as-bubble, .as-bubble *' })).at(-1).closest('.ses-prompt')
+    await expect(timesIn(bubble, SHORT_QUESTION)).toBe(1)
+  },
+}
+
+export const SessionQuestionQuotedOnceStillDark = { ...SessionQuestionQuotedOnceStill, name: 'Session reply to a question quotes it once, still, dark', globals: { theme: 'dark' } }
 
 async function typeReply(canvasElement) {
   const c = within(canvasElement)
@@ -975,11 +1111,72 @@ export const IssueSessionWorking = {
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
     const inside = within(card)
-    await waitFor(() => expect(inside.getByRole('status')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await waitFor(() => expect(runStatus(inside)).toHaveTextContent('Edited settings/Preferences.jsx'))
     await expect(inside.getAllByText(/working|thinking/i)).toHaveLength(1)
     await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
   },
 }
+
+const CHECKING = 'Checking on Bàn làm việc…'
+
+export const SessionCheckingOnComputer = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  name: 'Session running, its computer offline',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = await c.findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
+    await expect(line).toHaveClass('is-still')
+    await expect(line.getAnimations().map(a => a.animationName)).not.toContain('shimmer-sweep')
+    await expect(within(thread(canvasElement)).queryByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })).toBeNull()
+    await expect(within(thread(canvasElement)).queryByText(/thinking/i)).toBeNull()
+    await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-waiting'))
+    await expect(row).toHaveTextContent(CHECKING)
+    await expect(row.querySelector('.wsess-spinner')).toBeNull()
+    const mark = canvasElement.querySelector('.as-sess-mark')
+    await expect(mark.querySelector('.wsess-spinner')).toBeNull()
+    update(s => ({ computer: { ...s.computer, status: 'online' } }))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-status .as-shimmer')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await expect(c.queryByText(CHECKING)).toBeNull()
+    await waitFor(() => expect(row).toHaveClass('is-running'))
+    await expect(row.querySelector('.wsess-spinner')).not.toBeNull()
+    await waitFor(() => expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).not.toBeNull())
+  },
+}
+
+export const SessionCheckingOnComputerStill = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  name: 'Session running, its computer offline, still',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
+    await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-waiting'))
+    await expect(row.querySelector('.wsess-spinner')).toBeNull()
+    await expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).toBeNull()
+  },
+}
+
+export const SessionCheckingOnComputerStillDark = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionCheckingOnComputer = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'MKT-84' }) }),
+  name: 'Issue session working, its computer offline',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is checking on Bàn làm việc…')
+    const inside = within(card)
+    await expect(card.querySelector('.ses-state')).toHaveAttribute('data-state', 'waiting')
+    await waitFor(() => expect(runStatus(inside)).toHaveTextContent(CHECKING))
+    await expect(runStatus(inside)).toHaveClass('is-still')
+    await expect(inside.queryByText(/thinking|is working/i)).toBeNull()
+    update(s => ({ computer: { ...s.computer, status: 'online' } }))
+    await waitFor(() => expect(card.querySelector('.ses-state')).toHaveTextContent('is working'))
+    await expect(card.querySelector('.ses-state')).not.toHaveAttribute('data-state', 'waiting')
+  },
+}
+
+export const IssueSessionCheckingOnComputerDark = { ...IssueSessionCheckingOnComputer, name: 'Issue session working, its computer offline, dark', globals: { theme: 'dark' } }
 
 export const SessionLong = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
 export const ChatAnswered = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }
@@ -999,6 +1196,27 @@ export const SessionRequestedModel = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('button', { name: 'Model: Haiku' })).toBeVisible()
+  },
+}
+
+const BOTH_AGENTS = { id: 'mach-story-both', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.2.0', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null }] }
+
+export const SessionRecordedModelId = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession()
+      update(s => ({
+        computers: [BOTH_AGENTS],
+        agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, agent: 'codex', model: null, runs: x.runs.map(r => ({ ...r, agent: 'codex', model: 'gpt-5-codex-mini-2025-11' })) } : x),
+      }))
+      return to
+    },
+  }),
+  name: 'Session names the model its run recorded by full id',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Model: GPT-5 Codex mini' })).toBeVisible()
   },
 }
 
@@ -1029,6 +1247,7 @@ const forgetSplit = () => {
   localStorage.removeItem(SPLIT)
 }
 const pane = () => screen.findByRole('complementary', { name: 'Document pane' })
+const paneArrived = async () => Promise.all((await pane()).closest('.split-pane').getAnimations().map(a => a.finished))
 const splitMode = canvasElement => canvasElement.querySelector('.split.as-session')?.dataset.mode
 const openFromCard = async (canvasElement, title) => {
   const c = within(canvasElement)
@@ -1075,6 +1294,54 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await expect(getRoute().path).toBe('/workbench/story-theme')
 }, { query: '?pane=doc-run-1' })
 
+const restoreOne = (by = getState().session.me) => update(s => ({
+  documentVersions: [...s.documentVersions, { document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Launch email plan', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) }],
+}))
+
+export const SessionCardAfterRestore = docStory('Session card says a restore replaced its change', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  restoreOne()
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+  await expect(card).not.toHaveTextContent(/Updated|change/)
+  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
+  update(s => ({ documentVersions: [...s.documentVersions, { ...s.documentVersions.at(-1), id: 'ver_doc-run-1_4', n: 4, restoredFrom: 2 }] }))
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+})
+
+const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
+
+export const SessionCardAfterRestoreBySomeoneElse = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(someoneElse().id); return to } }),
+  name: 'Session card names who restored over its change',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: new RegExp('^Launch email plan.*Replaced.*' + someoneElse().name + ' restored version 1') })
+    await expect(card).not.toHaveTextContent(/Updated/)
+  },
+}
+
+const LIVE_ACCOUNT = 'acct_01JFQ7Z8K3M2N4P5R6S7T8V9W0'
+
+export const SessionCardAfterRestoreByAccount = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(LIVE_ACCOUNT); return to } }),
+  name: 'Session card says you restored, from the account id the server records',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    await expect(card).not.toHaveTextContent(/former member/i)
+  },
+}
+
+export const SessionCardAfterRestoreByFormerMember = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
+  name: 'Session card names a former member only for someone who left',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: /^Launch email plan.*Replaced.*A former member restored version 1/ })).toBeVisible()
+  },
+}
+
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
@@ -1094,6 +1361,128 @@ export const SessionCardsInTheirRun = docStory('Session cards stay in their run 
   }
 })
 
+function savingSession(computer = null) {
+  addServerDocuments()
+  const to = codeSession({ runs: 2, computer })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: true } : r) } : x) }))
+  return to
+}
+
+const saved = ({ document = true } = {}) => update(s => ({
+  ...(document && { documentVersions: [{ id: 'ver_doc-run-1_1', document: 'doc-run-1', kind: 'document', by: 'legan', applied: true, title: 'Launch email plan', bytes: 1200, restoredFrom: null, n: 1, reason: 'agent', run: 'run-story-2', rev: 1, at: ago(27) }] }),
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    ...(document && { document: 'doc-run-1', documents: ['doc-run-1'] }),
+    runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, saving: false } : r),
+  } : x),
+}))
+
+const savingSlot = async canvasElement => {
+  await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-saving')).not.toBeNull())
+  return canvasElement.querySelector('.ses-doc.is-saving')
+}
+const savingGone = canvasElement => expect(canvasElement.querySelector('.ses-doc.is-saving')).toBeNull()
+const threadStatus = canvasElement => thread(canvasElement).querySelector('.ses-thread > [role="status"]')
+
+const savingStory = (name, play) => ({
+  ...page('/workbench', { setup: () => savingSession() + '?pane=details' }),
+  name,
+  beforeEach: forgetSplit,
+  play,
+})
+
+export const SessionResultSaving = savingStory('Session result saving', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  await expect(seg).toHaveTextContent('Use the word Appearance for the section')
+  const answer = within(seg).getByText(/^The section is called/).closest('.ses-response')
+  await expect(slot.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await expect(slot.querySelector('.ses-doc-icon svg')).not.toBeNull()
+  await expect(slot.closest('button')).toBeNull()
+  await expect(within(slot).queryByRole('progressbar')).toBeNull()
+  await expect(slot).not.toHaveTextContent(/%/)
+  await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(1)
+})
+
+export const SessionResultSavedInPlace = savingStory('Session result saved in place', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  const seg = slot.closest('.ses-seg')
+  const box = el => {
+    const r = el.getBoundingClientRect()
+    const above = el.closest('.ses-doc').previousElementSibling.getBoundingClientRect()
+    const column = seg.querySelector('.ses-work').getBoundingClientRect()
+    return { top: r.top - above.bottom, left: r.left - column.left, width: r.width, height: r.height }
+  }
+  const was = box(slot)
+  const pad = getComputedStyle(slot).padding
+  const icon = box(slot.querySelector('.ses-doc-icon'))
+  saved()
+  const card = await within(seg).findByRole('button', { name: /^Launch email plan/ })
+  await savingGone(canvasElement)
+  await expect(card.closest('.ses-seg')).toBe(seg)
+  const now = box(card)
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
+  await expect(getComputedStyle(card).padding).toBe(pad)
+  const placed = box(card.querySelector('.ses-doc-icon'))
+  for (const key of ['top', 'left', 'width', 'height']) await expect([key, Math.abs(placed[key] - icon[key]) < 1 || `${icon[key]} to ${placed[key]}`]).toEqual([key, true])
+})
+
+export const SessionResultSavingEnds = savingStory('Session result saving ends with no document', async ({ canvasElement }) => {
+  const seg = (await savingSlot(canvasElement)).closest('.ses-seg')
+  saved({ document: false })
+  await waitFor(() => savingGone(canvasElement))
+  await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(0)
+  await expect(within(seg).getByText(/^The section is called/)).toBeVisible()
+})
+
+export const SessionResultSavingComputerOffline = {
+  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  name: 'Session result saving, its computer offline',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const slot = await savingSlot(canvasElement)
+    await expect(slot).toBeVisible()
+    await expect(within(await sidebarRow(c, 'Check the 248 active')).getByText(CHECKING)).toBeVisible()
+    await expect(within(thread(canvasElement)).queryByText(/Checking on/)).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Stop responding' })).toBeNull()
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await expect(row).not.toHaveClass('is-waiting')
+    await expect(row).not.toHaveTextContent(CHECKING)
+  },
+}
+
+export const SessionResultSavingSays = savingStory('Session result saving says what it saves', async ({ canvasElement }) => {
+  const slot = await savingSlot(canvasElement)
+  await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Saving the result…$/)
+  await expect(threadStatus(canvasElement)).toHaveTextContent(/^Saving the result…$/)
+  await expect(threadStatus(canvasElement)).toHaveClass('sr-only')
+})
+
+export const SessionResultSavingWaitsForComputer = {
+  ...page('/workbench', { setup: () => savingSession('offline') + '?pane=details' }),
+  name: 'Session result saving says it waits for its computer',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const slot = await savingSlot(canvasElement)
+    await expect(slot.querySelector('.ses-doc-title')).toHaveTextContent(/^Waiting for Bàn làm việc to come back…$/)
+    await expect(threadStatus(canvasElement)).toHaveTextContent(/^Waiting for Bàn làm việc to come back…$/)
+  },
+}
+
+export const SessionResultSavedAnnounced = savingStory('Session result saving and saved are both announced, once', async ({ canvasElement }) => {
+  await savingSlot(canvasElement)
+  const status = threadStatus(canvasElement)
+  await expect(status).toHaveTextContent('Saving the result…')
+  saved()
+  const card = await within(thread(canvasElement)).findByRole('button', { name: /^Launch email plan/ })
+  await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/))
+  await expect(threadStatus(canvasElement)).toBe(status)
+  await expect(card.closest('[role="status"], [aria-live]')).toBeNull()
+  const live = [...thread(canvasElement).querySelectorAll('[role="status"], [aria-live]')].filter(el => el.textContent.includes('Launch email plan'))
+  await expect(live).toEqual([status])
+})
+
 export const SessionPaneDetailsOnly = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session pane with no document',
@@ -1109,6 +1498,131 @@ export const SessionPaneDetailsOnly = {
     await expect(p.queryByRole('button', { name: 'Open as page' })).toBeNull()
   },
 }
+
+const detailsPane = async () => within(await screen.findByRole('complementary', { name: /^(Document pane|Session details)$/ }))
+const dayAt = at => {
+  const d = new Date(at)
+  const word = d.toDateString() === new Date().toDateString() ? 'today' : 'yesterday'
+  return `${word} at ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d)}`
+}
+const themeSession = () => getState().agentSessions.find(x => x.id === 'story-theme')
+const opensElsewhere = async link => {
+  const seen = []
+  const keep = e => { seen.push(e.defaultPrevented); e.preventDefault() }
+  window.addEventListener('click', keep)
+  const path = getRoute().path
+  fireEvent.click(link, { metaKey: true, button: 0 })
+  window.removeEventListener('click', keep)
+  await expect(seen).toEqual([false])
+  await expect(getRoute().path).toBe(path)
+}
+
+export const SessionDetailsFull = {
+  ...page('/workbench', {
+    setup: () => {
+      docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'MKT-84' })
+      update(s => ({ computers: [{ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' }], agentRuns: [{ id: 'run-story-2', machine: 'm-desk', state: 'done' }] }))
+      return '/workbench/story-theme?pane=details'
+    },
+  }),
+  name: 'Session details, everything filled',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const p = await detailsPane()
+    await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(p.getByText('Bàn làm việc')).toBeVisible())
+    await expect(p.getByText('Claude Sonnet')).toBeVisible()
+    const session = themeSession()
+    await expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible()
+    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1).at)}`)).toBeVisible()
+    await expect(p.getByText(/^Worked for /)).toBeVisible()
+    const item = p.getByRole('link', { name: /^Work item: MKT-84/ })
+    const project = p.getByRole('link', { name: /^Project: / })
+    await expect(item).toHaveAttribute('href', expect.stringMatching(/\/issue\/MKT-84$/))
+    await expect(project).toHaveAttribute('href', expect.stringMatching(/\/project\/[^/]+$/))
+    await opensElsewhere(item)
+    await opensElsewhere(project)
+    await expect(p.queryByRole('link', { name: /^Document: / })).toBeNull()
+    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
+    await userEvent.click(p.getByRole('button', { name: /^Deck: Launch review deck/ }))
+    await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
+  },
+}
+
+export const SessionDetailsFullDark = { ...SessionDetailsFull, name: 'Session details, everything filled, dark', globals: { theme: 'dark' }, play: async () => { await waitFor(async () => expect((await detailsPane()).getByText('Bàn làm việc')).toBeVisible()) } }
+
+export const SessionDetailsBare = {
+  ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
+  name: 'Session details, bare thread',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const p = await detailsPane()
+    const session = themeSession()
+    await waitFor(() => expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible())
+    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1).at)}`)).toBeVisible()
+    await expect(p.getByText(/^Worked for /)).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document|Deck): / })).toBeNull()
+    await expect(p.queryByRole('link', { name: /^(Work item|Project): / })).toBeNull()
+  },
+}
+
+const kindIcon = row => row.querySelector('.wsess-item-kind .ico')?.innerHTML ?? null
+
+function deckAndReport() {
+  addServerDocuments()
+  update(s => ({
+    agentSessions: [['story-deck', 'deck-run-1', 'Review the launch deck'], ['story-report', 'doc-run-1', 'Tidy the launch email plan']].map(([id, doc, title], i) => ({
+      id, issue: null, document: doc, documents: [doc], project: null, title, creator: s.session.me, createdAt: ago(20 + i), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
+      runs: [{ id: id + '-r', state: 'done', startedAt: ago(20 + i), endedAt: ago(19 + i), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: id + '-ask', runId: id + '-r', at: ago(20 + i), type: 'prompt', body: title + '.' },
+        { id: id + '-end', runId: id + '-r', at: ago(19 + i), type: 'response', body: 'Done.' },
+      ],
+    })).concat(s.agentSessions),
+  }))
+  return '/workbench/story-deck'
+}
+
+export const SessionDeckAndReportIcons = {
+  ...page('/workbench', { setup: deckAndReport }),
+  name: 'Session deck and report threads, icons',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const deck = await sidebarRow(c, 'Review the launch deck')
+    const report = await sidebarRow(c, 'Tidy the launch email plan')
+    await waitFor(() => expect(kindIcon(deck)).not.toBeNull())
+    await expect(kindIcon(report)).not.toBeNull()
+    await expect(kindIcon(deck)).not.toBe(kindIcon(report))
+    await expect(canvasElement.querySelector('.as-sess-mark .ico').innerHTML).toBe(kindIcon(deck))
+  },
+}
+
+export const SessionDeckAndReportIconsDark = { ...SessionDeckAndReportIcons, name: 'Session deck and report threads, icons, dark', globals: { theme: 'dark' } }
+
+export const SessionDeckDetails = {
+  ...page('/workbench', {
+    setup: () => {
+      docSession({ docs: ['doc-run-1', 'deck-run-1'] })
+      update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, document: null } : x) }))
+      return '/workbench/story-theme?pane=details'
+    },
+  }),
+  name: 'Session details on a deck thread',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const p = await detailsPane()
+    await waitFor(() => expect(p.getByRole('button', { name: /^Deck: Launch review deck/ })).toBeVisible())
+    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^Document: Launch review deck/ })).toBeNull()
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    const mark = canvasElement.querySelector('.as-sess-mark .ico').innerHTML
+    await waitFor(() => expect(kindIcon(row)).toBe(mark))
+    const other = await sidebarRow(within(canvasElement), 'Draft the Q1 launch ema')
+    await expect(kindIcon(row)).not.toBe(kindIcon(other))
+  },
+}
+
+export const SessionDeckDetailsDark = { ...SessionDeckDetails, name: 'Session details on a deck thread, dark', globals: { theme: 'dark' } }
 
 export const SessionPaneUnknownTab = {
   ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
@@ -1357,6 +1871,129 @@ export const SessionPaneReviewOpen = {
     await expect(bar.closest('.panel-body, .ds-body').scrollTop).toBe(0)
     const scroll = bar.closest('.panel-body, .ds-body').getBoundingClientRect()
     await expect(Math.abs(scroll.bottom - bar.getBoundingClientRect().bottom - 20)).toBeLessThanOrEqual(1)
+  },
+}
+
+const onDocument = () => getRoute().path === '/document/doc-run-1'
+const reviewBar = () => screen.queryByRole('toolbar', { name: 'Review changes' })
+const reviewedPage = () => page('/document/doc-run-1', { setup: () => { docSession(); withRunBodies(); requestReview('doc-run-1', 2); return '/document/doc-run-1' } })
+const escapeEndsReviewThenLeaves = async () => {
+  await screen.findByRole('toolbar', { name: 'Review changes' })
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(reviewBar()).toBeNull())
+  await expect(onDocument()).toBe(true)
+  const toggle = await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await waitFor(() => expect(document.activeElement, 'focus returns to the Review toggle').toBe(toggle))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(onDocument()).toBe(false))
+}
+const editorOf = () => document.querySelector('.ws-doc-body [contenteditable=true]')
+
+export const DocumentEscapeEndsReviewFirst = {
+  ...reviewedPage(),
+  name: 'Document page, Escape ends Review before leaving',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: escapeEndsReviewThenLeaves,
+}
+
+export const DocumentEscapeEndsReviewFromBlank = {
+  ...reviewedPage(),
+  name: 'Document page, Escape ends Review with nothing focused',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    document.activeElement?.blur()
+    await expect(document.activeElement).toBe(document.body)
+    await escapeEndsReviewThenLeaves()
+  },
+}
+
+export const DocumentEscapeClosesContentsFirst = {
+  ...page('/document/doc-run-1', {
+    setup: () => {
+      docSession()
+      update(s => ({ documents: s.documents.map(d => (d.id !== 'doc-run-1' ? d : { ...d, body: [...d.body, { id: 'esc-h-1', type: 'h', text: 'Who gets it' }, { id: 'esc-p-1', type: 'p', text: 'Everyone on the launch list.' }, { id: 'esc-h-2', type: 'h', text: 'When it goes' }, { id: 'esc-p-2', type: 'p', text: 'Jan 15, before noon.' }] })) }))
+      return '/document/doc-run-1'
+    },
+  }),
+  name: 'Document page, Escape closes the contents before leaving',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Open table of contents' }))
+    const rail = screen.getByRole('navigation', { name: 'Document outline' })
+    await waitFor(() => expect(rail).toHaveClass('open'))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(rail).not.toHaveClass('open'))
+    await expect(document.activeElement, 'focus returns to the contents trigger').toBe(screen.getByRole('button', { name: 'Open table of contents' }))
+    await expect(onDocument()).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(onDocument()).toBe(false))
+  },
+}
+
+export const DocumentEscapeLeavesEditorThenEndsReview = {
+  ...reviewedPage(),
+  name: 'Document page, Escape in the editor leaves the field, then ends Review',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    editorOf().focus()
+    await expect(editorOf()).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement?.isContentEditable).toBe(false))
+    await expect(reviewBar(), 'Review stays on after leaving the field').not.toBeNull()
+    await expect(onDocument()).toBe(true)
+    await escapeEndsReviewThenLeaves()
+  },
+}
+
+export const DocumentTypingEndsReview = {
+  ...reviewedPage(),
+  name: 'Document page, typing in the editor ends Review, Escape then leaves the field',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    editorOf().focus()
+    await userEvent.keyboard('x')
+    await waitFor(() => expect(reviewBar(), 'typing ends Review').toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement?.isContentEditable).toBe(false))
+    await expect(onDocument(), 'the first Escape after typing only leaves the field').toBe(true)
+  },
+}
+
+export const SessionPaneEscapeSparesReviewWithFocusInAgent = {
+  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  name: 'Session pane, Escape with focus in the Agent panel keeps Review on',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async () => {
+    await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
+    await paneArrived()
+    openAgentPanel(undefined, { type: 'document', id: 'doc-run-1' })
+    const agent = await screen.findByRole('complementary', { name: 'Agent' })
+    const control = within(agent).getAllByRole('button').find(el => !el.closest('input, textarea, [contenteditable=true]'))
+    control.focus()
+    await expect(control).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+    await expect(reviewBar(), 'Review stays on while focus was in the Agent panel').not.toBeNull()
+    await expect(await pane()).toBeVisible()
+  },
+}
+
+export const SessionPaneEscapeEndsReviewFirst = {
+  ...page('/workbench', { setup: () => { const to = docSession(); withRunBodies(); requestReview('doc-run-1', 2); return to + '?pane=doc-run-1' } }),
+  name: 'Session pane, Escape ends Review before closing the pane',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async () => {
+    await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
+    await paneArrived()
+    document.activeElement?.blur()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(reviewBar()).toBeNull())
+    await expect(await pane()).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Document pane' })).toBeNull())
   },
 }
 
