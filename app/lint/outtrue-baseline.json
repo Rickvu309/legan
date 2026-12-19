@@ -30,7 +30,7 @@
   "outtrue/no-rebuilt-primitives": {
     "src/pages/assist/chat.jsx": 4,
     "src/pages/issue/IssuePage.jsx": 7,
-    "src/pages/issue/NewIssue.jsx": 14,
+    "src/pages/issue/NewIssue.jsx": 13,
     "src/pages/issues-list/Board.jsx": 1,
     "src/pages/issues-list/IssuesPage.jsx": 2,
     "src/pages/org/Automations.jsx": 3,

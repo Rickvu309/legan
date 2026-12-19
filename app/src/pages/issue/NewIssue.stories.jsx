@@ -146,3 +146,29 @@ export const NewIssueChipWords = {
     await expect(words.every(Boolean)).toBe(true)
   },
 }
+
+export const NewIssueCodeModel = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Code uses the composer model chip',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.click(dialog.getByRole('tab', { name: 'Code' }))
+    const chip = await dialog.findByRole('button', { name: 'Model: Claude Opus' })
+    expect(chip).toHaveTextContent('Opus')
+    expect(dialog.queryByText(/default/i)).toBeNull()
+    await userEvent.click(chip)
+    const menu = within(await screen.findByRole('menu'))
+    expect(menu.queryByText(/default/i)).toBeNull()
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
+    expect(await dialog.findByRole('button', { name: 'Model: Claude Sonnet' })).toBeInTheDocument()
+    expect(getState().computer.models).toEqual(expect.not.objectContaining({ claude: 'sonnet' }))
+  },
+}
+
+const openCode = () => { setTimeout(() => actions.newIssue({ team: 'mkt', mode: 'action' }), 0) }
+const codeTab = async () => {
+  const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+  await dialog.findByRole('textbox', { name: 'What should Legan do?' })
+}
+export const NewIssueCodeTab = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code', play: codeTab }
+export const NewIssueCodeTabDark = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
