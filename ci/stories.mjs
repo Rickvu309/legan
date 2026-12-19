@@ -2,8 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, posix } from 'node:path'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(js|jsx)', '../scripts/flows/*.stories.jsx']
-export const MAX_SHARDS = { stories: 6, a11y: 3, parity: 3 }
-export const PER_SHARD = { stories: 125, a11y: 100, parity: 75 }
+export const MAX_SHARDS = { stories: 6, a11y: 5, parity: 3 }
+export const PER_SHARD = { stories: 125, a11y: 60, parity: 75 }
 export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
@@ -219,7 +219,8 @@ export function buildGraph(root) {
   }
   const reached = new Set([...everyStory, ...docsPage, ...appReach, ...[...storyReach.values()].flatMap(r => [...r])])
   const unresolved = [...reached].flatMap(p => modules.get(p)?.unresolved ?? [])
-  return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs }
+  const reachOf = path => modules.has(path) || files.has(path) ? reach(path) : new Set()
+  return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs, reachOf }
 }
 
 function csf(root, path) {

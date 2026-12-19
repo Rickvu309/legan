@@ -8,7 +8,7 @@ export function deckTemplates() {
         { layout: 'section', title: 'Section name', body: 'What this section proves' },
         {
           layout: 'chart', title: 'Say what the chart shows, not what it is', body: 'One-line takeaway',
-          chart: { label: 'Metric, unit', unit: '', series: [{ label: '2024', value: 40 }, { label: '2025', value: 55 }, { label: '2026', value: 70 }] },
+          chart: { label: '', unit: '', series: [] },
           source: 'Source: name the data and the year',
         },
         { layout: 'action', title: 'The decision we need today', body: 'Decision\nOwner and date\nNext checkpoint' },
@@ -21,7 +21,7 @@ export function deckTemplates() {
         { layout: 'action', title: 'Recommendation and valuation range', body: 'Investment thesis\nKey risk\nConditions' },
         {
           layout: 'chart', title: 'Revenue trend in one sentence', body: 'Driver of growth',
-          chart: { label: 'Revenue', unit: '', series: [{ label: 'Y1', value: 60 }, { label: 'Y2', value: 72 }, { label: 'Y3', value: 85 }] },
+          chart: { label: 'Revenue', unit: '', series: [] },
           source: 'Source: audited accounts',
         },
         { layout: 'twoColumn', title: 'Strengths outweigh the main risks', columns: [{ heading: 'Strengths', text: 'Strength\nStrength' }, { heading: 'Risks', text: 'Risk\nRisk' }] },

@@ -255,7 +255,7 @@ async function checkReducedMotion() {
 async function startBackend() {
   const sessions = new Map()
   const workspaces = new Map()
-  const taken = new Set(['takenco'])
+  const taken = new Set(['taken-co'])
   const sent = []
   const signOuts = []
   const records = new Map()
@@ -308,8 +308,8 @@ async function startBackend() {
     if (req.url === '/api/auth/session') return email ? json(res, 200, answer(email)) : refuse(res, 401, 'unauthenticated')
     if (req.url === '/api/auth/workspace' && req.method === 'POST') {
       if (!email) return refuse(res, 401, 'unauthenticated')
-      const slug = body.slug ?? body.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '')
-      if (taken.has(slug)) return json(res, 409, { error: { code: 'slug_taken', message: `legan.app/${slug} is taken. Try legan.app/${slug}2.`, suggestion: slug + '2' } })
+      const slug = body.slug ?? body.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      if (taken.has(slug)) return json(res, 409, { error: { code: 'slug_taken', message: `legan.app/${slug} is taken. Try legan.app/${slug}-2.`, suggestion: `${slug}-2` } })
       taken.add(slug)
       workspaces.set(email, { slug, name: body.name })
       return json(res, 201, answer(email))
@@ -458,10 +458,10 @@ async function checkSignIn() {
     await cdp.evaluate(submit('workspace-name'))
     await until(step, `/Enter a name/.test(${text('workspace-name-error')})`)
     await cdp.evaluate(typeInto('workspace-name', 'Taken Co'))
-    await until(step, `${text('workspace-name-hint')} === 'legan.app/takenco'`)
+    await until(step, `${text('workspace-name-hint')} === 'legan.app/taken-co'`)
     await cdp.evaluate(submit('workspace-name'))
-    await until(step, `document.getElementById('workspace-slug')?.value === 'takenco2' && document.activeElement?.id === 'workspace-slug'`)
-    if (!/takenco is taken/.test(await cdp.evaluate(text('workspace-slug-error')))) fail(step, 'a taken address is not named')
+    await until(step, `document.getElementById('workspace-slug')?.value === 'taken-co-2' && document.activeElement?.id === 'workspace-slug'`)
+    if (!/taken-co is taken/.test(await cdp.evaluate(text('workspace-slug-error')))) fail(step, 'a taken address is not named')
     if (await cdp.evaluate(`document.getElementById('workspace-slug').getAttribute('aria-invalid')`) !== 'true') fail(step, 'a taken address does not mark the field invalid')
     await layout(step + ' with the address')
     await axe(step + ' with the address')
@@ -596,7 +596,7 @@ async function checkKeyboard() {
   await expectFocus(where, 'workspace-name')
   await cdp.type('Taken Co')
   await cdp.key('Enter')
-  await until(where, `document.getElementById('workspace-slug')?.value === 'takenco2'`)
+  await until(where, `document.getElementById('workspace-slug')?.value === 'taken-co-2'`)
   await expectFocus(where, 'workspace-slug')
   if (!(await cdp.evaluate(`(() => { const el = document.getElementById('workspace-slug'); return el.selectionStart === 0 && el.selectionEnd === el.value.length })()`))) fail(where, 'the suggested address is not selected, so typing does not replace it')
   await cdp.type('kbstudio')
@@ -667,6 +667,25 @@ async function checkDeploySkew() {
       await new Promise(ok => setTimeout(ok, 2500))
       if (pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of once`)
     }
+
+    const workspacePage = origin + '/ada1440studio/issues'
+    const recoverShown = kind => `${panel(kind)} && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('[data-recover="${kind}"]') !== null`
+    await fresh()
+    await cdp.open(workspacePage, { width: 1440, height: 900 })
+    const appEntry = await cdp.evaluate(`document.querySelector('script[type=module]').getAttribute('src')`)
+    if (!await cdp.evaluate(`!!document.querySelector('.boot')`)) fail('a workspace page', 'has no start-up shell to check the recover panels against')
+
+    where = 'a workspace page whose new script is missing, with the start-up shell drawn'
+    await fresh()
+    missing = path => path === appEntry
+    await cdp.open(workspacePage, { width: 1440, height: 900 })
+    if (await until(where, recoverShown('updating'), 5000) && !/^Updating Legan…/.test(await cdp.evaluate(panel('updating')))) fail(where, 'did not say it is updating')
+
+    where = 'a workspace page that loses the network, with the start-up shell drawn'
+    await fresh()
+    unreachable = path => path === appEntry || path === '/version.json'
+    await cdp.open(workspacePage, { width: 1440, height: 900 })
+    if (await until(where, recoverShown('offline'), 10000) && !(await cdp.evaluate(panel('offline'))).startsWith('Legan can’t be reached')) fail(where, 'did not say Legan can’t be reached')
 
     where = 'an open page whose lazy chunk is gone after a deploy'
     before = await fresh()

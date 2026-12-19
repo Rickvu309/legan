@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkTask, describeTask, laneArgs, planOf } from './remote/tasks.mjs'
-import { journeyNames } from './verify/core/steps.mjs'
+import { REPEAT_CAP, copiesOf } from './remote/repeat.mjs'
+import { siteStepProblems } from './remote/site.mjs'
+import { journeyNames, parseStep } from './verify/core/steps.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const USAGE = 'Usage: node ci/remote.mjs plan|run\nThe remote workflow runs it. It reads REMOTE_TASK, REMOTE_OPTIONS (a JSON object) and REMOTE_SHA from the environment. Agents start it with node ci/dev.mjs remote.'
@@ -18,6 +20,8 @@ export function readTask(env, journeys = journeyNames()) {
     return { problems: ['REMOTE_OPTIONS is not JSON.'] }
   }
   const checked = checkTask({ task: env.REMOTE_TASK, options, journeys })
+  if (checked.options?.site && checked.options.steps) checked.problems.push(...siteStepProblems(checked.options.steps, parseStep))
+  if (env.REMOTE_COPIES !== undefined && !copiesOf(env.REMOTE_COPIES)) checked.problems.push(`REMOTE_COPIES must be the list 1 to n with n at most ${REPEAT_CAP}, as node ci/dev.mjs remote --repeat n sends it.`)
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
   if (env.REMOTE_SHA && !/^[0-9a-f]{40}$/.test(env.REMOTE_SHA)) checked.problems.push('REMOTE_SHA is not a full commit id.')
   else if (env.REMOTE_SHA && head && env.REMOTE_SHA !== head) checked.problems.push(`The scratch ref moved: it holds ${head.slice(0, 7)}, and the run was asked for ${env.REMOTE_SHA.slice(0, 7)}. Run node ci/dev.mjs remote again.`)
@@ -55,6 +59,15 @@ async function drive(steps) {
   } finally {
     await stackDown(stack.run).catch(error => console.log(`stack down ${stack.run} failed: ${error.message}`))
   }
+}
+
+async function driveSite(site, steps) {
+  const { run } = await import('./verify/drive.mjs')
+  const io = { out: line => console.log(line), err: line => console.log(line), env: process.env, cwd: root }
+  const signedOut = join(mkdtempSync(join(tmpdir(), 'legan-remote-site-')), 'no-session')
+  writeFileSync(signedOut, '', { mode: 0o600 })
+  console.log(`driving ${site} signed out, with no stack`)
+  return run(['--site', site, '--cookie-file', signedOut, '--slug', 'public', ...steps], io)
 }
 
 async function checkEvidence(out) {
@@ -98,7 +111,7 @@ export async function perform({ task, options }, out) {
     return Math.max(code, await checkEvidence(out))
   }
   if (task === 'drive') {
-    const code = await drive(options.steps)
+    const code = await (options.site ? driveSite(options.site, options.steps) : drive(options.steps))
     return Math.max(code, await checkEvidence(out))
   }
   if (task === 'bench') return bench(options, out)

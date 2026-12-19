@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { noteProblem } from './annotate.mjs'
 
 export const journeysDir = join(import.meta.dirname, '..', 'journeys')
 
@@ -17,6 +18,9 @@ export const GRAMMAR = [
   ['open <path>', 'a path on the site, such as /login or /<slug>/workbench'],
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
+  ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
+  ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
+  ['online', "give the page its network back"],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
   ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
@@ -25,7 +29,7 @@ export const GRAMMAR = [
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
-  ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value or mark step inside that region only, such as in complementary Agent: click button Reply'],
+  ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],
@@ -35,21 +39,24 @@ export const GRAMMAR = [
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
-  ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
+  ['mark <role> <name> = <note>', 'for the next shot, ring that control and put the note beside it in a numbered label joined by an arrow; a note is at most 90 characters'],
+  ['point <role> <name> [= <note>]', 'for the next shot, draw a mouse pointer on that control, for "the person clicks here" or "look here"; a note gets a numbered label'],
+  ['arrow <role> <name> -> <role> <name> [= <note>]', 'for the next shot, draw an arrow from the first control to the second, for "this opens that" or "this moved there", with the note near its middle'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
+  ['look <role> <name>', 'measure that control without touching the page: its box, gaps to its neighbours and container, alignment, font, colours by design token with contrast, radius, clipping, cover, the focus ring it already has, and the difference from a measured reference; a region also lists its children; writes NN-look-….look.txt, .look.json and a 1x .look.png, and a second look at the same control prints what changed'],
   ['film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>', 'hold every animation the step starts at time 0, sample it at 8 points to its end, and write NN-name.png (a strip of labelled frames) and NN-name.json (what animated, its timing and geometry, and what moved around it); reduced motion is off for the film, or on with reduced; the step is a click, press, fill, type, go, open or reload, or an in … : step'],
   ['moved <role> <name> = <property> [<duration> [<easing>]]', 'in the last film, an animation on or inside that control changed the property, with that duration and easing; --tokens resolve from the page, such as moved dialog Display options = opacity 160ms --ease-out'],
   ['still <role> <name>', 'in the last film, nothing on or inside that control animated or moved from script'],
   ['steady <role> <name>', "in the last film, that control's box moved at most 1px in every frame"],
   ['downloads', 'save downloads from now on into the drive folder'],
-  ['see-download <ext>', 'wait until a downloaded file with that extension is in the drive folder'],
+  ['see-download <ext>', 'wait until a file with that extension that was not there at the last downloads or see-download step is in the drive folder'],
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
-  ['email-reply <text>', "reply to Legan's latest task email, to its reply address and in its thread, as a person replies in their mail app"],
+  ['email-reply <text>', "wait until Legan sent a task email, then reply to the latest one, to its reply address and in its thread, as a person replies in their mail app"],
   ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
   ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
   ['note <line>', 'add a line to proof.md'],
@@ -69,7 +76,7 @@ const NO_WAIT = 'there are no time waits; wait for what you expect instead: see 
 
 export class StepError extends Error {}
 
-const SCOPED = ['click', 'find', 'find-no', 'fill', 'value', 'mark']
+const SCOPED = ['click', 'find', 'find-no', 'fill', 'value', 'mark', 'point', 'arrow']
 const FILMABLE = ['click', 'press', 'fill', 'type', 'go', 'open', 'reload']
 const TIME = /^(\d*\.?\d+(ms|s)|--[\w-]+)$/
 
@@ -91,6 +98,18 @@ const valued = (verb, rest, what, { empty = false } = {}) => {
   const at = rest.indexOf(' = ')
   if (at < 0) refuse(`"${verb} ${rest}" has no value; separate it with " = ", such as ${verb} ${what}`)
   return [rest.slice(0, at).trim(), rest.slice(at + 3)]
+}
+
+const optionalNote = rest => {
+  if (rest.endsWith(' =')) return [rest.slice(0, -2).trim(), '']
+  const at = rest.indexOf(' = ')
+  return at < 0 ? [rest, null] : [rest.slice(0, at).trim(), rest.slice(at + 3)]
+}
+
+const noted = (verb, rest, note) => {
+  const problem = noteProblem(note)
+  if (problem) refuse(`"${verb} ${rest}" ${problem}`)
+  return note.trim()
 }
 
 const needs = (verb, rest, form) => {
@@ -116,6 +135,21 @@ const PARSERS = {
     return { route: rest }
   },
   reload: () => ({}),
+  width: rest => {
+    const found = /^(\d+)(px)?$/.exec(rest)
+    if (!found) refuse(`"width ${rest}" reads as width <px>, such as width 390`)
+    const px = Number(found[1])
+    if (px < 280 || px > 2560) refuse(`"width ${rest}": the width must be from 280 to 2560 pixels`)
+    return { px }
+  },
+  offline: rest => {
+    if (rest) refuse(`"offline" takes no words; it cuts the page's network until an online step`)
+    return {}
+  },
+  online: rest => {
+    if (rest) refuse(`"online" takes no words; it gives the page its network back`)
+    return {}
+  },
   drawn: rest => {
     if (rest) refuse(`"drawn" takes no words; it checks the page that is open`)
     return {}
@@ -167,9 +201,20 @@ const PARSERS = {
   pause: rest => refuse(`"pause ${rest}": ${NO_WAIT}`),
   mark: rest => {
     const [target, note] = valued('mark', rest, 'button Done = Connected')
-    return { ...control('mark', target), note }
+    return { ...control('mark', target), note: noted('mark', rest, note) }
+  },
+  point: rest => {
+    const [target, note] = optionalNote(rest)
+    return { ...control('point', target), note: note === null ? null : noted('point', rest, note) }
+  },
+  arrow: rest => {
+    const [ends, note] = optionalNote(rest)
+    const parts = ends.split(' -> ')
+    if (parts.length !== 2) refuse(`"arrow ${rest}" reads as arrow <role> <name> -> <role> <name> [= <note>], such as arrow button Add computer -> dialog Add computer = Opens this dialog`)
+    return { ...control('arrow', parts[0].trim()), to: control('arrow … ->', parts[1].trim()), note: note === null ? null : noted('arrow', rest, note) }
   },
   shot: rest => shotOf(rest),
+  look: rest => control('look', rest),
   film: rest => {
     const colon = rest.indexOf(': ')
     if (colon < 0) refuse(`"film ${rest}" reads as film <name> [of <role> <name>] [reduced]: <step>, such as film menu of menu Display options: click button Display options`)

@@ -1,0 +1,10 @@
+.dk-rows { display: flex; flex-direction: column; gap: var(--space-1); }
+.dk-rows-head, .dk-rows-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(72px, 128px) var(--control-sm); align-items: center; gap: var(--space-1-5); }
+.dk-rows-head { font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--muted); padding-bottom: var(--space-0-5); }
+.dk-rows-head .num { text-align: end; }
+.dk-rows-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.dk-rows-n { font-size: var(--text-2xs); color: var(--caption); text-align: end; font-feature-settings: var(--features-id); }
+.dk-rows-row .num { text-align: end; font-feature-settings: var(--features-id); }
+.dk-rows-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-top: var(--space-1); }
+.dk-rows-hint { font-size: var(--text-2xs); color: var(--caption); }
+.dk-rows:not(:has(.dk-rows-row)) .dk-rows-hint { display: none; }

@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { actions } from '../../shell/actions.js'
+import { api } from '../../lib/remote/index.js'
 import { icons, toast } from '../../design-system'
 import { fileNote, fileSubtitle } from '../../lib/files/files.js'
 
@@ -197,6 +200,135 @@ export const BuildModelNoAgent = {
   },
 }
 
+const REPORTED_HAIKU = 'claude-haiku-4-5-20251001'
+const RUN_ENDS = {
+  running: { state: 'running', last: null },
+  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the launch email use?' } },
+  stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped this run.' } },
+  failed: { state: 'failed', last: { type: 'error', title: 'Legan couldn’t finish', body: 'The agent exited.' } },
+  lost: { state: 'lost', last: null },
+}
+const serverSends = (state, startedAt) => {
+  const { last } = RUN_ENDS[state]
+  const run = { id: 'run-story-haiku', state, agent: 'claude', model: REPORTED_HAIKU, startedAt, ...(state !== 'running' && { endedAt: startedAt }) }
+  const activities = [
+    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the launch email.' },
+    ...(last ? [{ id: 'run-story-haiku-end', runId: run.id, at: startedAt, ...last }] : []),
+  ]
+  update(s => ({ agentSessions: [
+    { id: 'ses-story-haiku', issue: 'MKT-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities },
+    ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
+  ] }))
+}
+
+export const BuildModelKeepsPick = {
+  ...page('/issue/MKT-1'),
+  name: 'Build model keeps the pick once the run asks, stops, fails or loses contact',
+  play: async () => {
+    const models = await openMenuOf('Build model: Claude Opus')
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
+    await screen.findByRole('button', { name: 'Build model: Claude Haiku' })
+    const startedAt = new Date(Date.now() + 1000).toISOString()
+    const lost = []
+    for (const state of Object.keys(RUN_ENDS)) {
+      serverSends(state, startedAt)
+      await waitFor(() => expect(getState().agentSessions[0].runs[0].state).toBe(state))
+      const chip = await screen.findByRole('button', { name: /^Build model: / })
+      if (chip.getAttribute('aria-label') !== 'Build model: Claude Haiku' || chip.textContent !== 'Haiku') lost.push(`${state}=${chip.textContent}`)
+    }
+    expect(lost.join(' ')).toBe('')
+    const menu = await openMenuOf('Build model: Claude Haiku')
+    expect(menu.getByRole('menuitemradio', { name: 'Claude Haiku' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+const keepsPickStill = state => ({
+  ...page('/issue/MKT-1', { setup: () => {
+    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, build: { agent: 'claude', model: 'haiku', at: '2026-12-15T09:00:00.000Z' } } : i) }))
+    serverSends(state, '2026-12-15T09:01:00.000Z')
+  } }),
+})
+
+export const BuildModelAfterStop = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run' }
+export const BuildModelAfterStopDark = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run, dark', globals: { theme: 'dark' } }
+
+const pairingCode = async () => ({ code: 'ABCD2345', expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash', windows: "$env:LEGAN_CODE='ABCD2345'; irm https://legan.app/install.ps1 | iex" } })
+function WithPairing({ Story }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const machines = api().machines
+    const before = machines.pairingCode
+    machines.pairingCode = pairingCode
+    setReady(true)
+    return () => { machines.pairingCode = before }
+  }, [])
+  return ready && <Story />
+}
+const withPairing = Story => <WithPairing Story={Story} />
+
+export const BuildModelNoComputer = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  name: 'Build model with no computer opens Add computer',
+  decorators: [withPairing],
+  play: async () => {
+    await screen.findByRole('button', { name: 'Build model: No agent ready' })
+    update({ computers: [{ id: 'mach_bare', name: 'Bare Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: new Date().toISOString(), runnerVersion: '0.2.0', updateAvailable: false, agents: [] }] })
+    const manage = await openMenuOf('Build model: No agent ready')
+    await expect(drawing(manage.getByRole('menuitem', { name: 'Set up a computer…' }))).toBe(registered('arrowRight'))
+    await userEvent.keyboard('{Escape}')
+    update({ computers: [] })
+    const models = await openMenuOf('Build model: No agent ready')
+    const item = models.getByRole('menuitem', { name: 'Set up a computer…' })
+    await expect(drawing(item)).toBe(registered('computerAdd'))
+    await userEvent.click(item)
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(window.location.pathname).not.toMatch(/\/settings\//)
+  },
+}
+
+function AddComputerOpen({ Story }) {
+  useEffect(() => { actions.addComputer?.() }, [])
+  return <Story />
+}
+
+export const BuildModelNoComputerOpened = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer(), computers: [] }) }),
+  name: 'Build model with no computer, Add computer open over the issue',
+  decorators: [Story => <AddComputerOpen Story={Story} />, withPairing],
+  play: async () => {
+    const dialog = await screen.findByRole('dialog', { name: 'Add computer' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(getRoute().path).toMatch(/^\/issue\//)
+    await expect(screen.getByRole('button', { name: 'Build model: No agent ready', hidden: true })).toBeInTheDocument()
+  },
+}
+
+const insideAndClear = (el, area, title) => {
+  const r = box(el)
+  return r.left >= box(area).left - 0.5 && r.right <= box(area).right + 0.5 && !overlaps(r, box(title))
+}
+
+export const BuildSendsInlineKeepsBuildReachable = {
+  ...page('/issue/MKT-1'),
+  name: 'With the agent panel open, Build sends leaves Build, its menu and the model chip on the page',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const model = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    await waitFor(() => expect(model.closest('.iss-tools')).not.toBeNull())
+    const area = model.closest('.iss-page')
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    const sends = await screen.findByRole('group', { name: 'Build sends' })
+    const out = [screen.getByRole('button', { name: 'Build' }), screen.getByRole('button', { name: 'More build actions' }), model]
+      .filter(el => !insideAndClear(el, area, title)).map(el => el.textContent.trim() || el.getAttribute('aria-label'))
+    expect(out.join(', ')).toBe('')
+    expect(sends.closest('.iss-tools')).toBeNull()
+    expect(sends.closest('.iss-main')).not.toBeNull()
+    for (const chip of sends.querySelectorAll('.btn')) expect(overlaps(box(chip), box(title))).toBe(false)
+  },
+}
+
 export const BuildModelWithAgentOpen = {
   ...page('/issue/MKT-1'),
   name: 'Build model beside Build with the agent panel open',
@@ -328,6 +460,142 @@ export const BuildSendsWorkDocuments = {
     await expectWorkSources('MKT-87')
   },
 }
+
+const BUILD_FILES = [
+  { fileId: 'file_story_data', name: 'report-data.csv', size: 4096, text: 'ok', lineCount: 80, truncated: false },
+  { fileId: 'file_story_quote', name: 'venue-quote.pdf', size: 20480, text: 'ok', lineCount: 12, truncated: false },
+]
+const withBuildInputs = () => update(s => ({
+  computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }],
+  projects: [...s.projects, { ...s.projects.find(p => p.id === 'q1-launch'), id: 'story-report', name: 'Launch report', resources: ['doc-story-voice'] }],
+  issues: s.issues.map(i => i.id === 'MKT-87' ? { ...i, project: 'story-report', files: BUILD_FILES } : i),
+  documents: [
+    { ...WORK_DOCS, id: 'doc-story-outline', title: 'Report outline', project: null, issue: 'MKT-87' },
+    { ...WORK_DOCS, id: 'doc-story-voice', title: 'Brand voice guide', project: null, issue: null },
+    ...s.documents,
+  ],
+}))
+const BUILD_LIST = ['MKT-87', 'Report outline', 'Brand voice guide', '2 files']
+const BUILD_FILE_NAMES = ['report-data.csv', 'venue-quote.pdf']
+const listed = async name => {
+  const group = await screen.findByRole('group', { name })
+  const names = [...within(group).queryAllByRole('link'), ...within(group).queryAllByRole('button')].map(el => el.textContent.trim())
+  await userEvent.click(within(group).getByRole('button', { name: '2 files' }))
+  const menu = await screen.findByRole('menu')
+  const files = within(menu).getAllByRole('menuitem').map(item => item.textContent.trim())
+  await userEvent.keyboard('{Escape}')
+  return { names: [...names].sort(), files: [...files].sort() }
+}
+const BUILT = { sessionId: 'ses-story-build', issueId: 'MKT-87', title: 'Share the launch report', sources: ['doc-story-outline', 'doc-story-voice'], files: BUILD_FILES.map(f => ({ fileId: f.fileId })) }
+const serverRecords = (sources = BUILT.sources) => update(s => {
+  const run = { id: 'run-story-build', state: 'done', agent: 'claude', startedAt: at(9, 0), endedAt: at(9, 2) }
+  const names = new Map(BUILD_FILES.map(f => [f.fileId, f.name]))
+  return {
+    agentRuns: [...(s.agentRuns ?? []), { id: run.id, session: BUILT.sessionId, state: 'done', issue: BUILT.issueId, document: null, sources, inputs: BUILT.files.map(f => ({ fileId: f.fileId, path: 'inputs/' + names.get(f.fileId), text: 'ok' })) }],
+    agentSessions: [{ id: BUILT.sessionId, issue: BUILT.issueId, title: BUILT.title, agent: 'claude', createdAt: run.startedAt, sessionId: null, plan: null, runs: [run], sources,
+      activities: [{ id: run.id + '-end', runId: run.id, at: run.endedAt, type: 'response', body: 'The launch report is ready.' }] }, ...s.agentSessions],
+  }
+})
+
+export const BuildListsInputs = {
+  ...page('/issue/MKT-87', { setup: withBuildInputs }),
+  name: 'Before Build, the issue lists what Legan will get',
+  play: async () => {
+    expect(await listed('Build sends')).toEqual({ names: [...BUILD_LIST].sort(), files: BUILD_FILE_NAMES })
+    expect(screen.queryByText(/Couldn’t read/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Build' }))
+    await waitFor(() => expect(getState().agentSessions.find(x => x.issue === 'MKT-87')).toBeTruthy())
+    expect([...getState().agentSessions.find(x => x.issue === 'MKT-87').sources].sort()).toEqual([...BUILT.sources].sort())
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Build sends' })).toBeNull())
+  },
+}
+
+export const SentWithMatchesBuildList = {
+  ...page('/issue/MKT-87', { setup: () => { withBuildInputs(); serverRecords() } }),
+  name: 'After Build, Sent with names what the list before Build named',
+  play: async () => {
+    expect(await listed('Sent with')).toEqual({ names: [...BUILD_LIST].sort(), files: BUILD_FILE_NAMES })
+    const group = screen.getByRole('group', { name: 'Sent with' })
+    for (const chip of within(group).getAllByRole('link')) expect(getComputedStyle(chip).textDecorationLine).toBe('none')
+  },
+}
+
+const LONG_TITLES = [
+  'Northwind launch report outline with every section, owner and due date',
+  'Brand voice guide for partner newsletters and the spring webinar series',
+  'Customer interview notes from the December research sprint',
+  'Pricing page copy, second draft with legal comments',
+  'Regional launch timeline for the APAC and EMEA offices',
+]
+const OUTLINE_LONG = LONG_TITLES[0] + ', with the appendix'
+const SEVEN_IDS = ['doc-story-long-0', 'doc-story-long-1', 'doc-story-long-2', 'doc-story-long-3', 'doc-story-long-4', 'doc-story-outline', 'doc-story-voice']
+const SEVEN_TITLES = [...LONG_TITLES, OUTLINE_LONG, 'Brand voice guide']
+const withManyInputs = () => {
+  withBuildInputs()
+  update(s => ({
+    projects: s.projects.map(p => p.id === 'story-report' ? { ...p, resources: ['doc-story-voice', 'doc-story-long-0', 'doc-story-long-1', 'doc-story-long-2'] } : p),
+    documents: [
+      ...LONG_TITLES.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-long-' + n, title, project: null, issue: n > 2 ? 'MKT-87' : null })),
+      ...s.documents.map(d => d.id === 'doc-story-outline' ? { ...d, title: OUTLINE_LONG } : d),
+    ],
+  }))
+}
+const chipsOf = group => [...group.querySelectorAll('.btn')]
+const expectCapped = async name => {
+  const group = await screen.findByRole('group', { name })
+  const docLinks = within(group).getAllByRole('link').filter(a => a.getAttribute('href')?.includes('/document/'))
+  expect(docLinks.map(a => a.textContent.trim())).toEqual(SEVEN_TITLES.slice(0, 3))
+  const more = within(group).getByRole('button', { name: '4 more documents' })
+  expect(more.textContent.trim()).toBe('+4')
+  const buttons = within(group).getAllByRole('button')
+  expect(buttons.indexOf(more)).toBeLessThan(buttons.indexOf(within(group).getByRole('button', { name: '2 files' })))
+  await userEvent.click(more)
+  const menu = await screen.findByRole('menu', { name: '4 more documents' })
+  expect(within(menu).getAllByRole('menuitem').map(item => item.textContent.trim())).toEqual(SEVEN_TITLES.slice(3))
+  await userEvent.keyboard('{Escape}')
+  return group
+}
+
+export const BuildListsManyInputs = {
+  ...page('/issue/MKT-87', { setup: withManyInputs }),
+  name: 'Build sends shows three documents and folds the rest into +4',
+  play: async () => {
+    const group = await expectCapped('Build sends')
+    const chips = chipsOf(group)
+    const first = box(chips[0])
+    const later = chips.map(box).filter(r => r.top > first.bottom - 1)
+    for (const r of later) expect(r.left).toBeGreaterThanOrEqual(first.left - 0.5)
+    if (later.length) expect(Math.min(...later.map(r => r.left))).toBeCloseTo(first.left, 0)
+    const side = group.closest('.iss-side')
+    for (const chip of chips) expect(box(chip).right).toBeLessThanOrEqual(box(side).right + 0.5)
+    const label = within(group).getByText('Build sends')
+    expect(box(label).left).toBeCloseTo(box(side.querySelector('.proplist-icon')).left, 0)
+    const docs = within(group).getAllByRole('link').filter(a => a.getAttribute('href')?.includes('/document/'))
+    const more = box(within(group).getByRole('button', { name: '4 more documents' }))
+    expect(Math.abs(more.left - box(docs[0]).left)).toBeLessThanOrEqual(1)
+    expect(more.top).toBeGreaterThanOrEqual(box(docs[2]).bottom)
+    const properties = () => box(within(side).getByText('Properties')).top
+    const withSeven = properties()
+    update(s => ({ documents: s.documents.filter(d => !SEVEN_IDS.slice(3).includes(d.id)) }))
+    await waitFor(() => expect(within(group).queryByRole('button', { name: /more documents?$/ })).toBeNull())
+    expect(withSeven - properties()).toBeLessThanOrEqual(28)
+  },
+}
+
+export const SentWithCapsDocuments = {
+  ...page('/issue/MKT-87', { setup: () => { withManyInputs(); serverRecords(SEVEN_IDS) } }),
+  name: 'Sent with shows three documents and folds the rest into +4, as Build sends does',
+  play: async () => {
+    await expectCapped('Sent with')
+  },
+}
+
+export const BuildListsManyInputsStill = { ...page('/issue/MKT-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still' }
+export const BuildListsManyInputsStillDark = { ...page('/issue/MKT-87', { setup: withManyInputs }), name: 'Build sends with seven documents, still, dark', globals: { theme: 'dark' } }
+
+const buildListStill = { ...page('/issue/MKT-87', { setup: withBuildInputs }) }
+export const BuildListsInputsStill = { ...buildListStill, name: 'Build lists what Legan will get, still' }
+export const BuildListsInputsStillDark = { ...buildListStill, name: 'Build lists what Legan will get, still, dark', globals: { theme: 'dark' } }
 
 export const ReplySendsWorkDocuments = {
   ...page('/issue/MKT-87', { setup: withWorkDocs }),

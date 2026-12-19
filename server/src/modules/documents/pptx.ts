@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import PptxModule from 'pptxgenjs'
 import { nfc, withoutControls } from './inline.ts'
 import type { Slide } from './model.ts'
+import { chartValueFormat } from './chartValues.ts'
 import { fileNameFor, setCoreDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDeck = { title: string; slides: Slide[] }
@@ -29,7 +30,7 @@ const base = { fontFace: FONT, lang: LANG, color: C.ink, margin: 0, valign: 'top
 const clean = (s: string | undefined) => withoutControls(nfc(s ?? '').replace(/\r\n?/g, '\n'))
 const lines = (s: string | undefined) => clean(s).split('\n').filter(l => l.trim())
 
-type Ctx = { top: number; bottom: number; section: number }
+type Ctx = { top: number; bottom: number; section: number; labels: string[][] }
 type Box = { x: number; y: number; w: number; h: number }
 type Decor = PptxModule.default.SlideMasterProps['objects']
 
@@ -198,7 +199,8 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
         s.addShape('line', { x: PAD.x, y: ctx.bottom - cq(2), w: plotW, h: 0, line: { color: C.ink, width: 0.75 } })
         return
       }
-      const unit = clean(chart.unit).replace(/["\\]/g, '')
+      const formats = chart.series.map(p => chartValueFormat(p.value, clean(chart.unit)))
+      ctx.labels.push(formats)
       s.addChart(pptx.ChartType.bar, [{
         name: label || 'Series 1',
         labels: chart.series.map(p => clean(p.label)),
@@ -208,7 +210,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
         barDir: 'col', barGapWidthPct: 60,
         chartColors: chart.series.map(p => (p.label.endsWith('E') ? C.estimate : C.accent)),
         showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
-        dataLabelFormatCode: `#,##0${unit ? `"${/^[%‰°]/.test(unit) ? '' : ' '}${unit}"` : ''}`,
+        dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
         catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
         valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
         showLegend: false, lang: LANG,
@@ -278,7 +280,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
 
 const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
 
-function build(deck: ExportableDeck): Pptx {
+function build(deck: ExportableDeck): { pptx: Pptx; labels: string[][] } {
   const pptx = new PptxGenJS()
   pptx.layout = 'LAYOUT_WIDE'
   pptx.title = clean(deck.title)
@@ -294,6 +296,7 @@ function build(deck: ExportableDeck): Pptx {
   }
   let section = 0
   let number = 0
+  const labels: string[][] = []
   for (const slide of deck.slides) {
     const spec = LAYOUTS[slide.layout]
     if (slide.layout === 'section') section += 1
@@ -302,14 +305,23 @@ function build(deck: ExportableDeck): Pptx {
       const s = pptx.addSlide({ masterName: spec.name })
       s.addText(clean(page.title) || ' ', { ...titleText(spec.title), placeholder: 'title', fit: 'shrink' })
       if (spec.footer) footer(s, page, number)
-      spec.draw(s, page, { top: BODY_TOP, bottom: spec.footer ? BODY_BOTTOM : H, section }, pptx)
+      spec.draw(s, page, { top: BODY_TOP, bottom: spec.footer ? BODY_BOTTOM : H, section, labels }, pptx)
       if (page.notes.trim()) s.addNotes(clean(page.notes))
     }
   }
-  return pptx
+  return { pptx, labels }
 }
 
-async function repair(zip: JSZip) {
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+function ownLabels(group: string, formats: string[]): string {
+  const style = (/<c:txPr>[\s\S]*?<\/c:txPr>/.exec(group)?.[0] ?? '') + (/<c:dLblPos val="\w+"\/>/.exec(group)?.[0] ?? '')
+  const shown = /<c:showLegendKey [\s\S]*?<c:showBubbleSize val="\d"\/>/.exec(group)?.[0] ?? ''
+  const own = formats.map((code, i) => `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${attr(code)}" sourceLinked="0"/>${style}${shown}</c:dLbl>`)
+  return group.replace('<c:dLbls>', () => '<c:dLbls>' + own.join(''))
+}
+
+async function repair(zip: JSZip, labels: string[][]) {
   const edit = async (path: string, fix: (xml: string) => string) => {
     const f = zip.file(path)
     if (f) zip.file(path, fix(await f.async('string')))
@@ -318,8 +330,11 @@ async function repair(zip: JSZip) {
     const notes = /<p:notesMasterIdLst>.*?<\/p:notesMasterIdLst>/.exec(xml)?.[0]
     return notes ? xml.replace(notes, '').replace('<p:sldIdLst>', notes + '<p:sldIdLst>') : xml
   })
-  for (const path of Object.keys(zip.files).filter(p => /^ppt\/charts\/chart\d+\.xml$/.test(p))) {
+  const charts = Object.keys(zip.files).filter(p => /^ppt\/charts\/chart\d+\.xml$/.test(p)).toSorted((a, b) => Number(/\d+/.exec(a)?.[0]) - Number(/\d+/.exec(b)?.[0]))
+  if (charts.length !== labels.length) throw new Error(`the deck drew ${labels.length} charts and the file holds ${charts.length}`)
+  for (const [i, path] of charts.entries()) {
     await edit(path, xml => xml
+      .replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, group => ownLabels(group, labels[i] ?? []))
       .replace(/(<c:barChart>[\s\S]*?<c:axId val="\d+"\/>\s*<c:axId val="\d+"\/>)\s*<c:axId val="\d+"\/>/g, '$1')
       .replace(/(<c:dLbls>[\s\S]*?<\/c:dLbls>)((?:\s*<c:dPt>[\s\S]*?<\/c:dPt>)+)/g, '$2$1'))
   }
@@ -356,9 +371,10 @@ async function repair(zip: JSZip) {
 }
 
 export async function exportPptx(deck: ExportableDeck, options: ExportOptions = {}): Promise<ExportedFile> {
-  const written = await build(deck).write({ outputType: 'uint8array' }) as Uint8Array
+  const { pptx, labels } = build(deck)
+  const written = await pptx.write({ outputType: 'uint8array' }) as Uint8Array
   const zip = await JSZip.loadAsync(written)
-  await repair(zip)
+  await repair(zip, labels)
   if (options.at) await setCoreDates(zip, options.at)
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: PPTX_TYPE })
   return { fileName: fileNameFor(deck.title, 'Untitled deck', 'pptx'), contentType: PPTX_TYPE, bytes }

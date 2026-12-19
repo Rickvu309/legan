@@ -1,3 +1,4 @@
+import { chartValues } from './deckSlides.js'
 const QUOTE_LIMIT = 1200
 const LABEL_LIMIT = 120
 
@@ -35,7 +36,7 @@ export function slideText(slide) {
   const lines = [slide.title]
   if (slide.chart?.series?.length) {
     if (slide.chart.label) lines.push(slide.chart.label)
-    for (const p of slide.chart.series) lines.push(`${p.label}: ${p.value}${slide.chart.unit || ''}`)
+    for (const p of slide.chart.series) lines.push(`${p.label}: ${chartValues(slide)(p.value)}`)
   }
   if (slide.body) lines.push(slide.body)
   for (const c of slide.columns || []) lines.push(c.heading, c.text)

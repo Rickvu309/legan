@@ -246,6 +246,46 @@ test('a held poll wakes when a run is queued, through pg_notify', async () => {
   assert.ok(Date.now() - began < 5000)
 })
 
+test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const desk = await s.pair(accountId, 'Desk')
+  const laptop = await s.pair(accountId, 'Laptop')
+  const removed = await s.pair(accountId, 'Old PC')
+  for (const c of [desk, laptop, removed]) await s.poll(c.token)
+  const run = await s.start(accountId, { sessionId: 'ses-sweep-left' })
+  assert.equal(run.queuedCause, null)
+  const retarget = await s.start(accountId, { sessionId: 'ses-sweep-moved', machineId: removed.machineId })
+  await s.machines.revoke(accountId, removed.machineId)
+
+  const gate = Promise.withResolvers<void>()
+  const accountLocked = Promise.withResolvers<void>()
+  const holder = s.platform.db.tx(async tx => {
+    await s.records.mutate(accountId, 'server:runs', [], { tx })
+    accountLocked.resolve()
+    await gate.promise
+  })
+  await accountLocked.promise
+  const sweeping = s.runs.sweep()
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)
+    if ((rows[0]?.n ?? 0) > 0) break
+    if (Date.now() > deadline) throw new Error('the sweep never reached the account lock')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+
+  setPollHold(s.platform, 4000)
+  const polls = [s.claim(desk.token), s.claim(laptop.token)]
+  await new Promise(resolve => setTimeout(resolve, 500))
+  gate.resolve()
+  await holder
+  assert.equal((await sweeping).reasons, 1)
+
+  const claimed = (await Promise.all(polls)).flat().map(r => r.id)
+  assert.deepEqual(claimed.toSorted(), [run.id, retarget.id].toSorted())
+})
+
 test('events are ordered and idempotent: a resent batch changes nothing and a gap is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
@@ -1123,4 +1163,70 @@ test('a run keeps the model the person picked as requestedModel, even after the 
   assert.deepEqual([(await record(picked.id))?.['model'], (await record(picked.id))?.['requestedModel']], ['claude-sonnet-5-5', 'sonnet'])
   assert.deepEqual([(await record(plain.id))?.['model'], (await record(plain.id))?.['requestedModel']], ['claude-sonnet-5-5', null])
   assert.equal((await s.runs.get(accountId, picked.id))?.requestedModel, 'sonnet')
+})
+
+test('a computer paired to another account cannot claim, read, report on, fetch from or stop a run that is not its account’s', async () => {
+  const s = await setup()
+  const owner = newAccount()
+  const stranger = newAccount()
+  const mine = await s.pair(owner, 'Harbor Roast laptop')
+  const theirs = await s.pair(stranger, 'Other laptop')
+  const report = await s.files.put(owner, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  const run = await s.start(owner, { sessionId: 'ses-guard', inputs: [{ fileId: report.id, path: 'inputs/report.docx' }] })
+
+  assert.deepEqual(await s.poll(theirs.token, [run.id]), [])
+  assert.equal((await s.runs.get(owner, run.id))?.state, 'queued')
+
+  const [spec] = await s.claim(mine.token)
+  if (!spec) throw new Error('the owner’s computer claimed nothing')
+  assert.equal(spec.id, run.id)
+  const copy = spec.inputs.find(i => i.path === 'inputs/report.docx.txt')
+  assert.ok(copy)
+  const before = await s.runs.get(owner, run.id)
+
+  assert.deepEqual(await s.poll(theirs.token, [run.id]), [])
+  for (const path of [`/api/runs/${run.id}`, `/api/runs/${run.id}/events`]) {
+    assert.equal((await s.request('GET', path, { token: theirs.token })).status, 401, path)
+  }
+  for (const [path, body] of [[`/api/runs/${run.id}/stop`, {}], [`/api/runs/${run.id}/answer`, { text: 'yes' }], [`/api/runs/${run.id}/rerun`, {}]] as const) {
+    assert.equal((await s.request('POST', path, { token: theirs.token, body })).status, 401, path)
+  }
+
+  for (const events of [
+    [{ seq: 1, type: 'started' }],
+    [{ seq: 1, type: 'question', text: 'Which client?' }],
+    [{ seq: 1, type: 'done', text: 'Done.', files: [] }],
+    [{ seq: 1, type: 'failed', error: 'stopped' }],
+  ]) {
+    const res = await s.report(theirs.token, run.id, spec.leaseToken, events)
+    assert.equal(res.status, 404, events[0]?.type)
+    assert.equal(await errorCode(res), 'not_found')
+  }
+  const form = new FormData()
+  form.set('leaseToken', spec.leaseToken)
+  form.set('path', 'summary.md')
+  form.set('file', new Blob(['planted']), 'summary.md')
+  const upload = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${theirs.token}` }, body: form })
+  assert.equal(upload.status, 404)
+
+  for (const input of [report.id, copy.fileId]) {
+    assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${input}`, { token: theirs.token })).status, 404, input)
+  }
+  assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${copy.fileId}`, { token: mine.token })).status, 200)
+
+  assert.equal((await s.request('DELETE', `/api/machines/${mine.machineId}`, { token: theirs.token })).status, 401)
+  const me = await s.request('GET', '/api/runner/me', { token: theirs.token })
+  assert.deepEqual(await me.json(), { machineId: theirs.machineId })
+  assert.deepEqual((await s.machines.list(owner)).map(m => m.id), [mine.machineId])
+
+  assert.deepEqual(await s.runs.get(owner, run.id), before)
+  assert.deepEqual((await s.runs.events(owner, run.id))?.events, [])
+  assert.deepEqual(s.waiting, [])
+
+  await s.runs.stop(owner, run.id)
+  assert.deepEqual(await s.poll(theirs.token, [run.id]), [])
+  assert.deepEqual(await s.poll(mine.token, [run.id]), [{ type: 'stop', runId: run.id }])
+  assert.equal((await s.request('DELETE', '/api/runner/me', { token: theirs.token })).status, 204)
+  assert.deepEqual((await s.machines.list(owner)).map(m => m.id), [mine.machineId])
+  assert.equal((await s.report(mine.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
 })
