@@ -1499,6 +1499,53 @@ export const DeckSectionSlidePaper = {
   },
 }
 export const DeckSectionSlidePaperDark = { ...DeckSectionSlidePaper, name: 'Deck, a section slide keeps its printed accent in every theme, dark', globals: { theme: 'dark' } }
+const unevenColumnsDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', [slideFrom({
+    layout: 'twoColumn', title: 'What we keep and what we watch',
+    columns: [{ heading: '', text: 'Two kiosks stay open\nThe app keeps its prices' }, { heading: 'Risks', text: 'Rent may rise in May\nOne supplier for cups' }],
+  }, 'uneven-columns')])
+}
+const firstPoints = root => [...root.querySelectorAll('.dk-slide-column')].map(col => col.querySelector('li, textarea').getBoundingClientRect().top)
+export const DeckColumnsAlign = {
+  ...page('/document/market-entry-deck', { setup: unevenColumnsDeck }), name: 'Deck, the columns start their points on one line, with or without a heading',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    const near = (what, [a, b]) => expect(Math.abs(a - b), what).toBeLessThan(1)
+    near('in Layout', firstPoints(canvasElement.querySelector('.dk-canvas')))
+    near('in the strip', firstPoints(canvasElement.querySelector('.dk-thumb-slide')))
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    const slide = stage.querySelector('.dk-present-slide')
+    near('in Present', firstPoints(slide))
+    const rules = [...slide.querySelectorAll('.dk-slide-colhead')].map(h => h.getBoundingClientRect().bottom)
+    near('the heading rules line up in Present', rules)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+const columnsSlide = (id, first, second) => slideFrom({
+  layout: 'twoColumn', title: 'What we keep and what we watch',
+  columns: [{ heading: first, text: 'Two kiosks stay open\nThe app keeps its prices' }, { heading: second, text: 'Rent may rise in May\nOne supplier for cups' }],
+}, id)
+export const DeckColumnsAlignStill = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, columns with an empty, a wrapping and two filled headings, still',
+  render: () => (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, padding: 24 }}>
+      <SlideView slide={columnsSlide('al-empty', '', 'Risks')} number={1} label="One empty heading" />
+      <SlideView slide={columnsSlide('al-wrap', 'Keep', 'Risks we watch every month with the landlord and the cup supplier')} number={2} label="A wrapping heading" />
+      <SlideView slide={columnsSlide('al-both', 'Keep', 'Risks')} number={3} label="Both headings" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const name of ['One empty heading', 'A wrapping heading', 'Both headings']) {
+      const [a, b] = firstPoints(c.getByRole('img', { name }))
+      await expect(Math.abs(a - b), name).toBeLessThan(1)
+    }
+  },
+}
 export const DeckSmallSlideText = {
   name: 'Deck, small slide text keeps its letter spacing',
   parameters: { layout: 'fullscreen' },

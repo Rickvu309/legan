@@ -45,7 +45,8 @@
 .dk-slide-takeaway { align-self: center; border-left: .4cqw solid var(--accent); padding: .6cqw 0 .6cqw 2cqw; }
 .dk-slide-kicker { display: block; font-size: 1.1cqw; font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); margin-bottom: 1cqw; }
 .dk-slide-takeaway-text { font-size: 1.75cqw; line-height: 1.4; font-weight: var(--weight-medium); }
-.dk-slide-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4.5cqw; }
+.dk-slide-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; gap: 0 4.5cqw; }
+.dk-slide-column { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-height: 0; }
 .dk-slide-colhead { font-size: 1.9cqw; font-weight: var(--weight-semibold); color: var(--accent); padding-bottom: 1cqw; margin-bottom: 1.8cqw; border-bottom: .3cqw solid var(--accent); }
 input.dk-slide-colhead { border-radius: 0; }
 .dk-slide-table { --dk-table-scale: 1; width: 100%; border-collapse: collapse; font-size: calc(1.6cqw * var(--dk-table-scale)); line-height: 1.35; }
