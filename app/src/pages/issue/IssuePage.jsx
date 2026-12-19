@@ -16,9 +16,9 @@ import { actions } from '../../shell/actions.js'
 import { agentDocument, canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, setSessionModel, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
-import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
+import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
-import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { feedTime, placeByTime } from '../../lib/feed.js'
@@ -485,9 +485,10 @@ function withSessions(feed, sessions) {
 function BuildModel({ runTarget, agent, value, onPick }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value || m.short === modelShortName(value)) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
+  const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
   const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...AGENTS[id].models.map(m => ({
@@ -496,7 +497,7 @@ function BuildModel({ runTarget, agent, value, onPick }) {
     })),
   ]) : [
     { header: 'No agent ready on a computer' },
-    { id: 'computers', label: 'Set up a computer…', icon: 'arrowRight', onSelect: () => navigate(COMPUTER_LINK) },
+    { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer() : () => navigate(COMPUTER_LINK) },
   ]
   return (
     <>
@@ -688,6 +689,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const session = useStore(s => thread && sessionById(s, thread.id))
+  const threadTime = useLatestTryTime(session, thread && time(feedTime(thread)))
   const replies = c.replies || []
   const [editing, setEditing] = useState(null)
   const options = usePopover()
@@ -758,7 +760,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(feedTime(thread))}</span>
+              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
               <SessionBody session={session} skipFirstPrompt />
             </div>

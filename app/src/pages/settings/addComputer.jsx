@@ -114,4 +114,10 @@ export function AddComputer({ close }) {
   )
 }
 
-export const openAddComputer = () => openDialog(close => <AddComputer close={close} />)
+function AfterClose({ onClose, children }) {
+  const after = useRef(onClose)
+  useEffect(() => () => after.current?.(), [])
+  return children
+}
+
+export const openAddComputer = ({ onClose } = {}) => openDialog(close => <AfterClose onClose={onClose}><AddComputer close={close} /></AfterClose>)

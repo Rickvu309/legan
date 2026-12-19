@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { LAYOUTS, layoutLabel, makeSlide } from './deckModel.js'
-import { chartNumbers, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
+import { chartNumbers, chartPoints, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { deckTemplates } from './deckTemplates.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
 
-export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, removed, marksArrived = false, reviewing = false }) {
+export function DeckReading({ slides, title = '', onChange, onOpenSlide, onAsk, changed, removed, marksArrived = false, reviewing = false }) {
   const editable = !!onChange
   const root = useRef(null)
   const added = useRef(null)
@@ -31,6 +31,8 @@ export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, rem
     scroller?.addEventListener('scroll', note, { passive: true })
     return () => scroller?.removeEventListener('scroll', note)
   })
+  const cover = useRef(null)
+  if (cover.current === null && slides.length) cover.current = slides[0].layout === 'title' && sameTitle(slides[0].title, title) ? slides[0].id : ''
   const add = () => {
     const slide = makeSlide({ layout: 'action', title: '', body: '' })
     added.current = slide.id
@@ -42,6 +44,7 @@ export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, rem
       {slides.map((slide, i) => (
         <SlideSection key={slide.id} slide={slide} number={i + 1 - slides.slice(0, i).filter(s => removed?.has(s.id)).length}
           changed={!!changed?.has(slide.id)} removed={!!removed?.has(slide.id)} onOpen={onOpenSlide} onAsk={onAsk} quiet={reviewing}
+          cover={i === 0 && slide.layout === 'title' && slide.id === cover.current}
           set={editable ? changes => onChange(withSlide(slides, slide.id, changes)) : undefined} />
       ))}
       {editable && !reviewing && <div className="dr-add"><Button kind="ghost" size="sm" icon="plus" onClick={add}>Add slide</Button></div>}
@@ -49,7 +52,7 @@ export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, rem
   )
 }
 
-function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, quiet }) {
+function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, quiet, cover }) {
   const name = removed ? 'Removed slide' : `Slide ${number}`
   const Body = BODIES[slide.layout] || ActionText
   return (
@@ -63,7 +66,7 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, qui
         <span className="dr-layout">{layoutLabel(slide.layout)}</span>
         {onAsk && <span className="dr-ask"><Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
       </div>
-      {!(quiet && blank('title', slide.title)) && <h2 className="dr-title">
+      {cover ? <h2 className="sr-only">{name}: {slide.title?.trim()}</h2> : !(quiet && blank('title', slide.title)) && <h2 className="dr-title">
         <span className="sr-only">{name}: </span>
         {set
           ? <Textarea bare autoSize rows={1} value={slide.title} placeholder={TITLE_HINTS[slide.layout] || 'Write the message of this slide'}
@@ -71,7 +74,7 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, qui
             onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
           : slide.title.trim() || <span className="dr-empty">Untitled</span>}
       </h2>}
-      <Body slide={slide} set={set} name={name} quiet={quiet} />
+      <Body slide={slide} set={set} name={name} quiet={quiet} onOpen={onOpen} />
       {slide.layout !== 'title' && <Source slide={slide} set={set} name={name} quiet={quiet} />}
       <Notes slide={slide} set={set} name={name} quiet={quiet} />
     </section>
@@ -88,7 +91,7 @@ const scrollerOf = el => {
 const anchorsOf = el => {
   if (!el) return null
   const edge = scrollerOf(el)?.getBoundingClientRect().top ?? 0
-  return [...el.querySelectorAll('.dr-slide, .dr-slide > *')].map(b => [b, b.getBoundingClientRect().top]).filter(([, top]) => top >= edge - 0.5)
+  return [...el.querySelectorAll('.dr-slide, .dr-slide > :not(.sr-only)')].map(b => [b, b.getBoundingClientRect().top]).filter(([, top]) => top >= edge - 0.5)
 }
 
 const STARTERS = new Set([...LAYOUTS.map(l => slideFrom({ layout: l.id }, '')), ...deckTemplates().flatMap(t => t.slides)].flatMap(s => [
@@ -96,6 +99,8 @@ const STARTERS = new Set([...LAYOUTS.map(l => slideFrom({ layout: l.id }, '')), 
   ...(s.columns ?? []).flatMap(c => ['heading:' + c.heading, 'text:' + c.text]),
 ]))
 const blank = (field, value) => !value?.trim() || STARTERS.has(field + ':' + value)
+
+const sameTitle = (a, b) => !!a?.trim() && a.trim().toLowerCase() === (b ?? '').trim().toLowerCase()
 
 const TITLE_HINTS = { title: 'Deck title', section: 'Section name' }
 
@@ -122,18 +127,19 @@ function ActionText({ slide, set, name, quiet }) {
   return <Points quiet={quiet} text={slide.body} set={set && (body => set({ body }))} label={`${name} point`} />
 }
 
-function ChartText({ slide, set, name, quiet }) {
+function ChartText({ slide, set, name, quiet, onOpen }) {
   const chart = slide.chart
-  const max = Math.max(...(chart?.series || []).map(p => p.value), 1)
+  const points = chartPoints(chart)
+  const max = Math.max(...points.map(p => p.value), 1)
   const format = chartNumbers(slide)
   return (
     <>
-      {chart?.series?.length > 0 && (
+      {points.length > 0 && (
         <div className="dr-table-scroll">
           <table className="dr-table dr-chart">
             <caption>{chart.label}</caption>
             <tbody>
-              {chart.series.map((p, i) => (
+              {points.map((p, i) => (
                 <tr key={i}>
                   <th scope="row">{p.label}</th>
                   <td className="num">{format(p.value)}{chart.unit}</td>
@@ -144,6 +150,12 @@ function ChartText({ slide, set, name, quiet }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {!points.length && !quiet && (
+        <div className="dr-chart-none">
+          <span>{chart?.label ? `${chart.label}: no data yet` : 'Chart with no data yet'}</span>
+          {set && onOpen && <Button kind="secondary" size="sm" icon="plus" aria-label={`Add data to the ${name.toLowerCase()} chart in Layout`} onClick={() => onOpen(slide.id)}>Add data</Button>}
         </div>
       )}
       <Text quiet={quiet} value={slide.body} set={set && (body => set({ body }))} label={`${name} takeaway`} placeholder="One-line takeaway" />
@@ -198,8 +210,10 @@ function TableText({ slide, set, name }) {
 const BODIES = { title: CoverText, section: SectionText, action: ActionText, chart: ChartText, twoColumn: ColumnsText, table: TableText }
 
 function Source({ slide, set, name, quiet }) {
+  const written = useRef(false)
+  if (slide.source?.trim()) written.current = true
   if (quiet && blank('source', slide.source)) return null
-  if (set) return <Input bare className="dr-source" value={slide.source} placeholder="Add a source" aria-label={`${name} source`} onChange={e => set({ source: e.target.value })} />
+  if (set && written.current) return <Input bare className="dr-source" value={slide.source} placeholder="Add a source" aria-label={`${name} source`} onChange={e => set({ source: e.target.value })} />
   return slide.source?.trim() ? <p className="dr-source">{slide.source}</p> : null
 }
 

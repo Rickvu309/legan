@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
+import { demoComputer } from '../../lib/agent/computer.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.js'
 
@@ -657,5 +658,43 @@ export const AgentNewChatOnHeldDeck = {
     await userEvent.type(general, 'What is due this week?{Enter}')
     await waitFor(() => expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats + 1))
     expect(within(await panel()).queryByText('Legan is still working on this document.')).toBeNull()
+  },
+}
+
+const replyBox = root => root.querySelector('.as-reply')
+const optionNames = async () => {
+  await userEvent.click(screen.getByRole('button', { name: 'Chat options' }))
+  const names = [...(await screen.findByRole('menu')).querySelectorAll('[role^=menuitem]')].map(el => el.textContent.trim())
+  await userEvent.keyboard('{Escape}')
+  return names
+}
+
+export const AgentPanelSessionModel = {
+  ...page(PATH, { setup: () => { update(s => ({ computer: { ...demoComputer(), ...s.computer, status: 'online' } })); withSession('done')(); return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })() } }),
+  name: 'Agent panel shows the conversation’s model by Send, and a pick there keeps it',
+  play: async () => {
+    const root = await panel()
+    const chip = await within(replyBox(root)).findByRole('button', { name: 'Model: Sonnet' })
+    expect((await optionNames()).some(name => name.startsWith('Model'))).toBe(false)
+    await userEvent.click(chip)
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-panel-story').model).toBe('haiku'))
+    expect(within(replyBox(root)).getByRole('button', { name: 'Model: Haiku' })).toBeInTheDocument()
+  },
+}
+
+export const AgentPanelSessionModelDark = { ...AgentPanelSessionModel, name: 'Agent panel shows the conversation’s model by Send, dark', globals: { theme: 'dark' }, play: async () => { await within(replyBox(await panel())).findByRole('button', { name: 'Model: Sonnet' }) } }
+
+export const AgentPanelChatModel = {
+  ...page(PATH, { setup: openWith(PATH, { issue: ISSUE }) }),
+  name: 'Agent panel’s new chat shows Work’s default model by Send, and a pick there is Work’s default too',
+  play: async () => {
+    const root = await panel()
+    const shown = getState().agentModel || 'Claude Opus'
+    const chip = await within(replyBox(root)).findByRole('button', { name: 'Model: ' + shown.replace(/^Claude /, '') })
+    await userEvent.click(chip)
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
+    await waitFor(() => expect(getState().agentModel).toBe('Claude Haiku'))
+    expect(within(replyBox(root)).getByRole('button', { name: 'Model: Haiku' })).toBeInTheDocument()
   },
 }
