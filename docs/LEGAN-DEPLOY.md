@@ -425,6 +425,19 @@ node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <
 
 It prints one line per check and exits 1 when any check fails. `ci/smoke.test.mjs` tests it against the real Worker code, and the `image` lane runs it against the built image.
 
+## 5.0 Signed-in live check
+
+After a deploy, run `node ci/dev.mjs live`. It starts `.github/workflows/live.yml` on `main`, and a GitHub runner walks https://legan.app signed in as the CI check account: it reads the pages in `ci/verify/live/check.steps` and adds and deletes one plain issue. It pairs no computer and starts no agent. It prints pass or fail with the failing lines and downloads the pictures into `.legan/live/<run id>/`. No browser starts on this machine.
+
+The account owns the workspace "Legan CI check" at `/legancicheck`, and the check refuses a session of any other workspace. Its session is the `LEGAN_LIVE_SESSION` secret of the `live-check` GitHub environment, which only `main` may use. A session lasts 30 days and each check pushes that out by another 30, so it lapses only after a month with no check. Mint it the first time, and after a lapse, from a terminal with the account's mailbox at hand:
+
+```sh
+node ci/verify.mjs live mint --site https://legan.app --email <the account's address> --out ~/legan-live-session
+gh secret set LEGAN_LIVE_SESSION --env live-check < ~/legan-live-session && rm ~/legan-live-session
+```
+
+`node ci/dev.mjs live --stack` runs the same check on a fresh local stack on the runner, with a new account and no secret. Until the secret exists, the site check says it skipped and exits 2.
+
 ## 5.1 Acceptance run
 
 `ci/acceptance.mjs` drives the whole beta scenario (sign in, connect a computer, project files, a report with a question, document and deck editing, versions, exports, email and Telegram, stop, rerun, a lost run, disconnect, another account, reopen) through the public HTTP API and the browser client in `app/src/lib/remote/`, with the real runner and a real Claude Code. It writes `acceptance-record.md` and the exported files to its output folder. The record holds ids, states, counts and sizes, never bodies, codes, tokens or cookies.

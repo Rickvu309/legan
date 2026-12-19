@@ -1,6 +1,6 @@
 # A pull request body opens with what is now true and shows the change before and after
 
-`ci/pr-body.mjs` checks the body of every pull request, and the `ci` check fails until it passes. Run `node ci/pr-body.mjs <file>` on the body before `gh pr create`. CI runs `node ci/pr-body.mjs --pr <number>`, which reads the body from GitHub at the time it runs, so a rerun after editing the body checks the new one.
+`ci/pr-body.mjs` checks the body of every pull request, and the `ci` check fails until it passes. `node ci/dev.mjs body new` writes a skeleton that meets this rule once its TODO lines are written, and `node ci/dev.mjs body check` runs the same check on it before `land`, which runs it again. `ci/dev/body.mjs` holds both. CI runs `node ci/pr-body.mjs --pr <number>`, which reads the body from GitHub at the time it runs, so a rerun after editing the body checks the new one.
 
 - The body opens with one of two leads, so a reviewer learns the result and the evidence before any detail. The plain lead is a first line starting with `**Now:**` and a `**Proof:**` line after it. The page lead is the show-legan page: its `**Result.**` line within the first four lines.
 - The body has a `## Before / after` section.

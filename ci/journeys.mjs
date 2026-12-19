@@ -2,8 +2,9 @@ import { pathToFileURL } from 'node:url'
 import { stackDown, stackUp } from './verify/core/stack-control.mjs'
 import { journeyNames } from './verify/core/steps.mjs'
 import { run as drive } from './verify/drive.mjs'
+import { LANE } from './journeys-lane.mjs'
 
-export const LANE = ['pages-draw', 'documents', 'hidden-pages', 'due-date', 'project-update', 'inbox', 'view-filters', 'fresh-workspace', 'sign-in', 'display-options', 'live-thread', 'acceptance', 'acceptance-channels']
+export { LANE }
 
 const seconds = since => `${((Date.now() - since) / 1000).toFixed(0)} s`
 
