@@ -140,7 +140,7 @@ function useQuoteBack(session, setQuote) {
   }, [failed?.requestId]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function SessionPage({ session }) {
+export function SessionPage({ session, back = null }) {
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const toggle = useRef(null)
   const reply = useRef(null)
@@ -212,7 +212,7 @@ export function SessionPage({ session }) {
   ))
   return (
     <SplitView id="work-session" label={docs.length ? 'document pane' : 'session details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
-      <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={title} bodyClassName="as-sess-body"
+      <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={back ? <>{back}{title}</> : title} bodyClassName="as-sess-body"
         actions={<IconButton ref={toggle} icon="asSideRight" label={paneLabel} aria-expanded={pane.open} pressed={pane.open} onClick={() => (pane.open ? closePane() : pane.show())} />}>
         <div ref={follow.ref} className="as-sess-scroll">
           <div ref={column} className="as-sess-col as-ses-col">
