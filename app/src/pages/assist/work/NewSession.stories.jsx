@@ -1392,3 +1392,27 @@ export const WorkHomeAddComputerUnfolds = {
     await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   },
 }
+
+const diagRead = (box, tag) => {
+  const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+  const L = el => el ? Math.round(el.getBoundingClientRect().left - box.getBoundingClientRect().left) + '-' + Math.round(el.getBoundingClientRect().right - box.getBoundingClientRect().left) : 'none'
+  const hero = box.querySelector('.as-hero')
+  const sc = [...box.querySelectorAll('*')].filter(el => el.scrollHeight > el.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowY)).map(el => el.className.toString().split(' ')[0] + ':' + (el.offsetWidth - el.clientWidth) + 'sb:' + el.scrollHeight + '/' + el.clientHeight)
+  return tag + ' ' + (c.classList.contains('is-folded') ? 'F' : 'U') + ' chip=' + L(c) + ' row=' + L(c.closest('.composer-modes-row')) + ' composer=' + L(c.closest('.composer')) + ' col=' + L(box.querySelector('.as-hero-col')) + ' hero=' + L(hero) + ' heroSB=' + (hero.offsetWidth - hero.clientWidth) + ' scrollers=' + sc.join(',')
+}
+const diagBox = (w, to) => ({
+  render: () => <div className="diag-box" style={{ width: w, height: 640, overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('.diag-box')
+    await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await document.fonts.ready
+    await frames()
+    const out = [diagRead(box, 'at' + w)]
+    if (to) { box.style.width = to + 'px'; await frames(); await frames(); out.push(diagRead(box, 'to' + to)) }
+    throw new Error('DIAG ' + out.join(' ;; '))
+  },
+})
+export const DiagA = diagBox(440)
+export const DiagB = diagBox(420, 440)
+export const DiagC = diagBox(430)
+export const DiagD = diagBox(434)
