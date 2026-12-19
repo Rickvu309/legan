@@ -419,6 +419,46 @@ export const DeckSlidesScaleAsOneLayer = {
     await expect(small.closest('.dk-slide').clientWidth).toBeLessThan(large.clientWidth / 3)
   },
 }
+const SMALL_TEXT = slideFrom({ layout: 'title', title: 'Stand-in deck', body: 'Công ty Cổ phần Thương mại Dịch vụ Sông Hồng' }, 'small-text')
+const SMALL_SIZES = [138, 190, 286]
+const smallSlideText = root => [...root.querySelectorAll('.dk-slide')]
+  .filter(frame => frame.firstElementChild.getBoundingClientRect().width / frame.firstElementChild.offsetWidth < 0.9)
+  .flatMap(frame => [...frame.querySelectorAll('textarea, input, *')].filter(el => el.matches('textarea, input') || [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())))
+const expectSpacedText = async root => {
+  const text = smallSlideText(root)
+  await expect(text.length).toBeGreaterThan(0)
+  await expect(text.filter(el => getComputedStyle(el).textRendering !== 'geometricprecision').map(el => el.className || el.tagName)).toEqual([])
+}
+export const DeckSmallSlideText = {
+  name: 'Deck, small slide text keeps its letter spacing',
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <div style={{ position: 'relative', width: 1280, background: 'var(--paper)' }}>
+      <div style={{ width: 1280 }}><SlideView slide={SMALL_TEXT} number={1} label="Full size" /></div>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 24, padding: 16 }}>
+        {SMALL_SIZES.map(w => <div key={w} data-small={w} style={{ width: w }}><SlideView slide={SMALL_TEXT} number={1} label={`${w} pixels wide`} /></div>)}
+        <div data-small="editable" style={{ width: 286 }}><SlideView slide={SMALL_TEXT} number={1} label="Editable, 286 pixels wide" onChange={() => {}} /></div>
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const box of canvasElement.querySelectorAll('[data-small]')) {
+      const layer = box.querySelector('.dk-slide-canvas')
+      await waitFor(() => expect(Math.abs(layer.getBoundingClientRect().width - box.clientWidth)).toBeLessThan(1))
+    }
+    await expect(smallSlideText(canvasElement).filter(el => el.matches('textarea'))).toHaveLength(2)
+    await expectSpacedText(canvasElement)
+  },
+}
+export const DeckStripSlideText = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, the Layout strip keeps letter spacing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const strip = await c.findByRole('listbox', { name: 'Slides' })
+    await waitFor(() => expect(strip.querySelectorAll('.dk-thumb-slide').length).toBeGreaterThan(1))
+    await expectSpacedText(strip)
+  },
+}
 export const DeckDocumentReading = {
   ...page('/document/market-entry-deck?view=reading', { setup: addDeck }), name: 'Deck, reading',
   play: async ({ canvasElement }) => {
