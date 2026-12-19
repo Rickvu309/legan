@@ -1354,3 +1354,40 @@ const chipAt = width => ({
 export const WorkHomeAddComputerAt360 = chipAt(360)
 export const WorkHomeAddComputerAt390 = chipAt(390)
 export const WorkHomeAddComputerAt420 = chipAt(420)
+
+const diagRoom = c => Math.round(c.closest('.composer-modes-row').getBoundingClientRect().right - c.getBoundingClientRect().left)
+const diagFresh = w => ({
+  render: () => <div className="diag-box" style={{ width: w, height: '100vh', overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await document.fonts.ready
+    await frames(); await frames()
+    const c = [...canvasElement.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+    throw new Error('DIAG fresh ' + w + (c.classList.contains('is-folded') ? 'F' : 'U') + ' room' + diagRoom(c) + (c.classList.contains('is-folded') ? '' : ' whole' + c.offsetWidth))
+  },
+})
+export const DiagSweep = {
+  render: () => <div className="diag-box" style={{ width: 420, height: '100vh', overflow: 'hidden' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('.diag-box')
+    await within(canvasElement).findByRole('button', { name: 'Add computer' })
+    await document.fonts.ready
+    await frames()
+    const out = []
+    for (let w = 420; w <= 480; w++) {
+      box.style.width = w + 'px'
+      await frames()
+      const c = [...canvasElement.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      out.push(w + (c.classList.contains('is-folded') ? 'F' : 'U') + ' room' + diagRoom(c))
+      if (!c.classList.contains('is-folded')) break
+    }
+    throw new Error('DIAG widen ' + out.slice(-4).join(' ; '))
+  },
+}
+export const DiagFresh390 = diagFresh(390)
+export const DiagFresh420 = diagFresh(420)
+export const DiagFresh442 = diagFresh(442)
+export const DiagFresh444 = diagFresh(444)
+export const DiagFresh445 = diagFresh(445)
+export const DiagFresh446 = diagFresh(446)
+export const DiagFresh448 = diagFresh(448)
