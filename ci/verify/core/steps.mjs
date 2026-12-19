@@ -53,7 +53,7 @@ export const GRAMMAR = [
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
-  ['email-reply <text>', "reply to Legan's latest task email, to its reply address and in its thread, as a person replies in their mail app"],
+  ['email-reply <text>', "wait until Legan sent a task email, then reply to the latest one, to its reply address and in its thread, as a person replies in their mail app"],
   ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
   ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
   ['note <line>', 'add a line to proof.md'],
