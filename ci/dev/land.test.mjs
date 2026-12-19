@@ -365,7 +365,7 @@ test('--status --wait stops at the first red check and exits 1', async () => {
   assert.ok(r.lines.includes('      - / at 320px: layout shift 0.0015 on load'))
 })
 
-test('--status says when every check passed and land should merge it, and when it conflicts', async () => {
+test('--status says when every check passed and land should merge it, when it conflicts, and when it is stacked', async () => {
   const green = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)])] })
   const r = await green.land(['--status'])
   assert.equal(r.code, 1)
@@ -378,6 +378,10 @@ test('--status says when every check passed and land should merge it, and when i
   const d = await dirty.land(['--status'])
   assert.equal(d.code, 1)
   assert.match(d.lines.at(-1), /conflicts with main/)
+  const stacked = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { baseRefName: 'feat/base' })] })
+  const k = await stacked.land(['--status'])
+  assert.equal(k.code, 1)
+  assert.match(k.lines.at(-1), /^#7 is stacked on feat\/base, not main, so land does not merge it/)
 })
 
 test('--status --json prints one object', async () => {
@@ -618,18 +622,16 @@ test('land --follow only follows: it runs no check, pushes nothing, and resumes 
   assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
 })
 
-test('a PR stacked on another branch asks that branch for a queue and keeps the old way when it has none', async () => {
+test('a PR stacked on another branch is never merged: land names its base and how to point it at main', async () => {
   const s = setup()
-  const head = s.git('rev-parse', 'HEAD')
   onQueue(s, [
     { args: 'api repos/{owner}/{repo}/rules/branches/feat%2Fbase', stdout: 'false\n' },
     { args: 'pr merge 7 --squash --match-head-commit', stdout: '' },
   ], { base: 'feat/base' })
   const r = await s.land(['--follow'], {}, { follow: true })
-  assert.equal(r.code, 0, r.text)
-  assert.deepEqual(s.ghCalls().find(c => c[0] === 'pr' && c[1] === 'merge'), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
-  assert.ok(!s.ghCalls().some(c => c[1] === 'graphql'))
-  assert.equal(r.lines.at(-1), 'Merged #7.')
+  assert.equal(r.code, 1, r.text)
+  assert.ok(!s.ghCalls().some(c => (c[0] === 'pr' && c[1] === 'merge') || c.includes('PUT') || c[1] === 'graphql'))
+  assert.equal(r.lines.at(-1), '#7 is stacked on feat/base, not main, so land does not merge it: that would squash it into feat/base. Land feat/base first, then point #7 at main with gh api -X PATCH "repos/{owner}/{repo}/pulls/7" -f base=main and land again.')
 })
 
 test('a queue switched on while land follows is used for the merge instead of a direct merge', async () => {
