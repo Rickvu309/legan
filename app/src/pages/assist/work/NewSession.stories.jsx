@@ -1284,3 +1284,28 @@ export const WorkHomeIssueChipWords = {
     await expect(words.every(Boolean)).toBe(true)
   },
 }
+
+export const WorkHomeNoComputerNarrow = { ...page('/workbench', { setup: () => demoState('not_connected') }), name: 'Work home, no computer, still' }
+
+const chipAt = width => ({
+  render: () => <iframe title={'Work home at ' + width + 'px'} src="iframe.html?id=pages--work-home-no-computer-narrow&viewMode=story" style={{ display: 'block', width, height: 640, border: 0 }} />,
+  name: 'Work home at ' + width + 'px, the Add computer chip shows its whole label or folds to its icon',
+  play: async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector('iframe')
+    const chip = await waitFor(() => {
+      const found = [...(frame.contentDocument?.querySelectorAll('.as-computer') ?? [])].find(el => el.checkVisibility())
+      expect(found, 'Add computer chip').toBeTruthy()
+      return found
+    }, { timeout: 8000 })
+    await waitFor(() => expect(within(chip.parentElement).getByRole('button', { name: 'Add computer' })).toBe(chip))
+    const row = chip.closest('.composer-modes-row')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+    const words = [...chip.children].filter(el => !el.matches('.ico, svg') && el.checkVisibility())
+    for (const label of words) await expect(label.scrollWidth, 'label "' + label.textContent + '" is cut').toBeLessThanOrEqual(label.clientWidth)
+    if (!words.length) await expect(chip.getBoundingClientRect().width).toBeLessThanOrEqual(chip.getBoundingClientRect().height + 1)
+  },
+})
+
+export const WorkHomeAddComputerAt360 = chipAt(360)
+export const WorkHomeAddComputerAt390 = chipAt(390)
+export const WorkHomeAddComputerAt420 = chipAt(420)
