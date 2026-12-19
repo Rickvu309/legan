@@ -63,6 +63,14 @@ test('the workspace address rule the Worker shares with identity also runs the s
   assertSelects(['server/src/modules/identity/index.ts'], server)
 })
 
+test('the chart value cases the export shares with the app run both the server and the app lanes', () => {
+  for (const path of ['server/src/modules/documents/chartValues.json', 'app/src/pages/workspace/documents/chartValues.json']) {
+    assertSelects([path], { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'server', 'site', 'image', 'journeys'], stories: 'affected' })
+  }
+  assertSelects(['server/src/modules/documents/chartValues.ts'], server)
+  assertSelects(['app/src/pages/workspace/documents/Deck.jsx'], app)
+})
+
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) {
     assertSelects([path], server)
