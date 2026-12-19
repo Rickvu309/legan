@@ -371,7 +371,7 @@ async function following(io, { git, gh, trees }, number) {
       report(io, {}, pull, checks, null, failuresOf(gh, checks))
       return { code: 1, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
     }
-    if (!checks.some(c => c.name === REQUIRED_CHECK)) {
+    if (!checks.some(ofRun)) {
       if (unstarted.head !== head) unstarted = { head, since: Date.now() }
       const limit = Number(io.env.LEGAN_LAND_CHECK_START_MS ?? CHECK_START_MS)
       if (Date.now() - unstarted.since >= limit) return { code: 1, line: `No ${REQUIRED_CHECK} run started on ${head.slice(0, 7)} within ${Math.round(limit / 60000)} min, and ${REQUIRED_CHECK} is the check that decides the merge. Check the Actions tab, then run node ci/dev.mjs land --follow --pr ${number} again.` }
@@ -379,7 +379,8 @@ async function following(io, { git, gh, trees }, number) {
       await wait()
       continue
     }
-    if (checks.some(c => c.state === 'wait')) {
+    unstarted = { head: null, since: 0 }
+    if (checks.some(c => c.state === 'wait') || !checks.some(c => c.name === REQUIRED_CHECK)) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
       await wait()
       continue
@@ -401,9 +402,9 @@ const FIELDS = 'number,url,title,state,baseRefName,mergeStateStatus,statusCheckR
 
 const checkState = c => {
   if (c.__typename === 'StatusContext') return { name: c.context, state: { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail' }[c.state] ?? 'wait', url: c.targetUrl }
-  if (c.status !== 'COMPLETED') return { name: c.name, state: 'wait', url: c.detailsUrl, started: c.startedAt }
+  if (c.status !== 'COMPLETED') return { name: c.name, workflow: c.workflowName, state: 'wait', url: c.detailsUrl, started: c.startedAt }
   const state = ['SUCCESS', 'NEUTRAL'].includes(c.conclusion) ? 'pass' : ['SKIPPED'].includes(c.conclusion) ? 'skip' : 'fail'
-  return { name: c.name, state, url: c.detailsUrl, started: c.startedAt }
+  return { name: c.name, workflow: c.workflowName, state, url: c.detailsUrl, started: c.startedAt }
 }
 
 export function checksOf(rollup) {
@@ -412,8 +413,13 @@ export function checksOf(rollup) {
     const known = latest.get(check.name)
     if (!known || (check.started ?? '\uffff') >= (known.started ?? '\uffff')) latest.set(check.name, check)
   }
-  return [...latest.values()]
+  const checks = [...latest.values()]
+  const verdict = checks.find(c => c.name === REQUIRED_CHECK)
+  const after = verdict?.started && checks.some(c => c !== verdict && c.workflow === REQUIRED_CHECK && (c.started ?? '\uffff') > verdict.started)
+  return after ? checks.map(c => c === verdict ? { ...c, state: 'wait', stale: true } : c) : checks
 }
+
+const ofRun = c => c.workflow === REQUIRED_CHECK || c.name === REQUIRED_CHECK
 
 export function failuresOf(gh, checks) {
   const red = checks.filter(c => c.state === 'fail')

@@ -447,9 +447,11 @@ test('the dispatcher lists its commands with their summary and refuses an unknow
 
 const GITHUB_VIEW = `import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 const [remote, state, base, noci] = process.argv.slice(2)
+const shaped = noci?.endsWith('.json') ? JSON.parse(readFileSync(noci, 'utf8')) : null
 const head = execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/feat/land'], { encoding: 'utf8' }).trim()
-console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', ...(base ? { baseRefName: base } : {}), headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: noci ? 'CodeQL' : 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
+console.log(JSON.stringify({ id: 'PR_7', number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', ...(base ? { baseRefName: base } : {}), headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: shaped ?? [{ __typename: 'CheckRun', name: noci ? 'CodeQL' : 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
 `
 
 const GITHUB_UPDATE = `#!/bin/sh
@@ -950,4 +952,72 @@ test('land stops without merging when no ci run starts on the head in time', asy
   assert.equal(r.code, 1)
   assert.match(r.lines.at(-1), /^No ci run started on [0-9a-f]{7} within 0 min, and ci is the check that decides the merge\./)
   assert.equal(mergeCall(s), undefined)
+})
+
+const RUN_START = '2026-12-19T15:42:42Z'
+const job = (name, status, conclusion, workflowName = 'ci', startedAt = RUN_START) => ({ __typename: 'CheckRun', name, workflowName, status, conclusion, startedAt, completedAt: status === 'COMPLETED' ? startedAt : null, detailsUrl: 'https://github.com/o/r/actions/runs/2/job/2' })
+const FAST = [
+  job('Analyze (actions)', 'COMPLETED', 'SUCCESS', 'CodeQL'),
+  job('Analyze (javascript-typescript)', 'COMPLETED', 'SUCCESS', 'CodeQL'),
+  job('CodeQL', 'COMPLETED', 'SUCCESS', ''),
+]
+const RUN_JOBS = ['changes', 'comments', 'title', 'pr-body', 'static', 'storybook', 'cli-unit', 'server', 'image', 'journeys (documents)', 'journeys (inbox)']
+const RUN_BUSY = ['ui', 'site', 'journeys (acceptance)', 'stories (1/6)', 'a11y (1/5)', 'parity (1/3)']
+const running = [...FAST, ...RUN_JOBS.map(n => job(n, 'COMPLETED', 'SUCCESS')), ...RUN_BUSY.map(n => job(n, 'IN_PROGRESS', null)), job('install (${{ matrix.os }})', 'COMPLETED', 'SKIPPED')]
+const allPassed = [...FAST, ...[...RUN_JOBS, ...RUN_BUSY].map(n => job(n, 'COMPLETED', 'SUCCESS')), job('install (${{ matrix.os }})', 'COMPLETED', 'SKIPPED')]
+const ciQueued = [...allPassed, { ...job('ci', 'QUEUED', null), startedAt: null }]
+const finished = [...allPassed, job('ci', 'COMPLETED', 'SUCCESS', 'ci', '2026-12-19T15:47:10Z')]
+const rerunning = [
+  ...FAST,
+  ...RUN_JOBS.map(n => job(n, 'COMPLETED', 'SUCCESS')),
+  ...RUN_BUSY.filter(n => n !== 'stories (1/6)').map(n => job(n, 'COMPLETED', 'SUCCESS')),
+  job('stories (1/6)', 'COMPLETED', 'FAILURE'),
+  job('ci', 'COMPLETED', 'FAILURE', 'ci', '2026-12-19T15:47:10Z'),
+  job('stories (1/6)', 'IN_PROGRESS', null, 'ci', '2026-12-19T15:49:00Z'),
+]
+
+function rollupsThenGreen(s, shapes) {
+  onGitHub(s)
+  const [list, view, ...rest] = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  const files = shapes.map((shape, i) => {
+    const file = join(s.dir, `rollup-${i}.json`)
+    writeFileSync(file, JSON.stringify(shape))
+    return { ...view, once: true, run: `${view.run} '' ${file}` }
+  })
+  const done = join(s.dir, 'rollup-done.json')
+  writeFileSync(done, JSON.stringify(finished))
+  writeFileSync(s.rulesFile, JSON.stringify([list, ...files, { ...view, run: `${view.run} '' ${done}` }, ...rest]))
+}
+
+test('while ci workflow jobs run and the ci job has no check yet, land says CI is running, keeps no start limit, and does not merge', async () => {
+  const s = setup(HOME)
+  rollupsThenGreen(s, [running, running, running])
+  const r = await s.land([], { LEGAN_LAND_CHECK_START_MS: '0' }, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.some(l => /^wait {4}CI is running on [0-9a-f]{7}$/.test(l)), r.text)
+  assert.ok(!r.lines.some(l => /has not started/.test(l)), r.text)
+  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+test('when every other job passed and the ci job is queued with no start time, land still waits', async () => {
+  const s = setup(HOME)
+  rollupsThenGreen(s, [ciQueued, ciQueued])
+  const r = await s.land([], { LEGAN_LAND_CHECK_START_MS: '0' }, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.some(l => /^wait {4}CI is running on [0-9a-f]{7}$/.test(l)), r.text)
+  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
+})
+
+test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads as waiting, not red', async () => {
+  const picked = checksOf(rerunning)
+  assert.equal(picked.find(c => c.name === 'ci').state, 'wait')
+  assert.equal(picked.find(c => c.name === 'stories (1/6)').state, 'wait')
+  assert.deepEqual(picked.filter(c => c.state === 'fail'), [])
+  const s = setup(HOME)
+  rollupsThenGreen(s, [rerunning, rerunning])
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(!r.lines.some(l => l.startsWith('Red')), r.text)
+  assert.equal(r.lines.at(-1), 'Merged #7.')
 })
