@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { LANE_TASKS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
-import { journeyNames } from '../verify/core/steps.mjs'
+import { LANE_TASKS, LIMITS, STORY_TASKS, TASKS, WORKFLOW, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
+import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepProblems, splitSteps } from '../remote/site.mjs'
+import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { failuresOf } from './land.mjs'
 
 export const summary = 'Run one heavy check on CI from this commit, before a PR exists, and print its verdict; --status reads it later'
@@ -25,6 +26,9 @@ Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the set
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
   drive <step>...                         node ci/verify.mjs drive with these steps on a fresh stack
+  drive --site <site> [--machines <n>] <step>...
+                                          the same steps on a public site, signed out and with no stack: ${PUBLIC_SITES.join(' or ')}.
+                                          The pages, each from an open step, spread over n runners, at most ${LIMITS.shards}; by default one per ${PAGES_PER_MACHINE} pages, at most ${AUTO_MACHINES}
   bench [--rounds <n>] [--issues <n>]     app/scripts/bench.mjs, this commit against its merge base with origin/main
 
 It pushes the commit to the scratch branch remote/<branch>/<task> on origin, starts the workflow there, waits,
@@ -88,10 +92,24 @@ export function taskFromArgs(positionals, values) {
   else if (task === 'journey') options.journey = rest.length === 1 ? rest[0] : undefined
   else if (task === 'drive') options.steps = rest
   else if (rest.length) throw new Stop(2, `${task} takes no ${rest.length === 1 ? 'argument' : 'arguments'} ${rest.join(' ')}.\n${USAGE}`)
+  if (values.machines !== undefined && values.site === undefined) throw new Stop(2, `--machines spreads a drive --site over runners; a stack drive runs on one.\n${USAGE}`)
+  if (values.site !== undefined) {
+    if (task !== 'drive') throw new Stop(2, `--site goes with drive, not ${task}.\n${USAGE}`)
+    return siteParts(rest, values)
+  }
   if (task === 'journey' && options.journey === undefined) throw new Stop(2, `Name one journey: node ci/dev.mjs remote journey <name>. Journeys: ${journeyNames().join(', ')}.`)
   const checked = checkTask({ task, options, journeys: journeyNames() })
   if (checked.problems.length) throw new Stop(2, `Refused before pushing anything: ${checked.problems.join(' ')}`)
   return { task, options: checked.options }
+}
+
+function siteParts(steps, values) {
+  const machines = values.machines === undefined ? machinesFor(steps, LIMITS.steps) : Number(values.machines)
+  if (!Number.isInteger(machines) || machines < 1 || machines > LIMITS.shards) throw new Stop(2, `--machines is a whole number from 1 to ${LIMITS.shards}.`)
+  const parts = (steps.length ? splitSteps(steps, machines) : [[]]).map(part => checkTask({ task: 'drive', options: { site: values.site, steps: part } }))
+  const problems = [...new Set([...parts.flatMap(part => part.problems), ...siteStepProblems(steps, parseStep)])]
+  if (problems.length) throw new Stop(2, `Refused before pushing anything: ${problems.join(' ')}`)
+  return { task: 'drive', options: { site: parts[0].options.site, steps }, parts: parts.map(part => part.options) }
 }
 
 export const wireOptions = ({ task, options }) => {
@@ -265,7 +283,7 @@ export async function runRemote(target, values, io) {
   const t = tools(io)
   const { sha, dirty } = commitOf(t, values['include-dirty'])
   const branch = t.git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim()
-  const ref = scratchRef({ branch, task: target.task, sha })
+  const ref = scratchRef({ branch, task: target.part ? `${target.task}-${target.part}` : target.task, sha })
   const label = describeTask(target)
   const request = `r-${randomBytes(4).toString('hex')}`
   if (!values.json) io.out(`remote  ${label} on ${sha.slice(0, 7)}${dirty ? ` (HEAD plus ${dirty} uncommitted path${dirty === 1 ? '' : 's'})` : ''}`)
@@ -290,8 +308,42 @@ export async function runRemote(target, values, io) {
   return { ...await follow(t, io, { ...values, wait: true }, record), root: t.root }
 }
 
+const picturesIn = dir => !existsSync(dir) ? 0 : readdirSync(dir, { recursive: true }).filter(name => String(name).endsWith('.png')).length
+
+async function startSite(target, values, io) {
+  const total = target.parts.length
+  const begun = Date.now()
+  if (!values.json) io.out(`remote  drive on ${new URL(target.options.site).host}: ${target.options.steps.length} steps on ${total} runner${total === 1 ? '' : 's'}`)
+  const settled = await Promise.allSettled(target.parts.map((options, at) => {
+    const tag = total === 1 ? '' : `[${at + 1}/${total}] `
+    const tagged = { ...io, out: line => io.out(`${tag}${line}`), err: line => io.err(`${tag}${line}`) }
+    return runRemote({ task: 'drive', options, part: total === 1 ? null : `${at + 1}of${total}` }, values, tagged).then(result => ({ result, tagged }))
+  }))
+  const seconds = Math.round((Date.now() - begun) / 1000)
+  const results = settled.map(one => one.status === 'fulfilled' ? one.value.result : { code: one.reason instanceof Stop ? one.reason.code : 1, error: one.reason.message })
+  const pictures = results.reduce((sum, result) => sum + (result.files ? picturesIn(join(result.root, result.files)) : 0), 0)
+  const code = Math.max(...results.map(result => result.code ?? 0))
+  if (values.json) {
+    io.out(JSON.stringify({ code, seconds, pictures, runs: results.map(({ root, ...result }) => result) }))
+    return code
+  }
+  settled.forEach((one, at) => {
+    if (one.status === 'rejected') io.err(`${total === 1 ? '' : `[${at + 1}/${total}] `}${one.reason.message}`)
+    else if (!one.value.result.started) report(one.value.tagged, values, one.value.result)
+  })
+  if (values['no-wait']) {
+    io.out(`Started ${results.filter(result => result.url).map(result => result.url).join(' ')}\nRead each later: node ci/dev.mjs remote --status --wait --run <id>`)
+    return code
+  }
+  for (const result of results.filter(result => result.id)) io.out(`fetch   gh run download ${result.id} --dir .legan/remote/${result.id}   (kept 7 days)`)
+  io.out(`${code === 0 ? 'Green' : 'Red'}: ${pictures} picture${pictures === 1 ? '' : 's'} from ${total} runner${total === 1 ? '' : 's'} in ${duration(seconds)}, in the evidence folders above.`)
+  return code
+}
+
 async function start(positionals, values, io) {
-  const result = await runRemote(taskFromArgs(positionals, values), values, io)
+  const target = taskFromArgs(positionals, values)
+  if (target.parts) return startSite(target, values, io)
+  const result = await runRemote(target, values, io)
   if (result.started) {
     if (values.json) io.out(JSON.stringify(result))
     else io.out(`Started ${result.url}\nRead it later: node ci/dev.mjs remote --status --wait`)
@@ -318,7 +370,7 @@ export async function run(argv, io) {
       args: argv,
       allowPositionals: true,
       options: {
-        only: { type: 'string' }, shard: { type: 'string' }, rounds: { type: 'string' }, issues: { type: 'string' },
+        only: { type: 'string' }, shard: { type: 'string' }, site: { type: 'string' }, machines: { type: 'string' }, rounds: { type: 'string' }, issues: { type: 'string' },
         'include-dirty': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' },
         status: { type: 'boolean' }, wait: { type: 'boolean' }, run: { type: 'string' }, help: { type: 'boolean' },
       },
