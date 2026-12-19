@@ -1,7 +1,7 @@
 import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 
 export default {
   title: 'Pages/Inbox',
@@ -38,15 +38,10 @@ const shown = el => !!el && el.checkVisibility()
 const backOf = doc => [...doc.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Back to inbox' && shown(b))
 
 const atPhone = width => ({
-  render: () => <iframe title={'Inbox at ' + width + 'px'} src="iframe.html?id=pages--inbox-phone&viewMode=story" style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame('pages--inbox-phone', width, 'Inbox at ' + width + 'px'),
   name: 'Inbox at ' + width + 'px: the list is the page, an item opens full width, Back returns to its row',
   play: async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector('iframe')
-    const doc = await waitFor(() => {
-      const found = frame.contentDocument
-      expect(found?.querySelector('.app .panel')).toBeTruthy()
-      return found
-    }, { timeout: 8000 })
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', found => !!found.querySelector('.app .panel'))
     const list = await waitFor(() => {
       const found = doc.querySelector('[role=listbox][aria-label=Notifications]')
       expect(shown(found), 'the notification list is on the page').toBe(true)
@@ -147,15 +142,10 @@ const oneMain = async (doc, when) => {
 }
 
 const landmarksAt = width => ({
-  render: () => <iframe title={'Inbox landmarks at ' + width + 'px'} src="iframe.html?id=pages--inbox-phone&viewMode=story" style={{ display: 'block', width, height: 700, border: 0 }} />,
+  ...inFrame('pages--inbox-phone', width, 'Inbox landmarks at ' + width + 'px'),
   name: 'Inbox at ' + width + 'px: the list is the main landmark, and so is the item it opens',
   play: async ({ canvasElement }) => {
-    const frame = canvasElement.querySelector('iframe')
-    const doc = await waitFor(() => {
-      const found = frame.contentDocument
-      expect(shown(found?.querySelector('[role=listbox][aria-label=Notifications]')), 'the notification list').toBe(true)
-      return found
-    }, { timeout: 8000 })
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', found => shown(found.querySelector('[role=listbox][aria-label=Notifications]')))
     const list = doc.querySelector('[role=listbox][aria-label=Notifications]')
     await expect((await oneMain(doc, 'on the list')).contains(list), 'main holds the Notifications list').toBe(true)
     for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']]) {

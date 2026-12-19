@@ -18,6 +18,8 @@ export function waitingOf(run, agentRuns) {
   return { cause: record.queuedCause ?? null, label, reason: record.queuedReason ?? null }
 }
 
+export const waitingForComputer = (name, { short = false } = {}) => `Waiting for ${name}${short ? '' : ' to come back…'}`
+
 export function checkingOn(run, agentRuns, computers) {
   if (run?.state !== 'running') return null
   const record = agentRuns?.find(r => r.id === run.id)

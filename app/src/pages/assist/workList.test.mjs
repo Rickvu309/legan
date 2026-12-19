@@ -366,10 +366,10 @@ test('a running session whose computer is offline waits without a spinner, and r
   const agentRuns = [{ id: 'a-r', machine: 'm-quay', state: 'running' }]
   const away = workList({ sessions: [session], agentRuns, computers: [{ id: 'm-quay', name: 'Máy quầy', status: 'offline' }] }).loose[0]
   assert.equal(away.status, 'waiting')
-  assert.equal(away.subtitle, 'Checking on Máy quầy…')
+  assert.equal(away.subtitle, 'Waiting for Máy quầy')
   const back = workList({ sessions: [session], agentRuns, computers: [{ id: 'm-quay', name: 'Máy quầy', status: 'online' }] }).loose[0]
   assert.equal(back.status, 'running')
-  assert.notEqual(back.subtitle, 'Checking on Máy quầy…')
+  assert.notEqual(back.subtitle, 'Waiting for Máy quầy')
 })
 
 test('a thread is named by its own document when it has one, and by the last document to join the thread when not', () => {

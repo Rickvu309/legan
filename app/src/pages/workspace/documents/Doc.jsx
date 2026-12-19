@@ -114,7 +114,9 @@ export function DocPage({ params, query, documentId }) {
     chooseView(v)
     navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
   }
+  const [comparing, setComparing] = useState(false)
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
+    comparing,
     flush,
     place: changes => ensureAndPatch(changes),
     addPage: () => addDocumentPage(ensure()),
@@ -191,7 +193,7 @@ export function DocPage({ params, query, documentId }) {
 
   return (
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
-      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={navigate} newDocument={newDocument}>
+      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={navigate} onComparing={setComparing} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
         <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{keptNote}{body}</Panel>
       )}

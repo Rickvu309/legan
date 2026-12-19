@@ -11,7 +11,7 @@ import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
-import { checkingOn, computerList, waitingOf } from './waiting.js'
+import { checkingOn, computerList, waitingForComputer, waitingOf } from './waiting.js'
 import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
@@ -299,7 +299,7 @@ export function useCheckingOn(run) {
 function runLine(run, now, computer, checking) {
   if (run.sending) return { text: 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
-  if (checking) return { text: `Checking on ${checking}…` }
+  if (checking) return { text: waitingForComputer(checking) }
   if (run.state === 'queued') return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
   return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
@@ -461,14 +461,14 @@ function turnLine(item, changes, restorer) {
   const kind = KIND[item.kind].label
   if (item.n == null) return [kind, item.did]
   if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
-  if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
+  if (!item.applied) return [kind, `Kept as version ${item.n}`, !item.why && 'Not applied'].filter(Boolean)
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
 }
 
 const isSaving = (run, made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const isNotKept = (run, made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
-const savingLine = computer => computer ? `Waiting for ${computer} to come back…` : 'Saving the result…'
+const savingLine = computer => computer ? waitingForComputer(computer) : 'Saving the result…'
 const NOT_SAVED = 'The result wasn’t saved as a document.'
 const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -489,7 +489,6 @@ function SavingTurn({ run }) {
 function NotKeptTurn() {
   return (
     <div className="ses-doc is-not-kept">
-      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
       <span className="ses-doc-main"><span className="ses-doc-title">{NOT_SAVED}</span></span>
     </div>
   )
@@ -521,15 +520,23 @@ export function DocumentTurn({ item, open = false, onOpen }) {
     if (changes > 0) requestReview(item.id, item.n)
     onOpen(item.id)
   }
+  const compare = () => {
+    requestReview(item.id, item.n)
+    onOpen(item.id)
+  }
   return (
-    // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-    <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={choose}>
-      <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
-      <span className="ses-doc-main">
-        <span className="ses-doc-title">{item.title || 'Untitled'}</span>
-        <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
-      </span>
-    </button>
+    <>
+      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+      <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={choose}>
+        <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
+        <span className="ses-doc-main">
+          <span className="ses-doc-title">{item.title || 'Untitled'}</span>
+          <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
+          {!item.applied && item.why && <span className="ses-doc-why">{item.why}</span>}
+        </span>
+      </button>
+      {!item.applied && item.why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
+    </>
   )
 }
 
@@ -619,7 +626,7 @@ export function SessionState({ session: stored }) {
   const waiting = useWaiting(session)
   const checking = useCheckingOn(latestRun(session))
   if (waiting) return <span className="ses-state" data-state="waiting">is {lowerFirst(waiting.label)}</span>
-  if (checking) return <span className="ses-state" data-state="waiting">is checking on {checking}…</span>
+  if (checking) return <span className="ses-state" data-state="waiting">is {lowerFirst(waitingForComputer(checking))}</span>
   return <span className="ses-state" data-state={state}>{DOING[state]}</span>
 }
 
