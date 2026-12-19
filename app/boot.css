@@ -1,5 +1,21 @@
 html, body { margin: 0; height: 100%; background: #EFEFF0; }
-.boot-panel { position: fixed; inset: 8px 8px 8px 292px; border-radius: 12px; background: #F9F9FA; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
-@media (max-width: 899px) { .boot-panel { inset: 0 0 0 48px; border-radius: 0; box-shadow: none; } }
-@media (prefers-color-scheme: dark) { html, body { background: #09090A; } .boot-panel { background: #121213; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); } }
-.boot-out .boot-panel { display: none; }
+.boot { position: fixed; inset: 0; }
+:root[data-boot-frame] .boot { inset: 8px 8px 8px calc(48px + var(--boot-side, 244px)); border-radius: 12px; background: #F9F9FA; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
+.boot-mark { position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 1.5px solid rgba(13, 16, 22, .14); border-top-color: rgba(13, 16, 22, .5); opacity: 0; animation: boot-fade 150ms ease-out 400ms forwards, boot-spin 800ms linear infinite; }
+.boot-slow { position: absolute; left: 0; right: 0; top: calc(50% + 20px); margin: 0; padding: 0 16px; text-align: center; font: 400 13px/18px "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #6B6F76; opacity: 0; visibility: hidden; animation: boot-say 200ms ease-out 4s forwards; }
+@keyframes boot-fade { to { opacity: 1; } }
+@keyframes boot-say { to { opacity: 1; visibility: visible; } }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@media (max-width: 899px) { :root[data-boot-frame] .boot { inset: 0 0 0 48px; border-radius: 0; box-shadow: none; } }
+@media (prefers-color-scheme: dark) {
+  html, body { background: #09090A; }
+  :root[data-boot-frame] .boot { background: #121213; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+  .boot-mark { border-color: rgba(255, 255, 255, .14); border-top-color: rgba(255, 255, 255, .55); }
+  .boot-slow { color: #8A8F98; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-mark { animation: boot-fade 1ms linear 400ms forwards !important; }
+  .boot-slow { animation: boot-say 1ms linear 4s forwards !important; }
+}
+.boot-out .boot { display: none; }
+body:has(#root > [data-recover]) .boot { display: none; }
