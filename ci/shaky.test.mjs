@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataOf, firstFailureOf, judge, prOf, merge, passedOnRetry, readShaky, render, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
+import { dataOf, firstFailureOf, judge, judgeRun, MAX_FRESH, prOf, merge, passedOnRetry, readList, readShaky, render, runRecord, shakyAnnotation, shakyReport, sightingOf, STORY_LANES } from './shaky.mjs'
 import { verdict, JOBS, envName } from './verdict.mjs'
 
 const story = { lane: 'a11y', name: 'pages--toast-inside-agent-panel', files: ['app/src/pages/assist/Assist.stories.jsx'], error: 'color-contrast (1) at .toast' }
@@ -20,7 +20,7 @@ test('a shaky story the pull request changed is its own and turns ci red', () =>
   const judged = judge([story], { event: 'pull_request', changed: ['app/src/pages/assist/Assist.stories.jsx'] })
   assert.deepEqual(judged.own, [story])
   const report = shakyReport(judged)
-  assert.match(report.error, /^Shaky in this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more\. This PR changed it or a file in its folder\. Make it steady before it lands: a pass on a retry is not proof\.$/)
+  assert.match(report.error, /^Shaky in this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more\. This PR changed it or a file in its folder, and no run that left it alone saw it shaky in the last 30 days\. A rerun cannot clear this: a pass on a retry is not proof\. Make it steady in this PR, or, if the cause is elsewhere, land that fix and update this branch\.$/)
   assert.match(verdict(passing(), report).error, /^Shaky in this PR: /)
 })
 
@@ -31,7 +31,7 @@ test('a change to another file in the folder of a shaky test makes it the pull r
 
 test('a shaky story the pull request did not touch passes with a loud mark', () => {
   const judged = judge([story], { event: 'pull_request', changed: ['server/src/app.ts', 'app/src/pages/assist/work/Work.jsx'] })
-  assert.deepEqual(judged, { own: [], unrelated: [story], unread: false })
+  assert.deepEqual(judged, { own: [], known: [], unrelated: [story], unread: false, listError: null })
   const result = verdict(passing(), shakyReport(judged))
   assert.equal(result.error, null)
   assert.deepEqual(result.notes, ['Shaky, not this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more. First failure: color-contrast (1) at .toast'])
@@ -115,4 +115,116 @@ test('the first failure of a test is read from the failing tests list, not the s
   const output = ['✔ steady (1ms)', '✖ goes once (0.6ms)', 'ℹ tests 2', '', '✖ failing tests:', '', 'test at a.test.mjs:4:1', '✖ goes once (0.6ms)', '  Error: first', '      at TestContext'].join('\n')
   assert.equal(firstFailureOf(output, 'goes once'), 'Error: first')
   assert.equal(firstFailureOf(output, 'missing'), 'the first run\'s log names it')
+})
+
+const runUrl = id => `https://github.com/Rickvu309/legan/actions/runs/${id}`
+const AT_667 = new Date('2026-12-19T15:42:18.219Z')
+const LIST_AT_667 = {
+  entries: {
+    'parity pages--work-home-follow-up-while-working': { lane: 'parity', name: 'pages--work-home-follow-up-while-working', times: [{ at: '2026-12-19T06:11:02Z', url: runUrl(50452857976), pr: null, own: false, error: 'TestingLibraryElementError' }] },
+    'stories pages--work-home-add-computer-at-420': { lane: 'stories', name: 'pages--work-home-add-computer-at-420', times: [{ at: '2026-12-19T14:04:25.449Z', url: runUrl(50496217437), pr: 656, own: true, error: 'true' }] },
+    'stories pages--agent-panel-issue-suggestions': { lane: 'stories', name: 'pages--agent-panel-issue-suggestions', times: [{ at: '2026-12-19T15:26:08.332Z', url: runUrl(50504416857), pr: null, own: false, error: 'expected <div class="ap-start"> to be null' }] },
+    'parity pages--agent-panel-issue-suggestions': { lane: 'parity', name: 'pages--agent-panel-issue-suggestions', times: [{ at: '2026-12-19T15:38:07.112Z', url: runUrl(50505622752), pr: null, own: false, error: '[play] expected <div class="ap-start"> to be null' }] },
+    'stories pages--pane-deck-slide-fits-at-420': { lane: 'stories', name: 'pages--pane-deck-slide-fits-at-420', times: [{ at: '2026-12-19T15:42:00.982Z', url: runUrl(50506034846), pr: 660, own: true, error: 'Cannot read properties of null' }] },
+  },
+  seen: {},
+}
+const suggestions = { lane: 'a11y', name: 'pages--agent-panel-issue-suggestions', files: ['app/src/pages/assist/AgentPanel.stories.jsx'], error: 'expected <div class="ap-start"> to be null' }
+const addComputer = { lane: 'stories', name: 'pages--work-home-add-computer-at-420', files: ['app/src/pages/assist/work/NewSession.stories.jsx'], error: 'true' }
+const deckFits = { lane: 'stories', name: 'pages--pane-deck-slide-fits-at-420', files: ['app/src/pages/assist/work/PaneTabs.stories.jsx'], error: 'Cannot read properties of null' }
+const inFolder = record => [record.files[0].replace(/[^/]+$/, 'Other.jsx')]
+
+test('the story lanes are the sharded story lanes: stories, a11y and parity', () => {
+  assert.deepEqual(STORY_LANES, ['stories', 'a11y', 'parity'])
+})
+
+test('#667: a story shaky on main in stories and parity before is known shaky, not this PR, when the PR touches its folder in a11y', () => {
+  const judged = judge([suggestions], { event: 'pull_request', changed: inFolder(suggestions), list: LIST_AT_667, now: AT_667 })
+  assert.deepEqual(judged.own, [])
+  assert.equal(judged.known[0].sighting.url, runUrl(50505622752))
+  const report = shakyReport(judged)
+  assert.equal(report.error, null)
+  assert.deepEqual(report.notes, [`Known shaky, not this PR: a11y pages--agent-panel-issue-suggestions failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in parity on main at 2026-12-19 15:38 UTC, in a run that did not touch it: ${runUrl(50505622752)}. First failure: expected <div class="ap-start"> to be null`])
+  assert.deepEqual(runRecord({ GITHUB_RUN_ID: '1', GITHUB_EVENT_NAME: 'pull_request', PR: '667' }, judged).records.map(r => r.own), [false])
+})
+
+test('#656 and #660: a story first seen shaky in the PR that touches it is its own, and the line says a rerun cannot clear it', () => {
+  for (const [record, pr] of [[addComputer, 656], [deckFits, 660]]) {
+    const judged = judge([record], { event: 'pull_request', changed: inFolder(record), list: LIST_AT_667, now: AT_667 })
+    assert.deepEqual(judged.own, [record], `#${pr}`)
+    const { error } = shakyReport(judged)
+    assert.match(error, /A rerun cannot clear this/)
+    assert.match(error, /Make it steady in this PR, or, if the cause is elsewhere, land that fix and update this branch\.$/)
+  }
+})
+
+test('a sighting that was another PR\'s own does not lift the block', () => {
+  assert.equal(sightingOf(deckFits, LIST_AT_667, AT_667), null)
+  assert.deepEqual(judge([deckFits], { event: 'pull_request', changed: inFolder(deckFits), list: LIST_AT_667, now: AT_667 }).own, [deckFits])
+})
+
+test('a test outside the story lanes counts only a sighting in its own lane', () => {
+  const list = { entries: { 'server x': { lane: 'server', name: 'x', times: [{ at: '2026-12-19T10:00:00Z', url: runUrl(1), pr: null, own: false, error: 'e' }] } } }
+  const ui = { lane: 'ui', name: 'x', files: ['app/src/lib/x.test.js'], error: 'e' }
+  assert.deepEqual(judge([ui], { event: 'pull_request', changed: ['app/src/lib/x.js'], list, now: AT_667 }).own, [ui])
+  const server = { ...ui, lane: 'server', files: ['server/src/x.test.ts'] }
+  assert.deepEqual(judge([server], { event: 'pull_request', changed: ['server/src/x.ts'], list, now: AT_667 }).own, [])
+})
+
+test('a sighting counts only inside the 30 day window', () => {
+  const at = offset => new Date(AT_667.getTime() - 30 * 24 * 60 * 60 * 1000 + offset).toISOString()
+  const listAt = offset => ({ entries: { 'stories pages--agent-panel-issue-suggestions': { lane: 'stories', name: suggestions.name, times: [{ at: at(offset), url: runUrl(2), pr: null, own: false, error: 'e' }] } } })
+  assert.notEqual(sightingOf(suggestions, listAt(60000), AT_667), null)
+  assert.equal(sightingOf(suggestions, listAt(-60000), AT_667), null)
+})
+
+test('when the shaky list cannot be read, the old rule holds and the note and the line say why', () => {
+  const judged = judgeRun([suggestions], { event: 'pull_request', changed: inFolder(suggestions), read: () => ({ listError: 'HTTP 403: Resource not accessible by integration' }), now: AT_667 })
+  assert.deepEqual(judged.own, [suggestions])
+  const report = shakyReport(judged)
+  assert.match(report.error, /the shaky list could not be read to find it shaky elsewhere\. A rerun cannot clear this/)
+  assert.ok(report.notes.includes('The shaky list could not be read (HTTP 403: Resource not accessible by integration), so a shaky test this PR touched counts as its own, as before.'))
+})
+
+test('the list is read only when a shaky test is this PR\'s own by folder', () => {
+  const never = () => { throw new Error('read the list') }
+  assert.deepEqual(judgeRun([suggestions], { event: 'pull_request', changed: ['server/src/app.ts'], read: never }).own, [])
+  assert.deepEqual(judgeRun([suggestions], { event: 'push', changed: null, read: never }).own, [])
+  assert.deepEqual(judgeRun([suggestions], { event: 'pull_request', changed: null, read: never }).own, [suggestions])
+})
+
+const fakeGitHub = ({ issueBody, artifacts, failIssue = false }) => {
+  const calls = []
+  const call = args => {
+    calls.push(args)
+    const route = args[1]
+    if (route.includes('/issues?')) {
+      if (failIssue) throw new Error('HTTP 403: Resource not accessible by integration\nmore')
+      return JSON.stringify({ number: 648, body: issueBody }) + '\n'
+    }
+    if (route.includes('/actions/artifacts?')) return artifacts.map(a => JSON.stringify(a)).join('\n')
+    throw new Error('download failed')
+  }
+  return { call, calls }
+}
+
+test('readList reads the issue data and at most MAX_FRESH artifacts newer than its seen set, and skips what fails', () => {
+  const body = render(LIST_AT_667)
+  const artifacts = Array.from({ length: MAX_FRESH + 4 }, (_, i) => ({ id: 100 + i, expired: false, created_at: `2026-12-19T15:${String(10 + i).padStart(2, '0')}:00Z` }))
+  const { call, calls } = fakeGitHub({ issueBody: body, artifacts })
+  const skipped = []
+  const { list, listError } = readList({ GITHUB_REPOSITORY: 'o/r' }, { call, now: AT_667, log: line => skipped.push(line) })
+  assert.equal(listError, undefined)
+  assert.deepEqual(Object.keys(list.entries).sort(), Object.keys(LIST_AT_667.entries).sort())
+  const downloads = calls.filter(args => args[1].endsWith('/zip')).map(args => Number(args[1].match(/artifacts\/(\d+)\/zip/)[1]))
+  assert.deepEqual(downloads, artifacts.map(a => a.id).reverse().slice(0, MAX_FRESH))
+  assert.equal(skipped.length, MAX_FRESH)
+  assert.ok(!calls.some(args => args.includes('--paginate') && args[1].includes('/actions/')))
+})
+
+test('readList turns a failed read or a spent time budget into a list error, never a throw', () => {
+  const failing = fakeGitHub({ issueBody: '', artifacts: [], failIssue: true })
+  assert.deepEqual(readList({ GITHUB_REPOSITORY: 'o/r' }, { call: failing.call }), { listError: 'HTTP 403: Resource not accessible by integration' })
+  assert.match(readList({ GITHUB_REPOSITORY: 'o/r' }, { budget: 0 }).listError, /ran out/)
+  assert.match(readList({}, {}).listError, /GITHUB_REPOSITORY/)
 })
