@@ -56,6 +56,32 @@ export function images(text, repository) {
   return (text.match(released)?.length ?? 0) + (text.match(dropped)?.length ?? 0)
 }
 
+const PROOF_FILE = /^[A-Za-z0-9._-]+-[0-9a-f]{10}\.(png|jpe?g|gif|webp)$/
+const picture = /!\[[^\]]*\]\(([^)]*)\)/g
+const proofRoot = repository => new RegExp(`^https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/`, 'i')
+const addressOf = inside => inside.trim().replace(/\s+"[^"]*"$/, '')
+const PASTE = 'Paste the line node ci/proof.mjs printed, and do not write a picture address by hand.'
+
+export function proofLinks(body, repository) {
+  const root = proofRoot(repository)
+  const links = bodyLines(body).filter(line => !line.code)
+    .flatMap(line => [...line.text.matchAll(picture)].map(([, inside]) => addressOf(inside)))
+    .filter(address => root.test(address) && PROOF_FILE.test(address.replace(root, '')))
+  return [...new Set(links)]
+}
+
+export async function missing(links, { fetch = globalThis.fetch, timeout = 8000 } = {}) {
+  const answers = await Promise.all(links.map(async link => {
+    try {
+      const answer = await fetch(link, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(timeout) })
+      return answer.status === 404 ? link : null
+    } catch {
+      return null
+    }
+  }))
+  return answers.filter(Boolean).map(link => `The picture ${link} answers 404: the proof release holds no such file, so GitHub draws nothing. ${PASTE}`)
+}
+
 const localPath = /(^|[\s`'"(<[=:])((\/home\/|\/Users\/|\/tmp\/|file:\/\/)[^\s`'")\]>]*)/
 const localImage = /!\[[^\]]*\]\((?!https:\/\/)([^)\s]+)/
 const placeholder = /\b(TODO|TBD|FIXME)\b|LEG-<n>|<n>/
@@ -81,6 +107,13 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
     const path = line.match(localPath)
     if (image) found.push(`Line ${number} shows an image from ${image[1]}, which no reviewer can open. Publish it with node ci/proof.mjs and paste the line it prints.`)
     else if (path) found.push(`Line ${number} names the local path ${path[2]}, which no reviewer can open. Publish the file with node ci/proof.mjs, or say what it showed.`)
+    for (const [, inside] of text.matchAll(picture)) {
+      const address = addressOf(inside)
+      const name = address.replace(proofRoot(repository), '')
+      if (!address.startsWith('https://')) continue
+      if (/\s/.test(address)) found.push(`Line ${number} shows an image whose address holds a space, so GitHub draws nothing: ${address.slice(0, 120)}. ${PASTE}`)
+      else if (name !== address && !PROOF_FILE.test(name)) found.push(`Line ${number} shows an image from the proof release under a name proof gives no file: ${name.slice(0, 120)}. A proof file name holds only letters, digits, dots and dashes and ends in ten characters of its content hash. ${PASTE}`)
+    }
   }
 
   const shown = [...new Set(paths.filter(seen))]
@@ -106,7 +139,7 @@ export function repositoryOf(remote) {
   return `${found[1]}/${found[2]}`
 }
 
-function main() {
+async function main() {
   const { values: { pr }, positionals: [file, ...extra] } = parseArgs({ options: { pr: { type: 'string' } }, allowPositionals: true })
   if (extra.length || Boolean(pr) === Boolean(file) || (pr && !/^\d+$/.test(pr))) {
     console.error('Usage: node ci/pr-body.mjs <body.md> | --pr <number>')
@@ -117,6 +150,7 @@ function main() {
   const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
   const paths = changedSince(root, mergeBase(root)).map(change => change.path)
   const found = faults({ body, paths, repository })
+  found.push(...await missing(proofLinks(body, repository)))
   if (found.length) {
     console.log(found.map(fault => `- ${fault}`).join('\n'))
     const fix = pr ? ` Fix it with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pr}" -F body=@<file>, then gh run rerun <run-id> --failed.` : ''
@@ -127,4 +161,4 @@ function main() {
   console.log(`The pull request body is complete${shown ? `, with a Before / after for ${shown} file${shown === 1 ? '' : 's'} a person sees` : ''}.`)
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main()
+if (import.meta.url === pathToFileURL(process.argv[1]).href) await main()

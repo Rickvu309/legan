@@ -19,4 +19,5 @@ export const actions = {
   FeedingChannels: null,
   ModelChip: null,
   modelChoice: null,
+  BuildSends: null,
 }

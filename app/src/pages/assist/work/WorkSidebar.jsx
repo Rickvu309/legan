@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
+  Button, DisplayPopover, EmptyState, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
   WorkSessionTree, statusLabel, useArrived, useFlip, useHotkey, usePopover,
 } from '../../../design-system'
 import { hrefTo, navigate } from '../../../lib/router.js'
@@ -9,7 +9,9 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.js'
+import { focusNewChat } from './NewSession.jsx'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
+import { computerList } from '../waiting.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.js'
@@ -109,6 +111,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const agentRuns = useStore(s => s.agentRuns)
+  const computers = useStore(computerList)
   const view = useStore(s => s.workView) ?? {}
   const collapseRunning = !!view.collapseRunning
   const show = view.show ?? 'all'
@@ -128,8 +131,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))
@@ -240,7 +243,10 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         ))}
         {tree(list.loose)}
         {list.total === 0 && (
-          <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>
+          q || archived || show !== 'all'
+            ? <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : 'No matching chats'}</p>
+            : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" text="Chats you start with Legan show up here."
+              action={<Button size="sm" onClick={() => { navigate('/workbench'); focusNewChat() }}>New chat</Button>} /></div>
         )}
       </nav>
       {list.running.length > 0 && (
