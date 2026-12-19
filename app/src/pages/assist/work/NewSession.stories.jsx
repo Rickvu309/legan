@@ -1344,3 +1344,96 @@ const chipAt = width => ({
 export const WorkHomeAddComputerAt360 = chipAt(360)
 export const WorkHomeAddComputerAt390 = chipAt(390)
 export const WorkHomeAddComputerAt420 = chipAt(420)
+
+const probe = (doc, log) => {
+  let frames = 0
+  let start = null
+  let loadedAt = null
+  let last = null
+  const check = why => {
+    const chip = [...doc.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+    const row = chip?.closest('.composer-modes-row')
+    if (!chip || !row) return
+    const folded = chip.classList.contains('is-folded')
+    const label = chip.querySelector('.as-computer-label')
+    const bad = []
+    if (chip.getBoundingClientRect().right > row.getBoundingClientRect().right + 0.5) bad.push('overRow')
+    const words = [...chip.children].filter(el => !el.matches('.ico, svg') && el.checkVisibility())
+    for (const w of words) if (w.scrollWidth > w.clientWidth) bad.push('cut' + w.scrollWidth + '>' + w.clientWidth)
+    if (!words.length && chip.getBoundingClientRect().width > chip.getBoundingClientRect().height + 1) bad.push('wide' + Math.round(chip.getBoundingClientRect().width))
+    const name = chip.getAttribute('aria-label') ?? chip.textContent
+    if (name !== 'Add computer') bad.push('name=' + name)
+    const r = row.getBoundingClientRect()
+    const c = chip.getBoundingClientRect()
+    const state = (folded ? 'F' : 'U') + (bad.length ? '!' + bad.join(',') : '')
+    if (state !== last) log.push(why + (start === null ? 0 : frames - start) + ':' + state + ' room=' + Math.round(chip.offsetWidth + r.right - c.right) + ' row=' + Math.round(r.left) + '-' + Math.round(r.right) + ' chip=' + Math.round(c.left) + '+' + Math.round(c.width) + ' whole=' + (folded ? '-' : chip.offsetWidth - label.clientWidth + label.scrollWidth) + ' sibs=' + [...row.children].map(el => Math.round(el.getBoundingClientRect().width)).join('/') + (doc.fonts.status === 'loaded' ? '' : '~'))
+    last = state
+  }
+  const mo = new MutationObserver(() => check('m'))
+  const ro = new ResizeObserver(() => { check('r'); setTimeout(() => check('t'), 0) })
+  let watched = null
+  mo.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-label'] })
+  return new Promise(done => {
+    const tick = () => {
+      const chip = doc.querySelector('.as-computer')
+      if (chip) {
+        if (start === null) start = frames
+        const row = chip.closest('.composer-modes-row')
+        if (row && watched !== chip) { ro.disconnect(); ro.observe(row); ro.observe(chip); chip.querySelector('.as-computer-label') && ro.observe(chip.querySelector('.as-computer-label')); watched = chip }
+        check('f')
+        setTimeout(() => check('t'), 0)
+        if (doc.fonts.status === 'loaded' && loadedAt === null) loadedAt = frames - start
+        if (loadedAt !== null && frames - start - loadedAt >= 40) { mo.disconnect(); ro.disconnect(); log.push('loadedAt=' + loadedAt + ' end=' + (frames - start)); return done() }
+      }
+      frames++
+      if (frames > 1200) { log.push('never found'); return done() }
+      doc.defaultView.requestAnimationFrame(tick)
+    }
+    doc.defaultView.requestAnimationFrame(tick)
+  })
+}
+
+export const DiagFold = {
+  render: () => <div>{Array.from({ length: 21 }, (_, i) => 400 + i * 2).map(w => <iframe key={w} data-w={w} title={'w' + w} src="iframe.html?id=pages--work-home-no-computer-narrow&viewMode=story" style={{ display: 'block', width: w, height: 300, border: 0 }} />)}</div>,
+  play: async ({ canvasElement }) => {
+    const start0 = performance.now()
+    const frames = [...canvasElement.querySelectorAll('iframe')]
+    const out = await Promise.all(frames.map(async frame => {
+      const log = []
+      await waitFor(() => expect(frame.contentDocument?.location.href.includes('iframe.html') && frame.contentDocument.body).toBeTruthy(), { timeout: 15000 })
+      const t0 = performance.now()
+      await waitFor(() => expect([...frame.contentDocument.querySelectorAll('.as-computer')].some(el => el.checkVisibility())).toBe(true), { timeout: 20000 })
+      log.push('chipAt=' + Math.round(performance.now() - t0 + (performance.now() - start0)) + 'ms')
+      await probe(frame.contentDocument, log)
+      const chip = [...frame.contentDocument.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      const mutations = []
+      return frame.dataset.w + ' [' + log.join(' | ') + ']'
+    }))
+    throw new Error('DIAG ' + out.join(' ;; '))
+  },
+}
+
+export const DiagDiv = {
+  render: () => <div className="diag-box" style={{ width: 420, height: 640, overflow: 'hidden', position: 'relative' }}>{WorkHomeNoComputerNarrow.render()}</div>,
+  parameters: pageParameters,
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('.diag-box')
+    const t0 = performance.now()
+    const chip = await waitFor(() => { const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility()); expect(c).toBeTruthy(); return c }, { timeout: 8000 })
+    const found = Math.round(performance.now() - t0)
+    await document.fonts.ready
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    const out = []
+    const read = w => {
+      const c = [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())
+      const r = c.closest('.composer-modes-row').getBoundingClientRect()
+      const b = c.getBoundingClientRect()
+      const frame = box.querySelector('.frame, [class*=frame]')
+      return w + ':' + (c.classList.contains('is-folded') ? 'F' : 'U') + ' room=' + Math.round(c.offsetWidth + r.right - b.right) + ' row=' + Math.round(r.left - box.getBoundingClientRect().left) + '-' + Math.round(r.right - box.getBoundingClientRect().left) + ' side=' + (box.querySelector('.side')?.checkVisibility() ? Math.round(box.querySelector('.side').getBoundingClientRect().width) : 0)
+    }
+    out.push('found=' + found + 'ms same=' + (chip === [...box.querySelectorAll('.as-computer')].find(el => el.checkVisibility())))
+    out.push(read(420))
+    for (let w = 440; w >= 400; w -= 2) { box.style.width = w + 'px'; await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))); out.push(read(w)) }
+    throw new Error('DIAG ' + out.join(' ;; '))
+  },
+}
