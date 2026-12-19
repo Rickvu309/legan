@@ -156,7 +156,9 @@ function ActionBody({ slide, editable, set }) {
 
 export function Bars({ chart, format, onAddData }) {
   const points = chartPoints(chart)
-  const max = Math.max(...points.map(p => p.value), 1)
+  const top = Math.max(0, ...points.map(p => p.value))
+  const floor = Math.min(0, ...points.map(p => p.value))
+  const span = top - floor || 1
   if (!points.length) {
     return (
       <figure className="dk-chart dk-chart-empty" aria-label={chart?.label || 'Chart with no data'}>
@@ -170,10 +172,10 @@ export function Bars({ chart, format, onAddData }) {
   return (
     <figure className="dk-chart" aria-label={chart.label}>
       <figcaption className="dk-chart-label">{chart.label}</figcaption>
-      <div className="dk-chart-plot">
+      <div className="dk-chart-plot" data-below={floor < 0 || undefined} style={{ '--zero': -floor / span }}>
         {points.map((p, i) => (
           <div key={i} className="dk-chart-col">
-            <span className={'dk-chart-bar' + (/E$/.test(p.label) ? ' estimate' : '')} style={{ height: (p.value / max) * 100 + '%' }}>
+            <span className={'dk-chart-bar' + (/E$/.test(p.label) ? ' estimate' : '') + (p.value < 0 ? ' below' : '')} style={{ height: (Math.abs(p.value) / span) * 100 + '%' }}>
               <span className="dk-chart-value">{format(p.value)}</span>
             </span>
           </div>
