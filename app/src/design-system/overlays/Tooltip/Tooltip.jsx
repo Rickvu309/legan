@@ -1,6 +1,7 @@
 import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Keys } from '../../components/data-display/Kbd/Kbd.jsx'
+import { focusMovedByKey } from '../modality.js'
 import './Tooltip.css'
 
 let tipClosedAt = 0
@@ -63,7 +64,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
   return (
     <span style={{ display: 'contents' }}
       onMouseEnter={e => show(e.currentTarget.firstElementChild, false)}
-      onFocus={e => { if (document.documentElement.dataset.focus === 'key') show(e.target, true) }}
+      onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
       onMouseLeave={hide} onMouseDown={hide} onBlur={hide}>
       {child}
       {tip && createPortal(
