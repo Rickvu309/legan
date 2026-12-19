@@ -136,7 +136,8 @@
 .iss-desc { display: block; width: 100%; resize: none; overflow: hidden; margin-top: var(--space-6); color: var(--body); min-height: 1lh; }
 .iss-desc::placeholder { color: var(--caption); }
 .iss-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
-.iss-links .chip { font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-links .chip { max-width: 100%; min-width: 0; font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-links .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .iss-files { display: flex; flex-direction: column; margin-top: var(--space-6); }
 .iss-links + .iss-files { margin-top: var(--space-2); }
 .iss-file { display: flex; min-width: 0; }

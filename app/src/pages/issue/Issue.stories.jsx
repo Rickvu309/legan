@@ -1053,3 +1053,85 @@ export const IssueInline3LabelsAt390 = {
     for (const label of labels) expect(Math.round(box(label).height)).toBe(Math.round(box(add).height))
   },
 }
+
+const LONG_LINKS = [
+  'Biên bản họp hội đồng quản trị về kế hoạch mở rộng thị trường Đông Nam Á giai đoạn 2027–2030',
+  'Phân tích doanh thu theo từng khu vực và từng dòng sản phẩm, bản sửa đổi lần thứ ba',
+  'Hợp_đồng_dịch_vụ_Northwind_Industries_Holdings_số_0042_bản_ký_cuối_cùng',
+]
+
+const withLongLinks = () => update(s => ({
+  documents: [...s.documents, ...LONG_LINKS.map((title, n) => ({ ...WORK_DOCS, id: 'doc-story-link-' + n, title, project: null, issue: 'MKT-1' }))],
+  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, links: ['Q1 launch brief', ...LONG_LINKS] } : i),
+}))
+
+export const IssueLongLinks = { ...page('/issue/MKT-1', { setup: withLongLinks }), name: 'A work item linking documents with long names' }
+
+const tipOf = doc => doc.querySelector('[role=tooltip]')?.textContent ?? null
+const hoverChip = (doc, chip) => {
+  const win = doc.defaultView
+  chip.dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true, relatedTarget: doc.body }))
+  chip.dispatchEvent(new win.MouseEvent('mouseenter', { relatedTarget: doc.body }))
+}
+const leaveChip = (doc, chip) => {
+  const win = doc.defaultView
+  chip.dispatchEvent(new win.MouseEvent('mouseout', { bubbles: true, relatedTarget: doc.body }))
+  chip.dispatchEvent(new win.MouseEvent('mouseleave', { relatedTarget: doc.body }))
+}
+const tabTo = (doc, chip) => {
+  ;(doc.activeElement || doc.body).dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+  chip.focus()
+}
+const linkChips = async canvasElement => {
+  const { doc } = await frameReady(canvasElement, 'pages--issue-long-links', found => found.querySelectorAll('.iss-links .chip').length === 4)
+  return { doc, chips: [...doc.querySelectorAll('.iss-links .chip')] }
+}
+
+export const IssueLongLinksAt320 = {
+  ...inFrame('pages--issue-long-links', 320, 'Long document links at 320px'),
+  name: 'Linked documents with long names fit a 320px column, end in an ellipsis, and name themselves in a tooltip on hover and on focus',
+  play: async ({ canvasElement }) => {
+    const { doc, chips } = await linkChips(canvasElement)
+    const column = box(doc.querySelector('.iss-main'))
+    for (const chip of chips) expect(box(chip).right, chip.textContent + ' ends inside the column').toBeLessThanOrEqual(column.right + .5)
+    for (const name of LONG_LINKS) {
+      const chip = chips.find(el => el.textContent.includes(name))
+      expect(chip, name + ' is linked').toBeTruthy()
+      expect(chip.hasAttribute('title'), 'no native tooltip').toBe(false)
+      const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)
+      expect(text, 'the name sits in its own box').toBeTruthy()
+      const style = getComputedStyle(text)
+      expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
+      expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
+    }
+    const short = chips.find(el => el.textContent.includes('Q1 launch brief'))
+    expect(short.scrollWidth, 'a short name is whole').toBeLessThanOrEqual(short.clientWidth)
+    const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]))
+    hoverChip(doc, cut)
+    await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on hover').toBe(LONG_LINKS[0]), { timeout: 3000 })
+    leaveChip(doc, cut)
+    await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
+    tabTo(doc, cut)
+    await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on keyboard focus').toBe(LONG_LINKS[0]), { timeout: 3000 })
+    cut.blur()
+    await waitFor(() => expect(tipOf(doc)).toBeNull())
+  },
+}
+
+export const IssueLongLinksWhole = {
+  ...inFrame('pages--issue-long-links', 1440, 'Long document links at 1440px'),
+  name: 'At 1440px linked documents show their whole names and no tooltip',
+  play: async ({ canvasElement }) => {
+    const { doc, chips } = await linkChips(canvasElement)
+    const nameOf = chip => [...chip.children].find(el => !el.classList.contains('ico'))
+    const whole = chips.find(el => LONG_LINKS.some(name => el.textContent.includes(name)) && nameOf(el).scrollWidth <= nameOf(el).clientWidth)
+    expect(whole, 'a long name shows whole at 1440px').toBeTruthy()
+    hoverChip(doc, whole)
+    await new Promise(done => setTimeout(done, 900))
+    expect(tipOf(doc), 'no tooltip on hover').toBeNull()
+    leaveChip(doc, whole)
+    tabTo(doc, whole)
+    await new Promise(done => setTimeout(done, 300))
+    expect(tipOf(doc), 'no tooltip on focus').toBeNull()
+  },
+}
