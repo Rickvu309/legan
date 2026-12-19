@@ -28,6 +28,7 @@ const EXAMPLES = {
   drawn: ['drawn', { verb: 'drawn' }],
   'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
   'shot <name> [of <role> <name> [and <role> <name>]]': ['shot both of heading Computers and button Add computer', { verb: 'shot', name: 'both', targets: [{ role: 'heading', name: 'Computers' }, { role: 'button', name: 'Add computer' }] }],
+  'look <role> <name>': ['look toolbar View', { verb: 'look', role: 'toolbar', name: 'View' }],
   'film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>': ['film menu of dialog Display options reduced: click button Display options', { verb: 'film', name: 'menu', targets: [{ role: 'dialog', name: 'Display options' }], reduced: true, inner: { verb: 'click', role: 'button', name: 'Display options', said: 'click button Display options' } }],
   'moved <role> <name> = <property> [<duration> [<easing>]]': ['moved dialog Display options = opacity 160ms cubic-bezier(.23, 1, .32, 1)', { verb: 'moved', role: 'dialog', name: 'Display options', property: 'opacity', duration: '160ms', easing: 'cubic-bezier(.23, 1, .32, 1)' }],
   'still <role> <name>': ['still menu Actions', { verb: 'still', role: 'menu', name: 'Actions' }],
