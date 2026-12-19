@@ -58,10 +58,25 @@ function useFolds(chip, on) {
   return on && folded
 }
 
+function useCut(chip, text) {
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const name = text && chip.current?.querySelector('.as-computer-name')
+    if (!name) return
+    const measure = () => setCut(name.scrollWidth > name.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(chip.current)
+    return () => observer.disconnect()
+  }, [chip, text])
+  return !!text && cut
+}
+
 function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
   const menu = usePopover()
   const chip = useRef(null)
   const folded = useFolds(chip, !chosen)
+  const cut = useCut(chip, chosen?.name)
   const setRef = el => {
     menu.ref.current = el
     chip.current = el
@@ -70,7 +85,7 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
   const offline = !!chosen && !checking && chosen.status !== 'online'
   const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
-  const tip = folded ? 'Add computer' : ''
+  const tip = chosen ? (cut ? chosen.name : '') : folded ? 'Add computer' : ''
   const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
   const label = chosen ? `Computer: ${chosen.name}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
   return <>
