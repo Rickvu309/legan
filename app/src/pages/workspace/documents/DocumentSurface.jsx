@@ -466,7 +466,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     onClose: refocus => {
       const host = reviewCol.current?.closest('.ds, .panel')
       marks.closeReview()
-      if (refocus) requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
+      if (refocus) requestAnimationFrame(() => (host?.querySelector('.ds-changes [aria-pressed]') || host?.querySelector('[role=radiogroup] [aria-checked=true]'))?.focus())
     },
   })
   const revealed = useRef(false)

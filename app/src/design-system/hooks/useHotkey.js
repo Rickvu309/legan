@@ -4,6 +4,19 @@ import { hasOpenLayer } from '../overlays/layers.js'
 const handlers = new Set()
 let pending = null, pendingAt = 0
 
+function depth(node) {
+  let n = 0
+  for (let el = node; el; el = el.parentElement) n += 1
+  return n
+}
+
+function innermost(hits, target) {
+  const layered = hits.filter(h => h.within?.current?.isConnected)
+  if (!layered.length) return hits.find(h => !h.within)
+  const holding = target instanceof Node ? layered.filter(h => h.within.current.contains(target)) : []
+  return (holding.length ? holding : layered).reduce((best, h) => (depth(h.within.current) > depth(best.within.current) ? h : best))
+}
+
 function norm(e) {
   const parts = []
   const letter = /^Key([A-Z])$/.exec(e.code || '')?.[1]?.toLowerCase()
@@ -23,7 +36,10 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
   const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
-  const find = key => list.find(h => !h.fallback && h.keys.includes(key)) || list.find(h => h.fallback && h.keys.includes(key))
+  const find = key => {
+    const hits = list.filter(h => h.keys.includes(key))
+    return innermost(hits.filter(h => !h.fallback), e.target) || innermost(hits.filter(h => h.fallback), e.target)
+  }
   const hit = (seq && find(seq)) || find(k)
   if (hit) {
     e.preventDefault()
