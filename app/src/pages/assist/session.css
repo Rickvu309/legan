@@ -108,4 +108,6 @@
 .ses-doc-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); color: var(--heading); }
 .ses-doc-line { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); font-size: var(--text-xs); line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ses-doc-line > span + span::before { content: ""; display: inline-block; width: 1px; height: 10px; margin-inline-end: var(--space-2); vertical-align: -1px; background: var(--rule); }
+.ses-doc-act { align-self: flex-start; margin-block-start: calc(var(--space-1) - var(--space-2)); margin-inline-start: calc(var(--space-2-5) + 32px + var(--space-2-5) - var(--space-2) - 1px); }
+.ses-doc-why { font-size: var(--text-xs); line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .ses-doc:active { transform: none; } }

@@ -133,3 +133,16 @@ test('a changed number keeps its punctuation out of the highlight', () => {
 test('new punctuation is highlighted with its word', () => {
   assert.deepEqual(spansOf('Send it on Monday', 'Send it on Tuesday.'), ['Tuesday.'])
 })
+
+test('asking for a kept version that was not applied compares it with the current text', () => {
+  const versions = [v(1), v(2, { reason: 'agent', run: 'r1' }), v(3), v(4, { reason: 'agent_not_applied', run: 'r2', applied: false })]
+  const span = runSpan(versions, 4)
+  assert.equal(span.after.n, 4)
+  assert.equal(span.before.n, 3)
+  assert.equal(span.run, 'r2')
+  assert.equal(span.current, false)
+  assert.equal(span.kept, true)
+  assert.equal(runSpan(versions, 2).kept, undefined)
+  assert.equal(runSpan(versions).after.n, 2)
+  assert.equal(runSpan([v(1, { applied: false })], 1), null)
+})
