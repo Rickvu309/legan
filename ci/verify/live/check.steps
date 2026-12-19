@@ -1,0 +1,40 @@
+sign-in
+go /workspace
+drawn
+shot workspace
+go /inbox
+drawn
+go /workbench
+drawn
+go /issues
+drawn
+shot issues
+go /documents
+drawn
+go /projects
+drawn
+go /views
+drawn
+go /teams
+drawn
+go /settings
+drawn
+go /settings/workspace
+drawn
+go /settings/agents/computer
+drawn
+go /settings/connections
+drawn
+go /issues
+click button Create new issue C
+fill textbox Issue title = Live check item
+click button Create issue
+server new issues has Live check item
+go /issues
+click button Live check item
+url /issue/
+drawn
+shot issue
+click button Issue options
+click menuitem Delete
+server new issues has no Live check item

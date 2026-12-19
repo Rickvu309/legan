@@ -4,7 +4,7 @@ import { useStore } from '../../lib/store.js'
 import { api } from '../../lib/remote/index.js'
 import { agentDocument, agentIssue } from './access.js'
 import { hostedRuns } from './sessions.js'
-import { knownFiles, sentFiles, sentSources } from './sentWith.js'
+import { knownFiles, sentDocuments, sentFiles } from './sentWith.js'
 
 const UNREAD_NOTE = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file' }
 
@@ -38,6 +38,7 @@ function recordOf(stored, got) {
   if (!stored && !got) return null
   return {
     issue: stored?.issue ?? got?.issueId ?? null,
+    document: stored?.document ?? got?.documentId ?? null,
     sources: stored?.sources ?? got?.sources,
     inputs: stored?.inputs ?? got?.inputs,
   }
@@ -46,12 +47,12 @@ function recordOf(stored, got) {
 function sentOf(s, session, run, got) {
   const record = recordOf(storedOf(s, run), got)
   const issue = record?.issue ? s.issues.find(i => i.id === record.issue && agentIssue(s, i)) ?? null : null
-  const docs = sentSources(record, session, run)
+  const docs = sentDocuments(record, session, run)
     .map(id => s.documents.find(d => d.id === id && agentDocument(s, d)) ?? null)
     .filter(Boolean)
   const files = sentFiles(record?.inputs, knownFiles(s.projects, s.issues))
   if (!issue && !docs.length && !files.length) return ''
-  return JSON.stringify({ issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title })), files })
+  return JSON.stringify({ issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title, deck: d.kind === 'deck' })), files })
 }
 
 function useSent(session, run) {
@@ -94,7 +95,7 @@ export function SentWith({ session, run }) {
         <Button size="sm" variant="ghost" icon="issues" to={'/issue/' + sent.issue.id} title={sent.issue.title}>{sent.issue.id}</Button>
       )}
       {sent.docs.map(d => (
-        <Button key={d.id} size="sm" variant="ghost" icon="docLink" to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
+        <Button key={d.id} size="sm" variant="ghost" icon={d.deck ? 'deck' : 'docRow'} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
       ))}
       {sent.files.length > 0 && <FileCount files={sent.files} />}
     </div>

@@ -1,9 +1,17 @@
 import { nfc } from './inline.ts'
 import { LIMITS, problem, problemsOf, type Deck, type Result, type Slide } from './model.ts'
-import { DeckFileSchema } from './schemas.ts'
+import { DeckFileSchema, type EmptyChartAllowed } from './schemas.ts'
 
 export type DeckFromJsonOptions = {
   newSlideId?: () => string
+  given?: Deck | undefined
+}
+
+const chartKey = (chart: { label: string; unit: string }) => JSON.stringify([chart.label, chart.unit])
+
+function keptEmptyCharts(given: Deck | undefined): EmptyChartAllowed {
+  const kept = new Map(given?.slides.flatMap(s => (s.chart && !s.chart.series.length ? [[s.id, chartKey(s.chart)] as const] : [])))
+  return slide => slide.id !== undefined && slide.chart !== undefined && kept.get(slide.id) === chartKey(slide.chart)
 }
 
 function normalized(value: unknown): unknown {
@@ -37,7 +45,7 @@ export function deckFromJson(json: string, options: DeckFromJsonOptions = {}): R
 
 export function deckFromValue(raw: unknown, options: DeckFromJsonOptions = {}): Result<Deck> {
   if (depthOver(raw, 8)) return { ok: false, problems: [problem('deck.json', 'nests objects or lists deeper than a deck can')] }
-  const parsed = DeckFileSchema.safeParse(normalized(raw))
+  const parsed = DeckFileSchema(keptEmptyCharts(options.given)).safeParse(normalized(raw))
   if (!parsed.success) return { ok: false, problems: problemsOf(parsed.error, 'slide') }
   const taken = new Set(parsed.data.slides.flatMap(s => (s.id ? [s.id] : [])))
   let seq = 0

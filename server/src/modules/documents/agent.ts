@@ -249,7 +249,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     let content: VersionContent
     try {
       if (kind === 'deck') {
-        const deck = deckFromJson(text)
+        const deck = deckFromJson(text, { given: previous && 'slides' in previous.content ? { slides: previous.content.slides } : undefined })
         if (!deck.ok) return deck
         content = { slides: deck.value.slides }
       } else {

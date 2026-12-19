@@ -27,10 +27,10 @@ type Message = Standard<unknown>
 
 type Attached = { fileId: string; name: string; path: string }
 
-const fingerprintOf = (m: Message): string =>
-  createHash('sha256')
-    .update(JSON.stringify([m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, a.body.byteLength])]))
-    .digest('hex')
+const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
+
+const fingerprintOf = (m: Message, addressed: string | null): string =>
+  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, sha256(a.body)])])))
 
 export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
@@ -181,8 +181,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     return { run, busy: false, blockedBy: null }
   }
 
-  async function repeatOf(claim: InboundClaim, m: Message): Promise<string | null> {
-    const fingerprint = fingerprintOf(m)
+  async function repeatOf(claim: InboundClaim, m: Message, addressed: string | null): Promise<string | null> {
+    const fingerprint = fingerprintOf(m, addressed)
     await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
@@ -211,9 +211,9 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const { adapter, descriptor } = channels.of(claim.channel)
     const { message: m, notes } = await adapter.read(claim)
     const columns = adapter.columns(m.thread)
-    const repeat = await repeatOf(claim, m)
-    if (repeat) return finishRepeat(claim, repeat)
     let itemId = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
+    const repeat = await repeatOf(claim, m, itemId)
+    if (repeat) return finishRepeat(claim, repeat)
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null
     if (!itemId) {

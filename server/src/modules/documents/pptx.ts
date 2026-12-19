@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import PptxModule from 'pptxgenjs'
 import { nfc, withoutControls } from './inline.ts'
 import type { Slide } from './model.ts'
+import { chartValueFormat } from './chartValues.ts'
 import { fileNameFor, setCoreDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDeck = { title: string; slides: Slide[] }
@@ -29,31 +30,90 @@ const base = { fontFace: FONT, lang: LANG, color: C.ink, margin: 0, valign: 'top
 const clean = (s: string | undefined) => withoutControls(nfc(s ?? '').replace(/\r\n?/g, '\n'))
 const lines = (s: string | undefined) => clean(s).split('\n').filter(l => l.trim())
 
-type Ctx = { top: number; bottom: number; section: number }
+type Ctx = { top: number; bottom: number; section: number; labels: string[][] }
+type Box = { x: number; y: number; w: number; h: number }
+type Decor = PptxModule.default.SlideMasterProps['objects']
+
+export const BODY_FLOOR_PT = 10
+const CHAR_EM = 0.52
+const LINE = 1.2
+const BODY_PT = pt(1.75)
+const TABLE_PT = pt(1.6)
+const TABLE_HEAD_PT = pt(1.3)
+const CELL_PAD = { y: cq(1.25), x: cq(1.2) }
+const BULLET_INDENT = cq(2.4)
+const CONTINUED = ' (continued)'
+
+function lineCount(text: string, size: number, width: number): number {
+  const perLine = Math.max(1, Math.floor((width * 72) / (CHAR_EM * size)))
+  let count = 1
+  let used = 0
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const length = [...word].length
+    if (used && used + 1 + length > perLine) { count += 1; used = 0 }
+    used = used ? used + 1 + length : length
+    while (used > perLine) { count += 1; used -= perLine }
+  }
+  return count
+}
+
+function textHeight(paragraphs: string[], size: number, width: number, spacing: number, after = 0): number {
+  return paragraphs.reduce((h, p) => h + (lineCount(p, size, width) * size * spacing + after) / 72, 0)
+}
+
+function fitSize(paragraphs: string[], width: number, height: number, start: number, spacing: number, after: (size: number) => number = () => 0): number {
+  for (let size = start; size > BODY_FLOOR_PT; size = Math.round((size - 0.5) * 10) / 10) {
+    if (textHeight(paragraphs, size, width, spacing, after(size)) <= height) return size
+  }
+  return BODY_FLOOR_PT
+}
+
+const bulletAfter = (size: number) => (pt(1.5) * size) / BODY_PT
 
 function bullets(list: string[], size: number): TextProps[] {
   return list.map(line => ({
     text: line,
-    options: { fontSize: size, bullet: { characterCode: '25A0', indent: cq(2.4) * 72 }, paraSpaceAfter: pt(1.5), breakLine: true },
+    options: { fontSize: size, bullet: { characterCode: '25A0', indent: BULLET_INDENT * 72 }, paraSpaceAfter: bulletAfter(size), breakLine: true },
   }))
 }
 
-function header(s: PSlide, slide: Slide): number {
-  s.addShape('rect', { x: PAD.x, y: PAD.t, w: cq(3.4), h: cq(0.45), fill: { color: C.accent }, line: { type: 'none' } })
-  const y = PAD.t + cq(0.45) + cq(1.5)
-  const h = cq(2.55) * 1.25 * 2
-  s.addText(clean(slide.title), { ...base, x: PAD.x, y, w: INNER_W, h, fontSize: pt(2.55), bold: true, valign: 'bottom', lineSpacingMultiple: 1.1, fit: 'shrink' })
-  const ruleY = y + h + cq(1.8)
-  s.addShape('line', { x: PAD.x, y: ruleY, w: INNER_W, h: 0, line: { color: C.rule, width: 0.75 } })
-  return ruleY + cq(2.4)
+function bulletBox(s: PSlide, points: string[], box: Box) {
+  const size = fitSize(points, box.w - BULLET_INDENT, box.h, BODY_PT, LINE * 1.2, bulletAfter)
+  s.addText(bullets(points, size), { ...base, ...box, lineSpacingMultiple: 1.2, fit: 'shrink' })
 }
 
-function footer(s: PSlide, slide: Slide, number: number): number {
-  const h = cq(1.05) * 1.35 * 2
-  const y = H - PAD.b - h
-  s.addText(clean(slide.source), { ...base, x: PAD.x, y, w: INNER_W - 1, h, fontSize: pt(1.05), color: C.caption, valign: 'bottom' })
-  s.addText(String(number), { ...base, x: W - PAD.x - 0.8, y, w: 0.8, h, fontSize: pt(1.05), color: C.caption, align: 'right', valign: 'bottom' })
-  return y - cq(1.6)
+const HEADER_BAR: Box = { x: PAD.x, y: PAD.t, w: cq(3.4), h: cq(0.45) }
+const HEADER_TITLE: Box = { x: PAD.x, y: PAD.t + cq(0.45) + cq(1.5), w: INNER_W, h: cq(2.55) * 1.25 * 2 }
+const HEADER_RULE_Y = HEADER_TITLE.y + HEADER_TITLE.h + cq(1.8)
+const BODY_TOP = HEADER_RULE_Y + cq(2.4)
+const FOOTER_H = cq(1.05) * 1.35 * 2
+const FOOTER_Y = H - PAD.b - FOOTER_H
+const BODY_BOTTOM = FOOTER_Y - cq(1.6)
+
+const headerDecor: Decor = [
+  { rect: { ...HEADER_BAR, fill: { color: C.accent }, line: { type: 'none' } } },
+  { line: { x: PAD.x, y: HEADER_RULE_Y, w: INNER_W, h: 0, line: { color: C.rule, width: 0.75 } } },
+]
+
+type TitleStyle = Box & { fontSize: number; valign: 'top' | 'bottom'; lineSpacingMultiple?: number }
+
+type LayoutSpec = {
+  name: string
+  background: string
+  decor: Decor
+  title: TitleStyle
+  footer: boolean
+  pages?: (slide: Slide) => Slide[]
+  draw: (s: PSlide, slide: Slide, ctx: Ctx, pptx: Pptx) => void
+}
+
+const headerTitle: TitleStyle = { ...HEADER_TITLE, fontSize: pt(2.55), valign: 'bottom', lineSpacingMultiple: 1.1 }
+const TITLE_X = PAD.x + cq(4)
+const SECTION_Y = 1.5 + cq(7) + cq(2)
+
+function footer(s: PSlide, slide: Slide, number: number) {
+  s.addText(clean(slide.source), { ...base, x: PAD.x, y: FOOTER_Y, w: INNER_W - 1, h: FOOTER_H, fontSize: pt(1.05), color: C.caption, valign: 'bottom' })
+  s.addText(String(number), { ...base, x: W - PAD.x - 0.8, y: FOOTER_Y, w: 0.8, h: FOOTER_H, fontSize: pt(1.05), color: C.caption, align: 'right', valign: 'bottom' })
 }
 
 const rule = (color: string, width: number) => ({ type: 'solid' as const, pt: width, color })
@@ -61,117 +121,207 @@ const rule = (color: string, width: number) => ({ type: 'solid' as const, pt: wi
 const numeric = (columns: string[], rows: string[][]) =>
   columns.map((_, c) => rows.some(r => r[c]) && rows.every(r => !r[c] || /^[\d.,%\s-]+$/.test(r[c] ?? '')))
 
-const LAYOUTS: Record<Slide['layout'], (s: PSlide, slide: Slide, ctx: Ctx, pptx: Pptx) => void> = {
-  title(s, slide) {
-    s.addShape('rect', { x: 0, y: 0, w: cq(1.6), h: H, fill: { color: C.accent }, line: { type: 'none' } })
-    const x = PAD.x + cq(4)
-    s.addText(clean(slide.title) || ' ', { ...base, x, y: 1.6, w: (W - x - PAD.x) * 0.78, h: 2.4, fontSize: pt(4.2), bold: true, valign: 'bottom', fit: 'shrink' })
-    const [first, ...rest] = lines(slide.body)
-    if (first) {
+function rowHeight(cells: string[], size: number, columns: number): number {
+  const width = INNER_W / Math.max(columns, 1) - 2 * CELL_PAD.x
+  const tallest = Math.max(1, ...cells.map(c => clean(c).split('\n').reduce((n, l) => n + lineCount(l, size, width), 0)))
+  return (tallest * size * LINE) / 72 + 2 * CELL_PAD.y
+}
+
+function tablePages(slide: Slide): Slide[] {
+  const table = slide.table
+  if (!table?.columns.length) return [slide]
+  const room = BODY_BOTTOM - BODY_TOP - rowHeight(table.columns, TABLE_HEAD_PT, table.columns.length)
+  const pages: string[][][] = [[]]
+  let used = 0
+  for (const row of table.rows) {
+    const h = rowHeight(row, TABLE_PT, table.columns.length)
+    const page = pages[pages.length - 1] as string[][]
+    if (page.length && used + h > room) { pages.push([row]); used = h }
+    else { page.push(row); used += h }
+  }
+  return pages.map((rows, i) => ({ ...slide, title: i ? clean(slide.title) + CONTINUED : slide.title, notes: i ? '' : slide.notes, table: { columns: table.columns, rows } }))
+}
+
+const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
+  title: {
+    name: 'Title',
+    background: C.paper,
+    decor: [{ rect: { x: 0, y: 0, w: cq(1.6), h: H, fill: { color: C.accent }, line: { type: 'none' } } }],
+    title: { x: TITLE_X, y: 1.6, w: (W - TITLE_X - PAD.x) * 0.78, h: 2.4, fontSize: pt(4.2), valign: 'bottom' },
+    footer: false,
+    draw(s, slide) {
+      const [first, ...rest] = lines(slide.body)
+      if (!first) return
+      const box = { x: TITLE_X, y: 4.0 + cq(2.6), w: W - TITLE_X - PAD.x, h: 2 }
+      const size = fitSize([first, ...rest], box.w, box.h, BODY_PT, LINE * 1.3)
       s.addText([
         { text: first, options: { bold: true, color: C.ink, breakLine: true } },
         ...rest.map(line => ({ text: line, options: { color: C.caption, breakLine: true } })),
-      ], { ...base, x, y: 4.0 + cq(2.6), w: W - x - PAD.x, h: 2, fontSize: pt(1.75), lineSpacingMultiple: 1.3 })
-    }
+      ], { ...base, ...box, fontSize: size, lineSpacingMultiple: 1.3, fit: 'shrink' })
+    },
   },
-  section(s, slide, ctx) {
-    s.background = { color: C.header }
-    s.addText(String(ctx.section).padStart(2, '0'), { ...base, x: PAD.x, y: 1.5, w: 3, h: cq(7), fontSize: pt(7), bold: true, color: C.accent, valign: 'bottom' })
-    s.addText(clean(slide.title) || ' ', { ...base, x: PAD.x, y: 1.5 + cq(7) + cq(2), w: INNER_W, h: 1.4, fontSize: pt(3.6), bold: true, fit: 'shrink' })
-    s.addText(lines(slide.body).join('\n') || ' ', { ...base, x: PAD.x, y: 1.5 + cq(7) + cq(2) + 1.4 + cq(1.6), w: INNER_W, h: 1, fontSize: pt(1.75), color: C.caption })
+  section: {
+    name: 'Section',
+    background: C.header,
+    decor: [],
+    title: { x: PAD.x, y: SECTION_Y, w: INNER_W, h: 1.4, fontSize: pt(3.6), valign: 'top' },
+    footer: true,
+    draw(s, slide, ctx) {
+      s.addText(String(ctx.section).padStart(2, '0'), { ...base, x: PAD.x, y: 1.5, w: 3, h: cq(7), fontSize: pt(7), bold: true, color: C.accent, valign: 'bottom' })
+      const body = lines(slide.body)
+      const box = { x: PAD.x, y: SECTION_Y + 1.4 + cq(1.6), w: INNER_W, h: 1 }
+      s.addText(body.join('\n') || ' ', { ...base, ...box, fontSize: fitSize(body, box.w, box.h, BODY_PT, LINE), color: C.caption, fit: 'shrink' })
+    },
   },
-  action(s, slide, ctx) {
-    const points = lines(slide.body)
-    if (points.length) s.addText(bullets(points, pt(1.75)), { ...base, x: PAD.x, y: ctx.top, w: INNER_W, h: ctx.bottom - ctx.top, lineSpacingMultiple: 1.2 })
+  action: {
+    name: 'Action title',
+    background: C.paper,
+    decor: headerDecor,
+    title: headerTitle,
+    footer: true,
+    draw(s, slide, ctx) {
+      const points = lines(slide.body)
+      if (points.length) bulletBox(s, points, { x: PAD.x, y: ctx.top, w: INNER_W, h: ctx.bottom - ctx.top })
+    },
   },
-  chart(s, slide, ctx, pptx) {
-    const chart = slide.chart
-    if (!chart?.series.length) return
-    const plotW = (INNER_W - cq(4)) * 0.72
-    const label = clean(chart.label)
-    s.addText(label || ' ', { ...base, x: PAD.x, y: ctx.top, w: plotW, h: 0.3, fontSize: pt(1.2), color: C.caption })
-    const unit = clean(chart.unit).replace(/["\\]/g, '')
-    s.addChart(pptx.ChartType.bar, [{
-      name: label || 'Series 1',
-      labels: chart.series.map(p => clean(p.label)),
-      values: chart.series.map(p => p.value),
-    }], {
-      x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
-      barDir: 'col', barGapWidthPct: 60,
-      chartColors: chart.series.map(p => (p.label.endsWith('E') ? C.estimate : C.accent)),
-      showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
-      dataLabelFormatCode: `#,##0${unit ? `"${/^[%‰°]/.test(unit) ? '' : ' '}${unit}"` : ''}`,
-      catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
-      valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
-      showLegend: false, lang: LANG,
-    })
-    const takeaway = lines(slide.body).join('\n')
-    if (!takeaway) return
-    const x = PAD.x + plotW + cq(4)
-    const w = W - PAD.x - x
-    const midY = (ctx.top + ctx.bottom) / 2
-    s.addShape('line', { x, y: midY - 0.75, w: 0, h: 1.5, line: { color: C.accent, width: 3 } })
-    s.addText([
-      { text: 'KEY TAKEAWAY', options: { fontSize: pt(1.1), bold: true, color: C.accent, charSpacing: 1, breakLine: true } },
-      { text: takeaway, options: { fontSize: pt(1.75), color: C.ink } },
-    ], { ...base, x: x + cq(2), y: midY - 0.75, w: w - cq(2), h: 1.5, valign: 'middle' })
+  chart: {
+    name: 'Chart',
+    background: C.paper,
+    decor: headerDecor,
+    title: headerTitle,
+    footer: true,
+    draw(s, slide, ctx, pptx) {
+      const chart = slide.chart
+      const plotW = (INNER_W - cq(4)) * 0.72
+      const label = clean(chart?.label)
+      s.addText(label || ' ', { ...base, x: PAD.x, y: ctx.top, w: plotW, h: 0.3, fontSize: pt(1.2), color: C.caption })
+      if (!chart?.series.length) {
+        s.addShape('line', { x: PAD.x, y: ctx.bottom - cq(2), w: plotW, h: 0, line: { color: C.ink, width: 0.75 } })
+        return
+      }
+      const formats = chart.series.map(p => chartValueFormat(p.value, clean(chart.unit)))
+      ctx.labels.push(formats)
+      s.addChart(pptx.ChartType.bar, [{
+        name: label || 'Series 1',
+        labels: chart.series.map(p => clean(p.label)),
+        values: chart.series.map(p => p.value),
+      }], {
+        x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
+        barDir: 'col', barGapWidthPct: 60,
+        chartColors: chart.series.map(p => (p.label.endsWith('E') ? C.estimate : C.accent)),
+        showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
+        dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
+        catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
+        valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
+        showLegend: false, lang: LANG,
+      })
+      const takeaway = lines(slide.body)
+      if (!takeaway.length) return
+      const x = PAD.x + plotW + cq(4)
+      const w = W - PAD.x - x
+      const midY = (ctx.top + ctx.bottom) / 2
+      const kicker = (pt(1.1) * LINE) / 72
+      s.addShape('line', { x, y: midY - 0.75, w: 0, h: 1.5, line: { color: C.accent, width: 3 } })
+      s.addText([
+        { text: 'KEY TAKEAWAY', options: { fontSize: pt(1.1), bold: true, color: C.accent, charSpacing: 1, breakLine: true } },
+        { text: takeaway.join('\n'), options: { fontSize: fitSize(takeaway, w - cq(2), 1.5 - kicker, BODY_PT, LINE), color: C.ink } },
+      ], { ...base, x: x + cq(2), y: midY - 0.75, w: w - cq(2), h: 1.5, valign: 'middle', fit: 'shrink' })
+    },
   },
-  twoColumn(s, slide, ctx) {
-    const cols = slide.columns ?? []
-    const gap = cq(4.5)
-    const colW = (INNER_W - gap * (cols.length - 1)) / Math.max(cols.length, 1)
-    cols.forEach((c, i) => {
-      const x = PAD.x + i * (colW + gap)
-      const headH = cq(1.9) * 1.6
-      s.addText(clean(c.heading) || ' ', { ...base, x, y: ctx.top, w: colW, h: headH, fontSize: pt(1.9), bold: true, color: C.accent, valign: 'bottom' })
-      s.addShape('line', { x, y: ctx.top + headH + cq(1), w: colW, h: 0, line: { color: C.accent, width: 2.9 } })
-      const y = ctx.top + headH + cq(1) + cq(1.8)
-      const points = lines(c.text)
-      if (points.length) s.addText(bullets(points, pt(1.75)), { ...base, x, y, w: colW, h: ctx.bottom - y, lineSpacingMultiple: 1.2 })
-    })
+  twoColumn: {
+    name: 'Two columns',
+    background: C.paper,
+    decor: headerDecor,
+    title: headerTitle,
+    footer: true,
+    draw(s, slide, ctx) {
+      const cols = slide.columns ?? []
+      const gap = cq(4.5)
+      const colW = (INNER_W - gap * (cols.length - 1)) / Math.max(cols.length, 1)
+      cols.forEach((c, i) => {
+        const x = PAD.x + i * (colW + gap)
+        const headH = cq(1.9) * 1.6
+        s.addText(clean(c.heading) || ' ', { ...base, x, y: ctx.top, w: colW, h: headH, fontSize: pt(1.9), bold: true, color: C.accent, valign: 'bottom' })
+        s.addShape('line', { x, y: ctx.top + headH + cq(1), w: colW, h: 0, line: { color: C.accent, width: 2.9 } })
+        const y = ctx.top + headH + cq(1) + cq(1.8)
+        const points = lines(c.text)
+        if (points.length) bulletBox(s, points, { x, y, w: colW, h: ctx.bottom - y })
+      })
+    },
   },
-  table(s, slide, ctx) {
-    if (!slide.table?.columns.length) return
-    const { columns, rows } = slide.table
-    const right = numeric(columns, rows)
-    const none = { type: 'none' as const }
-    const head: TableCell[] = columns.map((h, c) => ({
-      text: clean(h),
-      options: { lang: LANG, bold: true, fontSize: pt(1.3), color: C.caption, align: right[c] ? 'right' : 'left', border: [none, none, rule(C.ink, 1.1), none] },
-    }))
-    const body: TableCell[][] = rows.map((row, r) => row.map((v, c) => ({
-      text: clean(v),
-      options: { lang: LANG, bold: c === 0, align: right[c] ? 'right' : 'left', border: [none, none, r === rows.length - 1 ? none : rule(C.rule, 0.75), none] },
-    })))
-    s.addTable([head, ...body], {
-      x: PAD.x, y: ctx.top, w: INNER_W, fontFace: FONT, fontSize: pt(1.6), color: C.ink,
-      margin: [cq(1.25) * 72, cq(1.2) * 72, cq(1.25) * 72, cq(1.2) * 72], autoPage: false,
-    })
+  table: {
+    name: 'Table',
+    background: C.paper,
+    decor: headerDecor,
+    title: headerTitle,
+    footer: true,
+    pages: tablePages,
+    draw(s, slide, ctx) {
+      if (!slide.table?.columns.length) return
+      const { columns, rows } = slide.table
+      const right = numeric(columns, rows)
+      const none = { type: 'none' as const }
+      const head: TableCell[] = columns.map((h, c) => ({
+        text: clean(h),
+        options: { lang: LANG, bold: true, fontSize: TABLE_HEAD_PT, color: C.caption, align: right[c] ? 'right' : 'left', border: [none, none, rule(C.ink, 1.1), none] },
+      }))
+      const body: TableCell[][] = rows.map((row, r) => row.map((v, c) => ({
+        text: clean(v),
+        options: { lang: LANG, bold: c === 0, align: right[c] ? 'right' : 'left', border: [none, none, r === rows.length - 1 ? none : rule(C.rule, 0.75), none] },
+      })))
+      s.addTable([head, ...body], {
+        x: PAD.x, y: ctx.top, w: INNER_W, fontFace: FONT, fontSize: TABLE_PT, color: C.ink,
+        rowH: [rowHeight(columns, TABLE_HEAD_PT, columns.length), ...rows.map(row => rowHeight(row, TABLE_PT, columns.length))],
+        margin: [CELL_PAD.y * 72, CELL_PAD.x * 72, CELL_PAD.y * 72, CELL_PAD.x * 72], autoPage: false,
+      })
+    },
   },
 }
 
-function build(deck: ExportableDeck): Pptx {
+const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
+
+function build(deck: ExportableDeck): { pptx: Pptx; labels: string[][] } {
   const pptx = new PptxGenJS()
   pptx.layout = 'LAYOUT_WIDE'
   pptx.title = clean(deck.title)
   pptx.company = 'Legan'
   pptx.author = 'Legan'
   pptx.theme = { headFontFace: FONT, bodyFontFace: FONT }
+  for (const spec of Object.values(LAYOUTS)) {
+    pptx.defineSlideMaster({
+      title: spec.name,
+      background: { color: spec.background },
+      objects: [...(spec.decor ?? []), { placeholder: { options: { name: 'title', type: 'title', ...titleText(spec.title) }, text: '' } }],
+    })
+  }
   let section = 0
-  deck.slides.forEach((slide, i) => {
-    const s = pptx.addSlide()
-    s.background = { color: C.paper }
+  let number = 0
+  const labels: string[][] = []
+  for (const slide of deck.slides) {
+    const spec = LAYOUTS[slide.layout]
     if (slide.layout === 'section') section += 1
-    const ctx: Ctx = { top: 0, bottom: H, section }
-    if (slide.layout !== 'title' && slide.layout !== 'section') ctx.top = header(s, slide)
-    if (slide.layout !== 'title') ctx.bottom = footer(s, slide, i + 1)
-    LAYOUTS[slide.layout](s, slide, ctx, pptx)
-    if (slide.notes.trim()) s.addNotes(clean(slide.notes))
-  })
-  return pptx
+    for (const page of spec.pages?.(slide) ?? [slide]) {
+      number += 1
+      const s = pptx.addSlide({ masterName: spec.name })
+      s.addText(clean(page.title) || ' ', { ...titleText(spec.title), placeholder: 'title', fit: 'shrink' })
+      if (spec.footer) footer(s, page, number)
+      spec.draw(s, page, { top: BODY_TOP, bottom: spec.footer ? BODY_BOTTOM : H, section, labels }, pptx)
+      if (page.notes.trim()) s.addNotes(clean(page.notes))
+    }
+  }
+  return { pptx, labels }
 }
 
-async function repair(zip: JSZip) {
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+function ownLabels(group: string, formats: string[]): string {
+  const style = (/<c:txPr>[\s\S]*?<\/c:txPr>/.exec(group)?.[0] ?? '') + (/<c:dLblPos val="\w+"\/>/.exec(group)?.[0] ?? '')
+  const shown = /<c:showLegendKey [\s\S]*?<c:showBubbleSize val="\d"\/>/.exec(group)?.[0] ?? ''
+  const own = formats.map((code, i) => `<c:dLbl><c:idx val="${i}"/><c:numFmt formatCode="${attr(code)}" sourceLinked="0"/>${style}${shown}</c:dLbl>`)
+  return group.replace('<c:dLbls>', () => '<c:dLbls>' + own.join(''))
+}
+
+async function repair(zip: JSZip, labels: string[][]) {
   const edit = async (path: string, fix: (xml: string) => string) => {
     const f = zip.file(path)
     if (f) zip.file(path, fix(await f.async('string')))
@@ -180,10 +330,33 @@ async function repair(zip: JSZip) {
     const notes = /<p:notesMasterIdLst>.*?<\/p:notesMasterIdLst>/.exec(xml)?.[0]
     return notes ? xml.replace(notes, '').replace('<p:sldIdLst>', notes + '<p:sldIdLst>') : xml
   })
-  for (const path of Object.keys(zip.files).filter(p => /^ppt\/charts\/chart\d+\.xml$/.test(p))) {
+  const charts = Object.keys(zip.files).filter(p => /^ppt\/charts\/chart\d+\.xml$/.test(p)).toSorted((a, b) => Number(/\d+/.exec(a)?.[0]) - Number(/\d+/.exec(b)?.[0]))
+  if (charts.length !== labels.length) throw new Error(`the deck drew ${labels.length} charts and the file holds ${charts.length}`)
+  for (const [i, path] of charts.entries()) {
     await edit(path, xml => xml
+      .replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, group => ownLabels(group, labels[i] ?? []))
       .replace(/(<c:barChart>[\s\S]*?<c:axId val="\d+"\/>\s*<c:axId val="\d+"\/>)\s*<c:axId val="\d+"\/>/g, '$1')
       .replace(/(<c:dLbls>[\s\S]*?<\/c:dLbls>)((?:\s*<c:dPt>[\s\S]*?<\/c:dPt>)+)/g, '$2$1'))
+  }
+  const unused = Object.keys(zip.files).filter(p => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p))
+  for (const path of unused) {
+    const layout = await zip.file(path)?.async('string')
+    if (!layout || !layout.includes('<p:cSld name="DEFAULT">')) continue
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    const masterRels = 'ppt/slideMasters/_rels/slideMaster1.xml.rels'
+    const id = new RegExp(`<Relationship Id="(rId\\d+)"[^>]*Target="\\.\\./slideLayouts/${name}"/>`).exec(await zip.file(masterRels)?.async('string') ?? '')?.[1]
+    if (!id) continue
+    await edit(masterRels, xml => xml.replace(new RegExp(`<Relationship Id="${id}"[^>]*/>`), ''))
+    await edit('ppt/slideMasters/slideMaster1.xml', xml => xml.replace(new RegExp(`<p:sldLayoutId id="\\d+" r:id="${id}"/>`), ''))
+    zip.remove(path)
+    zip.remove(`ppt/slideLayouts/_rels/${name}.rels`)
+  }
+  for (const path of Object.keys(zip.files).filter(p => /^ppt\/(slides|slideLayouts)\/[^/]+\.xml$/.test(p))) {
+    const slide = path.startsWith('ppt/slides/')
+    await edit(path, xml => xml.replace(/<p:ph\s([^>]*?)\s*\/>/g, (_, attrs: string) => {
+      const kept = attrs.trim().split(/\s+/).filter(a => !(slide && a.startsWith('hasCustomPrompt=')))
+      return `<p:ph ${kept.join(' ')}/>`
+    }))
   }
   await edit('[Content_Types].xml', xml => {
     const kept = xml.replace(/<Override PartName="\/([^"]+)"[^>]*\/>/g, (whole, name: string) => (zip.file(name) ? whole : ''))
@@ -198,9 +371,10 @@ async function repair(zip: JSZip) {
 }
 
 export async function exportPptx(deck: ExportableDeck, options: ExportOptions = {}): Promise<ExportedFile> {
-  const written = await build(deck).write({ outputType: 'uint8array' }) as Uint8Array
+  const { pptx, labels } = build(deck)
+  const written = await pptx.write({ outputType: 'uint8array' }) as Uint8Array
   const zip = await JSZip.loadAsync(written)
-  await repair(zip)
+  await repair(zip, labels)
   if (options.at) await setCoreDates(zip, options.at)
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: PPTX_TYPE })
   return { fileName: fileNameFor(deck.title, 'Untitled deck', 'pptx'), contentType: PPTX_TYPE, bytes }

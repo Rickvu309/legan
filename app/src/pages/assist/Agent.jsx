@@ -1,8 +1,48 @@
-import { copyWithToast, Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
+import { useMemo } from 'react'
+import { copyWithToast, Button, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel, SettingsCard, SettingsRow, SettingsSection } from '../../design-system'
 import { pageLink } from '../../lib/pageLink.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
+import { AGENT_IDS, computersOf } from '../../lib/agent/computer.js'
+import { STATE_LABEL } from '../../lib/agent/agentSession.js'
+import { actions } from '../../shell/actions.js'
+import { AgentList, ComputerList } from '../settings/lists.jsx'
+import { workList } from './workList.js'
+import { COMPUTER_LINK } from './sessions.js'
+
+const RECENT = 5
+const NONE = []
+
+const localAgents = computer => AGENT_IDS.filter(id => computer.agents?.[id] && computer.agents[id].state !== 'missing')
+  .map(id => ({ id, problem: computer.agents[id].state === 'ready' ? undefined : computer.agents[id].state }))
+
+const stateWord = item => item.done ? STATE_LABEL.complete
+  : item.statusLabel ?? STATE_LABEL[item.state] ?? (item.status === 'running' ? STATE_LABEL.active : 'Open')
+
+function useComputers() {
+  const computer = useStore(s => s.computer)
+  const computers = useStore(s => s.computers)
+  return useMemo(() => {
+    const { synced, list } = computersOf({ computers, computer })
+    if (synced) return list
+    return list.map(c => ({ ...c, lastSeenAt: computer.status === 'online' ? 'now' : null, agents: localAgents(computer) }))
+  }, [computer, computers])
+}
+
+function useRecent() {
+  const sessions = useStore(s => s.agentSessions) ?? NONE
+  const chats = useStore(s => s.runs) ?? NONE
+  const issues = useStore(s => s.issues) ?? NONE
+  const agentRuns = useStore(s => s.agentRuns) ?? NONE
+  return useMemo(() => {
+    const list = workList({ sessions, chats, issues, agentRuns, grouping: 'none' })
+    const flat = []
+    const walk = items => items.forEach(i => { flat.push(i); walk(i.children) })
+    walk([...list.groups.flatMap(g => g.items), ...list.loose, ...list.running, ...list.done])
+    return flat.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '')).slice(0, RECENT)
+  }, [sessions, chats, issues, agentRuns])
+}
 
 export function Agent() {
   const starred = useStore(s => s.agentStarred)
@@ -22,6 +62,9 @@ export function Agent() {
   const connection = useStore(s => s.connections?.find(c => c.id === 'gmail'))
   const gmail = connection?.status
   const email = connection?.account || myEmail
+  const computers = useComputers()
+  const recent = useRecent()
+  const addComputer = () => actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const more = usePopover()
   const star = () => { update({ agentStarred: !starred }); toast(starred ? 'Removed from favorites' : 'Added to favorites') }
   return (
@@ -43,27 +86,38 @@ export function Agent() {
       <div className="as-profile">
         <div className="as-profile-head"><span className="as-profile-mark"><LeganLogo size={48} /></span><h1>Legan</h1></div>
         <p className="as-profile-desc">{!settings.enabled ? 'Legan is paused.' : mail ? 'Prepares emails, summaries and project updates from files you choose.' : 'Answers questions and writes documents from the work you link.'}</p>
-        <h2>Permissions</h2>
-        <div className="as-perms">
-          {permissions.map(p => {
-            const Row = available('agentAccess') ? 'a' : 'div'
-            return (
-              <Row key={p.title} className="as-perm" href={Row === 'a' ? hrefTo('/settings/agents/legan') : undefined}>
-                <Icon name={p.icon} />
-                <div><div className="as-perm-title">{p.title}</div><div className="as-perm-text">{p.text}</div></div>
-                <span className="as-perm-value">{p.value}</span>
-              </Row>
-            )
-          })}
-        </div>
-        {available('integrations') && <div className="as-gmail">
-          <span>Gmail, {gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
-          <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
-        </div>}
         <div className="as-profile-actions">
           <Button kind="primary" onClick={() => navigate('/workbench')}>Open Work</Button>
           {available('agentAccess') && <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>}
         </div>
+        <SettingsSection className="as-section" title="Computers" description="Legan does your work on these computers."
+          actions={<Button size="sm" icon="plus" onClick={addComputer}>Add computer</Button>}>
+          <ComputerList computers={computers} empty="No computer yet" />
+        </SettingsSection>
+        <SettingsSection className="as-section" title="Agents on them" description="Legan works through Claude Code or Codex on your computers.">
+          <AgentList computers={computers} />
+        </SettingsSection>
+        <SettingsSection className="as-section" title="Permissions">
+          <SettingsCard flush>
+            {permissions.map(p => (
+              <SettingsRow key={p.title} icon={p.icon} label={p.title} description={p.text}
+                href={available('agentAccess') ? hrefTo('/settings/agents/legan') : undefined}>{p.value}</SettingsRow>
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+        <SettingsSection className="as-section" title="Recent work">
+          <SettingsCard flush>
+            {recent.length ? recent.map(item => (
+              <SettingsRow key={item.id} compact label={item.title} description={item.subtitle} href={hrefTo('/workbench/' + item.id)}>
+                {stateWord(item)}
+              </SettingsRow>
+            )) : <SettingsRow compact label="Nothing yet" description="Chats and work you start with Legan show here." />}
+          </SettingsCard>
+        </SettingsSection>
+        {available('integrations') && <div className="as-gmail">
+          <span>Gmail, {gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
+          <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
+        </div>}
       </div>
     </Panel>
   )
