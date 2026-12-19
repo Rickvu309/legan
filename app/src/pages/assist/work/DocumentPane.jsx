@@ -5,6 +5,7 @@ import { getState, useStore } from '../../../lib/store.js'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.js'
 import './document-pane.css'
 import { DETAILS } from './paneQuery.js'
+import { documentMark } from '../../../lib/documentMark.js'
 
 
 function useWidth(ref) {
@@ -70,7 +71,7 @@ function PaneDocument({ doc, width, surface, history, onHistory, onAskLegan, onA
   const [view, chooseView] = useSurfaceView(doc, { width })
   return (
     <DocumentSurface ref={surface} id={doc.id} view={view} onViewChange={chooseView} history={history} onHistoryChange={onHistory}
-      ask={false} stopInReply onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} />
+      ask={false} stopInReply onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} onPrint={() => navigate(`/document/${doc.id}?view=layout&print=1`)} />
   )
 }
 
@@ -100,7 +101,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
   const all = stripWidth == null || ids.length * (MIN_TAB + TAB_GAP) + detailsWidth + 4 <= stripWidth
   const shown = all ? ids : fitTabs(ids, tab, stripWidth - detailsWidth - MORE - 4 - 2 * TAB_GAP)
   const tabs = [
-    ...docs.filter(d => shown.includes(d.id)).map(d => ({ id: d.id, icon: d.kind === 'deck' ? 'deck' : 'docRow', label: <TabName doc={d} /> })),
+    ...docs.filter(d => shown.includes(d.id)).map(d => ({ id: d.id, icon: documentMark(d), label: <TabName doc={d} /> })),
     { id: DETAILS, icon: 'details', label: 'Details' },
   ]
   const choose = id => {
@@ -113,7 +114,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     requestAnimationFrame(() => document.getElementById(`${panelId}-${id}`)?.focus())
   }
   const everyTab = () => [
-    ...docs.map(d => ({ id: d.id, label: d.title || 'Untitled', icon: d.kind === 'deck' ? 'deck' : 'docRow', radio: true, checked: d.id === tab, onSelect: () => chooseFromMenu(d.id) })),
+    ...docs.map(d => ({ id: d.id, label: d.title || 'Untitled', icon: documentMark(d), radio: true, checked: d.id === tab, onSelect: () => chooseFromMenu(d.id) })),
     { id: DETAILS, label: 'Details', icon: 'details', radio: true, checked: tab === DETAILS, onSelect: () => chooseFromMenu(DETAILS) },
   ]
   const menu = () => {

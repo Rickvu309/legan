@@ -7,6 +7,7 @@ import { agentDocument, agentIssue } from './access.js'
 import { hostedRuns } from './sessions.js'
 import { knownFiles, sentDocuments, sentFiles } from './sentWith.js'
 import { buildSends } from './buildInputs.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 const UNREAD_NOTE = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file' }
 
@@ -54,7 +55,7 @@ function sentOf(s, session, run, got) {
     .filter(Boolean)
   const files = sentFiles(record?.inputs, knownFiles(s.projects, s.issues))
   if (!issue && !docs.length && !files.length) return ''
-  return JSON.stringify({ issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title, deck: d.kind === 'deck' })), files })
+  return JSON.stringify({ issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title, kind: d.kind })), files })
 }
 
 function useSent(session, run) {
@@ -76,7 +77,7 @@ function MoreDocs({ docs }) {
       </Button>
       {pop.open && (
         <Menu anchor={pop.anchor} onClose={pop.close} align="end" width={280} label={label}
-          items={docs.map(d => ({ id: d.id, label: d.title, icon: d.deck ? 'deck' : 'docRow', onSelect: () => navigate('/document/' + d.id) }))} />
+          items={docs.map(d => ({ id: d.id, label: d.title, icon: documentMark(d), onSelect: () => navigate('/document/' + d.id) }))} />
       )}
     </>
   )
@@ -114,7 +115,7 @@ function SentRow({ sent, label, menuLabel, lead = false }) {
         <Button size="sm" variant="ghost" icon="issues" to={'/issue/' + sent.issue.id} title={sent.issue.title}>{sent.issue.id}</Button>
       )}
       {sent.docs.slice(0, SHOWN_DOCS).map(d => (
-        <Button key={d.id} size="sm" variant="ghost" icon={d.deck ? 'deck' : 'docRow'} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
+        <Button key={d.id} size="sm" variant="ghost" icon={documentMark(d)} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
       ))}
       {sent.docs.length > SHOWN_DOCS && (lead
         ? <div className="ses-sent-more"><MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} /></div>

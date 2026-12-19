@@ -25,6 +25,7 @@ import { promptTitle } from '../quote.js'
 import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.jsx'
 import { useReplySources } from '../replySources.js'
 import './session-page.css'
+import { documentMark } from '../../../lib/documentMark.js'
 
 const NO_COMPUTER = {}
 const SENT_WITHIN = 500
@@ -75,7 +76,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }) {
           {worked > 0 && <PropertyRow icon="server" label="Worked">Worked for {duration(worked)}</PropertyRow>}
           {issue && <PropertyRow icon={<StatusIcon status={issue.status} />} label="Work item" href={hrefTo('/issue/' + issue.id)}>{issue.id} {issue.title}</PropertyRow>}
           {project && <PropertyRow icon="projects" label="Project" href={hrefTo('/project/' + project.id)}>{project.name}</PropertyRow>}
-          {docs.map(doc => <PropertyRow key={doc.id} icon={isDeck(doc) ? 'deck' : 'docRow'} label={isDeck(doc) ? 'Deck' : 'Document'} onClick={() => onOpenDocument(doc.id)}>{doc.title?.trim() || 'Untitled'}</PropertyRow>)}
+          {docs.map(doc => <PropertyRow key={doc.id} icon={documentMark(doc)} label={isDeck(doc) ? 'Deck' : 'Document'} onClick={() => onOpenDocument(doc.id)}>{doc.title?.trim() || 'Untitled'}</PropertyRow>)}
         </PropertySection>
       </PropertyList>
       <SessionPlan plan={session.plan} />
@@ -199,7 +200,7 @@ export function SessionPage({ session, back = null }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
-      <span className="as-sess-mark">{starting || (live && !waiting && !checking && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={threadDocumentId(session) ? (isDeck(docs.find(d => d.id === threadDocumentId(session))) ? 'deck' : 'documents') : 'server'} />}</span>
+      <span className="as-sess-mark">{starting || (live && !waiting && !checking && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={threadDocumentId(session) ? documentMark(docs.find(d => d.id === threadDocumentId(session))) : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />

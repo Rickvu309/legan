@@ -31,3 +31,8 @@ test('a running try whose computer is away waits for it to come back, by name or
   assert.equal(waitingForComputer('Máy quầy'), 'Waiting for Máy quầy to come back…')
   assert.equal(waitingForComputer('its computer'), 'Waiting for its computer to come back…')
 })
+
+test('a Work row says only whom it waits for, so the row reads whole', () => {
+  assert.equal(waitingForComputer('Máy quầy', { short: true }), 'Waiting for Máy quầy')
+  assert.equal(waitingForComputer('its computer', { short: true }), 'Waiting for its computer')
+})

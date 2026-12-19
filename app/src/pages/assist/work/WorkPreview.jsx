@@ -5,6 +5,7 @@ import { firstLine, isLive, latestRun, sessionState, statusLine } from '../../..
 import { waitingOf } from '../waiting.js'
 import { useSessionDocuments } from '../sessionDocuments.js'
 import { itemOf, kindOf } from './triage.js'
+import { documentMark } from '../../../lib/documentMark.js'
 
 const ENDED = { awaitingInput: 'Needs input', error: 'Failed', stopped: 'Stopped' }
 
@@ -37,6 +38,6 @@ export function WorkPreview({ id }) {
 function artifacts(issue, docs) {
   return [
     issue && { label: issue.id + ' ' + issue.title, badge: <StatusIcon status={issue.status} size={14} /> },
-    ...docs.map(doc => ({ label: doc.title || 'Untitled', icon: 'documents' })),
+    ...docs.map(doc => ({ label: doc.title || 'Untitled', icon: documentMark(doc) })),
   ].filter(Boolean)
 }
