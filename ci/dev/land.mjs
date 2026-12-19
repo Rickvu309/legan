@@ -1,17 +1,19 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
+import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
 import { newerInArea } from './land/areas.mjs'
+import { pacer } from './poll.mjs'
 
 export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else by updating it when main moves in its area; --follow only follows, --status only reads'
 
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
 const POLL_MS = 20000
+const QUEUE = { quiet: 160000, fast: 3000 }
 export const MAX_UPDATES = 5
 const MAX_REFUSALS = 3
 
@@ -196,7 +198,7 @@ export function groupFailures(gh, base, number) {
   return { run, failures: failuresOf(gh, red) }
 }
 
-async function queued(io, gh, pull, head, poll) {
+async function queued(io, gh, pull, head) {
   const { number } = pull
   const base = pull.baseRefName
   let state = queueState(gh, number)
@@ -208,6 +210,7 @@ async function queued(io, gh, pull, head, poll) {
     since = entry?.enqueuedAt ?? new Date().toISOString()
     io.out(`queue   handed ${head.slice(0, 7)} to the merge queue of ${base} at position ${entry?.position ?? '?'}: GitHub tests it on top of ${base} and the PRs ahead of it, and merges it when that is green`)
   } else if (state.entry) io.out(`queue   #${number} is already in the merge queue of ${base}`)
+  const wait = pacer({ every: POLL_MS, ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now() })
   let last = ''
   let missing = 0
   for (;;) {
@@ -221,7 +224,7 @@ async function queued(io, gh, pull, head, poll) {
     } else if (state.removed && Date.parse(state.removed.createdAt) >= Date.parse(since)) {
       let found = groupFailures(gh, base, number)
       for (let tries = 1; tries < 4 && !found.failures.length; tries++) {
-        await sleep(poll)
+        await wait()
         found = groupFailures(gh, base, number)
       }
       const { run, failures } = found
@@ -232,13 +235,13 @@ async function queued(io, gh, pull, head, poll) {
       }
       return { code: 1, line: `Removed #${number} from the merge queue: ${String(state.removed.reason).toLowerCase().replaceAll('_', ' ')}. It fails on top of ${base} and the PRs queued ahead of it. Fix it on a fresh origin/${base}, commit, and run node ci/dev.mjs land again.` }
     } else if (++missing >= 3) return { code: 1, line: `#${number} left the merge queue and GitHub gives no reason. Run node ci/dev.mjs land --follow again.` }
-    await sleep(poll)
+    await wait()
     state = queueState(gh, number)
   }
 }
 
 async function follow(io, { git, gh }, number) {
-  const poll = Number(io.env.LEGAN_LAND_POLL_MS ?? POLL_MS)
+  const wait = pacer({ every: POLL_MS, fast: POLL_MS, knob: io.env.LEGAN_LAND_POLL_MS })
   const read = (...args) => git(...args).stdout.trim()
   let updates = 0
   let refusals = 0
@@ -263,7 +266,7 @@ async function follow(io, { git, gh }, number) {
     const head = read('rev-parse', `refs/remotes/origin/${pull.headRefName}`)
     if (head !== pull.headRefOid) {
       say(`wait    GitHub does not show ${head.slice(0, 7)} as the head yet`)
-      await sleep(poll)
+      await wait()
       continue
     }
     const main = read('rev-parse', 'refs/remotes/origin/main')
@@ -276,7 +279,7 @@ async function follow(io, { git, gh }, number) {
       io.out(`update  main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''} in ${first.lanes.join(', ')}; updating the branch so CI tests the merged result (${updates}/${MAX_UPDATES})`)
       const updated = gh('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
       if (!updated.ok) throw new Stop(1, `GitHub could not update the branch: ${firstLine(updated.stderr)}. Rebase on origin/main, push with git push --force-with-lease, and land again.`)
-      await sleep(poll)
+      await wait()
       continue
     }
     const checks = checksOf(pull.statusCheckRollup)
@@ -287,10 +290,10 @@ async function follow(io, { git, gh }, number) {
     const waiting = checks.filter(c => c.state === 'wait').length
     if (waiting || !checks.length) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
-      await sleep(poll)
+      await wait()
       continue
     }
-    if (queue || queueOn(gh, pull.baseRefName)) return queued(io, gh, pull, head, poll)
+    if (queue || queueOn(gh, pull.baseRefName)) return queued(io, gh, pull, head)
     const merged = gh('pr', 'merge', String(number), '--squash', '--match-head-commit', head)
     if (merged.ok) {
       io.out(`merge   squashed ${head.slice(0, 7)}: green, and its base holds every newer commit on main in its area`)
@@ -299,7 +302,7 @@ async function follow(io, { git, gh }, number) {
     refusals += 1
     if (refusals >= MAX_REFUSALS) return { code: 1, line: `GitHub refused the merge ${MAX_REFUSALS} times: ${firstLine(merged.stderr)}` }
     io.out(`merge   refused (${firstLine(merged.stderr)}); checking main again`)
-    await sleep(poll)
+    await wait()
   }
 }
 
@@ -344,13 +347,28 @@ export function shakyOf(gh, checks) {
   return r.ok ? [...new Set(r.stdout.split('\n').filter(Boolean))] : []
 }
 
-function verdictOf(pull, checks) {
+export function mainNoteOf(gh, checks) {
+  const job = checks.find(c => c.name === 'ci' && c.state === 'fail')?.url?.match(/\/job\/(\d+)/)?.[1]
+  const log = job ? gh('api', `repos/{owner}/{repo}/actions/jobs/${job}/logs`) : null
+  return log?.ok ? noteOfLog(log.stdout) : null
+}
+
+const queueEntryOf = (gh, number) => {
+  try {
+    return queueState(gh, number).entry
+  } catch {
+    return null
+  }
+}
+
+function verdictOf(pull, checks, entry = null) {
   const count = state => checks.filter(c => c.state === state).length
   if (pull.state === 'MERGED') return { code: 0, done: true, line: `Merged #${pull.number}.` }
   if (pull.state === 'CLOSED') return { code: 1, done: true, line: `#${pull.number} was closed without merging.` }
   if (count('fail')) return { code: 1, done: true, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
   if (count('wait') || !checks.length) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
+  if (entry) return { code: 0, done: false, line: `Every check passed, and #${pull.number} is in the merge queue at position ${entry.position}: ${QUEUE_WORDS[entry.state] ?? entry.state.toLowerCase()}. Follow it: node ci/dev.mjs land --follow` }
   return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
 }
 
@@ -374,22 +392,26 @@ function report(io, values, pull, checks, verdict, failures, shaky = []) {
 async function status(values, io) {
   const { git, gh } = tools(io)
   const target = values.pr ?? branchOf(git)
-  const poll = Number(io.env.LEGAN_LAND_POLL_MS ?? POLL_MS)
+  const wait = pacer({ every: POLL_MS, fast: POLL_MS, knob: io.env.LEGAN_LAND_POLL_MS })
   let last = ''
   for (;;) {
     const r = gh('pr', 'view', target, '--json', FIELDS)
     if (!r.ok) throw new Stop(1, /no pull requests? found/i.test(r.stderr) ? `No pull request for ${target}. Open one: node ci/dev.mjs land` : `gh pr view failed: ${firstLine(r.stderr)}`)
     const pull = JSON.parse(r.stdout)
     const checks = checksOf(pull.statusCheckRollup)
-    const verdict = verdictOf(pull, checks)
+    const passed = pull.state === 'OPEN' && pull.mergeStateStatus !== 'DIRTY' && checks.length > 0 && checks.every(c => c.state === 'pass' || c.state === 'skip')
+    const verdict = verdictOf(pull, checks, passed ? queueEntryOf(gh, pull.number) : null)
     if (!values.wait || verdict.done) {
-      report(io, values, pull, checks, verdict, verdict.code === 1 ? failuresOf(gh, checks) : [], shakyOf(gh, checks))
-      return verdict
+      const note = checks.some(c => c.state === 'fail') ? mainNoteOf(gh, checks) : null
+      const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. Run node ci/dev.mjs land again once main is green.` } : verdict
+      const failures = verdict.code === 1 ? failuresOf(gh, checks) : []
+      report(io, values, pull, checks, told, note ? [...failures, { name: 'compared with main', lines: note.lines }] : failures, shakyOf(gh, checks))
+      return told
     }
     const now = `${checks.filter(c => c.state === 'pass').length} passed, ${checks.filter(c => c.state === 'wait').length} running: ${verdict.line}`
     if (now !== last) io.out(now)
     last = now
-    await sleep(poll)
+    await wait()
   }
 }
 
