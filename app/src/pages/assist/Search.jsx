@@ -54,11 +54,14 @@ export function Search({ query }) {
   const live = typed ? (settled ? hits : held) : []
   const rows = typed ? live : recentRows
   const expanded = rows.length > 0
-  const said = !typed || !settled ? '' : hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : `No results for “${term}”`
+  const none = type === 'all' ? `No results for “${term}”` : `No ${TYPES.find(t => t.id === type).noun} match “${term}”`
+  const said = !typed || !settled ? '' : hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : none
   const [announced, setAnnounced] = useState('')
   useEffect(() => { if (!typed || settled) setAnnounced(said) }, [said, typed, settled])
-  const missed = typed && settled && !hits.length && {
-    all: type !== 'all',
+  const answered = typed && term
+  const inAll = answered && !hits.length && type !== 'all' ? searchAll(state, term, { done: view.done, filters }).length : 0
+  const missed = answered && !hits.length && {
+    all: inAll,
     filters: filters.length > 0,
     done: !view.done && searchAll(state, term, { type, done: true, filters }).length > 0,
   }
@@ -164,10 +167,10 @@ export function Search({ query }) {
           <EmptyState illustration="search" variant="compact" title="Search" text={'Find ' + TYPES.slice(1).map(t => t.noun).join(', ').replace(/, ([^,]+)$/, ', and $1')} />
         )}
         {missed && (
-          <EmptyState variant="inline" title={type === 'all' ? `No results for “${term}”` : `No ${TYPES.find(t => t.id === type).noun} match “${term}”`}
+          <EmptyState variant="inline" title={none}
             text={!missed.all && !missed.filters && !missed.done ? 'Check the spelling or try fewer words.' : undefined}
             action={missed.filters ? <Button size="sm" onClick={() => setFilters(() => [])}>Clear filters</Button>
-              : missed.all ? <Button size="sm" onClick={() => { set(typed, 'all'); input.current?.focus() }}>Search all types</Button>
+              : missed.all ? <Button size="sm" onClick={() => { set(typed, 'all'); input.current?.focus() }}>{`Show ${missed.all} ${missed.all === 1 ? 'result' : 'results'} in All`}</Button>
                 : missed.done ? <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button> : undefined} />
         )}
         {expanded && !typed && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
