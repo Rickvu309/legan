@@ -145,6 +145,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
+          ...(run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length ? [<SavingTurn key="doc:saving" />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
@@ -458,6 +459,15 @@ function turnLine(item, changes) {
   if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
   if (item.created) return [kind, 'Created', `Version ${item.n}`]
   return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
+}
+
+function SavingTurn() {
+  return (
+    <div className="ses-doc is-saving">
+      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
+      <span className="ses-doc-main"><span className="ses-doc-title">Saving…</span></span>
+    </div>
+  )
 }
 
 export function DocumentTurn({ item, open = false, onOpen }) {
