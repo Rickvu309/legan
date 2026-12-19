@@ -131,8 +131,9 @@ export const axisOf = items => {
   return spread(0) >= spread(1) ? 'x' : 'y'
 }
 
-function alignment(target, others, axis) {
-  const metrics = axis === 'x' ? ['top', 'centre y', 'bottom', 'baseline'] : ['left', 'centre x', 'text left']
+const overlap = (a, b, axis) => (axis === 'x' ? Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) : Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) > 0
+
+function lineUp(target, others, metrics, where) {
   const shared = []
   const off = []
   for (const metric of metrics) {
@@ -144,7 +145,27 @@ function alignment(target, others, axis) {
     if (!apart.length) shared.push(metric)
     else off.push(`${metric} ${apart.slice(0, 3).map(x => `${who(x.o)} ${signed(x.d)}`).join(', ')}${apart.length < diffs.length ? ', the rest same' : ''}`)
   }
-  return [shared.length ? `shares ${shared.join(', ')} with ${others.length === 1 ? who(others[0]) : `all ${others.length} neighbours`}` : null, ...off].filter(Boolean)
+  return [shared.length ? `shares ${shared.join(', ')} with ${others.length === 1 ? who(others[0]) : `all ${others.length} ${where}`}` : null, ...off].filter(Boolean)
+}
+
+function alignment(target, others) {
+  const row = others.filter(o => overlap(target.box, o.box, 'x'))
+  const column = others.filter(o => !row.includes(o) && overlap(target.box, o.box, 'y'))
+  const parts = [
+    ...(row.length ? lineUp(target, row, ['top', 'centre y', 'bottom', 'baseline'], 'on its row') : []),
+    ...(column.length ? lineUp(target, column, ['left', 'centre x', 'text left'], 'in its column') : []),
+  ]
+  return parts.length ? parts : ['no neighbour on its row or in its column']
+}
+
+export function linesOf(items) {
+  const lines = []
+  for (const item of [...items].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)) {
+    const line = lines.find(l => overlap(l[0].box, item.box, 'x'))
+    if (line) line.push(item)
+    else lines.push([item])
+  }
+  return lines.map(line => line.sort((a, b) => a.box.x - b.box.x))
 }
 
 const fontText = (index, font) => {
@@ -177,13 +198,14 @@ const focusText = (index, item) => {
   const f = item.focus
   if (!f) return 'not focused; look never focuses'
   const ring = f.outline.style !== 'none' && f.outline.width ? `outline ${num(f.outline.width)} ${f.outline.style} ${colourText(index, paintOf(f.outline.colour))}${f.outline.offset ? ` offset ${num(f.outline.offset)}` : ''}` : 'no outline'
-  return `focused${f.self ? '' : ' inside it'}${f.visible ? ', focus-visible' : ''}; ${ring}${f.shadow ? '; with a box shadow' : ''}`
+  const fill = paintOf(f.background)
+  return `focused${f.self ? '' : ' inside it'}${f.visible ? ', focus-visible' : ''}; ${ring}${f.shadow ? '; with a box shadow' : ''}${fill && fill.a > 0 ? `; background ${colourText(index, fill)}` : ''}`
 }
 
 const surfaceText = (index, item) => {
   const parts = [`background ${colourText(index, paintOf(item.background))}${item.image ? ' with an image or gradient' : ''}`]
   const width = item.border.width
-  if (width.some(Boolean) && item.border.style !== 'none') parts.push(`border ${width.every(w => w === width[0]) ? num(width[0]) : width.map(num).join(' ')} ${item.border.style} ${colourText(index, paintOf(item.border.colour))}`)
+  if (width.some(Boolean) && item.border.style !== 'none') parts.push(`border ${width.every(w => w === width[0]) ? num(width[0]) : width.map(num).join(' ')} ${item.border.style} ${paintOf(item.border.colour)?.a === 0 ? 'transparent' : colourText(index, paintOf(item.border.colour))}`)
   if (item.shadow) parts.push('box shadow')
   if (item.opacity < 1) parts.push(`opacity ${item.opacity}`)
   return parts.join('; ')
@@ -230,7 +252,7 @@ export function referenceRows(look) {
   const index = tokenIndex(t.tokens, t.rootSize)
   const reference = look.referenceColours ?? {}
   const seen = new Set()
-  for (const [what, c] of [['text', paintOf(t.colour)], ['background', backdropOf(t, t.theme).colour]]) {
+  for (const [what, c] of [['text', t.text || t.field ? paintOf(t.colour) : null], ['background', backdropOf(t, t.theme).colour]]) {
     if (!c) continue
     for (const name of colourNames(index, c).names) {
       if (!reference[name] || seen.has(name)) continue
@@ -268,23 +290,24 @@ function childCells(index, item, previous, axis) {
   }
 }
 
-function rhythm(index, items, cells, axis) {
+function rhythm(index, lines, cells, axis) {
   const rows = []
-  const gaps = cells.slice(1).map(c => c.gap)
-  if (gaps.length) {
-    const numbers = gaps.map(g => parseFloat(g)).filter(Number.isFinite)
+  const items = lines.flat()
+  const numbers = cells.map(c => c.gap).filter(g => g && !g.startsWith('line') && !g.startsWith('x ') && !g.startsWith('y ') && g !== 'overlaps').map(g => parseFloat(g)).filter(Number.isFinite)
+  if (lines.length > 1) rows.push({ key: 'rhythm lines', text: `wraps to ${lines.length} lines of ${lines.map(l => l.length).join(', ')}` })
+  if (numbers.length) {
     const counts = new Map()
     for (const n of numbers) counts.set(n, (counts.get(n) ?? 0) + 1)
-    const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
-    const odd = numbers.map((n, i) => ({ n, i })).filter(x => Math.abs(x.n - usual) > SAME)
-    rows.push({ key: 'rhythm gaps', text: `gaps ${numbers.map(num).join(', ')}${odd.length ? `: uneven, ${odd.map(x => `${x.i + 1} to ${x.i + 2} is ${num(x.n)}`).join('; ')} where most are ${num(usual)}` : numbers.length > 1 ? ', even' : ''}` })
+    const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    const odd = cells.map((c, i) => ({ n: parseFloat(c.gap), i })).filter(x => Number.isFinite(x.n) && Math.abs(x.n - usual) > SAME)
+    rows.push({ key: 'rhythm gaps', text: `gaps ${numbers.map(num).join(', ')}${odd.length ? `: uneven, ${odd.map(x => `${x.i} to ${x.i + 1} is ${num(x.n)}`).join('; ')} where most are ${num(usual)}` : numbers.length > 1 ? ', even' : ''}` })
   }
   const cross = axis === 'x' ? ['top', 'centre y', 'baseline'] : ['left', 'text left']
   for (const metric of cross) {
-    const values = items.map(i => METRICS[metric](i)).filter(v => v != null)
-    if (values.length < 2) continue
-    const spread = Math.max(...values) - Math.min(...values)
-    rows.push({ key: `rhythm ${metric}`, text: `${metric} ${spread <= SAME ? 'shared by all' : `spreads ${num(spread)}px`}` })
+    const spreads = (axis === 'x' ? lines : [items]).map(line => line.map(i => METRICS[metric](i)).filter(v => v != null)).filter(v => v.length > 1).map(v => Math.max(...v) - Math.min(...v))
+    if (!spreads.length) continue
+    const spread = Math.max(...spreads)
+    rows.push({ key: `rhythm ${metric}`, text: `${metric} ${spread <= SAME ? `shared by all${lines.length > 1 && axis === 'x' ? ' on each line' : ''}` : `spreads ${num(spread)}px${lines.length > 1 && axis === 'x' ? ' on one line' : ''}`}` })
   }
   const size = axis === 'x' ? 'height' : 'width'
   const counts = new Map()
@@ -316,11 +339,10 @@ export function summarize(look) {
       return g.axis === 'overlap' ? `${who(n)} overlaps it` : `${who(n)} ${lengthText(index, g.gap, 'space')}${g.axis === 'y' ? ' vertically' : ''}`
     }
     add('gaps', [before && `before ${gapText(before)}`, after && `after ${gapText(after)}`].filter(Boolean).join('; '))
-    const axis = axisOf([t, ...neighbours])
-    add('align', alignment(t, neighbours, axis).join('; '))
+    add('align', alignment(t, neighbours).join('; '))
   }
-  add('font', t.text ? fontText(index, t.font) : 'no text')
-  if (t.text) add('colour', colourRow(index, t, t.theme))
+  add('font', t.text || t.field ? fontText(index, t.font) : 'no text')
+  if (t.text || t.field) add('colour', colourRow(index, t, t.theme))
   add('surface', surfaceText(index, t))
   add('radius', t.radius.every(r => r === t.radius[0]) ? lengthText(index, t.radius[0], 'radius', { raw: true }) : t.radius.map(r => lengthText(index, r, 'radius', { raw: true })).join(', '))
   add('padding', sides(t.padding, index, 'space'))
@@ -331,14 +353,15 @@ export function summarize(look) {
   const kids = look.children ?? []
   if (kids.length < 2) return { title: `look ${who(look)}`, rows, children: null }
   const axis = axisOf(kids)
-  const ordered = kids.map((item, at) => ({ item, at })).sort((a, b) => (axis === 'x' ? a.item.box.x - b.item.box.x || a.item.box.y - b.item.box.y : a.item.box.y - b.item.box.y || a.item.box.x - b.item.box.x)).map(x => x.item)
+  const lines = axis === 'x' ? linesOf(kids) : [[...kids].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)]
   const counts = new Map()
-  const cells = ordered.map((item, at) => {
+  const cells = lines.flatMap((line, l) => line.map((item, at) => {
     const base = who(item)
     counts.set(base, (counts.get(base) ?? 0) + 1)
-    return { key: counts.get(base) > 1 ? `${base} #${counts.get(base)}` : base, ...childCells(index, item, ordered[at - 1], axis) }
-  })
-  return { title: `look ${who(look)}`, rows, children: { axis, cells, rhythm: rhythm(index, ordered, cells, axis), more: look.moreChildren ?? 0 } }
+    const cell = childCells(index, item, line[at - 1], axis)
+    return { key: counts.get(base) > 1 ? `${base} #${counts.get(base)}` : base, ...cell, gap: at === 0 && l > 0 ? `line ${l + 1}` : cell.gap }
+  }))
+  return { title: `look ${who(look)}`, rows, children: { axis, cells, rhythm: rhythm(index, lines, cells, axis), more: look.moreChildren ?? 0 } }
 }
 
 const LABEL = 10
