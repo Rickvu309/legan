@@ -10,6 +10,7 @@ export function decide(run, jobs) {
   if (!run) return { rerun: false, line: 'This PR has no ci run on its head yet, so the next run checks the new title and body.' }
   if (run.status !== 'completed') return { rerun: false, line: `ci run ${run.id} is still running.` }
   if (run.conclusion === 'success') return { rerun: false, line: `ci run ${run.id} already passed.` }
+  if (run.conclusion === 'cancelled') return { rerun: false, line: `ci run ${run.id} was cancelled, so the newer run on this PR checks the title and body.` }
   const red = jobs.filter(job => RED.includes(job.conclusion)).map(job => job.name)
   const own = red.filter(name => DESCRIPTION_JOBS.includes(name))
   const other = red.filter(name => name !== 'ci' && !DESCRIPTION_JOBS.includes(name))

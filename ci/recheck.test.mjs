@@ -17,6 +17,7 @@ test('a run also red on a lane, red on no description job, green or missing is l
   assert.equal(decide(failed, jobs(['server', 'ci'])).rerun, false)
   assert.equal(decide({ ...failed, conclusion: 'success' }, jobs([])).rerun, false)
   assert.equal(decide(null, []).rerun, false)
+  assert.equal(decide({ ...failed, conclusion: 'cancelled' }, jobs(['pr-body'])).line, 'ci run 7 was cancelled, so the newer run on this PR checks the title and body.')
   assert.equal(decide({ ...failed, status: 'in_progress' }, []).rerun, false)
 })
 
