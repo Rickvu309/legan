@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
-import { LAYOUTS, layoutLabel, makeSlide } from './deckModel.js'
-import { chartPoints, chartValues, numericColumns, slideFrom, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
-import { deckTemplates } from './deckTemplates.js'
+import { layoutLabel, makeSlide } from './deckModel.js'
+import { chartPoints, chartValues, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
+import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
@@ -72,7 +72,7 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, qui
           ? <Textarea bare autoSize rows={1} value={slide.title} placeholder={TITLE_HINTS[slide.layout] || 'Write the message of this slide'}
             aria-label={`${name} title`} onChange={e => set({ title: e.target.value.replace(/\n/g, ' ') })}
             onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-          : slide.title.trim() || <span className="dr-empty">Untitled</span>}
+          : slide.title.trim()}
       </h2>}
       <Body slide={slide} set={set} name={name} quiet={quiet} onOpen={onOpen} />
       {slide.layout !== 'title' && <Source slide={slide} set={set} name={name} quiet={quiet} />}
@@ -94,7 +94,7 @@ const anchorsOf = el => {
   return [...el.querySelectorAll('.dr-slide, .dr-slide > :not(.sr-only)')].map(b => [b, b.getBoundingClientRect().top]).filter(([, top]) => top >= edge - 0.5)
 }
 
-const STARTERS = new Set([...LAYOUTS.map(l => slideFrom({ layout: l.id }, '')), ...deckTemplates().flatMap(t => t.slides)].flatMap(s => [
+const STARTERS = new Set([...Object.values(OLD_DEFAULTS), ...OLD_TEMPLATE_SLIDES].flatMap(s => [
   ...['title', 'body', 'source'].map(f => f + ':' + (s[f] ?? '')),
   ...(s.columns ?? []).flatMap(c => ['heading:' + c.heading, 'text:' + c.text]),
 ]))

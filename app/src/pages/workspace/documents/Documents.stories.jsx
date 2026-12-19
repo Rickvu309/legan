@@ -5,7 +5,7 @@ import { page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { SlideView } from './SlideView.jsx'
-import { getDeck, restoreVersion, saveVersion, setSlides } from './deckModel.js'
+import { LAYOUTS, getDeck, makeSlide, restoreVersion, saveVersion, setSlides } from './deckModel.js'
 import chartValueVectors from './chartValues.json'
 import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
@@ -970,6 +970,68 @@ const openPresent = async () => {
     if (button) { button.click(); return }
     await new Promise(ok => setTimeout(ok, 25))
   }
+}
+const OUR_WORDS = /\b(Title|Subtitle|Untitled|Deck title|Supporting point|Takeaway|Option [AB]|Point|Item|Value|Note|Section name|Heading)\b|State the (message|answer)|Say what the chart|Compare two options|What the table proves|What this section proves|One-line takeaway|supporting reason|Owner and date|Next checkpoint|Source:|Client name|Purpose of the meeting|Month and year|Write the message|Add a (point|source)/
+const slideTexts = s => [s.title, s.body, s.source, s.chart?.label, s.chart?.unit, ...(s.columns ?? []).flatMap(col => [col.heading, col.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])].filter(Boolean)
+const ourWords = texts => texts.filter(t => OUR_WORDS.test(t))
+const thumbTexts = root => [...root.querySelectorAll('.dk-thumb-slide')].map((t, i) => `thumb ${i + 1}: ${t.textContent}`)
+const presentTexts = async count => {
+  const shown = []
+  for (let i = 0; i < count; i += 1) {
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    shown.push(`slide ${i + 1}: ${stage.querySelector('.dk-present-slide').textContent}`)
+    await userEvent.keyboard('{ArrowRight}')
+  }
+  await userEvent.keyboard('{Escape}')
+  return shown
+}
+const newSlides = () => LAYOUTS.map(l => makeSlide({ layout: l.id }))
+const newSlidesDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', newSlides())
+}
+export const DeckNewSlidesStartEmpty = {
+  ...page('/document/market-entry-deck', { setup: newSlidesDeck }), name: 'Deck, new slides save no text and draw none of ours',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(getDeck('market-entry-deck').slides.flatMap(slideTexts)).toEqual([])
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    await expect(ourWords(thumbTexts(canvasElement))).toEqual([])
+    await expect(c.getByRole('textbox', { name: 'Slide title' })).toHaveAttribute('placeholder', 'Deck title')
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    await expect(ourWords(await presentTexts(LAYOUTS.length))).toEqual([])
+  },
+}
+export const DeckTemplateStartsEmpty = {
+  ...page('/documents', { fresh: true }), name: 'Deck, a new templated deck saves its structure and none of our coaching',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New deck/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Consulting storyline' }))
+    await waitFor(() => expect(getState().documents.find(d => d.kind === 'deck' && d.template === 'storyline')).toBeTruthy())
+    const deck = getState().documents.find(d => d.kind === 'deck' && d.template === 'storyline')
+    await expect(deck.slides.flatMap(slideTexts)).toEqual(['The decision we need today'])
+    await waitFor(() => expect(c.getAllByRole('option', { name: /^Slide \d,/ })).toHaveLength(deck.slides.length))
+    await expect(ourWords(thumbTexts(canvasElement))).toEqual([])
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    await expect(ourWords(await presentTexts(deck.slides.length))).toEqual([])
+  },
+}
+const storylineDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', getState().deckTemplates.find(t => t.id === 'storyline').slides.map(s => makeSlide(s)))
+}
+export const DeckTemplateStill = { ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, a new storyline deck in Layout, still' }
+export const DeckReadingNewSlidesReadOnly = {
+  ...reading, name: 'Deck, reading, read-only new slides draw none of our words',
+  render: () => <div style={column}><DeckReading slides={newSlides()} /></div>,
+  play: async ({ canvasElement }) => {
+    const shown = [...canvasElement.querySelectorAll('.dr-slide')].map(slide => [...slide.children].filter(el => !el.matches('.dr-meta, .sr-only')).map(el => el.textContent.replace(/^Slide \d+: /, '')).join(' '))
+    await expect(shown).toHaveLength(LAYOUTS.length)
+    await expect(ourWords(shown)).toEqual([])
+  },
 }
 const DeckPresentEndShowBase = {
   ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, presenting, the Esc hint reads on the dark bar',

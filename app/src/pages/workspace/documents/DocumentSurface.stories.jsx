@@ -143,6 +143,36 @@ export const ReadingTwoHeadings = {
   },
 }
 
+export const ReadingRailAtPhoneWidth = {
+  name: 'Reading, outline rail hides where the page leaves no margin',
+  render: () => <OnPage id="rail-narrow" setup={() => addFieldNotes('rail-narrow', NOTES.slice(0, 2))} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(outline(canvasElement)).toBeVisible())
+    for (const width of [320, 390]) {
+      await atWidth(canvasElement, width, async () => {
+        await waitFor(() => expect(outline(canvasElement)).toBeNull())
+        await expect(within(canvasElement).queryByRole('button', { name: 'Open table of contents' })).toBeNull()
+        await expect(within(canvasElement).getByText('What changed in December')).toBeVisible()
+      })
+      await waitFor(() => expect(outline(canvasElement)).toBeVisible())
+    }
+  },
+}
+
+export const ReadingRailWide = {
+  name: 'Reading, outline rail stays on a wide page',
+  render: () => <OnPage id="rail-wide" setup={() => addFieldNotes('rail-wide', NOTES.slice(0, 2))} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(outline(canvasElement)).toBeVisible())
+    const rail = outline(canvasElement)
+    const trigger = within(rail).getByRole('button', { name: 'Open table of contents' })
+    await expect(trigger.children).toHaveLength(2)
+    await userEvent.hover(rail)
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'))
+    await expect(within(rail).getByRole('button', { name: 'What changed in December' })).toBeVisible()
+  },
+}
+
 export const Layout = {
   render: () => <Start setup={addFieldNotes}><Surface id="field-notes" view="layout" /></Start>,
   play: async ({ canvasElement }) => {
@@ -687,7 +717,7 @@ export const DeckReviewNoEmptyPrompts = {
     await expect(prompts(canvasElement)).toEqual([])
     empty(canvasElement, 'Add a point').focus()
     await waitFor(() => expect(prompts(canvasElement)).toEqual(['Add a point']))
-    await expect(starters(canvasElement)).toContain('Source: name the data and the year')
+    await expect(starters(canvasElement)).toEqual([])
   },
 }
 
