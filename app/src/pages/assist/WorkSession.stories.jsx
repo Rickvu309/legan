@@ -1146,6 +1146,73 @@ export const SessionPaneDetailsOnly = {
   },
 }
 
+const detailsPane = async () => within(await screen.findByRole('complementary', { name: /^(Document pane|Session details)$/ }))
+const dayAt = at => {
+  const d = new Date(at)
+  const word = d.toDateString() === new Date().toDateString() ? 'today' : 'yesterday'
+  return `${word} at ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d)}`
+}
+const themeSession = () => getState().agentSessions.find(x => x.id === 'story-theme')
+const opensElsewhere = async link => {
+  const seen = []
+  const keep = e => { seen.push(e.defaultPrevented); e.preventDefault() }
+  window.addEventListener('click', keep)
+  const path = getRoute().path
+  fireEvent.click(link, { metaKey: true, button: 0 })
+  window.removeEventListener('click', keep)
+  await expect(seen).toEqual([false])
+  await expect(getRoute().path).toBe(path)
+}
+
+export const SessionDetailsFull = {
+  ...page('/workbench', {
+    setup: () => {
+      docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'MKT-84' })
+      update(s => ({ computers: [{ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' }], agentRuns: [{ id: 'run-story-2', machine: 'm-desk', state: 'done' }] }))
+      return '/workbench/story-theme?pane=details'
+    },
+  }),
+  name: 'Session details, everything filled',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const p = await detailsPane()
+    await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(p.getByText('Bàn làm việc')).toBeVisible())
+    await expect(p.getByText('Claude Sonnet')).toBeVisible()
+    const session = themeSession()
+    await expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible()
+    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1).at)}`)).toBeVisible()
+    await expect(p.getByText(/^Worked for /)).toBeVisible()
+    const item = p.getByRole('link', { name: /^Work item: MKT-84/ })
+    const project = p.getByRole('link', { name: /^Project: / })
+    await expect(item).toHaveAttribute('href', expect.stringMatching(/\/issue\/MKT-84$/))
+    await expect(project).toHaveAttribute('href', expect.stringMatching(/\/project\/[^/]+$/))
+    await opensElsewhere(item)
+    await opensElsewhere(project)
+    await expect(p.queryByRole('link', { name: /^Document: / })).toBeNull()
+    await expect(p.getByRole('button', { name: /^Document: Launch email plan/ })).toBeVisible()
+    await userEvent.click(p.getByRole('button', { name: /^Document: Launch review deck/ }))
+    await waitFor(() => expect(p.getByRole('tab', { name: /Launch review deck/ })).toHaveAttribute('aria-selected', 'true'))
+  },
+}
+
+export const SessionDetailsFullDark = { ...SessionDetailsFull, name: 'Session details, everything filled, dark', globals: { theme: 'dark' }, play: async () => { await waitFor(async () => expect((await detailsPane()).getByText('Bàn làm việc')).toBeVisible()) } }
+
+export const SessionDetailsBare = {
+  ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
+  name: 'Session details, bare thread',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const p = await detailsPane()
+    const session = themeSession()
+    await waitFor(() => expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible())
+    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1).at)}`)).toBeVisible()
+    await expect(p.getByText(/^Worked for /)).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document): / })).toBeNull()
+    await expect(p.queryByRole('link', { name: /^(Work item|Project): / })).toBeNull()
+  },
+}
+
 export const SessionPaneUnknownTab = {
   ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'] }) + '?pane=doc-gone' }),
   name: 'Session pane link to a missing document',
