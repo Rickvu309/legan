@@ -24,6 +24,18 @@ export function stampOf(at, now = new Date()) {
   return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}, ${time}`
 }
 
+export function dayAt(at, now = new Date()) {
+  const d = new Date(at)
+  if (at == null || Number.isNaN(d.getTime())) return null
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000)
+  if (days === 0) return `today at ${time}`
+  if (days === 1) return `yesterday at ${time}`
+  if (days > 1 && days < 7) return `${d.toLocaleDateString('en-US', { weekday: 'long' })} at ${time}`
+  const year = d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}
+  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })} at ${time}`
+}
+
 export function useMinute() {
   const [now, setNow] = useState(() => new Date().toISOString())
   useEffect(() => {
