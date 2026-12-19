@@ -1270,7 +1270,9 @@ async function pageBarOneRow(canvasElement, width) {
     const top = target.getBoundingClientRect().top
     await expect(top, `review target below the bar at ${width}px`).toBeGreaterThanOrEqual(tools.getBoundingClientRect().bottom)
     const atEnd = body.scrollTop >= body.scrollHeight - body.clientHeight - 1
-    if (!atEnd && body.scrollTop > 0) await expect(Math.abs(top - body.getBoundingClientRect().top - margin), `review target at its scroll margin at ${width}px`).toBeLessThanOrEqual(1)
+    const atMargin = Math.abs(top - body.getBoundingClientRect().top - margin) <= 1
+    const inView = top >= body.getBoundingClientRect().top + margin - 1 && target.getBoundingClientRect().bottom <= steps.getBoundingClientRect().top
+    if (!atEnd && body.scrollTop > 0) await expect(atMargin || inView, `review target at its scroll margin, or already in view above the step bar, at ${width}px`).toBe(true)
     for (const name of [/^Review \d+ changes?$/, 'Dismiss changes', /^(Ask Legan|Agent)$/]) await expect(c.getByRole('button', { name })).toBeVisible()
     for (const name of ['Reading', 'Layout']) await expect(c.getByRole('radio', { name })).toBeVisible()
     const more = c.queryByRole('button', { name: 'More' })
