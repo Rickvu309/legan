@@ -15,7 +15,7 @@ export default {
 
 const noop = () => {}
 const handlers = { onEmailChange: noop, onSubmit: noop, onCodeChange: noop, onResend: noop, onChangeEmail: noop, onNameChange: noop, onSlugChange: noop }
-const defaults = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tranadvisory' }, link: {} }
+const defaults = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tran-advisory' }, link: {} }
 const dark = { globals: { theme: 'dark' } }
 const screen = (step, props, name) => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
 
@@ -63,21 +63,21 @@ export const LogInCodeLongEmail = screen('code', { email: 'nguyen.thi.minh.chau.
 export const LogInCodeLongEmailDark = { ...LogInCodeLongEmail, ...dark, name: 'Code long email, dark' }
 export const LogInWorkspace = screen('workspace', {}, 'Workspace')
 export const LogInWorkspaceDark = { ...LogInWorkspace, ...dark, name: 'Workspace, dark' }
-export const LogInWorkspaceTyped = screen('workspace', { name: 'Tran Advisory', address: 'tranadvisory' }, 'Workspace typed')
+export const LogInWorkspaceTyped = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory' }, 'Workspace typed')
 export const LogInWorkspaceTypedDark = { ...LogInWorkspaceTyped, ...dark, name: 'Workspace typed, dark' }
 export const LogInWorkspaceMissing = screen('workspace', { nameError: COPY.nameMissing }, 'Workspace missing')
 export const LogInWorkspaceMissingDark = { ...LogInWorkspaceMissing, ...dark, name: 'Workspace missing, dark' }
-export const LogInWorkspaceNameTooLong = screen('workspace', { name: 'Tran Advisory', address: 'tranadvisory', nameError: COPY.nameLong }, 'Workspace name too long')
+export const LogInWorkspaceNameTooLong = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory', nameError: COPY.nameLong }, 'Workspace name too long')
 export const LogInWorkspaceNameTooLongDark = { ...LogInWorkspaceNameTooLong, ...dark, name: 'Workspace name too long, dark' }
-export const LogInWorkspaceCreating = screen('workspace', { name: 'Tran Advisory', address: 'tranadvisory', busy: true }, 'Workspace creating')
+export const LogInWorkspaceCreating = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory', busy: true }, 'Workspace creating')
 export const LogInWorkspaceCreatingDark = { ...LogInWorkspaceCreating, ...dark, name: 'Workspace creating, dark' }
-export const LogInWorkspaceTaken = screen('workspace', { name: 'Kestrel Co', address: 'kestrelco', editing: true, slug: 'kestrelco2', slugError: 'legan.app/kestrelco is taken.' }, 'Workspace taken')
+export const LogInWorkspaceTaken = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co2', slugError: 'legan.app/kestrel-co is taken.' }, 'Workspace taken')
 export const LogInWorkspaceTakenDark = { ...LogInWorkspaceTaken, ...dark, name: 'Workspace taken, dark' }
 export const LogInWorkspaceReserved = screen('workspace', { name: 'Login', address: 'login', editing: true, slug: 'login2', slugError: 'legan.app/login is reserved.' }, 'Workspace reserved')
 export const LogInWorkspaceReservedDark = { ...LogInWorkspaceReserved, ...dark, name: 'Workspace reserved, dark' }
-export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Kestrel Co', address: 'kestrelco', editing: true, slug: '-kestrel', slugError: COPY.slugShape }, 'Workspace address shape')
+export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: '-kestrel', slugError: COPY.slugShape }, 'Workspace address shape')
 export const LogInWorkspaceAddressShapeDark = { ...LogInWorkspaceAddressShape, ...dark, name: 'Workspace address shape, dark' }
-export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Kestrel Co', address: 'kestrelco', editing: true, slug: 'kestrel-co-hanoi' }, 'Workspace address edited')
+export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co-hanoi' }, 'Workspace address edited')
 export const LogInWorkspaceAddressEditedDark = { ...LogInWorkspaceAddressEdited, ...dark, name: 'Workspace address edited, dark' }
 export const LogInLink = screen('link', {}, 'Link')
 export const LogInLinkDark = { ...LogInLink, ...dark, name: 'Link, dark' }
@@ -125,11 +125,11 @@ export const LogInDemoNewAccount = {
     const name = await c.findByRole('textbox', { name: 'Workspace name' }, { timeout: 3000 })
     await waitFor(() => expect(name).toHaveFocus())
     await userEvent.type(name, 'Kestrel Co')
-    await expect(c.getByText('legan.app/kestrelco')).toBeVisible()
+    await expect(c.getByText('legan.app/kestrel-co')).toBeVisible()
     await userEvent.keyboard('{Enter}')
     const address = await c.findByRole('textbox', { name: 'Workspace address' }, { timeout: 3000 })
-    await waitFor(() => expect(address).toHaveValue('kestrelco2'))
-    await expect(c.getByText('legan.app/kestrelco is taken.')).toBeVisible()
+    await waitFor(() => expect(address).toHaveValue('kestrel-co2'))
+    await expect(c.getByText('legan.app/kestrel-co is taken.')).toBeVisible()
     await expect(address).toHaveFocus()
   },
 }

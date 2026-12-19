@@ -1,6 +1,6 @@
 import { slugFromName, slugShaped } from '../lib/address.js'
 
-const TAKEN = ['kestrelco']
+const TAKEN = ['kestrel-co']
 const RESERVED = ['admin', 'api', 'app', 'login', 'signup']
 const DEMO_WAIT = 450
 
@@ -26,7 +26,7 @@ export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100
   const answer = () => ({ account: { id: 'acct_demo', email: state.account }, workspace: state.workspace })
   const signIn = () => {
     change({ account: state.email, used: [...state.used, state.code], code: null })
-    if (!state.newAccount) change({ workspace: { slug: 'kestrelco', name: 'Kestrel Co' } })
+    if (!state.newAccount) change({ workspace: { slug: 'kestrel-co', name: 'Kestrel Co' } })
     return ok(200, answer())
   }
 
@@ -71,7 +71,7 @@ export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100
     startAs: ({ newAccount }) => change({ newAccount, account: null, workspace: null }),
     google: email => {
       change({ email, account: email })
-      if (!state.newAccount) change({ workspace: { slug: 'kestrelco', name: 'Kestrel Co' } })
+      if (!state.newAccount) change({ workspace: { slug: 'kestrel-co', name: 'Kestrel Co' } })
       return answer()
     },
   }

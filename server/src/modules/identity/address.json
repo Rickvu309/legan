@@ -18,23 +18,25 @@
     "workspaces", "www"
   ],
   "vectors": [
-    ["Kestrel Co", "tuan@kestrel.example", "kestrelco"],
-    ["Công ty Đông Á", "lan@example.com", "congtydonga"],
-    ["Nguyễn Văn Ánh", "anh@example.com", "nguyenvananh"],
-    ["Phòng khám Đức Hạnh", "hanh@example.com", "phongkhamduchanh"],
-    ["ĐẠI HỌC Y DƯỢC", "a@example.com", "daihocyduoc"],
-    ["Luật sư Trần & Cộng sự", "b@example.com", "luatsutrancongsu"],
-    ["Ünïcödé Café", "c@example.com", "unicodecafe"],
-    ["Acme, Inc.", "d@example.com", "acmeinc"],
+    ["Harbor Roast", "o@example.com", "harbor-roast"],
+    ["Kestrel Co", "tuan@kestrel.example", "kestrel-co"],
+    ["Công ty Đông Á", "lan@example.com", "cong-ty-dong-a"],
+    ["Nguyễn Văn Ánh", "anh@example.com", "nguyen-van-anh"],
+    ["Phòng khám Đức Hạnh", "hanh@example.com", "phong-kham-duc-hanh"],
+    ["ĐẠI HỌC Y DƯỢC", "a@example.com", "dai-hoc-y-duoc"],
+    ["Luật sư Trần & Cộng sự", "b@example.com", "luat-su-tran-cong-su"],
+    ["Ünïcödé Café", "c@example.com", "unicode-cafe"],
+    ["Acme, Inc.", "d@example.com", "acme-inc"],
     ["ABC", "e@example.com", "abc"],
     ["AB", "f@example.com", "ab-workspace"],
     ["A", "g@example.com", "a-workspace"],
     ["Đ", "h@example.com", "d-workspace"],
-    ["The Quick Brown Fox Jumps Over The Lazy Dog", "i@example.com", "thequickbrownfoxjumpsoverthelazy"],
-    ["🙂", "an@hoa-sen.vn", "hoasen"],
+    ["The Quick Brown Fox Jumps Over The Lazy Dog", "i@example.com", "the-quick-brown-fox-jumps-over-t"],
+    ["🙂", "an@hoa-sen.vn", "hoa-sen"],
     ["株式会社", "k@legan.test", "legan"],
     ["   ", "m@x.io", "x-workspace"],
     ["", "", "your-workspace"],
-    ["Admin", "n@example.com", "admin"]
+    ["Admin", "n@example.com", "admin"],
+    ["  Harbor -- Roast!! ", "p@example.com", "harbor-roast"]
   ]
 }
