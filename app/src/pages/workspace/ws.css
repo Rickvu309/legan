@@ -193,11 +193,13 @@
 .ws-resources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 22px; }
 .ws-resources .wx-lbl, .ws-pres .wx-lbl, .ws-pms .wx-lbl { font-size: 12px; font-weight: 500; color: var(--muted); margin-right: 16px; width: 58px; flex: none; }
 .ws-lchip { display: inline-flex; align-items: center; height: 24px; border-radius: 9999px; background: var(--panel); box-shadow: inset 0 0 0 .5px var(--field); font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
-.ws-lchip a { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; height: 24px; border-radius: 9999px; }
+.ws-lchip-body { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; height: 24px; border-radius: 9999px; }
 .ws-lchip a .ico { color: var(--accent); }
+.ws-lchip.wx-gone:hover { background: var(--panel); color: var(--muted); }
+.ws-lchip.wx-gone .ico { --accent: currentColor; }
 .ws-lchip:hover { background: var(--hover-raised); color: var(--heading); }
 .ws-lchip button { width: 18px; height: 18px; margin-right: 4px; margin-left: -6px; border-radius: 50%; display: none; align-items: center; justify-content: center; color: var(--caption); }
-.ws-lchip:hover button, .ws-lchip:focus-within button { display: inline-flex; }
+.ws-lchip:hover button, .ws-lchip:focus-within button, .ws-lchip.wx-gone button { display: inline-flex; }
 .ws-lchip button:hover { background: var(--hover-control); color: var(--heading); }
 .ws-lchip.wx-add { gap: 6px; padding: 0 10px 0 8px; }
 .ws-latest { display: block; width: 100%; text-align: left; margin-top: 13px; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); padding: 16px; }
@@ -286,15 +288,15 @@
 .ws-composer .ws-bullets li:only-child:has(> div:empty) { padding-left: 0; }
 .ws-composer .ws-bullets li:only-child:has(> div:empty)::before { display: none; }
 .ws-since { display: flex; align-items: center; gap: 14px; margin: 16px 16px 0 18px; padding: 2px 0 2px 14px; border-left: 2px solid var(--rule); font-size: 13px; font-weight: 450; line-height: 20px; color: var(--muted); }
-.ws-since b { font-weight: 500; color: var(--body); }
+.ws-since b { font-weight: 500; color: var(--body); white-space: nowrap; }
 .ws-composer .ws-upd-chips { margin: 12px 16px 0; }
-.ws-composer > footer { display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 12px; }
-.ws-composer > footer .spacer { flex: 1; }
+.ws-composer > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 14px 12px 12px; }
+.ws-composer > footer .ws-cacts { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 .ws-composer > footer .btn.sm { padding-inline: 8px; }
 .ws-writewith.btn.sm { padding-inline: 6px 8px; }
 .ws-hpill { display: inline-flex; align-items: center; height: 24px; padding: 0 8px 0 6px; border-radius: var(--r-pill); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); background: var(--raised); }
 .ws-hpill .hbadge { gap: 6px; height: 24px; font-size: 13px; }
-.ws-hpill.is-on-track .hbadge-label { color: var(--review); }
+.ws-hpill.is-on-track .hbadge-label { color: var(--heading); }
 .ws-hpill.is-at-risk .hbadge-label { color: var(--warning-text); }
 .ws-hpill.is-off-track .hbadge-label { color: var(--error-text); }
 
@@ -316,7 +318,7 @@
 .ws-bullets li div { outline: none; flex: 1; white-space: pre-wrap; word-break: break-word; line-height: 24px; padding: 2px 0; caret-color: var(--accent); }
 .ws-bullets li div:empty::before { content: attr(data-ph); color: var(--caption); }
 .ws-upd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.ws-upd-chips .ws-lchip a { padding: 0 8px; }
+.ws-upd-chips .ws-lchip-body { padding: 0 8px; }
 .ws-ferr { margin-top: 6px; font-size: 12px; color: var(--error); }
 .ws-fchecks { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ws-fchecks legend { padding: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
@@ -435,7 +437,7 @@
 .ws-crumb-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; flex: none; }
 .ws-pdetail:not(.wx-full) { gap: var(--space-4); padding-right: var(--space-3); }
 .ws-pdetail > .ws-pissues-tab { flex: 1; min-width: 0; }
-.ws-pdetail > .ws-updates { flex: 1; min-width: 0; max-width: calc(808px + 48px); padding-inline: 24px; }
+.ws-pdetail > .ws-updates { flex: 1; width: 100%; min-width: 0; max-width: calc(808px + 48px); padding-inline: 24px; }
 .ws-pdetail > .il-side { align-self: flex-start; position: sticky; top: 0; margin: 8px 0 8px; max-height: calc(100% - 16px); }
 .ws-pdetail.wx-issues:not(.wx-full) { padding-right: 8px; }
 .ws-pissues-tab { display: flex; flex-direction: column; }
