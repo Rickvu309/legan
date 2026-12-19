@@ -145,6 +145,8 @@
 .iss-unsub:hover { color: var(--heading); }
 .ev-link { margin-left: 10px; color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
 .ev-link:hover { color: var(--heading); }
+.ev-delivery.is-not_sent { color: var(--error); }
+.ev-delivery.is-unknown { color: var(--pending); }
 .ev-files { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; vertical-align: middle; }
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 0; }
@@ -229,3 +231,5 @@
 .iss-title:focus-visible, .iss-desc:focus-visible, .ni-body :is(input, textarea):focus-visible, .lm-search input:focus-visible { outline: none; }
 .iss-delegate { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
 .cm-body.legan { white-space: normal; }
+.cm-unsent { margin-top: var(--space-2); }
+.cm-unsent .callout-text { display: flex; flex-direction: column; align-items: flex-start; }

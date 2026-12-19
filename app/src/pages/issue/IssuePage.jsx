@@ -5,7 +5,7 @@ import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip,
+  Popover, usePopover, Tooltip, Callout,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -447,6 +447,16 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
+function sendToLegan(issueId, c) {
+  const session = sessionOfIssue(getState(), issueId)
+  if (session && isLive(latestRun(session))) return toast('Legan is still working. Send this when it finishes, or stop it.')
+  if (!canStartWork()) return
+  const attach = (c.attach || []).filter(f => f?.fileId)
+  const files = available('localRunner') ? attach.map(f => f.name) : attach.map(f => ({ fileId: f.fileId }))
+  if (!startWork({ issue: issueId, prompt: c.text, files, sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
+  saveFeed(issueId, f => f.map(a => a.id === c.id ? { ...a, unsent: null } : a))
+}
+
 function workSources(state, issueId) {
   const issue = state.issues.find(i => i.id === issueId)
   if (!issue) return []
@@ -656,13 +666,16 @@ function Event({ a }) {
   const gmail = a.who === 'gmail'
   const sent = sentBy(a)
   const status = statusOfEvent(a.text)
+  const delivery = a.delivery && <Icon name={deliveryIcon(a.delivery)} className={'ev-delivery is-' + a.delivery.outcome} />
   return (
-    <ActivityItem actor={gmail || sent ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : personName(a.who)}
-      icon={gmail ? 'isGoogleG' : sent ? sent.icon : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(feedTime(a))}
+    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
+      icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
       action={<>{a.text}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {a.attach?.length > 0 && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 }
+
+const deliveryIcon = d => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : 'help'
 
 function sentBy(c) {
   if (c.who || !c.source) return null
@@ -722,6 +735,12 @@ function Comment({ c, issueId, onReply, session: thread }) {
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
         : c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
+      {c.unsent === true && (
+        <Callout tone="pending" size="sm" icon="agent" title="Not sent to Legan yet" className="cm-unsent">
+          <p>It arrived while Legan was working.</p>
+          <Button size="sm" onClick={() => sendToLegan(issueId, c)}>Send to Legan</Button>
+        </Callout>
+      )}
       {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (

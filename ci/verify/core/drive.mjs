@@ -43,7 +43,7 @@ export function liveTarget({ site, cookieFile, slug }) {
   return {
     run: null, live: true, site: new URL(site).origin, control: null, commit: null,
     root: join(evidenceRoot, `live-${new Date().toISOString().slice(0, 10)}`),
-    account: { slug, session: readCookieFile(cookieFile) },
+    cookieFile, account: { slug, session: readCookieFile(cookieFile) },
     save: () => {},
   }
 }
@@ -57,7 +57,7 @@ export async function withDriver(target, { dir, timeout = 8000, note }, use) {
   const { account } = target
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    const driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    const driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
     if (!target.live && account.session) target.save({ ...account, session: (await page.session(target.site).catch(() => null)) ?? account.session })

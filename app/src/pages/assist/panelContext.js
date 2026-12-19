@@ -9,6 +9,10 @@ const SUGGESTIONS = {
     { icon: 'checkCircle', label: 'Check it for mistakes', prompt: 'Check this document for mistakes and list what to fix.' },
     { icon: 'detailsTop', label: 'Add a summary at the top', prompt: 'Add a short summary at the top of this document.' },
   ],
+  blank: [
+    { icon: 'draftDoc', label: 'Draft it from the title', prompt: 'Write a first draft of this document from its title.' },
+    { icon: 'details', label: 'Outline the sections', prompt: 'Outline the sections this document should have, as headings with one line each.' },
+  ],
   deck: [
     { icon: 'deck', label: 'Make every title an action title', prompt: 'Rewrite every slide title in this deck as an action title.' },
     { icon: 'docLink', label: 'Add missing source footnotes', prompt: 'Add a source footnote to every slide in this deck that has none.' },
@@ -33,6 +37,10 @@ export function contextKind({ issue, document, documentKind = 'document', projec
   return null
 }
 
+const TEXT_BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'li', 'ol', 'quote', 'check'])
+
+export const blankDocument = doc => Array.isArray(doc?.body) && doc.body.every(b => TEXT_BLOCKS.has(b?.type ?? 'p') && !String(b?.text ?? '').trim())
+
 export const suggestionsFor = context => SUGGESTIONS[contextKind(context)] ?? []
 
 export function panelWork({ prompt, issue = null, document = null, project = null, sources = [], files = [] }) {
@@ -44,4 +52,12 @@ export function panelWork({ prompt, issue = null, document = null, project = nul
     sources: [...new Set(sources.filter(id => id && id !== document && id !== issue))],
     files: (files ?? []).filter(f => f?.fileId),
   }
+}
+
+const lastAt = session => session.activities?.at(-1)?.at ?? session.createdAt ?? ''
+
+export function documentSession(sessions, documentId) {
+  if (!documentId) return null
+  const about = sessions.filter(s => !s.archivedAt && (s.document === documentId || s.documents?.includes(documentId)))
+  return about.sort((a, b) => lastAt(b).localeCompare(lastAt(a)))[0] ?? null
 }
