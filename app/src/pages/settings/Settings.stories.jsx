@@ -282,7 +282,22 @@ export const SettingsAddComputerOnClose = {
   },
 }
 
-export const SettingsEmail = { ...page('/settings/connections/email'), name: 'Email' }
+export const SettingsEmail = {
+  ...page('/settings/connections/email'),
+  name: 'Email',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const held = await c.findByRole('region', { name: 'Held mail' })
+    const rows = held.querySelectorAll('.setlist-row')
+    await expect(rows).toHaveLength(3)
+    const rule = within(await c.findByRole('region', { name: 'Rules' })).getByText('Sender is not on your allowed list').closest('.setlist-row')
+    await waitFor(() => {
+      rule.scrollIntoView({ block: 'end' })
+      expect(rule.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight)
+      expect(rows[0].getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
+    })
+  },
+}
 export const SettingsEmailConnect = {
   ...page('/settings/connections/email', { fresh: true }),
   name: 'Email, connect and add a sender',
@@ -299,8 +314,11 @@ export const SettingsEmailConnect = {
     await userEvent.type(await addSender(), 'lan@kestrel.example{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
     await expect(senders.getByText('lan@kestrel.example')).toBeVisible()
+    await expect(senders.getByText('lan@kestrel.example').closest('.setlist-row')).toHaveTextContent('Waiting for the email from this address.')
+    const signIn = getState().people.find(p => p.id === getState().session.me).email
+    await expect(senders.getByText(signIn).closest('.setlist-row')).not.toHaveTextContent('Waiting for the email')
     const again = await addSender()
-    await userEvent.type(again, 'lan@kestrel.example{Enter}')
+    await userEvent.type(again, `${signIn}{Enter}`)
     await expect(again).toHaveAccessibleDescription('This address is already allowed.')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
@@ -333,6 +351,27 @@ export const SettingsEmailSharedAddressConnected = {
     const c = within(canvasElement)
     await expect(await forwarding(c)).toBe(SHARED)
     await noOwnAddress(canvasElement)
+  },
+}
+const LIVE_SENDERS = 'Only mail from these addresses becomes work. A new address works after you send one email from it.'
+export const SettingsEmailSaysWhatLiveDoes = {
+  ...page('/settings/connections/email', { setup: () => update(s => ({ channels: { ...s.channels, email: { ...s.channels.email, allowedSenders: [] } } })) }),
+  name: 'Email says what live does with a stranger',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const senders = await c.findByRole('region', { name: 'Allowed senders' })
+    await expect(senders).toHaveTextContent(LIVE_SENDERS)
+    await expect(canvasElement).not.toHaveTextContent(/waits below|Held here until you send it to Triage/)
+    const stranger = getState().people.find(p => p.id === getState().session.me).email
+    await userEvent.click(c.getByRole('button', { name: 'Send test message' }))
+    const heldList = await c.findByRole('region', { name: 'Held mail' })
+    const held = within(heldList)
+    for (const reason of ['Could not confirm it came from that address', 'Too large to read', 'Could not be read']) await expect(held.getByText(reason, { exact: false })).toBeVisible()
+    await expect(heldList.querySelectorAll('.setlist-row')).toHaveLength(3)
+    await expect(held.queryByText(stranger, { exact: false })).toBeNull()
+    await expect(held.queryByText(/not on your allowed list|not allowed/i)).toBeNull()
+    await expect(within(await c.findByRole('region', { name: 'Rules' })).getByText('Sender is not on your allowed list').closest('.setlist-row')).toHaveTextContent('Doesn’t become work. If it answers one of your threads, it waits in Held mail, where you can allow the sender.')
+    await expect(held.queryByRole('button', { name: 'Send to Triage' })).toBeNull()
   },
 }
 export const SettingsTelegram = { ...page('/settings/connections/telegram'), name: 'Telegram' }
