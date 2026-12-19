@@ -5,6 +5,7 @@ import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { ChartData } from './ChartData.jsx'
+import { TableData } from './TableData.jsx'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
@@ -193,6 +194,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
           </div>
         </div>
         {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
+        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
         <div className="dk-notes">
           <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
           <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
