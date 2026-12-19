@@ -786,6 +786,121 @@ export const DeckChartValueVectors = {
     await expect(cells.filter(cell => cell.textContent !== cell.dataset.expected).map(cell => cell.dataset.expected)).toEqual([])
   },
 }
+const signedChart = (id, title, series) => slideFrom({ layout: 'chart', title, body: '', chart: { label: title, unit: '', series } }, id)
+const signedCharts = () => [
+  signedChart('sg-small', 'Small numbers', [{ label: 'Q1', value: 0 }, { label: 'Q2', value: 0.4 }, { label: 'Q3', value: 0.8 }]),
+  signedChart('sg-below', 'All below zero', [{ label: 'Q1', value: -3 }, { label: 'Q2', value: -8 }, { label: 'Q3', value: -1 }]),
+  signedChart('sg-mixed', 'Profit by quarter', [{ label: 'Q1', value: 12 }, { label: 'Q2', value: -4 }, { label: 'Q3', value: 0 }, { label: 'Q4', value: 0.4 }, { label: 'Q5 E', value: -9 }]),
+]
+const boxes = (root, selector) => [...root.querySelectorAll(selector)].map(e => e.getBoundingClientRect())
+const plotBox = plot => {
+  const r = plot.getBoundingClientRect(), css = getComputedStyle(plot), scale = r.height / plot.offsetHeight
+  return { top: r.top + parseFloat(css.paddingTop) * scale, bottom: r.bottom - (parseFloat(css.paddingBottom) + parseFloat(css.borderBottomWidth)) * scale }
+}
+export const DeckChartBelowZero = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, a chart with values below zero, still',
+  render: () => {
+    const slides = signedCharts()
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, padding: 24 }}>
+        {slides.map((s, i) => <SlideView key={s.id} slide={s} number={i + 1} label={s.chart.label} />)}
+        <DeckReading slides={slides} />
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const near = (what, a, b) => expect(Math.abs(a - b), what).toBeLessThan(2)
+    const ratio = (what, a, b, r) => expect(Math.abs(a / b - r), what).toBeLessThan(0.03)
+    const small = c.getByRole('img', { name: 'Small numbers' })
+    const [zero, tiny, full] = boxes(small, '.dk-chart-bar')
+    const smallPlot = plotBox(small.querySelector('.dk-chart-plot'))
+    near('the tallest small bar fills the plot', full.top, smallPlot.top)
+    ratio('0.4 is half of 0.8', tiny.height, full.height, 0.5)
+    await expect(zero.height).toBeLessThan(tiny.height / 4)
+    for (const bar of [zero, tiny, full]) near('small bars stand on the axis', bar.bottom, smallPlot.bottom)
+
+    const below = c.getByRole('img', { name: 'All below zero' })
+    const belowBars = boxes(below, '.dk-chart-bar')
+    const belowPlot = plotBox(below.querySelector('.dk-chart-plot'))
+    for (const bar of belowBars) near('bars below zero hang from the top', bar.top, belowPlot.top)
+    near('the lowest bar reaches the plot bottom', belowBars[1].bottom, belowPlot.bottom)
+    ratio('-3 is three eighths of -8', belowBars[0].height, belowBars[1].height, 3 / 8)
+
+    const mixed = c.getByRole('img', { name: 'Profit by quarter' })
+    const [q1, q2, q3, q4, q5] = boxes(mixed, '.dk-chart-bar')
+    const mixedPlot = plotBox(mixed.querySelector('.dk-chart-plot'))
+    near('12 reaches the plot top', q1.top, mixedPlot.top)
+    near('-9 reaches the plot bottom', q5.bottom, mixedPlot.bottom)
+    near('-4 hangs from the zero line', q2.top, q1.bottom)
+    near('-9 hangs from the zero line', q5.top, q1.bottom)
+    near('0 stands on the zero line', q3.bottom, q1.bottom)
+    near('0.4 stands on the zero line', q4.bottom, q1.bottom)
+    ratio('-9 is three quarters of 12', q5.height, q1.height, 9 / 12)
+    ratio('-4 is a third of 12', q2.height, q1.height, 4 / 12)
+    const bars = [...mixed.querySelectorAll('.dk-chart-bar')]
+    const fill = bar => getComputedStyle(bar).backgroundColor
+    await expect(fill(bars[1]), 'a bar below zero keeps the series colour').toBe(fill(bars[0]))
+    await expect(fill(bars[4]), 'only an estimate is lighter').toBe(fill(mixed.querySelector('.dk-chart-bar.estimate')))
+    await expect(fill(bars[4]), 'an estimate below zero is lighter than the series').not.toBe(fill(bars[0]))
+    await expect(new Set([...canvasElement.querySelectorAll('.dk-chart-bar:not(.estimate)')].map(fill)).size, 'one series colour on every slide').toBe(1)
+    for (const i of [1, 4]) {
+      const value = bars[i].querySelector('.dk-chart-value').getBoundingClientRect()
+      await expect(value.top).toBeGreaterThanOrEqual(boxes(mixed, '.dk-chart-bar')[i].bottom - 1)
+    }
+    const values = [...mixed.querySelectorAll('.dk-chart-value')].map(v => v.textContent)
+    await expect(values[1], 'a value below zero starts with a true minus').toBe('\u22124')
+    await expect(values[4]).toBe('\u22129')
+    const asText = JSON.stringify(changeLayout(signedCharts()[2], 'twoColumn').columns)
+    await expect(asText, 'text a person edits keeps the typed hyphen').toContain('Q2: -4')
+    await expect(asText).not.toContain('\u2212')
+    await expect([...below.querySelectorAll('.dk-chart-value')].map(v => v.textContent)).toEqual(['\u22123', '\u22128', '\u22121'])
+    await expect([...c.getByRole('table', { name: 'All below zero' }).querySelectorAll('td.num')].map(v => v.textContent)).toEqual(['\u22123', '\u22128', '\u22121'])
+
+    const track = table => [...c.getByRole('table', { name: table }).querySelectorAll('.dr-chart-bar')].map(td => {
+      const cell = td.getBoundingClientRect(), css = getComputedStyle(td)
+      return { left: cell.left + parseFloat(css.paddingLeft), right: cell.right - parseFloat(css.paddingRight), bar: td.firstElementChild.getBoundingClientRect() }
+    })
+    for (const row of track('Small numbers')) near('reading bars start at the left when none is below zero', row.bar.left, row.left)
+    for (const row of track('All below zero')) near('reading bars below zero end at the centre', row.bar.right, (row.left + row.right) / 2)
+    const rows = track('Profit by quarter')
+    const centre = (rows[0].left + rows[0].right) / 2
+    near('a positive reading bar starts at the centre', rows[0].bar.left, centre)
+    near('the largest reading bar reaches the edge', rows[0].bar.right, rows[0].right)
+    near('-4 ends at the centre', rows[1].bar.right, centre)
+    near('-9 ends at the centre', rows[4].bar.right, centre)
+    const tone = td => getComputedStyle(td.firstElementChild).backgroundColor
+    const cells = [...c.getByRole('table', { name: 'Profit by quarter' }).querySelectorAll('.dr-chart-bar')]
+    await expect(tone(cells[1]), 'a reading bar below zero keeps the series colour').toBe(tone(cells[0]))
+    await expect(tone(cells[4]), 'only an estimate is lighter in reading').not.toBe(tone(cells[0]))
+    ratio('reading -9 is three quarters of 12', rows[4].bar.width, rows[0].bar.width, 9 / 12)
+  },
+}
+export const DeckChartBelowZeroNarrowReading = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, reading at 320 splits a chart with values below zero at its centre',
+  render: () => <div style={{ width: 320 }}><DeckReading slides={[signedCharts()[2]]} /></div>,
+  play: async ({ canvasElement }) => {
+    const table = within(canvasElement).getByRole('table', { name: 'Profit by quarter' })
+    const rows = [...table.querySelectorAll('.dr-chart-bar')].map(td => {
+      const cell = td.getBoundingClientRect(), css = getComputedStyle(td)
+      return { left: cell.left + parseFloat(css.paddingLeft), right: cell.right - parseFloat(css.paddingRight), bar: td.firstElementChild.getBoundingClientRect() }
+    })
+    await expect(rows).toHaveLength(5)
+    const near = (what, a, b) => expect(Math.abs(a - b), what).toBeLessThan(2)
+    for (const row of rows) {
+      await expect(row.right - row.left, 'the bar cell has room').toBeGreaterThan(40)
+      await expect(row.bar.left, 'a bar stays inside its cell').toBeGreaterThanOrEqual(row.left - 1)
+      await expect(row.bar.right, 'a bar stays inside its cell').toBeLessThanOrEqual(row.right + 1)
+    }
+    const [q1, q2, , , q5] = rows
+    near('12 starts at the centre', q1.bar.left, (q1.left + q1.right) / 2)
+    near('12 reaches the right edge', q1.bar.right, q1.right)
+    near('-4 ends at the centre', q2.bar.right, (q2.left + q2.right) / 2)
+    near('-9 ends at the centre', q5.bar.right, (q5.left + q5.right) / 2)
+    await expect(q2.bar.width, 'the left side is visible').toBeGreaterThan(4)
+    await expect(table.getBoundingClientRect().right, 'the table fits the 320 column').toBeLessThanOrEqual(canvasElement.firstElementChild.getBoundingClientRect().right + 1)
+  },
+}
 const readingSlides = () => [
   slideFrom({ layout: 'title', title: 'Opening 40 kiosks in Da Nang', body: 'Harbor Coffee\nBoard meeting, January 2027', notes: 'Thank the board for the extra week.' }, 'rd-1'),
   slideFrom({
