@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Avatar, Button, Callout, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Spinner, Textarea, toast, useLayer, usePopover } from '../../../design-system'
-import { flushDocument, saveDocument } from '../../../lib/remote/index.js'
-import { useStore } from '../../../lib/store.js'
+import { Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textarea, toast, useLayer, usePopover } from '../../../design-system'
+import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
-import { LAYOUTS, changeLayout, cloneSlides, formatWhen, getDeck, isDirty, layoutLabel, makeSlide, restoreVersion, saveVersion, setSlides, versionsOf } from './deckModel.js'
+import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
-import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
-import { authorOf, contentOf, headerState, newestApplied, reasonText, refusalText, savedText, saveStatus } from './versionHistory.js'
+import { useServerVersions, useVersionContent } from './serverVersions.js'
+import { contentOf, headerState, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
-import './DocHistory.css'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
@@ -280,132 +278,6 @@ function SaveVersionDialog({ id, close }) {
 
 export const openSaveVersion = id => openDialog(close => <SaveVersionDialog id={id} close={close} />)
 
-function ServerDeckHistory({ doc, readOnly, onOpen }) {
-  const people = useStore(s => s.people)
-  const me = useStore(s => s.session.me)
-  const versions = useServerVersions(doc.id)
-  const [sel, setSel] = useState(null)
-  const [restoring, setRestoring] = useState(false)
-  const version = versions.find(v => v.n === sel) || versions[0]
-  const current = newestApplied(versions)?.n
-  const loaded = useVersionContent(doc.id, version)
-  const name = id => id === 'legan' ? 'Legan' : people.find(p => p.id === id)?.name || ''
-  if (!version) return <div className="ws-history"><h1>Version history</h1><p className="wx-sub">No saved versions yet.</p></div>
-  const restore = async () => {
-    setRestoring(true)
-    try {
-      await flushDocument(doc.id)
-      const result = await restoreServerVersion(doc.id, version.n)
-      setSel(result.version.n)
-      toast(`Restored version ${version.n} as version ${result.version.n}`, { action: 'Open', onAction: onOpen })
-    } catch (error) {
-      toast(refusalText(error, 'restore'), { tone: 'error' })
-    } finally {
-      setRestoring(false)
-    }
-  }
-  const slides = loaded.status === 'ready' ? contentOf('deck', loaded.version) : []
-  return (
-    <div className="ws-history">
-      <h1>Version history</h1>
-      <div className="ws-history-body">
-        <div className="ws-revs" role="listbox" aria-label="Versions">
-          {versions.map(v => {
-            const who = authorOf(v, me)
-            return (
-              // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-              <button key={v.n} role="option" aria-selected={v.n === version.n} className={'ws-rev dk-rev' + (v.n === version.n ? ' selected' : '')} onClick={() => setSel(v.n)}>
-                <b>Version {v.n}{v.n === current ? ' (current)' : ''}</b>
-                <span className="dk-rev-note">{reasonText(v)}</span>
-                <span><Avatar id={who} size={18} />{who ? name(who) + ', ' : ''}{formatWhen(v.at)}</span>
-              </button>
-            )
-          })}
-        </div>
-        <div className="ws-compare">
-          <h2>{version.title || doc.title}</h2>
-          {loaded.status === 'error' ? (
-            <Callout tone="error" title={`Couldn’t load version ${version.n}`}>
-              {refusalText(loaded.error, 'load it')} <Button kind="secondary" size="sm" onClick={loaded.retry}>Try again</Button>
-            </Callout>
-          ) : loaded.status !== 'ready' ? (
-            <p className="wx-sub"><Spinner size="sm" delayed label={`Loading version ${version.n}`} /></p>
-          ) : (
-            <>
-              <p className="wx-sub">Version {version.n}, {slides.length} {slides.length === 1 ? 'slide' : 'slides'}</p>
-              <div className="dk-version-grid">
-                {slides.map((s, i) => (
-                  <figure key={s.id} className="dk-version-slide">
-                    <SlideView slide={s} number={i + 1} section={sectionNumber(slides, i)} label={`Version ${version.n}, slide ${i + 1}: ${s.title || 'Untitled'}`} />
-                    <figcaption>{i + 1}. {layoutLabel(s.layout)}</figcaption>
-                  </figure>
-                ))}
-              </div>
-            </>
-          )}
-          <div className="ws-compare-actions">
-            {!readOnly && version.n !== current && <Button kind="primary" disabled={restoring || loaded.status !== 'ready'} onClick={restore}>Restore this version</Button>}
-            <Button kind="secondary" onClick={onOpen}>Open current version</Button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-export function DeckHistory({ doc, readOnly, onOpen }) {
-  if (!available('localDocuments')) return <ServerDeckHistory doc={doc} readOnly={readOnly} onOpen={onOpen} />
-  return <LocalDeckHistory doc={doc} readOnly={readOnly} onOpen={onOpen} />
-}
-
-function LocalDeckHistory({ doc, readOnly, onOpen }) {
-  const people = useStore(s => s.people)
-  const versions = versionsOf(doc)
-  const [sel, setSel] = useState(versions[0]?.n)
-  const current = versions[0]?.n
-  const version = versions.find(v => v.n === sel) || versions[0]
-  const name = id => id === 'legan' ? 'Legan' : people.find(p => p.id === id)?.name || ''
-  if (!version) return <div className="ws-history"><h1>Version history</h1><p className="wx-sub">No saved versions yet.</p></div>
-  const restore = () => {
-    const result = restoreVersion(doc.id, version.n)
-    if (!result) return
-    setSel(result.next)
-    toast(`Restored version ${version.n} as version ${result.next}`, { action: 'Open', onAction: onOpen })
-  }
-  return (
-    <div className="ws-history">
-      <h1>Version history</h1>
-      <div className="ws-history-body">
-        <div className="ws-revs" role="listbox" aria-label="Versions">
-          {versions.map(v => (
-            // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-            <button key={v.n} role="option" aria-selected={v.n === version.n} className={'ws-rev dk-rev' + (v.n === version.n ? ' selected' : '')} onClick={() => setSel(v.n)}>
-              <b>Version {v.n}{v.n === current ? ' (current)' : ''}</b>
-              <span className="dk-rev-note">{v.note}</span>
-              <span><Avatar id={v.by} size={18} />{name(v.by)}, {formatWhen(v.at)}</span>
-            </button>
-          ))}
-        </div>
-        <div className="ws-compare">
-          <h2>{doc.title}</h2>
-          <p className="wx-sub">Version {version.n}, {version.slides.length} {version.slides.length === 1 ? 'slide' : 'slides'}</p>
-          <div className="dk-version-grid">
-            {version.slides.map((s, i) => (
-              <figure key={s.id} className="dk-version-slide">
-                <SlideView slide={s} number={i + 1} section={sectionNumber(version.slides, i)} label={`Version ${version.n}, slide ${i + 1}: ${s.title || 'Untitled'}`} />
-                <figcaption>{i + 1}. {layoutLabel(s.layout)}</figcaption>
-              </figure>
-            ))}
-          </div>
-          <div className="ws-compare-actions">
-            {!readOnly && version.n !== current && <Button kind="primary" onClick={restore}>Restore this version</Button>}
-            <Button kind="secondary" onClick={onOpen}>Open current version</Button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 export function Presenter({ slides, start = 0, onClose }) {
   const root = useRef(null)

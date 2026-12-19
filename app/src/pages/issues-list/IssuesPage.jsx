@@ -443,7 +443,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
       {!activityTab && <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />}
       <IconButton icon="details" label="Details" kind="secondary" pressed={panel === 'details'} onClick={() => setPanel(p => p === 'details' ? null : 'details')} />
-      <AgentButton className="il-agent" onOpen={() => actions.askLegan?.('', mode === 'team' ? { team: teamId } : { type: 'issues' })} />
+      <AgentButton className="il-agent" context={mode === 'team' ? { team: teamId } : { type: 'issues' }} />
     </>
   )
 

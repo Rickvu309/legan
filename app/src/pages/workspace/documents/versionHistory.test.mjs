@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorOf, headerState, newestApplied, reasonText, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.js'
+import { authorOf, headerState, newestApplied, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.js'
 
 const v = (n, over = {}) => ({ id: `ver_x_${n}`, document: 'deck-1', n, kind: 'deck', reason: 'saved', by: 'acct_1', run: null, restoredFrom: null, rev: n, applied: true, title: 'Deck', bytes: 10, at: `2026-12-17T0${n}:00:00.000Z`, ...over })
 
@@ -28,13 +28,7 @@ test('the header claims a saved version only when one exists, and says edited on
   assert.deepEqual(headerState([v(3, { reason: 'conflict', applied: false }), v(2)], { n: 2, content: slides }, slides), { n: 2, edited: false })
 })
 
-test('each reason reads as what happened, and the author is Legan, the person or unknown', () => {
-  assert.equal(reasonText(v(1)), 'Saved')
-  assert.equal(reasonText(v(1), 'Tuấn Đỗ'), 'Tuấn Đỗ')
-  assert.equal(reasonText(v(4, { reason: 'restore', restoredFrom: 2 }), 'Tuấn Đỗ'), 'Restored version 2')
-  assert.equal(reasonText(v(2, { reason: 'agent', by: 'legan' })), 'Legan')
-  assert.equal(reasonText(v(2, { reason: 'agent_not_applied', by: 'legan' })), 'Legan, not applied')
-  assert.equal(reasonText(v(2, { reason: 'conflict' }), 'Tuấn Đỗ'), 'Not applied: edited elsewhere')
+test('the author is Legan, the person or unknown', () => {
   assert.equal(authorOf(v(1, { by: 'legan' }), 'mv'), 'legan')
   assert.equal(authorOf(v(1), 'mv'), 'mv')
   assert.equal(authorOf(v(1, { by: null }), 'mv'), null)

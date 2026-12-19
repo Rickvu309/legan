@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createSaver } from './documents.js'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.js'
+import { fakeSaveState } from './testing/saveState.js'
 
 function fakeClient() {
   const held = new Map()
@@ -190,4 +191,14 @@ test('code outside React reads the same state as the hook, and local mode is alw
   assert.equal(currentSaveState().online, true)
   restore()
   assert.deepEqual(currentSaveState(), { online: true, waiting: 0 })
+})
+
+test('the story stand-in tells its readers when its state is set', () => {
+  const fake = fakeSaveState({ online: false, waiting: 3, documents: { d: { state: 'waiting' } } })
+  let heard = 0
+  fake.subscribe(() => heard++)
+  assert.deepEqual(fake.document('d'), { online: false, waiting: 3, document: 'waiting', error: null })
+  fake.set({ online: true, waiting: 0, documents: {} })
+  assert.equal(heard, 1)
+  assert.deepEqual(fake.document('d'), { online: true, waiting: 0, document: 'saved', error: null })
 })

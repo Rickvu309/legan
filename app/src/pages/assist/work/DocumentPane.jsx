@@ -58,7 +58,7 @@ function PaneDocument({ doc, width, surface, history, onHistory, onAskLegan, onA
   const [view, chooseView] = useSurfaceView(doc, { width })
   return (
     <DocumentSurface ref={surface} id={doc.id} view={view} onViewChange={chooseView} history={history} onHistoryChange={onHistory}
-      ask={false} onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} />
+      ask={false} stopInReply onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} />
   )
 }
 

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
+import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
 
 const EXAMPLES = {
   'sign-in [email]': ['sign-in', { verb: 'sign-in', email: null }],
@@ -24,6 +24,7 @@ const EXAMPLES = {
   'server [new] <collection> has [no] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
+  'wait run settled <state>': ['wait run settled done', { verb: 'wait-run', state: 'done' }],
   drawn: ['drawn', { verb: 'drawn' }],
   'mark <role> <name> = <note>': ['mark button Done = Connected', { verb: 'mark', role: 'button', name: 'Done', note: 'Connected' }],
   'shot <name> [of <role> <name> [and <role> <name>]]': ['shot both of heading Computers and button Add computer', { verb: 'shot', name: 'both', targets: [{ role: 'heading', name: 'Computers' }, { role: 'button', name: 'Add computer' }] }],
@@ -35,9 +36,13 @@ const EXAMPLES = {
   'see-download <ext>': ['see-download .docx', { verb: 'see-download', ext: 'docx' }],
   'connect-computer [name]': ['connect-computer', { verb: 'connect-computer', name: 'Verify computer' }],
   'stop-computer': ['stop-computer', { verb: 'stop-computer' }],
+  'start-computer': ['start-computer', { verb: 'start-computer' }],
   'telegram-start <name>': ['telegram-start Start in Telegram', { verb: 'telegram-start', name: 'Start in Telegram' }],
   'telegram <text>': ['telegram hello', { verb: 'telegram', text: 'hello' }],
   'email <subject> = <text>': ['email Weekly note = Please write it', { verb: 'email', subject: 'Weekly note', text: 'Please write it' }],
+  'email-reply <text>': ['email-reply Focus on March', { verb: 'email-reply', text: 'Focus on March' }],
+  'mail-sent <words>': ['mail-sent Re: Q1 cold brew note', { verb: 'mail-sent', words: 'Re: Q1 cold brew note' }],
+  'telegram-sent <words>': ['telegram-sent .docx', { verb: 'telegram-sent', words: '.docx' }],
   'note <line>': ['note the base had no Billing link', { verb: 'note', line: 'the base had no Billing link' }],
 }
 
@@ -82,9 +87,11 @@ test('every journey file parses, so a renamed step breaks CI and not the next ag
   const names = journeyNames()
   for (const wanted of ['sign-in', 'connect-computer', 'start-work', 'documents', 'hidden-pages']) assert.ok(names.includes(wanted), wanted)
   for (const name of names) {
-    const steps = parseSteps(readSteps(join(journeysDir, `${name}.steps`)))
-    assert.ok(steps.length > 0, name)
-    assert.equal(steps[0].verb, 'sign-in', `${name} starts signed out like a --base side does`)
+    for (const real of [false, true]) {
+      const steps = parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), real))
+      assert.ok(steps.length > 0, name)
+      assert.equal(steps[0].verb, 'sign-in', `${name} starts signed out like a --base side does`)
+    }
   }
 })
 
@@ -126,4 +133,11 @@ test('film takes a name, an optional crop and reduced, then one step a person do
   assert.throws(() => parseStep('moved menu Actions = opacity fast'), /fast is not a duration; write it as 150ms, 0.15s or a token/)
   assert.throws(() => parseStep('moved menu Actions'), /separate it with " = "/)
   assert.throws(() => parseStep('still Actions'), /names no ARIA role/)
+})
+
+test('one journey drives the stand-in and a real agent: slots become tags or nothing, and {real} or {stand-in} steps run only with that agent', () => {
+  const lines = ['fill textbox Ask Legan = {stand-in:edit-report} Add a section.', '{real} server new documents has 420', '{stand-in} see Added a section to report.md.', 'see Summary']
+  assert.deepEqual(forAgent(lines, false), ['fill textbox Ask Legan = [stand-in:edit-report] Add a section.', 'see Added a section to report.md.', 'see Summary'])
+  assert.deepEqual(forAgent(lines, true), ['fill textbox Ask Legan = Add a section.', 'server new documents has 420', 'see Summary'])
+  assert.deepEqual(forAgent(['type {stand-in:ask}{stand-in:report} Go'], false), ['type [stand-in:ask] [stand-in:report] Go'])
 })

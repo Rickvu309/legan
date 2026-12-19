@@ -7,7 +7,6 @@ import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectCo
 import { dv } from './kit/dates.js'
 import { slug, sortBy } from './kit/lists.js'
 import { stamped } from '../../lib/when.js'
-import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 
 export const sumCounts = list => list.reduce((a, p) => ({ done: a.done + (p.counts?.done || 0), active: a.active + (p.counts?.active || 0), todo: a.todo + (p.counts?.todo || 0) }), { done: 0, active: 0, todo: 0 })
@@ -107,7 +106,7 @@ export function Initiatives({ query }) {
     <>
       <MenuButton icon="filter" label="Filter" items={filterItems} active={filtered} />
       <MenuButton icon="display" label="Display options" items={[{ header: 'Ordering' }, ...orderItems]} />
-      <AgentButton onOpen={() => actions.askLegan?.('Summarize our initiatives', { type: 'workspace' })} />
+      <AgentButton context={{ type: 'workspace' }} />
     </>
   )
 

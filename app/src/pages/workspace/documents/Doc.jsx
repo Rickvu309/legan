@@ -142,12 +142,10 @@ export function DocPage({ params, query, documentId }) {
     ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />{place.label}</span>, to: place.to }
     : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
-  const deckHistory = history && deck
   const crumbs = [
     placeCrumb,
     ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} />{shownParent.title}</span>, to: '/document/' + shownParent.id }] : []),
-    deckHistory ? { label: docLabel, to: '/document/' + doc.id } : { label: docLabel },
-    ...(deckHistory ? [{ label: 'Version history' }] : []),
+    { label: docLabel },
   ]
   function del() {
     flush()

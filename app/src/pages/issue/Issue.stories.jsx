@@ -432,6 +432,75 @@ export const IssueOneFile = {
   },
 }
 
+const LATE = 'act-in_story_late'
+const LATE_TEXT = 'One more thing: add the venue cost, $2k, to the budget.'
+const LATE_FILE = { fileId: 'file_story_venue', path: 'inputs/venue-quote.pdf', name: 'venue-quote.pdf' }
+const withUnsent = (fields = {}) => () => {
+  const path = channelRequest()
+  update(s => ({ activity: { ...s.activity, [ID]: [...s.activity[ID], {
+    id: LATE, issue: ID, kind: 'comment', who: null, text: LATE_TEXT, at: at(9, 30), replies: [], attach: [LATE_FILE], source: telegram, unsent: true, ...fields,
+  }] } }))
+  return path
+}
+const withOnlyUnsent = () => {
+  const path = withUnsent()()
+  update(s => ({ agentSessions: s.agentSessions.filter(x => x.id !== SESSION), activity: { ...s.activity, [ID]: s.activity[ID].filter(a => a.id === 'act-' + MAIL || a.id === LATE) } }))
+  return path
+}
+const lateRecord = () => getState().activity[ID].find(a => a.id === LATE)
+const lateComment = async () => (await screen.findByText(LATE_TEXT)).closest('article')
+const showLate = async () => (await lateComment()).scrollIntoView({ block: 'center' })
+const lastAsk = () => getState().agentSessions.find(x => x.id === SESSION)?.activities.filter(a => a.type === 'prompt').at(-1)
+
+export const UnsentChannelMessage = {
+  ...page('/issue', { setup: withOnlyUnsent }),
+  name: 'A channel message not sent to Legan yet',
+  play: async () => {
+    const comment = within(await lateComment())
+    expect(comment.getByText('Not sent to Legan yet')).toBeInTheDocument()
+    expect(comment.getAllByRole('button', { name: 'Send to Legan' })).toHaveLength(1)
+    expect(comment.getByText('venue-quote.pdf')).toBeInTheDocument()
+    expect(screen.getAllByText('Not sent to Legan yet')).toHaveLength(1)
+    await showLate()
+  },
+}
+export const UnsentChannelMessageDark = { ...page('/issue', { setup: withOnlyUnsent }), name: 'A channel message not sent to Legan yet, dark', globals: { theme: 'dark' }, play: () => showLate() }
+
+export const UnsentChannelMessageSending = {
+  ...page('/issue', { setup: withUnsent() }),
+  name: 'Sending a channel message to Legan',
+  play: async () => {
+    const comment = within(await lateComment())
+    await userEvent.click(comment.getByRole('button', { name: 'Send to Legan' }))
+    await waitFor(() => expect(lateRecord().unsent).toBeNull())
+    expect(lastAsk()?.body).toContain(LATE_TEXT)
+    expect(lastAsk()?.files).toEqual([LATE_FILE.name])
+    expect(screen.queryByText('Not sent to Legan yet')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send to Legan' })).toBeNull()
+  },
+}
+
+export const UnsentChannelMessageSent = {
+  ...page('/issue', { setup: withUnsent({ unsent: null }) }),
+  name: 'A channel message already sent to Legan',
+  play: async () => {
+    const comment = within(await lateComment())
+    expect(comment.queryByText('Not sent to Legan yet')).toBeNull()
+    expect(comment.queryByRole('button', { name: 'Send to Legan' })).toBeNull()
+  },
+}
+
+export const UnsentChannelMessageNoComputer = {
+  ...page('/issue', { setup: () => { const path = withUnsent()(); update({ computer: emptyComputer() }); return path } }),
+  name: 'Sending a channel message to Legan with no computer',
+  play: async () => {
+    const comment = within(await lateComment())
+    await userEvent.click(comment.getByRole('button', { name: 'Send to Legan' }))
+    expect(await screen.findByText(/Connect this computer to let Legan work/)).toBeInTheDocument()
+    expect(lastAsk()?.body).toContain(LATE_TEXT)
+  },
+}
+
 const issueRecord = id => getState().issues.find(i => i.id === id)
 const withHaikuRun = () => update(s => ({ agentSessions: [{
   id: 'ses-haiku', issue: 'MKT-82', document: null, project: 'q1-launch', title: 'Review the launch FAQ', creator: s.session.me, createdAt: '2026-12-16T09:00:00.000Z',
@@ -463,3 +532,35 @@ export const BuildChipShowsRunModel = {
     await waitFor(() => expect(getState().agentSessions.find(x => x.id === 'ses-haiku').model).toBe('sonnet'))
   },
 }
+
+const replyRecord = (run, minute, delivery, text, attach = []) => ({ id: 'act-reply-' + run, issue: ID, kind: 'event', who: null, text, at: at(9, minute), attach, delivery })
+const DELIVERIES = [
+  replyRecord('run_story_sent', 40, { channel: 'email', what: 'result', outcome: 'sent', reason: null }, 'Legan replied by email with the brief.', [{ fileId: 'file_story_brief', name: 'q1-launch-brief.pdf' }]),
+  replyRecord('run_story_refused', 41, { channel: 'telegram', what: 'question', outcome: 'not_sent', reason: 'not_connected' }, 'Legan’s question could not be sent on Telegram because Telegram is not connected.'),
+  replyRecord('run_story_lost', 42, { channel: 'telegram', what: 'result', outcome: 'unknown', reason: 'lost_contact' }, 'Legan lost contact with Telegram while sending its reply, so it may not have arrived.'),
+]
+const withDeliveries = () => {
+  const path = channelRequest()
+  update(s => ({ agentSessions: s.agentSessions.filter(x => x.id !== SESSION), activity: { ...s.activity, [ID]: [...s.activity[ID].filter(a => a.id === 'act-' + MAIL), ...DELIVERIES] } }))
+  return path
+}
+const deliveryRow = async text => (await screen.findByText(text)).closest('li')
+
+export const ChannelReplies = {
+  ...page('/issue', { setup: withDeliveries }),
+  name: 'What happened to each reply on a channel',
+  play: async () => {
+    const outcomes = []
+    for (const r of DELIVERIES) {
+      const row = await deliveryRow(r.text)
+      const mark = row.querySelector('.ev-delivery')
+      expect(mark).not.toBeNull()
+      outcomes.push([...mark.classList].find(c => c.startsWith('is-')))
+      if (r.delivery.outcome === 'sent') expect(within(row).getByText('q1-launch-brief.pdf')).toBeInTheDocument()
+    }
+    expect(outcomes).toEqual(['is-sent', 'is-not_sent', 'is-unknown'])
+    const shapes = DELIVERIES.map(r => screen.getByText(r.text).closest('li').querySelector('.ev-delivery').innerHTML)
+    expect(new Set(shapes).size).toBe(3)
+  },
+}
+export const ChannelRepliesDark = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }

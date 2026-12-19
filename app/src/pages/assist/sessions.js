@@ -328,6 +328,7 @@ export function followUp(id, text, { documentId, quote = null } = {}) {
   return true
 }
 
+const rerunning = (id, rerun) => update(s => ({ rerunning: { ...s.rerunning, [id]: rerun } }))
 const refuse = (id, reason) => update(s => ({ refusedRuns: { ...s.refusedRuns, [id]: reason } }))
 
 export function runAgain(id) {
@@ -338,7 +339,8 @@ export function runAgain(id) {
   const run = latestRun(session)
   if (!run || isLive(run)) return
   refuse(id, null)
-  return send(id, afterSave([session.document, ...(session.sources ?? [])], () => runs.rerun(run.id, { requestId: newRequestId() })), error => { refuse(id, failure(error)); return false })
+  rerunning(id, { from: run.id, at: now() })
+  return send(id, afterSave([session.document, ...(session.sources ?? [])], () => runs.rerun(run.id, { requestId: newRequestId() })), error => { rerunning(id, null); refuse(id, failure(error)); return false })
 }
 
 export const setSessionModel = (id, model) => change(id, s => ({ ...s, model }))
