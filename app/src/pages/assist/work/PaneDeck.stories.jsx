@@ -366,6 +366,33 @@ export const PaneDeckLongScopeAt420 = {
   },
 }
 
+const PANE_ROWS = Array.from({ length: 16 }, (_, i) => ['Quận ' + (i + 1), String(100 + i * 10), String(110 + i * 10)])
+function tablePaneSession() {
+  const to = deckSession()
+  const table = { id: 'pane-long-table', layout: 'table', title: 'The pilot beat plan', body: '', notes: '', source: '', table: { columns: ['Item', 'Plan', 'Actual'], rows: PANE_ROWS } }
+  update(s => ({ documents: s.documents.map(d => d.id === DECK ? { ...d, slides: [table, ...d.slides] } : d) }))
+  return to
+}
+const XS = 12
+
+export const PaneDeckTableOffSlideAt420 = {
+  ...page('/workbench', { setup: tablePaneSession }),
+  name: 'Pane deck at 420 lists the rows past the slide under the card in readable type',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(420)
+    const block = await waitFor(() => part(pane, '.dk-off'))
+    const blockType = parseFloat(getComputedStyle(block.querySelector('.dk-slide-table')).fontSize)
+    await expect(blockType, 'the block never goes below the extra-small text size').toBeGreaterThanOrEqual(XS - .1)
+    const cardCells = [...part(pane, '.dk-canvas .dk-slide-table tbody tr').cells].map(td => td.getBoundingClientRect())
+    const blockCells = [...block.querySelector('tbody tr').cells].map(td => td.getBoundingClientRect())
+    for (let i = 1; i < cardCells.length; i++) await expect(Math.abs(blockCells[i].right - cardCells[i].right), `column ${i + 1} ends where the card's does`).toBeLessThanOrEqual(2)
+    await expect(Math.abs(blockCells[0].left - cardCells[0].left), 'the first column starts where the card’s does').toBeLessThanOrEqual(2)
+    const wrap = part(pane, '.dk-canvas-wrap')
+    await expect(wrap.scrollHeight, 'the canvas does not scroll inside the pane').toBeLessThanOrEqual(wrap.clientHeight + 1)
+  },
+}
+
 const ADDED = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: 'Pharmacy count by province\nLicensing time by province\nRent per square metre by province', source: '', notes: '' }
 
 function reviewedDeckSession({ retitle = false } = {}) {

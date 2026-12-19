@@ -21,6 +21,8 @@ export const movedTableColumn = ({ columns, rows }, from, to) => ({ columns: mov
 
 export const rowsMore = n => `+${n} ${n === 1 ? 'row' : 'rows'}`
 
+export const rowsOff = n => `${n} ${n === 1 ? 'row' : 'rows'}`
+
 export const rowsOver = n => n === 1
-  ? '1 row doesn’t fit on this slide. Remove it, or move it to a new slide.'
-  : `${n} rows don’t fit on this slide. Remove some, or move them to a new slide.`
+  ? '1 row isn’t on this slide. Remove it, or move it to a new slide.'
+  : `${n} rows aren’t on this slide. Remove some, or move them to a new slide.`

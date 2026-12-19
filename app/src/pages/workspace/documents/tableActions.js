@@ -6,7 +6,7 @@ import {
 import { enterAddsNoLine } from './oneLineKeys.js'
 
 export const cellKey = (row, column) => `${row},${column}`
-const focusCell = (slide, key) => requestAnimationFrame(() => document.querySelector(`.dk-canvas [data-table="${slide}"] [data-cell="${key}"]`)?.focus())
+const focusCell = (slide, key) => requestAnimationFrame(() => document.querySelector(`.dk-canvas-wrap [data-table="${slide}"] [data-cell="${key}"]`)?.focus())
 
 let structure = 0
 let pending
