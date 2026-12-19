@@ -141,7 +141,8 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
   const [at, setAt] = useState(-1)
   const [restoring, setRestoring] = useState(false)
   const { span, entries, failed } = changes
-  const content = deck ? doc?.slides : doc?.body
+  const kept = !!span?.kept
+  const content = kept ? changes.afterContent : deck ? doc?.slides : doc?.body
   const steps = useMemo(() => (entries ? reviewSteps(entries, new Set((content ?? []).map(item => item.id))) : []), [entries, content])
   const marked = useMemo(() => new Set(steps.filter(step => step.kind !== 'removed').map(step => step.id)), [steps])
   const ready = !!reviewing && !!entries
@@ -200,7 +201,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
   const state = !span || changes.created ? <span className="ws-review-state">There are no changes to review.</span>
     : failed ? <><span className="ws-review-state">Couldn’t load the changes</span><Button size="sm" onClick={failed.retry}>Try again</Button></>
       : !entries ? <Spinner size="sm" delayed label="Loading the changes" />
-        : !steps.length ? <span className="ws-review-state">There are no changes to review.</span> : null
+        : !steps.length ? <span className="ws-review-state">{kept ? `Legan’s version ${span.after.n} matches the current text.` : 'There are no changes to review.'}</span> : null
   return {
     active: true,
     marked,
@@ -208,7 +209,8 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
       finish()
       onClose(false)
     },
-    lead: span?.before && <p className="ws-review-lead"><span className="ds-changes-mark" aria-hidden="true" />What Legan changed since version {span.before.n}</p>,
+    lead: span?.before && !(kept && entries && !steps.length) && <p className="ws-review-lead"><span className="ds-changes-mark" aria-hidden="true" />{kept ? `How Legan’s version ${span.after.n} differs from the current text` : `What Legan changed since version ${span.before.n}`}</p>,
+    shows: kept && ready ? changes.afterContent : null,
     layer: ready && <ReviewLayer col={col} deck={deck} steps={steps} at={at} onGo={go} />,
     dock: (
       <div className="ws-review-dock">
