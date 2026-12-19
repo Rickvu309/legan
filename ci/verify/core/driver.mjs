@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { createFilm } from './film.mjs'
+import { createLook } from './look.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
 import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
@@ -173,6 +174,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
   const nextBase = name => `${String(++shotCount).padStart(2, '0')}-${name.replace(/[^a-z0-9-]+/gi, '-')}`
   const film = createFilm({ page, dir })
+  const look = createLook({ page, dir, nextBase })
   const shot = async (name, targets = []) => {
     const base = nextBase(name)
     let clip
@@ -357,6 +359,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name, timeout, step.scope), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
+      case 'look': return look.record(step, await onScreen(step.role, step.name, timeout))
       case 'film': return film.record({ step, base: nextBase(step.name), act, locate: (role, name) => onScreen(role, name) })
       case 'moved': return film.moved(step, await onScreen(step.role, step.name, timeout, step.scope))
       case 'still': return film.still(step, await onScreen(step.role, step.name, timeout, step.scope))
