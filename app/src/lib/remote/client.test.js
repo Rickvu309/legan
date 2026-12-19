@@ -692,6 +692,48 @@ test('Inbox rows the server writes show newest first with the unread count, and 
   client.stop()
 })
 
+test('a server change landing between an Inbox edit and its answer shows in the row whichever of the answer and the stream comes first, and an edit made meanwhile stays', async () => {
+  for (const streamFirst of [false, true]) {
+    const server = fakeServer()
+    seedRecords(server, [
+      notice('ses-a', '2026-12-18T08:00:00.000Z', { outcome: 'waiting_input', line: 'Legan needs your input' }),
+      { collection: 'storeOrder', id: 'inbox', data: { ids: ['ses-a'] } },
+    ])
+    const store = fakeStore({ ...base(), inbox: [], inboxUnread: 0 })
+    const quiet = []
+    const fetch = async (url, init) => {
+      if (url.endsWith('/sync/mutations') && JSON.parse(init.body).mutations.some(m => m.collection === 'inbox' && m.data?.read) && !quiet.length) {
+        quiet.push(...server.sources)
+        server.sources.clear()
+        server.mutate([{ mutationId: 'srv-working', op: 'patch', collection: 'inbox', id: 'ses-a', data: { outcome: 'working', line: 'Legan is working on this' } }])
+        if (streamFirst) for (const source of quiet.splice(0)) {
+          server.sources.add(source)
+          source.follow()
+        }
+        await tick()
+        store.update(s => ({ inbox: s.inbox.map(n => n.id === 'ses-a' ? { ...n, snoozed: '2026-12-19T09:00:00.000Z' } : n) }))
+      }
+      return server.fetch(url, init)
+    }
+    const { client } = open(server, store, { defaults: () => ({}), fetch })
+    await client.start()
+    await settled(client)
+    store.update(s => ({ inbox: s.inbox.map(n => n.id === 'ses-a' ? { ...n, read: true } : n) }))
+    await settled(client)
+    const row = () => { const { outcome, line, read, snoozed } = store.getState().inbox[0]; return { outcome, line, read, snoozed } }
+    const shown = { outcome: 'working', line: 'Legan is working on this', read: true, snoozed: '2026-12-19T09:00:00.000Z' }
+    assert.deepEqual(row(), shown, `answer ${streamFirst ? 'after' : 'before'} the stream`)
+    for (const source of quiet.splice(0)) {
+      server.sources.add(source)
+      source.follow()
+    }
+    await settled(client)
+    assert.deepEqual(row(), shown)
+    assert.deepEqual(server.records.get('inbox/ses-a').data, { ...notice('ses-a', '2026-12-18T08:00:00.000Z').data, ...shown })
+    client.stop()
+  }
+})
+
 function saveRoute(server) {
   const versions = []
   const answers = new Map()
