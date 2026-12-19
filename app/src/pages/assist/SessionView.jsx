@@ -16,7 +16,7 @@ import { pendingRerun, withRerun } from './rerun.js'
 import { useDraft } from './drafts.js'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
-import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
+import { personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { SentWith } from './SentWith.jsx'
 import { Markdown } from './Markdown.jsx'
@@ -476,11 +476,10 @@ export function DocumentTurn({ item, open = false, onOpen }) {
   const kind = KIND[item.kind]
   const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
   const restorer = useStore(s => {
-    const by = item.restored?.by
     if (!item.restored) return null
-    if (by && by === s.session.me) return 'You'
-    if (by === 'legan') return 'Legan'
-    return s.people.find(p => p.id === by)?.name ?? 'A former member'
+    const { person, name } = personOf(item.restored.by, s.people, s.session.me)
+    if (person && person.id === s.session.me) return 'You'
+    return person ? name : 'A former member'
   })
   const line = turnLine(item, changes, restorer)
   const choose = () => {
