@@ -12,6 +12,8 @@ const SECRETS = [
   ['a six-digit code next to the word code', /code[^\d\n]{0,24}(?<!\d)\d{6}(?!\d)|(?<!\d)\d{6}(?!\d)[^\d\n]{0,24}code/i],
   ['a bearer token', /\bbearer\s+[A-Za-z0-9._~+/=-]{12,}/i],
   ['a device token', /\blgn_[A-Za-z0-9_-]{20,}/],
+  ['a pairing code', /LEGAN_CODE\s*=\s*['"]?[2-9A-HJ-NP-Z]{4}-?[2-9A-HJ-NP-Z]{4}\b/i],
+  ['a lease token', /\blease_[A-Za-z0-9_-]{20,}/],
   ['a Telegram bot token', /(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}/],
   ['a Resend API key', /\bre_[A-Za-z0-9_]{16,}/],
   ['a 32-byte random token', /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/],
