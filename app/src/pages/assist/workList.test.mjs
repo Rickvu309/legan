@@ -372,7 +372,7 @@ test('a running session whose computer is offline waits without a spinner, and r
   assert.notEqual(back.subtitle, 'Checking on Máy quầy…')
 })
 
-test('a thread is named by its own document when it has one, and by the last one it touched when not', () => {
+test('a thread is named by its own document when it has one, and by the last document to join the thread when not', () => {
   const decks = new Set(['deck-1'])
   const list = workList({
     sessions: [
