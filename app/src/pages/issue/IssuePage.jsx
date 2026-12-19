@@ -347,7 +347,7 @@ function IssueView({ issue, headerActions, as }) {
 
           {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {(issue.links || []).map(l => { const doc = documents.find(d => d.title === l); return <Chip key={l} as="button" onClick={() => preview(l)}><Icon name={doc ? documentMark(doc) : 'docLink'} />{l}</Chip> })}
+              {(issue.links || []).map(l => { const doc = documents.find(d => d.title === l); return <LinkChip key={l} name={l} icon={doc ? documentMark(doc) : 'docLink'} onOpen={() => preview(l)} /> })}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
@@ -466,6 +466,15 @@ function useCut() {
     watch.current.observe(el)
   }, [])
   return [ref, cut]
+}
+
+function LinkChip({ name, icon, onOpen }) {
+  const [nameRef, cut] = useCut()
+  return (
+    <Tooltip label={cut ? name : ''}>
+      <Chip as="button" onClick={onOpen}><Icon name={icon} /><span ref={nameRef}>{name}</span></Chip>
+    </Tooltip>
+  )
 }
 
 function TeamCrumb({ icon, name, nameRef }) {
