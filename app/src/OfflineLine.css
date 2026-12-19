@@ -1,6 +1,7 @@
 :root { --offline-line-height: 28px; }
-.offline-line { position: fixed; inset: 0 0 auto; z-index: var(--z-sticky); height: var(--offline-line-height); display: flex; align-items: center; justify-content: center; padding: 0 var(--space-3); background: var(--shell); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; visibility: hidden; transform: translateY(-100%); transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base); }
+.offline-line { position: fixed; inset: 0 0 auto; z-index: var(--z-sticky); height: var(--offline-line-height); display: flex; align-items: center; justify-content: center; padding: 0 var(--space-3); background: var(--shell); color: var(--muted); pointer-events: none; visibility: hidden; transform: translateY(-100%); transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base); }
 :root[data-offline] .offline-line { visibility: visible; transform: none; transition: transform var(--duration-medium) var(--ease-out); }
+.offline-line-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .offline-status { inset: 0 auto auto 0; }
 :is(#root, #storybook-root) { transition: padding-top var(--duration-base) var(--ease-out); }
 :root[data-offline] :is(#root, #storybook-root) { padding-top: var(--offline-line-height); transition-duration: var(--duration-medium); }
