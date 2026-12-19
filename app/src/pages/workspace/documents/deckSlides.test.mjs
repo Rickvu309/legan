@@ -166,3 +166,32 @@ test('a chart switched to two columns keeps the space between a value and a word
   const columns = changeLayout(chart, 'twoColumn').columns.flatMap(c => c.text.split('\n'))
   assert.deepEqual(columns, ['Revenue', 'January: 131,2\u00a0million VND', 'February: 140\u00a0million VND'])
 })
+
+const COACHING = ['Title', 'Subtitle', 'State the message of this slide in one sentence', 'Supporting point', 'Say what the chart shows', 'Takeaway',
+  'Compare two options in one sentence', 'Option A', 'Option B', 'Point', 'What the table proves', 'Item', 'Value', 'Note', 'Section name', 'What this section proves']
+const savedText = s => [s.title, s.body, s.source, s.chart?.label, s.chart?.unit, ...(s.columns ?? []).flatMap(c => [c.heading, c.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])]
+
+for (const { id: layout } of LAYOUTS) {
+  test(`a new ${layout} slide saves no text, so nothing of ours reaches Present or an export`, () => {
+    const made = slideFrom({ layout }, 'new')
+    assert.deepEqual(savedText(made).filter(Boolean), [])
+    for (const line of COACHING) assert.ok(!JSON.stringify(made).includes(`"${line}"`), `${layout} saves "${line}"`)
+  })
+}
+
+test('a slide switched to a table or two columns gets empty cells, not our words', () => {
+  const blank = slideFrom({ layout: 'action' }, 'b')
+  assert.deepEqual(savedText(changeLayout(blank, 'table')).filter(Boolean), [])
+  assert.deepEqual(savedText(changeLayout(blank, 'twoColumn')).filter(Boolean), [])
+})
+const STRUCTURE = new Set(['The decision we need today', 'Due diligence report', 'Recommendation and valuation range', 'Revenue', 'Strengths', 'Risks',
+  'Board update', 'Results against plan', 'Metric', 'Plan', 'Actual', 'Gap', 'EBITDA', 'Decisions needed from the board'])
+for (const template of deckTemplates()) {
+  test(`a new ${template.id} deck saves its structure and none of our coaching`, () => {
+    let n = 0
+    const deck = newDeckDoc({ id: 'deck-new', template, me: 'mv', at: '2026-01-01T00:00:00.000Z', newId: () => `s${++n}` })
+    const saved = deck.slides.flatMap(savedText).filter(Boolean)
+    assert.deepEqual(saved.filter(line => !STRUCTURE.has(line)), [])
+    assert.deepEqual(deck.versions[0].slides.flatMap(savedText).filter(Boolean), saved)
+  })
+}

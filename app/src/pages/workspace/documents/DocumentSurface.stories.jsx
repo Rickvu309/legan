@@ -687,7 +687,7 @@ export const DeckReviewNoEmptyPrompts = {
     await expect(prompts(canvasElement)).toEqual([])
     empty(canvasElement, 'Add a point').focus()
     await waitFor(() => expect(prompts(canvasElement)).toEqual(['Add a point']))
-    await expect(starters(canvasElement)).toContain('Source: name the data and the year')
+    await expect(starters(canvasElement)).toEqual([])
   },
 }
 
