@@ -476,6 +476,57 @@ async function endClearOfBar(canvasElement, label) {
   await expect(last.getBoundingClientRect().bottom, 'last block clear of the step bar ' + label).toBeLessThanOrEqual(bar.getBoundingClientRect().top)
 }
 
+const LONG_SLIDE = Array.from({ length: 14 }, (_, i) => `Province ${i + 1}: pharmacy count, licensing time and rent per square metre`).join('\n')
+function addLastSlideDeck(id, { long = false } = {}) {
+  addDeck()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== DECK) return d
+      const added = { id: 'run-last-slide', layout: 'action', title: 'What the 2026 filings add', body: long ? LONG_SLIDE : 'Pharmacy count by province\nLicensing time by province', source: '', notes: '' }
+      const next = { ...d, id, slides: [...d.slides, added] }
+      return { ...next, ...withVersion(next, { note: 'Legan added a slide', by: 'legan', at: '2026-12-16T10:10:00' }) }
+    }),
+    documentVersions: [summary(id, 1, { kind: 'deck' }), summary(id, 2, { kind: 'deck' }), summary(id, 3, { kind: 'deck', reason: 'agent', run: 'run-deck-1', by: 'legan' })],
+  }))
+}
+async function addedSlideClearOfBar(canvasElement, { long }) {
+  const bar = await stepBar(within(canvasElement))
+  const slide = await waitFor(() => {
+    const found = canvasElement.querySelector('.ws-reviewing .dr-slide[data-slide="run-last-slide"]')
+    expect(found).not.toBeNull()
+    expect(found).toHaveAttribute('data-changed')
+    return found
+  })
+  const box = slide.closest('.ds-body, .panel-body')
+  await scrollSettled(box)
+  const barTop = () => bar.getBoundingClientRect().top
+  const margin = parseFloat(getComputedStyle(slide).scrollMarginTop)
+  if (long) {
+    await expect(slide.getBoundingClientRect().height, 'the long slide is taller than the room above the bar').toBeGreaterThan(barTop() - box.getBoundingClientRect().top)
+    await expect(Math.abs(slide.getBoundingClientRect().top - box.getBoundingClientRect().top - margin), 'the long slide starts at its margin').toBeLessThanOrEqual(1)
+  } else {
+    await expect(slide.getBoundingClientRect().top, 'the added slide starts in view').toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
+    await expect(slide.getBoundingClientRect().bottom, 'the whole added slide above the step bar').toBeLessThanOrEqual(barTop())
+  }
+  box.scrollTop = box.scrollHeight
+  await scrollSettled(box)
+  await expect(slide.getBoundingClientRect().bottom, 'the added slide clears the step bar at the end').toBeLessThanOrEqual(barTop())
+}
+
+export const ReviewBarClearOfAddedLastSlideInPane = {
+  name: 'Review step bar clear of an added last slide, pane width',
+  beforeEach: forget('deck-added-last'),
+  render: () => <Start setup={() => { addLastSlideDeck('deck-added-last'); requestReview('deck-added-last', 3) }}><Surface id="deck-added-last" view="reading" width={420} ask={false} /></Start>,
+  play: ({ canvasElement }) => addedSlideClearOfBar(canvasElement, { long: false }),
+}
+
+export const ReviewBarClearOfLongAddedSlideInPane = {
+  name: 'Review step bar and a long added last slide, pane width',
+  beforeEach: forget('deck-added-long'),
+  render: () => <Start setup={() => { addLastSlideDeck('deck-added-long', { long: true }); requestReview('deck-added-long', 3) }}><Surface id="deck-added-long" view="reading" width={420} ask={false} /></Start>,
+  play: ({ canvasElement }) => addedSlideClearOfBar(canvasElement, { long: true }),
+}
+
 export const ReviewBarClearOfSlide3InPane = {
   name: 'Review step bar clear of the only changed slide, pane width',
   beforeEach: forget('deck-slide3-pane'),
