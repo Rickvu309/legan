@@ -9,7 +9,7 @@ const stopped = (pair, side) => pair[`${side}Play`] ? `${side}: the play stopped
 const stops = pair => ['before', 'after'].map(side => stopped(pair, side)).filter(Boolean)
 
 export function lineOf(pair) {
-  const what = pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')
+  const what = `${pair.restIdentical ? 'identical at rest; after the play, ' : ''}${pair.difference ?? [pair.beforeError, pair.afterError].filter(Boolean).join('; ')}`
   return [`${pair.label}: ${what}`, ...stops(pair), ...(pair.marked ? [`marked in ${pair.marked}`] : []), ...(pair.markedError ? [`could not mark it: ${pair.markedError}`] : [])].join('; ')
 }
 
@@ -29,8 +29,9 @@ export function tableOf(pairs, urls) {
 
 export function noteOf(pair) {
   const play = stops(pair).map(stop => ` ${stop[0].toUpperCase()}${stop.slice(1)}; the picture shows the page where it stopped.`).join('')
-  if (pair.difference) return `- ${pair.label}: ${pair.difference}.${play}${pair.marked ? ' The marked picture boxes and numbers each area on the after picture.' : ''}`
-  return `- ${pair.label}: ${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.${play}`
+  const rest = pair.restIdentical ? 'identical at rest, so CI compared it after the play: ' : ''
+  if (pair.difference) return `- ${pair.label}: ${rest}${pair.difference}.${play}${pair.marked ? ' The marked picture boxes and numbers each area on the after picture.' : ''}`
+  return `- ${pair.label}: ${rest}${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.${play}`
 }
 
 export function blockOf(manifest, urls) {
@@ -38,7 +39,7 @@ export function blockOf(manifest, urls) {
   const where = `on \`main\` at ${short(base)} and this branch at ${short(head)}`
   const lines = [START]
   if (pairs.length && pairs.every(pair => pair.identical && !stops(pair).length)) {
-    lines.push(`No visible change: CI captured ${pairs.map(pair => pair.label).join('; ')} ${where}, at the same viewport and theme, and every pair is identical, pixel for pixel.`)
+    lines.push(`No visible change: CI captured ${pairs.map(pair => pair.label).join('; ')} ${where}, at the same viewport and theme, and every pair is identical, pixel for pixel${pairs.some(pair => pair.alsoPlayed) ? ', each story at rest and after its play' : ''}.`)
   } else {
     lines.push(...tableOf(pairs, urls), '', `Captured by \`node ci/proof.mjs --ci\` ${where}, each pair at the same viewport and theme:`, '', ...pairs.map(noteOf))
   }

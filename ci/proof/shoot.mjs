@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, extname, join, resolve, sep } from 'node:path'
@@ -211,6 +211,23 @@ async function markAll(pairs, out) {
   }
 }
 
+const unchanged = entry => Boolean(entry.before && entry.after && !entry.beforePlay && !entry.afterPlay && compare(readFileSync(entry.before), readFileSync(entry.after)).identical)
+
+export async function playStill(rest, shootAgain) {
+  const still = rest.filter(entry => entry.target.story && !entry.target.played && unchanged(entry))
+  if (!still.length) return rest
+  const started = Date.now()
+  const again = await shootAgain(still.map(({ at, target }) => ({ at, target: { ...target, played: true } })))
+  console.log(`shot ${still.length} ${still.length === 1 ? 'story' : 'stories'} identical at rest again after the play in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+  return rest.map(entry => {
+    const played = again.find(other => other.at === entry.at)
+    if (!played) return entry
+    if (!unchanged(played)) return { ...played, restIdentical: true }
+    for (const file of [played.before, played.after]) rmSync(file, { force: true })
+    return { ...entry, alsoPlayed: true }
+  })
+}
+
 export async function shoot({ targets, root, out }) {
   mkdirSync(out, { recursive: true })
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout.trim()
@@ -231,7 +248,7 @@ export async function shoot({ targets, root, out }) {
       before: await buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),
     }
-    shot.push(...await shootPages(pages, sides, out))
+    shot.push(...await playStill(await shootPages(pages, sides, out), again => shootPages(again, sides, out)))
   }
   if (drives.length) shot.push(...await shootDrives(drives, base, out))
   shot.sort((a, b) => a.at - b.at)
@@ -246,8 +263,10 @@ export async function shoot({ targets, root, out }) {
       ...(entry.afterError ? { afterError: entry.afterError } : {}),
       ...(entry.beforePlay ? { beforePlay: entry.beforePlay } : {}),
       ...(entry.afterPlay ? { afterPlay: entry.afterPlay } : {}),
+      ...(entry.restIdentical ? { restIdentical: true } : {}),
+      ...(entry.alsoPlayed ? { alsoPlayed: true } : {}),
       identical: difference?.identical ?? false,
-      difference: difference ? describeDifference(difference) : null,
+      difference: difference ? entry.alsoPlayed ? 'identical at rest and after the play, pixel for pixel' : describeDifference(difference) : null,
       ...(difference?.small ? { areas: difference.areas } : {}),
     }
   })

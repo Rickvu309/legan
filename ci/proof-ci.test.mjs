@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { END, START, blockOf, lineOf, replaceSection } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaItems, markedName } from './proof/shoot.mjs'
+import { areaItems, markedName, playStill } from './proof/shoot.mjs'
 import { checkTarget, checkTargets, labelOf, parseTarget, slugOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
 
@@ -214,4 +215,35 @@ test('a play that stops on one side keeps that side\'s picture and says where it
   assert.ok(block.includes('Before: the play stopped at Unable to find role="menu" | name /Sort\\d/; the picture shows the page where it stopped.'))
   const same = { ...stuck, identical: true, difference: 'identical, pixel for pixel' }
   assert.doesNotMatch(blockOf(manifest([same]), urls), /No visible change/, 'a stopped play is never reported as no visible change')
+})
+
+test('a story identical at rest is shot again after its play, and the played pair replaces it only when it differs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-proof-test-'))
+  const file = (name, pixels) => { writeFileSync(join(dir, name), pixels); return join(dir, name) }
+  const white = image(4, 4)
+  const dot = image(4, 4, (x, y) => x === 1 && y === 1 ? [0, 0, 0, 255] : [255, 255, 255, 255])
+  const story = at => ({ at, target: { story: `pages--s${at}`, theme: 'light', width: 1440 }, before: file(`before-${at}.png`, white), after: file(`after-${at}.png`, white) })
+  const rest = [story(0), story(1), { ...story(2), after: file('after-2.png', dot) }, { at: 3, target: { route: '/inbox', theme: 'light', width: 1440 }, before: file('before-3.png', white), after: file('after-3.png', white) }]
+  const asked = []
+  const shot = await playStill(rest, async targets => {
+    asked.push(...targets)
+    return targets.map(({ at, target }) => ({ at, target, before: file(`before-${at}-played.png`, white), after: file(`after-${at}-played.png`, at === 1 ? dot : white) }))
+  })
+  assert.deepEqual(asked.map(({ at, target }) => [at, target.played]), [[0, true], [1, true]], 'only stories identical at rest are played again; a differing pair and a route are not')
+  assert.equal(shot[0].alsoPlayed, true)
+  assert.equal(shot[0].before, rest[0].before, 'a story identical both ways keeps its resting pair')
+  assert.equal(existsSync(join(dir, 'after-0-played.png')), false, 'and its played pictures are not kept')
+  assert.equal(shot[1].restIdentical, true)
+  assert.equal(shot[1].target.played, true, 'a story that differs after the play is reported played')
+  assert.equal(shot[2], rest[2])
+  assert.equal(shot[3], rest[3])
+})
+
+test('the line and the body say when a story was compared at rest and after its play', () => {
+  const played = { ...changed, label: 'story pages--inbox, light, 1440px, played', restIdentical: true }
+  assert.equal(lineOf(played), `${played.label}: identical at rest; after the play, ${changed.difference}`)
+  assert.ok(blockOf(manifest([played]), urls).includes(`- ${played.label}: identical at rest, so CI compared it after the play: ${changed.difference}.`))
+  const both = { ...same, label: 'story pages--inbox, light, 1440px', alsoPlayed: true, difference: 'identical at rest and after the play, pixel for pixel' }
+  assert.equal(lineOf(both), `${both.label}: identical at rest and after the play, pixel for pixel`)
+  assert.match(blockOf(manifest([both]), new Map()), /every pair is identical, pixel for pixel, each story at rest and after its play\./)
 })
