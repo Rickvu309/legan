@@ -11,6 +11,7 @@ import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.js'
 import { focusNewChat } from './NewSession.jsx'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
+import { computerList } from '../waiting.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.js'
@@ -110,6 +111,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const agentRuns = useStore(s => s.agentRuns)
+  const computers = useStore(computerList)
   const view = useStore(s => s.workView) ?? {}
   const collapseRunning = !!view.collapseRunning
   const show = view.show ?? 'all'
@@ -129,8 +131,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))
