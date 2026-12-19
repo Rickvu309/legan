@@ -431,7 +431,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const path = referencePath(doc.title, doc.kind, taken)
       const file = await stored.put(accountId, { name: path.slice(REFERENCE_FOLDER.length + 1), body, source: 'export', idempotencyKey: `documents:reference:${run.requestId ?? run.runId}:${doc.id}:${doc.rev}` })
       given.push({ doc, path })
-      inputs.push({ fileId: file.id, path })
+      inputs.push({ fileId: file.id, path, document: doc.id })
     }
     return { given, inputs, left: others.length - given.length }
   }
@@ -480,7 +480,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     )
     const facts = await templateFacts(records, accountId, doc)
     const instructions = [existingRules(holder, doc.kind, doc.title), facts, creates && createRules(creates, doc), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
-    return { instructions, inputs: [{ fileId: file.id, path: name }, ...read.inputs] }
+    return { instructions, inputs: [{ fileId: file.id, path: name, document: doc.id }, ...read.inputs] }
   }
 
   const outcome: AgentWork['outcome'] = async (accountId, runId) => {
