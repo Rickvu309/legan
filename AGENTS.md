@@ -36,7 +36,7 @@ A heavy command started here does not run unless you say why it must run locally
   - `It conflicts with ...`: rebase as rule 4 says, then the same.
   - Anything else names its next step; do that.
 - `node ci/dev.mjs queue` lists every open PR into `main` that is queued, with its position, or was taken out of the queue, with the reason and its red group run. A removed PR stays open: fix it as for `Red`.
-- By hand, on your own PR only: `gh pr merge <n> --auto --squash` queues it once its checks are green, `gh pr merge <n> --disable-auto` undoes that before it is queued, and the GraphQL `dequeuePullRequest` mutation in COMMANDS.md takes a queued PR out. Follow either with `land --follow --pr <n>`.
+- By hand, on your own PR only: `gh pr merge <n> --auto --squash` queues it once its checks are green, and `gh pr merge <n> --disable-auto` undoes that only before it is queued. Once it is queued, `--disable-auto` prints `already queued to merge` and leaves it in the queue: take it out with `node ci/dev.mjs queue --remove <n>`. Remove only your own PRs. Follow any of them with `land --follow --pr <n>`.
 - `node ci/dev.mjs land --status [--wait] [--pr <n>]` reads a PR without acting, and prints only the failing lines of a failing job. Your work is done when the PR is merged, not when it is pushed.
 
 The rules behind the commands:
