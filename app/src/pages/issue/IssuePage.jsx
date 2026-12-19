@@ -1,5 +1,5 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import {
   copyWithToast, Chip, Textarea, STATUSES,
@@ -32,7 +32,8 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { LinkPreview } from './LinkPreview.jsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { documentMark, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
+import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 const FOLLOW = available('members')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
@@ -179,13 +180,14 @@ function IssueView({ issue, headerActions, as }) {
     names.forEach(n => logActivity(id, `attached ${n}`))
   }
 
+  const [teamName, teamCut] = useCut()
   const issueMenu = useRef(null)
   const headBtn = menu?.kind === 'issue' && menu.el
   const crumb = (
     <Crumbs
       items={[
-        ...(list ? list.crumbs.map(c => ({ to: c.to ?? list.to, label: c.icon ? <span className="iss-crumb-team"><Icon name={c.icon} /><span>{c.label}</span></span> : c.label }))
-          : [{ label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} /><span>{team?.name ?? 'Issues'}</span></span>, to: team ? `/team/${team.id}/issues` : '/issues' }]),
+        ...(list ? list.crumbs.map(c => ({ to: c.to ?? list.to, tooltip: c.icon && teamCut ? c.label : '', label: c.icon ? <TeamCrumb icon={c.icon} name={c.label} nameRef={teamName} /> : c.label }))
+          : [{ tooltip: teamCut ? team?.name ?? 'Issues' : '', label: <TeamCrumb icon={team?.icon || 'teamClient'} name={team?.name ?? 'Issues'} nameRef={teamName} />, to: team ? `/team/${team.id}/issues` : '/issues' }]),
         { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{id}</span><span className="iss-crumb-title" title={issue.title}>{issue.title}</span></span> },
       ]}
       after={<>
@@ -345,7 +347,7 @@ function IssueView({ issue, headerActions, as }) {
 
           {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name={documentMark(documents.find(d => d.title === l))} />{l}</Chip>)}
+              {(issue.links || []).map(l => { const doc = documents.find(d => d.title === l); return <Chip key={l} as="button" onClick={() => preview(l)}><Icon name={doc ? documentMark(doc) : 'docLink'} />{l}</Chip> })}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
@@ -448,6 +450,30 @@ function IssueView({ issue, headerActions, as }) {
         ]} />
       )}
     </Panel>
+  )
+}
+
+function useCut() {
+  const [cut, setCut] = useState(false)
+  const watch = useRef(null)
+  const ref = useCallback(el => {
+    watch.current?.disconnect()
+    watch.current = null
+    if (!el) { setCut(false); return }
+    const measure = () => setCut(el.scrollWidth > el.clientWidth)
+    measure()
+    watch.current = new ResizeObserver(measure)
+    watch.current.observe(el)
+  }, [])
+  return [ref, cut]
+}
+
+function TeamCrumb({ icon, name, nameRef }) {
+  return (
+    <span className="iss-crumb-team">
+      <Icon name={icon} />
+      <span ref={nameRef} className="iss-crumb-team-name">{name}</span>
+    </span>
   )
 }
 

@@ -1074,6 +1074,34 @@ const storylineDeck = () => {
   setSlides('market-entry-deck', getState().deckTemplates.find(t => t.id === 'storyline').slides.map(s => makeSlide(s)))
 }
 export const DeckTemplateStill = { ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, a new storyline deck in Layout, still' }
+export const DeckStripSkeleton = {
+  ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, the strip draws empty fields as skeleton bars and Present draws none',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    const first = canvasElement.querySelector('.dk-thumb-slide')
+    await expect(first.querySelectorAll('.dk-skel')).toHaveLength(2)
+    await expect(first.querySelector('h2')).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    await expect(stage.querySelectorAll('.dk-skel')).toHaveLength(0)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+export const DeckEmptyTitleNoHeading = {
+  ...page('/document/market-entry-deck', { setup: storylineDeck }), name: 'Deck, a read-only slide with an empty title has no heading',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    await expect(stage.querySelector('.dk-present-slide h2')).toBeNull()
+    await expect(within(stage).getByRole('img', { name: /^Slide 1/ })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
 export const DeckReadingNewSlidesReadOnly = {
   ...reading, name: 'Deck, reading, read-only new slides draw none of our words',
   render: () => <div style={column}><DeckReading slides={newSlides()} /></div>,

@@ -15,6 +15,7 @@ import { PickButton } from './kit/pick.jsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.js'
 import { stamped } from '../../lib/when.js'
+import { documentMark } from '../../lib/documentMark.js'
 
 
 function NewProject({ close, teamId, initiative }) {
@@ -102,7 +103,7 @@ function NewProject({ close, teamId, initiative }) {
             {flabels.length ? (flabels.length === 1 ? flabels[0].name : `${flabels.length} labels`) : 'Labels'}
           </PickButton>
           <PickButton className={'ws-pchip' + (f.resources.length ? '' : ' noval')} width={280} search placeholder="Add a document…" label="Resources"
-            items={documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
+            items={documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
             <Icon name="documents" />{f.resources.length ? `${f.resources.length} ${f.resources.length === 1 ? 'document' : 'documents'}` : 'Resources'}
           </PickButton>
         </div>
