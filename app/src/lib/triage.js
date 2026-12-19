@@ -77,7 +77,7 @@ export function routeMessage(m, channels) {
   if (m.autoReply) return { routing: 'ignored', match: 'auto_reply' }
   if (m.channel === 'email') {
     const allowed = (ch.allowedSenders || []).includes(String(m.from).toLowerCase())
-    return allowed ? { routing: 'triage', match: 'new_thread' } : { routing: 'held', match: 'unknown_sender' }
+    return allowed ? { routing: 'triage', match: 'new_thread' } : { routing: 'ignored', match: 'unknown_sender' }
   }
   const linked = ch.username && String(m.from).replace(/^@/, '').toLowerCase() === ch.username.toLowerCase()
   if (!linked) return { routing: 'ignored', match: 'unknown_sender' }
