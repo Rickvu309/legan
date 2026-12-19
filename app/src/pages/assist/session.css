@@ -98,6 +98,9 @@
 .ses-doc:hover { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .ses-doc:active { transform: scale(.985); }
 .ses-doc.is-open { background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected-edge), var(--shadow-control); }
+.ses-doc.is-saving, .ses-doc.is-saving:hover { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
+.ses-doc.is-saving:active { transform: none; }
+.ses-doc.is-saving .ses-doc-title { font-weight: var(--weight-regular); color: var(--muted); }
 .ses-doc-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-item); background: var(--shell); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--muted); }
 .ses-doc-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
 .ses-doc-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); color: var(--heading); }
