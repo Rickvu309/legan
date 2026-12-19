@@ -384,12 +384,19 @@ jobs:
     needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           LANES: ${{ needs.changes.outputs.lanes }}
           RESULT_CHANGES: ${{ needs.changes.result }}
           RESULT_COMMENTS: ${{ needs.comments.result }}

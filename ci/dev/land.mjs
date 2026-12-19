@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
+import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
 import { newerInArea } from './land/areas.mjs'
 
@@ -244,6 +245,12 @@ export function failuresOf(gh, checks) {
   })
 }
 
+export function mainNoteOf(gh, checks) {
+  const job = checks.find(c => c.name === 'ci' && c.state === 'fail')?.url?.match(/\/job\/(\d+)/)?.[1]
+  const log = job ? gh('api', `repos/{owner}/{repo}/actions/jobs/${job}/logs`) : null
+  return log?.ok ? noteOfLog(log.stdout) : null
+}
+
 function verdictOf(pull, checks) {
   const count = state => checks.filter(c => c.state === state).length
   if (pull.state === 'MERGED') return { code: 0, done: true, line: `Merged #${pull.number}.` }
@@ -282,8 +289,11 @@ async function status(values, io) {
     const checks = checksOf(pull.statusCheckRollup)
     const verdict = verdictOf(pull, checks)
     if (!values.wait || verdict.done) {
-      report(io, values, pull, checks, verdict, verdict.code === 1 ? failuresOf(gh, checks) : [])
-      return verdict
+      const note = checks.some(c => c.state === 'fail') ? mainNoteOf(gh, checks) : null
+      const told = note?.mark ? { ...verdict, line: `Red, and not this change's failure: every failing test also fails on main at ${note.mark}. Run node ci/dev.mjs land again once main is green.` } : verdict
+      const failures = verdict.code === 1 ? failuresOf(gh, checks) : []
+      report(io, values, pull, checks, told, note ? [...failures, { name: 'compared with main', lines: note.lines }] : failures)
+      return told
     }
     const now = `${checks.filter(c => c.state === 'pass').length} passed, ${checks.filter(c => c.state === 'wait').length} running: ${verdict.line}`
     if (now !== last) io.out(now)
