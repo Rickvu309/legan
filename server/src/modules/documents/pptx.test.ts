@@ -229,6 +229,17 @@ test('each bar of an exported chart carries the format code its own value needs'
   }
 })
 
+const valueAxisScaling = (xml: string) => /<c:valAx>[\s\S]*?<\/c:scaling>/.exec(xml)?.[0] ?? ''
+const barValues = (xml: string) => [...(/<c:val>[\s\S]*?<\/c:val>/.exec(xml)?.[0] ?? '').matchAll(/<c:v>([^<]*)<\/c:v>/g)].map(m => Number(m[1]))
+
+test('a chart with a value below zero keeps that value and leaves its axis free to go below zero', async () => {
+  const { parts } = await exported('Biểu đồ', MIXED)
+  const read = (n: number) => part(parts, chartOf(parts, n) ?? '')
+  assert.deepEqual(barValues(read(2)), [40, -1234.5, 0.25])
+  assert.doesNotMatch(valueAxisScaling(read(2)), /<c:min /)
+  assert.match(valueAxisScaling(read(1)), /<c:min val="0"\/>/)
+})
+
 const LONG_TITLE = 'Doanh thu bán lẻ tiện lợi tăng đều qua ba năm và vượt kế hoạch ở mọi vùng, nhất là miền Nam'
 const LONG_BODY = Array.from({ length: 12 }, (_, i) => `Lý do ${i + 1}: cửa hàng mới mở ở khu dân cư đông, chi phí thuê thấp và khách quay lại nhiều.`).join('\n')
 const TABLE_ROWS = Array.from({ length: 25 }, (_, i) => [`Chỉ tiêu ${i + 1}`, String((i + 1) * 37)])
