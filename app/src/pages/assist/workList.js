@@ -1,6 +1,7 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 import { waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
+import { withRerun } from './rerun.js'
 
 export const MARK = SESSION_MARK
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
@@ -138,13 +139,13 @@ export function projectNames(projects, teams = []) {
 export const projectLabel = (name, hint) => hint ? name + ', ' + hint : name
 
 export function workList({
-  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], rerunning = {}, show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }) {
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(s, issues, agentRuns))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
@@ -186,7 +187,7 @@ export function workList({
 
 export function itemFor(state, id) {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(session, state.issues, state.agentRuns)
+  if (session) return sessionItem(withRerun(session, state.rerunning?.[id]), state.issues, state.agentRuns)
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }

@@ -17,6 +17,7 @@ import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
 import { sendOrigin, takeSendOrigin } from './NewSession.jsx'
 import { updateInbox } from '../runs.js'
+import { pendingRerun } from '../rerun.js'
 import { replyDraftKey, usePendingReply, useReplySending } from '../replies.js'
 import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.jsx'
 import './session-page.css'
@@ -156,6 +157,7 @@ export function SessionPage({ session }) {
   const run = latestRun(session)
   const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
   const live = isLive(run)
+  const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   const name = sessionName(session, issue)
@@ -189,7 +191,7 @@ export function SessionPage({ session }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
-      <span className="as-sess-mark">{live && !waiting && run.state !== 'stopping' ? <WorkSpinner /> : <Icon name={docs.length ? 'documents' : 'server'} />}</span>
+      <span className="as-sess-mark">{starting || (live && !waiting && run.state !== 'stopping') ? <WorkSpinner /> : <Icon name={docs.length ? 'documents' : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />

@@ -337,7 +337,7 @@ export function runAgain(id) {
   if (getState().pendingWork?.[id]?.error) return retryStart(id)
   const session = sessionById(getState(), id)
   const run = latestRun(session)
-  if (!run || isLive(run)) return
+  if (!run || isLive(run) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, null)
   rerunning(id, { from: run.id, at: now() })
   return send(id, afterSave([session.document, ...(session.sources ?? [])], () => runs.rerun(run.id, { requestId: newRequestId() })), error => { rerunning(id, null); refuse(id, failure(error)); return false })
