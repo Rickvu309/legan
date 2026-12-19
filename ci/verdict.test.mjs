@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { JOBS, envName, verdict } from './verdict.mjs'
+import { JOBS, envName, verdict, withNotes } from './verdict.mjs'
 
 const env = (results, lanes = ['server']) => ({
   LANES: JSON.stringify({ lanes, stories: null }),
@@ -60,4 +60,18 @@ test('each browser lane takes its shard matrix and its story selection from the 
     assert.ok(job.includes('LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}'), lane)
     assert.ok(job.includes(`node ci/run.mjs ${lane} --shard "\${{ matrix.shard }}/\${{ strategy.job-total }}" --no-build`), lane)
   }
+})
+
+test('a note about main leads the error, so the annotation carries it, and its lines are printed', () => {
+  const told = withNotes('Failed: stories.', [{ headline: "Not this change's failure: every failing test also fails on main at a8bbe4f.", lines: ['  also on main  stories: x'] }, null])
+  assert.equal(told.error, "Not this change's failure: every failing test also fails on main at a8bbe4f. Failed: stories.")
+  assert.deepEqual(told.lines, ['  also on main  stories: x'])
+  assert.deepEqual(withNotes('Failed: stories.', [null]), { error: 'Failed: stories.', lines: [] })
+})
+
+test('the ci job can read its own run to compare with main, and nothing more', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const job = workflow.slice(workflow.indexOf('\n  ci:\n'))
+  assert.match(job, /permissions:\n {6}contents: read\n {6}actions: read\n/)
+  for (const line of ['GH_TOKEN: ${{ github.token }}', 'RUN_ID: ${{ github.run_id }}', 'BASE_REF: ${{ github.event.pull_request.base.ref }}', 'EVENT: ${{ github.event_name }}']) assert.ok(job.includes(line), line)
 })

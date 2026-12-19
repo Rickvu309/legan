@@ -292,7 +292,31 @@ test('--status on a red PR prints only the failing lines of the failing lane, no
     '    Whole log: gh api repos/{owner}/{repo}/actions/jobs/153846212224/logs',
     'Red: server, ci. Fix it, commit, and run node ci/dev.mjs land again.',
   ])
-  assert.ok(!s.ghCalls().some(c => c[1]?.includes('/jobs/5/')))
+  assert.deepEqual(s.ghCalls().filter(c => c[1]?.includes('/jobs/5/')).length, 1)
+})
+
+test('--status says when every failing test also fails on main, per test, and to land again once main is green', async () => {
+  const ciLog = [
+    '2026-12-19T05:00:00.0000000Z Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
+    '2026-12-19T05:00:00.0000000Z   also on main  stories: pages--initiative-description-fits',
+    "2026-12-19T05:00:00.0000000Z ##[error]Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
+  ].join('\n')
+  const s = setup({
+    rules: [
+      view('OPEN', [check('stories (4/6)', 'FAILURE', 41), check('ci', 'FAILURE', 5)]),
+      { args: 'api repos/{owner}/{repo}/actions/jobs/41/logs', stdout: '2026-12-19T05:00:00.0000000Z fail  stories    9.0s  npm run -s check:stories\n2026-12-19T05:00:00.0000000Z     pages--initiative-description-fits: expected 14 to be less than or equal to 12\n' },
+      { args: 'api repos/{owner}/{repo}/actions/jobs/5/logs', stdout: ciLog },
+    ],
+  })
+  const r = await s.land(['--status'])
+  assert.equal(r.code, 1)
+  assert.deepEqual(r.lines.slice(-5), [
+    '--- compared with main',
+    "    Not this change's failure: every failing test also fails on main at a8bbe4f. If main turns green again on a8bbe4f, this run's failed jobs rerun by themselves.",
+    '    Failing tests, checked against the newest finished ci run on main (a8bbe4f, failure): https://github.com/o/r/actions/runs/2',
+    '      also on main  stories: pages--initiative-description-fits',
+    "Red, and not this change's failure: every failing test also fails on main at a8bbe4f. Run node ci/dev.mjs land again once main is green.",
+  ])
 })
 
 test('--status keeps the newest run of a check that ran twice', async () => {
@@ -335,6 +359,10 @@ test('--status says when every check passed and land should merge it, and when i
   const r = await green.land(['--status'])
   assert.equal(r.code, 1)
   assert.match(r.lines.at(-1), /^Every check passed\. Run node ci\/dev\.mjs land to update it if main moved in its area, and merge it\.$/)
+  const queued = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)]), { args: 'api graphql -F number=7', stdout: JSON.stringify({ data: { repository: { pullRequest: { state: 'OPEN', mergeQueueEntry: { state: 'AWAITING_CHECKS', position: 2, enqueuedAt: '2026-12-19T10:00:00Z' }, timelineItems: { nodes: [] } } } } }) }] })
+  const q = await queued.land(['--status'])
+  assert.equal(q.code, 0)
+  assert.equal(q.lines.at(-1), 'Every check passed, and #7 is in the merge queue at position 2: ci is running on its merge group. Follow it: node ci/dev.mjs land --follow')
   const dirty = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { mergeStateStatus: 'DIRTY' })] })
   const d = await dirty.land(['--status'])
   assert.equal(d.code, 1)
