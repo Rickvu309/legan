@@ -214,6 +214,7 @@ async function queued(io, gh, pull, head) {
   const wait = pacer({ every: POLL_MS, ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now() })
   let last = ''
   let missing = 0
+  let merging = 0
   for (;;) {
     if (state.state === 'MERGED') return { code: 0, line: `Merged #${number} through the merge queue, ${took(Date.parse(since), Date.now())} after it was queued.` }
     if (state.state === 'CLOSED') return { code: 1, line: `#${number} was closed without merging.` }
@@ -223,18 +224,31 @@ async function queued(io, gh, pull, head) {
       if (line !== last) io.out(line)
       last = line
     } else if (state.removed && Date.parse(state.removed.createdAt) >= Date.parse(since)) {
-      let found = groupFailures(gh, base, number)
-      for (let tries = 1; tries < 4 && !found.failures.length; tries++) {
-        await wait()
-        found = groupFailures(gh, base, number)
+      const reason = String(state.removed.reason ?? '').toLowerCase()
+      const said = reason.replaceAll('_', ' ') || 'no reason given'
+      if (reason === 'merged') {
+        if (++merging >= 6) return { code: 1, line: `GitHub says #${number} left the merge queue by merging, but the PR still reads ${state.state.toLowerCase()}. Check it: gh pr view ${number}` }
+      } else if (reason === 'manual') {
+        return { code: 1, line: `#${number} was taken out of the merge queue by hand. When it should merge, queue it again: node ci/dev.mjs land --follow --pr ${number}` }
+      } else if (/conflict/.test(reason)) {
+        return { code: 1, line: `Removed #${number} from the merge queue: ${said}. It conflicts with ${base} and the PRs queued ahead of it. Run git fetch origin && git rebase origin/${base}, resolve, then git push --force-with-lease and land again.` }
+      } else if (/clear/.test(reason)) {
+        return { code: 1, line: `Removed #${number} from the merge queue: ${said}, so nothing in it failed. Queue it again: node ci/dev.mjs land --follow --pr ${number}` }
+      } else {
+        let found = groupFailures(gh, base, number)
+        for (let tries = 1; tries < 4 && !found.failures.length; tries++) {
+          await wait()
+          found = groupFailures(gh, base, number)
+        }
+        const { run, failures } = found
+        if (run) io.out(`group   ${run.url}`)
+        for (const f of failures) {
+          io.out(`--- ${f.name}`)
+          for (const line of f.lines) io.out(`    ${line}`)
+        }
+        const next = failures.length ? `It fails on top of ${base} and the PRs queued ahead of it. Fix it on a fresh origin/${base}` : `GitHub names no failing line${run ? '; read the group run above' : ''}. Fix what the reason names`
+        return { code: 1, line: `Removed #${number} from the merge queue: ${said}. ${next}, commit, and run node ci/dev.mjs land again.` }
       }
-      const { run, failures } = found
-      if (run) io.out(`group   ${run.url}`)
-      for (const f of failures) {
-        io.out(`--- ${f.name}`)
-        for (const line of f.lines) io.out(`    ${line}`)
-      }
-      return { code: 1, line: `Removed #${number} from the merge queue: ${String(state.removed.reason).toLowerCase().replaceAll('_', ' ')}. It fails on top of ${base} and the PRs queued ahead of it. Fix it on a fresh origin/${base}, commit, and run node ci/dev.mjs land again.` }
     } else if (++missing >= 3) return { code: 1, line: `#${number} left the merge queue and GitHub gives no reason. Run node ci/dev.mjs land --follow again.` }
     await wait()
     state = queueState(gh, number)
