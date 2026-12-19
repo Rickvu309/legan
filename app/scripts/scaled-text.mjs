@@ -1,5 +1,5 @@
 export const SCALED_BELOW = 0.9
-export const SCALED_ALLOWED = ['.dk-slide-canvas']
+export const SCALED_ALLOWED = []
 
 export function measureScaledText(below, allowed = [], win = window) {
   const doc = win.document

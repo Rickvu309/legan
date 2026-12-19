@@ -1,5 +1,5 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import {
   copyWithToast, Chip, Textarea, STATUSES,
@@ -129,14 +129,28 @@ function IssueView({ issue, headerActions, as }) {
   }
   const bodyRef = useRef(null)
   const [narrow, setNarrow] = useState(false)
+  const [room, setRoom] = useState(0)
   useEffect(() => {
     const el = bodyRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 900))
+    const ro = new ResizeObserver(([e]) => {
+      setNarrow(e.contentRect.width < 900)
+      setRoom(Math.round(e.contentRect.width))
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
   const inline = agentOpen || narrow
+  const toolsRef = useRef(null)
+  const [fold, setFold] = useState({ room: 0, level: 0 })
+  const folded = fold.room === room ? fold.level : 0
+  useLayoutEffect(() => {
+    const tools = toolsRef.current
+    const page = tools?.offsetParent
+    if (!tools || !page || folded >= TOOL_FOLDS) return
+    const inset = parseFloat(getComputedStyle(tools).right) || 0
+    if (tools.getBoundingClientRect().left < page.getBoundingClientRect().left + inset) setFold({ room, level: folded + 1 })
+  })
   const drafts = available('reviews') && issue.drafts || []
   const reviewers = available('reviews') && issue.reviewers || []
   const link = pageLink('/issue/' + id)
@@ -240,7 +254,7 @@ function IssueView({ issue, headerActions, as }) {
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
         ]}>{session ? 'Open session' : 'Build'}</SplitButton>
-      <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} />
+      <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} iconOnly={inline && folded >= 2} />
       {!inline && sends}
     </div>
   )
@@ -294,11 +308,15 @@ function IssueView({ issue, headerActions, as }) {
         <IconButton icon="chevronDown" label="Next issue" keys="J" disabled={at >= list.ids.length - 1} onClick={() => step(1)} />
       </div>
     )}{headerActions}</>} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
-      <div className="iss-tools">
+      <div ref={toolsRef} className="iss-tools">
         {inline && build}
-        <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
-        <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
-        {canUseAgent && canAgentRead(issue) && <AgentButton className="iss-agent" onOpen={() => askAgent()} />}
+        {folded < 1 && <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />}
+        {folded < 1 && <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />}
+        {canUseAgent && canAgentRead(issue) && (
+          <Tooltip label={folded >= 3 ? 'Agent' : ''}>
+            <AgentButton className={'iss-agent' + (folded >= 3 ? ' is-icon' : '')} onOpen={() => askAgent()} />
+          </Tooltip>
+        )}
       </div>
 
       <div className="iss-grid">
@@ -470,7 +488,7 @@ function withSessions(feed, sessions) {
   }), feed)
 }
 
-function BuildModel({ runTarget, agent, value, onPick }) {
+function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
   const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
@@ -489,15 +507,19 @@ function BuildModel({ runTarget, agent, value, onPick }) {
   ]
   return (
     <>
-      <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
-        aria-label={`Build model: ${name}`} onClick={menu.toggle}>
-        <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>
-        <Icon name="chevronDown" className="iss-model-caret" />
-      </Button>
+      <Tooltip label={iconOnly ? `Build model: ${name}` : ''}>
+        <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
+          aria-label={`Build model: ${name}`} onClick={menu.toggle}>
+          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>}
+          {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
+        </Button>
+      </Tooltip>
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="start" width={240} label="Build model" items={items} />}
     </>
   )
 }
+
+const TOOL_FOLDS = 3
 
 const NO_SESSIONS = []
 

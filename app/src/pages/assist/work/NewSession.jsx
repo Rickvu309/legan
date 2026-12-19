@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
+import { holdComposer } from './newChat.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { newRun, patchRun } from '../runs.js'
@@ -26,8 +27,6 @@ const CHAT_MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action
 const ALL_MODES = [{ id: 'issue', label: 'Issue', icon: 'compose' }, ...CHAT_MODES]
 const NO_COMPUTER = {}
 const NO_PICK = {}
-const composers = new Set()
-export const focusNewChat = () => composers.forEach(focus => focus())
 export let sendOrigin = null
 export const takeSendOrigin = () => {
   const origin = sendOrigin
@@ -164,8 +163,7 @@ export function NewSession({ issue: linked = null }) {
   useEffect(() => {
     const focus = () => wrap.current?.querySelector('.composer-input')?.focus()
     focus()
-    composers.add(focus)
-    return () => { composers.delete(focus) }
+    return holdComposer(focus)
   }, [])
   const byKey = () => document.documentElement.dataset.input === 'key'
   const pickMode = id => {
