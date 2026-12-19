@@ -67,3 +67,36 @@ else process.stdout.write(JSON.stringify({ workflow_runs: ${JSON.stringify(RUNS.
   assert.deepEqual(quiet.calls, ['api graphql'])
   assert.deepEqual(quiet.lines, ['No open PR into main is or was in the merge queue.'])
 })
+
+test('queue --remove takes a queued PR out and refuses one that is not in the queue', async () => {
+  const bin = join(scratch, 'remove-bin')
+  mkdirSync(bin, { recursive: true })
+  const log = join(scratch, 'remove.log')
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+const query = args.find(a => a.startsWith('query=')) ?? ''
+fs.appendFileSync(${JSON.stringify(log)}, (query.includes('dequeuePullRequest') ? 'dequeue ' + args.find(a => a.startsWith('id=')) : 'read') + '\\n')
+if (query.includes('dequeuePullRequest')) process.stdout.write('{"data":{"dequeuePullRequest":{"mergeQueueEntry":null}}}')
+else process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { id: 'PR_9', number: 9, title: 'feat(ci): nine', state: 'OPEN', baseRefName: 'main', mergeQueueEntry: process.env.QUEUED ? { position: 3, state: 'QUEUED' } : null } } } }))
+`)
+  chmodSync(join(bin, 'gh'), 0o755)
+  const call = async (argv, extra = {}) => {
+    rmSync(log, { force: true })
+    const lines = []
+    const io = { out: l => lines.push(l), err: l => lines.push(l), cwd: scratch, env: { ...process.env, PATH: bin + delimiter + process.env.PATH, ...extra } }
+    const code = await run(argv, io)
+    return { code, lines, calls: (await import('node:fs')).existsSync(log) ? (await import('node:fs')).readFileSync(log, 'utf8').trim().split('\n') : [] }
+  }
+  const out = await call(['--remove', '9'], { QUEUED: '1' })
+  assert.equal(out.code, 0)
+  assert.deepEqual(out.calls, ['read', 'dequeue id=PR_9'])
+  assert.deepEqual(out.lines, ['Removed #9 feat(ci): nine from the merge queue of main, where it was at position 3. It stays open; queue it again with node ci/dev.mjs land --follow --pr 9.'])
+  const not = await call(['--remove', '9'])
+  assert.equal(not.code, 1)
+  assert.deepEqual(not.calls, ['read'])
+  assert.deepEqual(not.lines, ['#9 is not in the merge queue (it is open). Nothing was removed.'])
+  const bad = await call(['--remove', 'abc'])
+  assert.equal(bad.code, 2)
+  assert.deepEqual(bad.calls, [])
+})
