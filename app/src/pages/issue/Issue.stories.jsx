@@ -197,6 +197,59 @@ export const BuildModelNoAgent = {
   },
 }
 
+const REPORTED_HAIKU = 'claude-haiku-4-5-20251001'
+const RUN_ENDS = {
+  running: { state: 'running', last: null },
+  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the launch email use?' } },
+  stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped this run.' } },
+  failed: { state: 'failed', last: { type: 'error', title: 'Legan couldn’t finish', body: 'The agent exited.' } },
+  lost: { state: 'lost', last: null },
+}
+const serverSends = (state, startedAt) => {
+  const { last } = RUN_ENDS[state]
+  const run = { id: 'run-story-haiku', state, agent: 'claude', model: REPORTED_HAIKU, startedAt, ...(state !== 'running' && { endedAt: startedAt }) }
+  const activities = [
+    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the launch email.' },
+    ...(last ? [{ id: 'run-story-haiku-end', runId: run.id, at: startedAt, ...last }] : []),
+  ]
+  update(s => ({ agentSessions: [
+    { id: 'ses-story-haiku', issue: 'MKT-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities },
+    ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
+  ] }))
+}
+
+export const BuildModelKeepsPick = {
+  ...page('/issue/MKT-1'),
+  name: 'Build model keeps the pick once the run asks, stops, fails or loses contact',
+  play: async () => {
+    const models = await openMenuOf('Build model: Claude Opus')
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
+    await screen.findByRole('button', { name: 'Build model: Claude Haiku' })
+    const startedAt = new Date(Date.now() + 1000).toISOString()
+    const lost = []
+    for (const state of Object.keys(RUN_ENDS)) {
+      serverSends(state, startedAt)
+      await waitFor(() => expect(getState().agentSessions[0].runs[0].state).toBe(state))
+      const chip = await screen.findByRole('button', { name: /^Build model: / })
+      if (chip.getAttribute('aria-label') !== 'Build model: Claude Haiku' || chip.textContent !== 'Haiku') lost.push(`${state}=${chip.textContent}`)
+    }
+    expect(lost.join(' ')).toBe('')
+    const menu = await openMenuOf('Build model: Claude Haiku')
+    expect(menu.getByRole('menuitemradio', { name: 'Claude Haiku' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+const keepsPickStill = state => ({
+  ...page('/issue/MKT-1', { setup: () => {
+    update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, build: { agent: 'claude', model: 'haiku', at: '2026-12-15T09:00:00.000Z' } } : i) }))
+    serverSends(state, '2026-12-15T09:01:00.000Z')
+  } }),
+})
+
+export const BuildModelAfterStop = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run' }
+export const BuildModelAfterStopDark = { ...keepsPickStill('stopped'), name: 'Build model after a stopped run, dark', globals: { theme: 'dark' } }
+
 export const BuildModelWithAgentOpen = {
   ...page('/issue/MKT-1'),
   name: 'Build model beside Build with the agent panel open',

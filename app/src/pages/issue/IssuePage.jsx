@@ -485,7 +485,7 @@ function withSessions(feed, sessions) {
 function BuildModel({ runTarget, agent, value, onPick }) {
   const menu = usePopover()
   const ready = runTarget.agentIds.includes(agent)
-  const model = AGENTS[agent]?.models.find(m => m.value === value) ?? runTarget.model(agent)
+  const model = AGENTS[agent]?.models.find(m => m.value === value || m.short === modelShortName(value)) ?? runTarget.model(agent)
   const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
   const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
   const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
