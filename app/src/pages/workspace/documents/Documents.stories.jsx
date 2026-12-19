@@ -915,6 +915,23 @@ export const DeckActionsFocusAcross560 = {
     }
   },
 }
+export const DeckActionsMenuFocusAcross560 = {
+  ...inFrame(PHONE, 390, 'Deck slide menu across 560px'),
+  name: 'Deck moves focus from an open slide menu to Duplicate slide when the toolbar widens past 560px',
+  play: async ({ canvasElement }) => {
+    const { frame, doc } = await phoneDeck(canvasElement)
+    const user = userEvent.setup({ document: doc })
+    const menu = await waitFor(() => {
+      const found = doc.querySelector('.dk-slidebar [aria-haspopup=menu][aria-label$=" actions"]')
+      expect(found, 'the slide menu shows at 390px').not.toBeNull()
+      return found
+    }, { timeout: 3000 })
+    await user.click(menu)
+    await waitFor(() => expect(doc.activeElement.closest('[role=menu]'), 'focus is in the open menu').not.toBeNull())
+    frame.style.width = '1000px'
+    await waitFor(() => expect(doc.activeElement.getAttribute('aria-label') || doc.activeElement.tagName, '1000px').toBe('Duplicate slide'), { timeout: 3000 })
+  },
+}
 const CHART_DECK = 'pages--deck-stored-chart-keeps-numbers'
 const reorderStill = (width, row) => ({
   ...inFrame(CHART_DECK, width, `Deck reorder at ${width}px`),
@@ -982,6 +999,14 @@ const askAt = (width, tip) => ({
         return found
       }, { timeout: 2000 })
       await expect(shown.textContent).toBe(ask.getAttribute('aria-label'))
+      const box = await waitFor(() => {
+        const at = shown.getBoundingClientRect()
+        expect(at.bottom, 'the tooltip opens above Ask Legan').toBeLessThanOrEqual(ask.getBoundingClientRect().top)
+        return at
+      }, { timeout: 2000 })
+      const thumb = doc.querySelector('.dk-strip [role=option][aria-selected=true]').getBoundingClientRect()
+      const overlaps = box.left < thumb.right && box.right > thumb.left && box.top < thumb.bottom && box.bottom > thumb.top
+      await expect(overlaps, 'the tooltip leaves the selected slide in view').toBe(false)
     } else {
       await new Promise(done => setTimeout(done, 900))
       await expect(doc.querySelector('[role=tooltip]'), 'no tooltip while the label shows').toBeNull()
