@@ -54,6 +54,9 @@
 .ni-drop { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px 0 9px; border-radius: 9999px; font-size: 13px; font-weight: 500; color: var(--heading); margin-right: 8px; }
 .ni-drop:hover { background: var(--hover-control); }
 .ni-drop .ico:last-child { color: var(--muted); margin-left: 1px; }
+.ni-foot .as-model.btn { height: 24px; min-width: 0; gap: 7px; padding: 0 9px; margin-right: 8px; border-radius: 9999px; font-size: 13px; font-weight: 500; }
+.ni-foot .as-model .as-model-name { color: var(--heading); }
+.ni-foot .as-model .as-model-caret { color: var(--muted); margin-left: 1px; }
 .ni-send { width: 24px; height: 24px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .ni-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--key-edge), var(--shadow-card); margin-left: 4px; }
 .ni-send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }

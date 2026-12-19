@@ -172,3 +172,16 @@ const codeTab = async () => {
 }
 export const NewIssueCodeTab = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code', play: codeTab }
 export const NewIssueCodeTabDark = { ...page('/team/mkt/issues', { setup: openCode }), name: 'New issue, Code, dark', globals: { theme: 'dark' }, play: codeTab }
+
+export const NewIssueCodeFooterOneStyle = {
+  ...page('/team/mkt/issues', { setup: openCode }),
+  name: 'New issue, Code footer chips share one text style',
+  play: async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    const chips = [dialog.getByRole('button', { name: 'No connection' }), dialog.getByRole('button', { name: /^Model: / }), dialog.getByRole('button', { name: 'Project' })]
+    const text = el => [...el.querySelectorAll('*')].find(n => n.childNodes[0]?.nodeType === 3 && n.textContent.trim()) ?? el
+    const style = el => { const c = getComputedStyle(text(el)); return [c.fontSize, c.fontWeight, c.color].join(' ') }
+    expect(new Set(chips.map(style)).size).toBe(1)
+    expect(new Set(chips.map(el => Math.round(el.getBoundingClientRect().height))).size).toBe(1)
+  },
+}
