@@ -32,7 +32,7 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { FilePreview } from './FilePreview.jsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
+import { documentMark, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
 const FOLLOW = available('members')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
@@ -333,7 +333,7 @@ function IssueView({ issue, headerActions, as }) {
 
           {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
+              {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name={documentMark(documents.find(d => d.title === l))} />{l}</Chip>)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}

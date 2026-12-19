@@ -11,6 +11,7 @@ export { useDraft } from '../../lib/drafts.js'
 export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 export const stamp = () => ({ time: clock(), at: nowIso() })
 export const me = () => getState().session.me
+export const documentMark = doc => doc?.kind === 'deck' ? 'deck' : 'docRow'
 export function personName(id) {
   if (id === 'legan') return 'Legan'
   const s = getState()
