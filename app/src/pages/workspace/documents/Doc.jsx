@@ -115,13 +115,14 @@ export function DocPage({ params, query, documentId }) {
     chooseView(v)
     navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
   }
-  const [comparing, setComparing] = useState(false)
+  const [comparing, setComparing] = useState(null)
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
     comparing,
     flush,
     place: changes => ensureAndPatch(changes),
     addPage: () => addDocumentPage(ensure()),
     rename: () => surface.current?.focusTitle(),
+    useKept: () => surface.current?.useKept(),
     share: () => share.show(),
     history: canShowHistory(doc, preferences) ? openHistory : undefined,
     delete: () => del(),
@@ -142,12 +143,12 @@ export function DocPage({ params, query, documentId }) {
   const place = doc ? documentPlace(doc, { projects, teams, workspace })
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
   const placeCrumb = place.kind === 'project' || place.kind === 'team'
-    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />{place.label}</span>, to: place.to }
-    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' }
+    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const crumbs = [
     placeCrumb,
-    ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} />{shownParent.title}</span>, to: '/document/' + shownParent.id }] : []),
+    ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} /><span className="ws-crumb-name">{shownParent.title}</span></span>, to: '/document/' + shownParent.id }] : []),
     { label: docLabel },
   ]
   function del() {

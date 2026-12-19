@@ -1,0 +1,97 @@
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
+import { getState, update } from '../../../lib/store.js'
+import { addCongVan } from './storySetups.js'
+import { demoDocs } from './documentTemplates.js'
+
+export default {
+  title: 'Pages/Template fields',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const LONG = {
+  org: 'Công ty Cổ phần Thương mại và Dịch vụ Kỹ thuật Hoàng Long',
+  place: 'Số 126/20 đường Nguyễn Thị Minh Khai, phường Đa Kao, Quận 1, Thành phố Hồ Chí Minh',
+  date: '16/12/2026',
+  recipient: 'Sở Kế hoạch và Đầu tư Thành phố Hồ Chí Minh, Phòng Đăng ký kinh doanh',
+}
+const longFields = () => {
+  addCongVan()
+  update(s => ({ documents: s.documents.map(d => d.id === 'cong-van-gia-han' ? { ...d, fields: { ...d.fields, ...LONG } } : d) }))
+}
+
+export const TemplateFieldsLong = { ...page('/document/cong-van-gia-han', { setup: longFields }), name: 'Template fields with long values' }
+
+const LONG_PAGE = 'pages--template-fields-long'
+const fieldsAt = width => ({
+  ...inFrame(LONG_PAGE, width, 'Template fields at ' + width + 'px'),
+  name: 'Template fields at ' + width + 'px stack each label over its whole value',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_PAGE, found => !!found.querySelector('.ws-tfields'))
+    const section = await waitFor(() => { const found = doc.querySelector('.ws-tfields'); expect(found).not.toBeNull(); return found })
+    const body = doc.querySelector('.panel-body')
+    await expect(body.scrollWidth - body.clientWidth, 'the panel does not scroll sideways').toBe(0)
+    const edge = section.getBoundingClientRect().right + 1
+    const pairs = [...section.querySelectorAll('.ws-tfield label')].map(label => [label.textContent, label, doc.getElementById(label.htmlFor)])
+    for (const [name, , value] of pairs) {
+      await expect(value, name + ' has its value').toBeTruthy()
+      await expect(value.getBoundingClientRect().right, name + ' value ends inside the column').toBeLessThanOrEqual(edge)
+      await expect(value.scrollWidth - value.clientWidth, name + ' value is not cut at the side').toBeLessThanOrEqual(0)
+      await expect(value.scrollHeight - value.clientHeight, name + ' value is not cut at the bottom').toBeLessThanOrEqual(1)
+      await expect(doc.defaultView.getComputedStyle(value).textOverflow, name).not.toBe('ellipsis')
+    }
+    let last = -Infinity
+    for (const [name, label, value] of pairs) {
+      const l = label.getBoundingClientRect()
+      const v = value.getBoundingClientRect()
+      await expect(l.top, name + ' comes after the field before it').toBeGreaterThanOrEqual(last - 1)
+      await expect(v.top, name + ' value sits under its label').toBeGreaterThanOrEqual(l.bottom - 1)
+      last = v.bottom
+    }
+    const number = doc.getElementById('tf-cong-van-gia-han-number')
+    const enter = isComposing => { const e = new doc.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing }); number.dispatchEvent(e); return e.defaultPrevented }
+    await expect(enter(true), 'Enter that finishes an IME word is left to the IME').toBe(false)
+    await expect(enter(false), 'a plain Enter adds no line to a one-line field').toBe(true)
+    await expect(doc.activeElement, 'Enter on Number moves to Place').toBe(doc.getElementById('tf-cong-van-gia-han-place'))
+    await expect(number.enterKeyHint).toBe('next')
+    await expect(doc.getElementById('tf-cong-van-gia-han-cc').hasAttribute('enterkeyhint'), 'a many-line field keeps the usual return key').toBe(false)
+    if (width === 320) {
+      const boxes = pairs.map(([, label, value]) => [label.getBoundingClientRect(), value.getBoundingClientRect()])
+      const within = Math.max(...boxes.map(([l, v]) => v.top - l.bottom))
+      const between = Math.min(...boxes.slice(1).map(([l], i) => l.top - boxes[i][1].bottom))
+      await expect(between, 'pairs sit further apart than a label sits from its value').toBeGreaterThanOrEqual(2 * within)
+    }
+    await expect(doc.getElementById('tf-cong-van-gia-han-parentOrg').placeholder, 'a placeholder that repeats its label reads Optional').toBe('Optional')
+    await expect(doc.getElementById('tf-cong-van-gia-han-number').placeholder, 'any other placeholder stays as written').toBe('01/2027/CV-AB')
+    for (const [id, text] of Object.entries(LONG)) await expect(doc.getElementById('tf-cong-van-gia-han-' + id).value).toBe(text)
+  },
+})
+export const TemplateFieldsAt320 = fieldsAt(320)
+export const TemplateFieldsAt390 = fieldsAt(390)
+
+const addMemo = () => {
+  const memo = demoDocs(Date.UTC(2026, 11, 16, 8)).find(d => d.id === 'lease-memo')
+  const me = getState().session.me
+  update(s => ({ documents: [{
+    id: memo.id, title: memo.title, owner: me, pinned: false, template: memo.template, fields: memo.fields, guidelines: memo.guidelines, body: memo.blocks,
+    project: 'q1-launch', team: 'mkt', visibility: 'Marketing', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body: memo.blocks }],
+    updated: 'Jan 15', group: 'week', touched: Date.now(),
+  }, ...s.documents] }))
+}
+
+export const TemplateFieldsLastField = {
+  ...page('/document/lease-memo', { setup: addMemo }),
+  name: 'Template fields, Enter on the last field finishes',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const subject = await c.findByRole('textbox', { name: 'Subject' })
+    await expect(c.getByRole('textbox', { name: 'To' })).toHaveAttribute('enterkeyhint', 'next')
+    await expect(subject).toHaveAttribute('enterkeyhint', 'done')
+    await userEvent.click(subject)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(subject).not.toHaveFocus())
+    await expect(subject.value).not.toMatch(/\n/)
+  },
+}

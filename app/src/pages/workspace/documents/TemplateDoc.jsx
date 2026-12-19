@@ -1,4 +1,5 @@
-import { Button, Input, Textarea, openDialog, toast } from '../../../design-system'
+import { Button, Textarea, openDialog, toast } from '../../../design-system'
+import { enterAddsNoLine, oneLine } from './tableActions.js'
 import { available } from '../../../lib/available.js'
 import { api, flushDocument, remote } from '../../../lib/remote/index.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -9,21 +10,36 @@ import { documentContent } from './documentPages.js'
 import { templateOf } from './documentWork.js'
 import { fileTitle, saveFile } from './saveFile.js'
 
+const placeholderOf = f => {
+  const own = f.placeholder?.trim()
+  if (own && !own.toLowerCase().startsWith(f.label.trim().toLowerCase())) return f.placeholder
+  return f.required ? 'Required' : 'Optional'
+}
+
 export function TemplateFields({ doc, template, readOnly, flagged }) {
   const set = (id, value) => patch('documents', doc.id, { fields: { ...doc.fields, [id]: value } })
+  const fieldId = f => `tf-${doc.id}-${f.id}`
+  const enterMoves = next => e => {
+    enterAddsNoLine(e)
+    if (!(e.nativeEvent ?? e).defaultPrevented) return
+    if (next) document.getElementById(fieldId(next))?.focus()
+    else e.currentTarget.blur()
+  }
   if (!template.fields?.length) return null
   return (
     <section className="ws-tfields" aria-label={`${template.name} fields`}>
-      {template.fields.map(f => {
+      {template.fields.map((f, i) => {
         const empty = !String(doc.fields?.[f.id] || '').trim()
-        const id = `tf-${doc.id}-${f.id}`
-        const Field = f.multiline ? Textarea : Input
+        const id = fieldId(f)
+        const next = template.fields[i + 1]
         return (
           <div key={f.id} className={'ws-tfield' + (flagged && f.required && empty ? ' wx-missing' : '')}>
             <label htmlFor={id}>{f.label}{f.required && <span className="wx-req" aria-hidden="true">*</span>}</label>
-            <Field bare id={id} value={doc.fields?.[f.id] || ''} placeholder={f.placeholder || (f.required ? 'Required' : 'Optional')}
+            <Textarea bare autoSize rows={1} id={id} value={doc.fields?.[f.id] || ''} placeholder={placeholderOf(f)}
               readOnly={readOnly} required={f.required} aria-invalid={flagged && f.required && empty ? true : undefined}
-              {...(f.multiline ? { autoSize: true, rows: 1 } : {})} onChange={e => set(f.id, e.target.value)} />
+              enterKeyHint={f.multiline ? undefined : next ? 'next' : 'done'}
+              onKeyDown={f.multiline ? undefined : enterMoves(next)}
+              onChange={e => set(f.id, f.multiline ? e.target.value : oneLine(e.target.value))} />
           </div>
         )
       })}

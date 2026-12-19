@@ -115,7 +115,7 @@ function SentRow({ sent, label, menuLabel, lead = false }) {
         <Button size="sm" variant="ghost" icon="issues" to={'/issue/' + sent.issue.id} title={sent.issue.title}>{sent.issue.id}</Button>
       )}
       {sent.docs.slice(0, SHOWN_DOCS).map(d => (
-        <Button key={d.id} size="sm" variant="ghost" icon={documentMark(d)} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
+        <Button key={d.id} size="sm" variant="ghost" className="ses-sent-doc" icon={documentMark(d)} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
       ))}
       {sent.docs.length > SHOWN_DOCS && (lead
         ? <div className="ses-sent-more"><MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} /></div>
