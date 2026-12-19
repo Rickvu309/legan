@@ -3,6 +3,7 @@ import { canStartWork, startWork, stopWork } from './sessions.js'
 import { canMakeDeckFrom, makeDeckFrom } from './deckFromReport.js'
 import { actions } from '../../shell/actions.js'
 import { navigate, useRoute } from '../../lib/router.js'
+import { openNewChat } from './work/newChat.js'
 import { useHotkey } from '../../design-system'
 import './icons.js'
 import './assist.css'
@@ -43,7 +44,7 @@ export function Host() {
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
   useHotkey('mod+j', () => actions.askLegan?.(), { allowInInput: true, fallback: true })
-  useHotkey('c', () => (path.startsWith('/workbench') ? navigate('/workbench') : actions.newIssue?.()))
+  useHotkey('c', () => (path.startsWith('/workbench') ? openNewChat() : actions.newIssue?.()))
   return (
     <>
       <AgentPanel path={path} />
