@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { recordPass } from '../checked.mjs'
 import { checksOf, MAX_UPDATES, run } from './land.mjs'
-import { closeCover, link, readGraph, related } from './land/areas.mjs'
+import { closeCover, link, readGraph, related, sweepTrees, TREE_PREFIX } from './land/areas.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-land-test-'))
@@ -96,7 +96,7 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
   const changedRuns = () => ran().filter(line => !line.startsWith('pr-body '))
   const bodyChecks = () => ran().filter(line => line.startsWith('pr-body '))
   const remoteHead = branch => spawnSync('git', ['rev-parse', '--verify', '-q', `refs/heads/${branch}`], { cwd: remote, encoding: 'utf8' }).stdout.trim()
-  return { dir, remote, work, git, land, ghCalls, changedRuns, bodyChecks, remoteHead, body: join(dir, 'body.md'), rulesFile }
+  return { dir, remote, work, git, land, ghCalls, changedRuns, bodyChecks, remoteHead, body: join(dir, 'body.md'), rulesFile, env }
 }
 
 const NO_PR = { args: 'pr list', stdout: '[]' }
@@ -1020,4 +1020,61 @@ test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads
   assert.equal(r.code, 0, r.text)
   assert.ok(!r.lines.some(l => l.startsWith('Red')), r.text)
   assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+const DAY = 24 * 60 * 60 * 1000
+
+function agedFolder(folder, name, age) {
+  const at = join(folder, name)
+  mkdirSync(join(at, 'app'), { recursive: true })
+  const when = new Date(Date.now() - age)
+  utimesSync(at, when, when)
+  return at
+}
+
+test('sweepTrees deletes only land tree folders older than a day', () => {
+  const folder = mkdtempSync(join(scratch, 'sweep-'))
+  const old = agedFolder(folder, `${TREE_PREFIX}old`, 2 * DAY)
+  const fresh = agedFolder(folder, `${TREE_PREFIX}fresh`, 60 * 1000)
+  const other = agedFolder(folder, 'someone-else-old', 2 * DAY)
+  assert.equal(sweepTrees({ folder }), 1)
+  assert.deepEqual([old, fresh, other].map(existsSync), [false, true, true])
+  assert.equal(sweepTrees({ folder: join(folder, 'missing') }), 0)
+})
+
+async function followerKilledBy(signal) {
+  const s = setup(HOME)
+  ciStartsLate(s, { views: Infinity })
+  writeFileSync(s.rulesFile, JSON.stringify([{ args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7' }) }, ...JSON.parse(readFileSync(s.rulesFile, 'utf8'))]))
+  mainGains(s, 'app/src/pages/search/Search.jsx', 'fix(app): search spacing (#302)')
+  const temp = mkdtempSync(join(scratch, 'temp-'))
+  const stale = agedFolder(temp, `${TREE_PREFIX}stale`, 2 * DAY)
+  const script = `import { run } from ${JSON.stringify(join(import.meta.dirname, 'land.mjs'))}\nprocess.exitCode = await run(['--follow'], { out: line => console.log(line), err: line => console.error(line), env: process.env, cwd: process.cwd() })\n`
+  const runner = join(s.dir, 'follow.mjs')
+  writeFileSync(runner, script)
+  const child = spawn(process.execPath, [runner], { cwd: s.work, env: { ...s.env, TMPDIR: temp, LEGAN_LAND_POLL_MS: '20' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''
+  child.stdout.on('data', chunk => { output += chunk })
+  child.stderr.on('data', chunk => { output += chunk })
+  const exited = new Promise(done => child.on('exit', code => done(code)))
+  const trees = () => readdirSync(temp).filter(name => name.startsWith(TREE_PREFIX))
+  for (let tries = 0; tries < 400 && !(trees().length && /has not started yet/.test(output)); tries++) await new Promise(done => setTimeout(done, 25))
+  const seen = trees()
+  child.kill(signal)
+  return { code: await exited, seen, left: trees(), stale, output }
+}
+
+test('a follower stopped by SIGTERM removes its tree folder, and a new follower sweeps folders older than a day', async () => {
+  const r = await followerKilledBy('SIGTERM')
+  assert.equal(existsSync(r.stale), false, r.output)
+  assert.equal(r.seen.length, 1, r.output)
+  assert.deepEqual(r.left, [], r.output)
+  assert.equal(r.code, 143)
+})
+
+test('a follower stopped by SIGINT removes its tree folder', async () => {
+  const r = await followerKilledBy('SIGINT')
+  assert.equal(r.seen.length, 1, r.output)
+  assert.deepEqual(r.left, [], r.output)
+  assert.equal(r.code, 130)
 })

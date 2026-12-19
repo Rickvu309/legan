@@ -6,7 +6,7 @@ import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
 import { noteOfLog } from '../not-yours.mjs'
 import { checkTitle } from '../title.mjs'
-import { newerInArea, treeReader } from './land/areas.mjs'
+import { newerInArea, sweepTrees, treeReader } from './land/areas.mjs'
 import { conditionalReader, pacer } from './poll.mjs'
 
 export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else by updating it when main moves in its area; --follow only follows, --status only reads'
@@ -17,6 +17,7 @@ const QUEUE = { quiet: 160000, fast: 3000 }
 export const MAX_UPDATES = 10
 export const REQUIRED_CHECK = 'ci'
 const CHECK_START_MS = 10 * 60 * 1000
+const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143 }
 const MAX_REFUSALS = 3
 const MAX_FETCH_FAILURES = 5
 export const MAX_MAIN_WAITS = 2
@@ -278,11 +279,18 @@ async function mainGreen(gh, { pause, limit, clock = Date.now }) {
 }
 
 async function follow(io, { root, git, gh }, number) {
+  sweepTrees()
   const trees = treeReader(root)
+  const handlers = Object.fromEntries(Object.entries(SIGNAL_CODES).map(([signal, code]) => [signal, () => {
+    trees.close()
+    process.exit(code)
+  }]))
+  for (const [signal, handler] of Object.entries(handlers)) process.once(signal, handler)
   try {
     return await following(io, { git, gh, trees }, number)
   } finally {
     trees.close()
+    for (const [signal, handler] of Object.entries(handlers)) process.off(signal, handler)
   }
 }
 
