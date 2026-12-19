@@ -1111,6 +1111,67 @@ export const IssueSessionWorking = {
   },
 }
 
+const CHECKING = 'Checking on Bàn làm việc…'
+
+export const SessionCheckingOnComputer = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  name: 'Session running, its computer offline',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = await c.findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
+    await expect(line).toHaveClass('is-still')
+    await expect(line.getAnimations().map(a => a.animationName)).not.toContain('shimmer-sweep')
+    await expect(within(thread(canvasElement)).queryByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })).toBeNull()
+    await expect(within(thread(canvasElement)).queryByText(/thinking/i)).toBeNull()
+    await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-waiting'))
+    await expect(row).toHaveTextContent(CHECKING)
+    await expect(row.querySelector('.wsess-spinner')).toBeNull()
+    const mark = canvasElement.querySelector('.as-sess-mark')
+    await expect(mark.querySelector('.wsess-spinner')).toBeNull()
+    update(s => ({ computer: { ...s.computer, status: 'online' } }))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-status .as-shimmer')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await expect(c.queryByText(CHECKING)).toBeNull()
+    await waitFor(() => expect(row).toHaveClass('is-running'))
+    await expect(row.querySelector('.wsess-spinner')).not.toBeNull()
+    await waitFor(() => expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).not.toBeNull())
+  },
+}
+
+export const SessionCheckingOnComputerStill = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
+  name: 'Session running, its computer offline, still',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
+    await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-waiting'))
+    await expect(row.querySelector('.wsess-spinner')).toBeNull()
+    await expect(canvasElement.querySelector('.as-sess-mark .wsess-spinner')).toBeNull()
+  },
+}
+
+export const SessionCheckingOnComputerStillDark = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
+
+export const IssueSessionCheckingOnComputer = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'MKT-84' }) }),
+  name: 'Issue session working, its computer offline',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is checking on Bàn làm việc…')
+    const inside = within(card)
+    await expect(card.querySelector('.ses-state')).toHaveAttribute('data-state', 'waiting')
+    await waitFor(() => expect(inside.getByRole('status')).toHaveTextContent(CHECKING))
+    await expect(inside.getByRole('status')).toHaveClass('is-still')
+    await expect(inside.queryByText(/thinking|is working/i)).toBeNull()
+    update(s => ({ computer: { ...s.computer, status: 'online' } }))
+    await waitFor(() => expect(card.querySelector('.ses-state')).toHaveTextContent('is working'))
+    await expect(card.querySelector('.ses-state')).not.toHaveAttribute('data-state', 'waiting')
+  },
+}
+
+export const IssueSessionCheckingOnComputerDark = { ...IssueSessionCheckingOnComputer, name: 'Issue session working, its computer offline, dark', globals: { theme: 'dark' } }
+
 export const SessionLong = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
 export const ChatAnswered = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }
 
@@ -1204,6 +1265,33 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await waitFor(() => expect(getRoute().query).toEqual({ pane: 'doc-run-1' }))
   await expect(getRoute().path).toBe('/workbench/story-theme')
 }, { query: '?pane=doc-run-1' })
+
+const restoreOne = (by = getState().session.me) => update(s => ({
+  documentVersions: [...s.documentVersions, { document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Launch email plan', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) }],
+}))
+
+export const SessionCardAfterRestore = docStory('Session card says a restore replaced its change', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+  restoreOne()
+  const card = await c.findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+  await expect(card).not.toHaveTextContent(/Updated|change/)
+  await expect(c.getByRole('button', { name: /^Launch email plan.*Created.*Version 1/ })).toBeVisible()
+  update(s => ({ documentVersions: [...s.documentVersions, { ...s.documentVersions.at(-1), id: 'ver_doc-run-1_4', n: 4, restoredFrom: 2 }] }))
+  await expect(await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
+})
+
+const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
+
+export const SessionCardAfterRestoreBySomeoneElse = {
+  ...page('/workbench', { setup: () => { const to = docSession(); restoreOne(someoneElse().id); return to } }),
+  name: 'Session card names who restored over its change',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: new RegExp('^Launch email plan.*Replaced.*' + someoneElse().name + ' restored version 1') })
+    await expect(card).not.toHaveTextContent(/Updated/)
+  },
+}
 
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)

@@ -1,5 +1,18 @@
+export const isAutosave = v => v?.reason === 'saved' && v.kept === false
+
+export function foldAutosaves(versions) {
+  const chosen = versions.findIndex(v => !isAutosave(v))
+  const run = chosen === -1 ? versions.length : chosen
+  return run > 1 ? [versions[0], ...versions.slice(run)] : versions
+}
+
+export const versionName = (v, time) => (!isAutosave(v) ? `version ${v.n}` : time ? `the ${time} autosave` : 'the autosave')
+
+const capital = text => text.charAt(0).toUpperCase() + text.slice(1)
+
 export const localVersions = revisions => (revisions ?? []).map(r => ({
   n: r.n,
+  kept: r.kept,
   author: r.who ?? null,
   reason: r.reason ?? (r.who === 'legan' ? 'agent' : 'edit'),
   restoredFrom: r.restoredFrom ?? null,
@@ -27,31 +40,33 @@ export const localDeckVersions = versions => (versions ?? []).map(v => {
     n: v.n,
     at: v.at,
     author: v.by ?? null,
-    reason: v.applied === false ? 'conflict' : restored ? 'restore' : v.by === 'legan' ? 'agent' : 'edit',
+    reason: v.applied === false ? 'conflict' : restored ? 'restore' : v.by === 'legan' ? 'agent' : v.kept === false ? 'saved' : 'edit',
+    kept: v.kept,
     restoredFrom: restored ? Number(restored[1]) : null,
     applied: v.applied !== false,
     note: restored || v.note === 'Saved by you' ? '' : v.note ?? '',
   }
 })
 
-export const historyRow = (v, { me, nameOf }) => ({
-  n: v.n,
-  title: `Version ${v.n}`,
-  who: authorName(v.author, me, nameOf),
-  note: versionNote(v) || v.note || '',
-})
+export function historyRow(v, { me, nameOf, autosaves }) {
+  if (isAutosave(v)) return { n: v.n, title: 'Autosaved', who: v.author === me ? '' : authorName(v.author, me, nameOf), note: '' }
+  const note = v.reason === 'restore' && autosaves?.has(v.restoredFrom) ? 'Restored an autosave' : versionNote(v) || v.note || ''
+  return { n: v.n, title: `Version ${v.n}`, who: authorName(v.author, me, nameOf), note }
+}
 
-export function restoreSentence(n, { takesOut, bringsBack, rewrites }, noun = 'block') {
+export function restoreSentence(name, { takesOut, bringsBack, rewrites }, noun = 'block') {
   const blocks = count => `${count} ${noun}${count === 1 ? '' : 's'}`
   const parts = [
     takesOut && `takes out ${blocks(takesOut)} you have now`,
     bringsBack && `brings back ${blocks(bringsBack)}`,
     rewrites && `rewrites ${blocks(rewrites)}`,
   ].filter(Boolean)
-  if (!parts.length) return `Version ${n} has the same text as the document now.`
+  if (!parts.length) return `${capital(name)} has the same text as the document now.`
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
-  return `Restoring version ${n} ${list}.`
+  return `Restoring ${name} ${list}.`
 }
 
-export const changedSentence = (n, previous) => previous ? `What version ${n} changed from version ${previous}.` : `Version ${n} is the first version.`
+export const changedSentence = (name, previous) => previous ? `What ${name} changed from ${previous}.` : `${capital(name)} is the first version.`
+
+export const versionTitle = (v, time) => capital(versionName(v, time))
 

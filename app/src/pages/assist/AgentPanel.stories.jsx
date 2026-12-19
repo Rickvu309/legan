@@ -23,7 +23,7 @@ const headerNames = root => headerParts(root).map(el => el.classList.contains('a
 
 async function expectHeader(root) {
   await waitFor(() => expect(headerNames(root)).toEqual(HEADER))
-  for (const part of headerParts(root)) expect(part).toBeVisible()
+  await waitFor(() => { for (const part of headerParts(root)) expect(part).toBeVisible() })
 }
 
 const chatRun = (id, title, messages) => ({
@@ -134,7 +134,7 @@ export const AgentPanelCloseButton = {
   play: async () => {
     const root = await openPanel()
     const close = within(root).getByRole('button', { name: 'Close agent' })
-    expect(close).toBeVisible()
+    await waitFor(() => expect(close).toBeVisible())
     await userEvent.click(close)
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent' }))
@@ -235,6 +235,32 @@ export const AgentPanelDoneSession = {
     expect(await screen.findByRole('menu')).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     expect(screen.getByRole('complementary', { name: 'Agent' })).toBeInTheDocument()
+  },
+}
+
+export const AgentPanelCardAfterRestore = {
+  ...page(PATH, {
+    setup: () => {
+      addServerDocuments()
+      withSession('done')()
+      const me = getState().session.me
+      const base = { document: 'doc-run-1', kind: 'document', applied: true, title: 'Launch email plan', bytes: 1200, at: '2026-12-18T09:41:00.000Z' }
+      update(s => ({
+        agentSessions: s.agentSessions.map(x => x.id === 'ses-panel-story' ? { ...x, document: 'doc-run-1', documents: ['doc-run-1'] } : x),
+        documentVersions: [
+          { ...base, id: 'ver_panel_1', n: 1, rev: 1, by: me, reason: 'edit', run: null, restoredFrom: null },
+          { ...base, id: 'ver_panel_2', n: 2, rev: 2, by: 'legan', reason: 'agent', run: 'run-panel-1', restoredFrom: null },
+          { ...base, id: 'ver_panel_3', n: 3, rev: 3, by: me, reason: 'restore', run: null, restoredFrom: 1 },
+        ],
+      }))
+      return openWith(PATH, { issue: ISSUE, session: 'ses-panel-story' })()
+    },
+  }),
+  name: 'Agent panel, result card after a restore',
+  play: async () => {
+    const root = await panel()
+    const card = await within(root).findByRole('button', { name: /^Launch email plan.*Replaced.*You restored version 1/ })
+    await expect(card).not.toHaveTextContent(/Updated/)
   },
 }
 
@@ -670,5 +696,55 @@ export const AgentPanelChatModel = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
     await waitFor(() => expect(getState().agentModel).toBe('Claude Haiku'))
     expect(within(replyBox(root)).getByRole('button', { name: 'Model: Haiku' })).toBeInTheDocument()
+  },
+}
+
+const motionOf = root => root.closest('.ap-motion')
+const reducing = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export const AgentShortcut = {
+  ...page('/project/q1-launch'),
+  name: 'Mod J opens and closes Agent on a page with an Agent button, with no motion',
+  play: async () => {
+    await screen.findByRole('button', { name: 'Agent' })
+    await userEvent.keyboard('{Control>}j{/Control}')
+    const root = await panel()
+    expect(motionOf(root)).toHaveAttribute('data-instant')
+    await waitFor(() => expect(root.contains(document.activeElement)).toBe(true))
+    await userEvent.keyboard('{Control>}j{/Control}')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+  },
+}
+
+export const AgentPanelMotion = {
+  ...page(PATH),
+  name: 'Agent opens from its button with a short fade and scale, and closes faster',
+  play: async () => {
+    const root = await openPanel()
+    const wrap = motionOf(root)
+    expect(wrap).not.toHaveAttribute('data-instant')
+    expect(getComputedStyle(wrap).transitionProperty).toBe('opacity, transform')
+    expect(getComputedStyle(wrap).transitionDuration).toBe('0.2s, 0.2s')
+    expect(wrap.style.getPropertyValue('--ap-origin')).toMatch(/^\d+px \d+px$/)
+    await userEvent.click(within(root).getByRole('button', { name: 'Close agent' }))
+    if (!reducing()) {
+      expect(wrap).toHaveAttribute('data-leaving')
+      expect(getComputedStyle(wrap).transitionDuration).toMatch(/^0\.15s(, 0\.15s)?$/)
+    }
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
+  },
+}
+
+export const AgentPanelReopenMidClose = {
+  ...page(PATH),
+  name: 'Agent reopened while it is closing turns back from where it is',
+  play: async () => {
+    const root = await openPanel()
+    const wrap = motionOf(root)
+    await userEvent.click(within(root).getByRole('button', { name: 'Close agent' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    const again = await panel()
+    expect(motionOf(again)).toBe(wrap)
+    expect(wrap).not.toHaveAttribute('data-leaving')
   },
 }

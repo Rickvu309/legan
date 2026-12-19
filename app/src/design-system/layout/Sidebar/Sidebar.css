@@ -36,6 +36,7 @@ body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
 .side-inner { flex: none; display: flex; flex-direction: column; width: 100%; min-height: 100%; }
 .side:not(.side-peek) { overflow: hidden auto; scrollbar-gutter: stable; }
 .side-hidden { overflow: hidden; }
+.side.side-page { flex: 1; min-width: 0; width: auto; }
 [data-input=key] .side { transition: none; }
 .side-toggle { position: relative; z-index: calc(var(--z-peek) + 1); margin-left: -6px; }
 .side-toggle:not(.compact):hover, .side-toggle:not(.compact):active { background: none; }
