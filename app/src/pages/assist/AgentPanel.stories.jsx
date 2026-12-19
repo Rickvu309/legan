@@ -23,7 +23,7 @@ const headerNames = root => headerParts(root).map(el => el.classList.contains('a
 
 async function expectHeader(root) {
   await waitFor(() => expect(headerNames(root)).toEqual(HEADER))
-  for (const part of headerParts(root)) expect(part).toBeVisible()
+  await waitFor(() => { for (const part of headerParts(root)) expect(part).toBeVisible() })
 }
 
 const chatRun = (id, title, messages) => ({
@@ -134,7 +134,7 @@ export const AgentPanelCloseButton = {
   play: async () => {
     const root = await openPanel()
     const close = within(root).getByRole('button', { name: 'Close agent' })
-    expect(close).toBeVisible()
+    await waitFor(() => expect(close).toBeVisible())
     await userEvent.click(close)
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agent' }))

@@ -93,9 +93,9 @@ function triggerCorner() {
 export function AgentPanel({ path }) {
   const st = useStore(s => s.agentPanel)
   const [shown, setShown] = useState(st)
-  const [motion, setMotion] = useState({ instant: false, origin: undefined })
+  const [motion, setMotion] = useState({ instant: false, origin: undefined, enter: false })
   if (st && st !== shown) {
-    if (!shown) setMotion({ instant: fromKeyboard(), origin: triggerCorner() })
+    if (!shown) setMotion({ instant: fromKeyboard(), origin: triggerCorner(), enter: true })
     setShown(st)
   }
   const leaving = !st && !!shown
@@ -111,7 +111,7 @@ export function AgentPanel({ path }) {
   }, [leaving, motion.instant])
   if (shown?.path !== path) return null
   return (
-    <div className="ap-motion" data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
+    <div className="ap-motion" data-enter={motion.enter || undefined} data-leaving={leaving || undefined} data-instant={motion.instant || undefined} inert={leaving || undefined} style={{ '--ap-origin': motion.origin }}>
       <PanelBody key={shown.key} st={shown} />
     </div>
   )
