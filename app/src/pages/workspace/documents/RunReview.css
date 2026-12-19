@@ -17,7 +17,7 @@
 @container (max-width: 480px) {
   .ws-review-dock .ws-vh-bar { flex: 1; }
   .ws-review-dock .ws-vh-bar > i { margin-inline-start: auto; }
-  .ws-review-restore-more { display: none; }
+  .ws-review-restore-more, .ws-review-use-more { display: none; }
 }
 .ws-doc [data-changed], .ws-review-gone { scroll-margin-top: var(--space-4); }
 :is(.ws-doc-panel, .ds):has(.ds-working:not([data-leaving])) :is(.ws-doc [data-changed], .ws-review-gone) { scroll-margin-top: calc(var(--space-4) + var(--control-sm) - var(--panel-gutter)); }

@@ -115,13 +115,14 @@ export function DocPage({ params, query, documentId }) {
     chooseView(v)
     navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
   }
-  const [comparing, setComparing] = useState(false)
+  const [comparing, setComparing] = useState(null)
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
     comparing,
     flush,
     place: changes => ensureAndPatch(changes),
     addPage: () => addDocumentPage(ensure()),
     rename: () => surface.current?.focusTitle(),
+    useKept: () => surface.current?.useKept(),
     share: () => share.show(),
     history: canShowHistory(doc, preferences) ? openHistory : undefined,
     delete: () => del(),
