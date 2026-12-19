@@ -621,6 +621,42 @@ const replyStory = (name, play) => ({
   play,
 })
 
+const SHORT_QUESTION = 'Which month should the report focus on?'
+const askShort = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, activities: x.activities.map(a => a.type === 'elicitation' ? { ...a, body: SHORT_QUESTION } : a) } : x) }))
+const timesIn = (el, text) => el.textContent.split(text).length - 1
+
+export const SessionQuestionQuotedOnce = {
+  ...replyStory('Session reply to a question quotes it once', async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await questionCard(thread(canvasElement), SHORT_QUESTION)
+    await userEvent.click(within(card).getByRole('button', { name: 'Reply to this question' }))
+    const box = c.getByRole('textbox', { name: 'Reply' })
+    await waitFor(() => expect(box).toHaveFocus())
+    await userEvent.type(box, 'The large one.')
+    await userEvent.keyboard('{Enter}')
+    const bubble = (await c.findAllByText('The large one.', { exact: false, selector: '.as-bubble, .as-bubble *' })).at(-1).closest('.ses-prompt')
+    await expect(timesIn(bubble, SHORT_QUESTION)).toBe(1)
+  }),
+  ...page('/workbench', { setup: () => { askShort(); return hostedQuestion() } }),
+}
+
+export const SessionQuestionQuotedOnceStill = {
+  ...page('/workbench', {
+    setup: () => {
+      askShort()
+      update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, runs: [...x.runs, { id: 'run-brief-answer', state: 'done', startedAt: ago(1), endedAt: ago(0), agent: 'claude', model: 'sonnet' }], activities: [...x.activities, { id: 'run-brief-answer-ask', runId: 'run-brief-answer', at: ago(1), type: 'prompt', body: `> **${SHORT_QUESTION}**\n> ${SHORT_QUESTION}\n\nThe large one.` }] } : x) }))
+      return '/workbench/brief'
+    },
+  }),
+  name: 'Session reply to a question quotes it once, still',
+  play: async ({ canvasElement }) => {
+    const bubble = (await within(canvasElement).findAllByText('The large one.', { exact: false, selector: '.as-bubble, .as-bubble *' })).at(-1).closest('.ses-prompt')
+    await expect(timesIn(bubble, SHORT_QUESTION)).toBe(1)
+  },
+}
+
+export const SessionQuestionQuotedOnceStillDark = { ...SessionQuestionQuotedOnceStill, name: 'Session reply to a question quotes it once, still, dark', globals: { theme: 'dark' } }
+
 async function typeReply(canvasElement) {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
