@@ -4,6 +4,8 @@ const appliedOnly = versions => (Array.isArray(versions) ? versions : []).filter
 
 export function runSpan(versions, n = null) {
   const applied = appliedOnly(versions)
+  const kept = n == null ? null : (Array.isArray(versions) ? versions : []).find(v => v && v.n === n && v.applied === false)
+  if (kept) return applied.length ? { run: kept.run ?? null, after: kept, before: applied[0], current: false, kept: true } : null
   const after = n == null ? applied.find(v => v.reason === 'agent' && v.run) : applied.find(v => v.n === n && v.run)
   if (!after) return null
   const first = Math.min(...applied.filter(v => v.run === after.run).map(v => v.n))
