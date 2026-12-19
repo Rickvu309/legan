@@ -32,10 +32,14 @@
 .dk-chart { display: flex; flex-direction: column; min-height: 0; }
 .dk-chart-label { font-size: 1.2cqw; color: var(--paper-caption); margin-bottom: 1.6cqw; }
 .dk-chart-plot { flex: 1; min-height: 0; display: flex; align-items: flex-end; gap: 3cqw; border-bottom: max(1px, .12cqw) solid var(--paper-ink); padding: 3cqw 1.5cqw 0; }
-.dk-chart-col { flex: 1; height: 100%; display: flex; align-items: flex-end; }
-.dk-chart-bar { position: relative; display: block; width: 100%; background: var(--accent); min-height: .3cqw; }
-.dk-chart-value { position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: .7cqw; text-align: center; font-size: 1.45cqw; font-weight: var(--weight-semibold); color: var(--paper-ink); font-feature-settings: var(--features-id); }
+.dk-chart-col { flex: 1; height: 100%; position: relative; }
+.dk-chart-bar { position: absolute; left: 0; right: 0; bottom: calc(var(--zero, 0) * 100%); display: block; background: var(--accent); min-height: .3cqw; }
 .dk-chart-bar.estimate { background: color-mix(in srgb, var(--accent) 45%, var(--paper)); }
+.dk-chart-bar.below { bottom: auto; top: calc((1 - var(--zero, 0)) * 100%); }
+.dk-chart-bar.below .dk-chart-value { bottom: auto; top: 100%; padding-bottom: 0; padding-top: .7cqw; }
+.dk-chart-plot[data-below] { position: relative; border-bottom: 0; margin-bottom: 3cqw; }
+.dk-chart-plot[data-below]::after { content: ''; position: absolute; left: 0; right: 0; bottom: calc((100% - 3cqw) * var(--zero)); height: max(1px, .12cqw); translate: 0 100%; background: var(--paper-ink); }
+.dk-chart-value { position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: .7cqw; text-align: center; font-size: 1.45cqw; font-weight: var(--weight-semibold); color: var(--paper-ink); font-feature-settings: var(--features-id); }
 .dk-chart-axis { display: flex; gap: 3cqw; padding: .9cqw 1.5cqw 0; font-size: 1.25cqw; color: var(--paper-caption); }
 .dk-chart-axis span { flex: 1; text-align: center; }
 .dk-slide-takeaway { align-self: center; border-left: .4cqw solid var(--accent); padding: .6cqw 0 .6cqw 2cqw; }

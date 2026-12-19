@@ -231,6 +231,30 @@ export const BreadcrumbTooltip = {
   },
 }
 
+export const BreadcrumbFocusBox = {
+  name: 'With breadcrumbs, a focused crumb link has a padded round box and a long one still ends in an ellipsis',
+  render: () => (
+    <Panel title={<Crumbs items={[{ label: 'Marketing', to: '/team/mkt' }, { label: 'Spring launch for the new customer portal, its help pages, the onboarding emails, the pricing page and the partner programme', to: '/projects/spring' }, { label: 'MKT-1' }]} />}>
+      <EmptyState title="Breadcrumb focus" text="Tab to a crumb." />
+    </Panel>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const team = c.getByRole('link', { name: 'Marketing' })
+    const text = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+    const crumb = team.closest('.crumb').getBoundingClientRect()
+    await expect(Math.abs(text(team).left - crumb.left) <= .5, 'the first crumb text starts where the crumbs start').toBe(true)
+    for (let i = 0; i < 10 && document.activeElement !== team; i++) await userEvent.tab()
+    await expect(team).toHaveFocus()
+    const ring = team.getBoundingClientRect(), words = text(team)
+    await expect(ring.left <= words.left - 4 && ring.right >= words.right + 4, 'the focus ring box is at least 4px wider than the text on each side: ' + [ring.left, words.left, words.right, ring.right].join(' ')).toBe(true)
+    await expect(getComputedStyle(team).borderRadius, 'the focus ring box is rounded like a menu item').toBe(getComputedStyle(document.documentElement).getPropertyValue('--r-item').trim())
+    const long = c.getByRole('link', { name: /Spring launch/ })
+    await expect(long.scrollWidth > long.clientWidth && getComputedStyle(long).textOverflow === 'ellipsis', 'a long crumb is cut with an ellipsis').toBe(true)
+    await expect(long.getBoundingClientRect().right, 'a long crumb stays inside the header').toBeLessThanOrEqual(long.closest('.panel-head').getBoundingClientRect().right)
+  },
+}
+
 export const Narrow = {
   decorators: [Story => <div style={{ display: 'flex', width: 'min(320px, 100%)', height: 460 }}><Story /></div>],
   play: async ({ canvasElement }) => {
