@@ -4,7 +4,7 @@ on:
   pull_request:
   merge_group:
   push:
-    branches: [main]
+    branches: [main, queue-lab]
 
 permissions:
   contents: read
@@ -32,10 +32,13 @@ jobs:
       - id: map
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          LAB_BEFORE: ${{ github.event.before }}
         run: |
           mode=all
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; fi
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then mode=changed; git update-ref refs/remotes/origin/main "$GROUP_BASE"; fi
+          if [ "$GITHUB_BASE_REF" = queue-lab ]; then git update-ref refs/remotes/origin/main origin/queue-lab; fi
+          if [ "$GITHUB_REF" = refs/heads/queue-lab ]; then mode=changed; git update-ref refs/remotes/origin/main "$LAB_BEFORE"; fi
           lanes=$(node ci/run.mjs "$mode" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
