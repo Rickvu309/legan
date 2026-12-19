@@ -13,7 +13,7 @@ const DEFAULTS = {
   action: { title: 'State the message of this slide in one sentence', body: 'Supporting point' },
   chart: {
     title: 'Say what the chart shows', body: 'Takeaway',
-    chart: { label: 'Metric', unit: '', series: [{ label: '2024', value: 40 }, { label: '2025', value: 55 }, { label: '2026', value: 70 }] },
+    chart: { label: '', unit: '', series: [] },
   },
   twoColumn: { title: 'Compare two options in one sentence', columns: [{ heading: 'Option A', text: 'Point' }, { heading: 'Option B', text: 'Point' }] },
   table: { title: 'What the table proves', table: { columns: ['Item', 'Value', 'Note'], rows: [['', '', ''], ['', '', '']] } },
@@ -38,6 +38,9 @@ const AS_LINES = {
 }
 const CLEARED = { body: '', source: '', chart: undefined, columns: undefined, table: undefined }
 const placeholder = (slide, field) => JSON.stringify(slide[field]) === JSON.stringify(DEFAULTS[slide.layout]?.[field])
+
+export const CHART_POINTS = 200
+export const chartPoints = chart => chart?.series ?? []
 
 function columnsFrom(lines) {
   const half = Math.ceil(lines.length / 2)
@@ -103,13 +106,17 @@ export const numericColumns = ({ columns, rows }) => columns.map((_, c) => rows.
 const slideText = s => [s.title, s.body, s.source, s.chart?.label, ...(s.columns ?? []).flatMap(c => [c.heading, c.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])]
 const count = (text, pattern) => text.match(pattern)?.length ?? 0
 
-export function chartNumbers(slide) {
+export function numberLocale(slide) {
   let dot = 0, comma = 0
   for (const text of slideText(slide)) {
     if (!text) continue
     dot += count(text, /\d\.\d{1,2}(?!\d)/g) + count(text, /\d,\d{3}(?!\d)/g)
     comma += count(text, /\d,\d{1,2}(?!\d)/g) + count(text, /\d\.\d{3}(?!\d)/g)
   }
-  const locale = dot > comma ? 'en-US' : 'vi-VN'
+  return dot > comma ? 'en-US' : 'vi-VN'
+}
+
+export function chartNumbers(slide) {
+  const locale = numberLocale(slide)
   return value => value.toLocaleString(locale)
 }
