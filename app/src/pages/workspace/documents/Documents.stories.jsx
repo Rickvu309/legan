@@ -586,6 +586,139 @@ const chartDataAt = width => ({
 })
 export const DeckChartDataAt390 = chartDataAt(390)
 export const DeckChartDataAt320 = chartDataAt(320)
+const LONG_CELL = 'Thuê mặt bằng ở các quận trung tâm chiếm gần một phần ba tổng chi phí vận hành mỗi tháng'
+const longCellDeck = () => {
+  tableDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? { ...s, table: { ...s.table, rows: [[LONG_CELL, '1000', '1240'], ...s.table.rows.slice(1)] } } : s))
+}
+const shownWhole = (field, what) => {
+  expect(field.scrollWidth, what + ' width').toBeLessThanOrEqual(field.clientWidth + 1)
+  expect(field.scrollHeight, what + ' height').toBeLessThanOrEqual(field.clientHeight + 1)
+}
+const DeckTableLongCellBase = page('/document/market-entry-deck', { setup: longCellDeck })
+export const DeckTableLongCell = {
+  ...DeckTableLongCellBase, name: 'Deck, a long table cell wraps whole and Enter adds no line',
+  render: (...args) => <>{DeckTableLongCellBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const cell = await c.findByRole('textbox', { name: 'Row 1, Item' })
+    await waitFor(() => expect(cell).toHaveValue(LONG_CELL))
+    await waitFor(() => shownWhole(cell, 'Row 1, Item'))
+    const short = c.getByRole('textbox', { name: 'Row 1, Plan' })
+    await expect(short.getBoundingClientRect().height).toBeGreaterThan(0)
+    await userEvent.click(cell)
+    await userEvent.keyboard('{End}{Enter}')
+    await new Promise(ok => setTimeout(ok, 50))
+    await expect(cell).toHaveValue(LONG_CELL)
+    await expect(storyTable().rows).toHaveLength(2)
+    await expect(storyTable().rows[0][0]).toBe(LONG_CELL)
+  },
+}
+const WRAPPED_CELL = 'Thuê mặt bằng ở các quận trung tâm chiếm gần một phần ba tổng chi phí vận hành mỗi tháng, cao hơn mọi khoản khác kể cả lương nhân viên và tiền nhập hàng'
+const wrappedCellDeck = () => {
+  tableDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? { ...s, table: { ...s.table, rows: [[WRAPPED_CELL, '1000', '1240'], ...s.table.rows.slice(1)] } } : s))
+}
+const DeckTableCellWrapsBase = page('/document/market-entry-deck', { setup: wrappedCellDeck })
+export const DeckTableCellWrapsInLayout = {
+  ...DeckTableCellWrapsBase, name: 'Deck, a cell too long for the slide wraps in Layout and its row grows',
+  render: (...args) => <>{DeckTableCellWrapsBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const cell = await c.findByRole('textbox', { name: 'Row 1, Item' })
+    await waitFor(() => expect(cell).toHaveValue(WRAPPED_CELL))
+    await waitFor(() => {
+      shownWhole(cell, 'Row 1, Item')
+      expect(cell.clientHeight, 'the cell wraps onto two or more lines').toBeGreaterThan(parseFloat(getComputedStyle(cell).lineHeight) * 1.5)
+      const [first, second] = [...canvasElement.querySelectorAll('.dk-canvas .dk-slide-table tbody tr')].map(tr => tr.getBoundingClientRect())
+      expect(first.height, 'the wrapped row is taller than the next').toBeGreaterThan(second.height * 1.4)
+      const top = cell.getBoundingClientRect().top
+      for (const name of ['Row 1, Plan', 'Row 1, Actual']) expect(Math.abs(c.getByRole('textbox', { name }).getBoundingClientRect().top - top), name + ' starts on the first line').toBeLessThanOrEqual(1)
+      expect(canvasElement.querySelector('.dk-canvas .dk-slide-table').getBoundingClientRect().right, 'the table stays inside the slide').toBeLessThanOrEqual(canvasElement.querySelector('.dk-canvas .dk-slide').getBoundingClientRect().right + 1)
+    })
+  },
+}
+export const DeckTableLongCellAt390 = {
+  ...inFrame('pages--deck-table-long-cell', 390, 'Long table cell at 390px'),
+  name: 'Deck, a long table cell wraps whole in a 390px window',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--deck-table-long-cell', found => found.querySelector('.dk-canvas [data-cell="0,0"]')?.value === LONG_CELL)
+    await waitFor(() => shownWhole(doc.querySelector('.dk-canvas [data-cell="0,0"]'), 'Row 1, Item'))
+  },
+}
+export const DeckReadingLongCell = {
+  ...page('/document/market-entry-deck?view=reading', { setup: longCellDeck }), name: 'Deck, reading, a long table cell wraps whole',
+  play: async ({ canvasElement }) => {
+    const cell = await within(canvasElement).findByRole('textbox', { name: /row 1, Item$/ })
+    await expect(cell).toHaveValue(LONG_CELL)
+    await waitFor(() => shownWhole(cell, 'Reading row 1, Item'))
+  },
+}
+const withoutFieldSizing = () => {
+  const style = document.createElement('style')
+  style.textContent = '.dk-slide-table textarea, .dr-table textarea { field-sizing: fixed !important; }'
+  document.head.append(style)
+  return () => style.remove()
+}
+const wrapsInside = (field, what) => {
+  shownWhole(field, what)
+  expect(field.clientHeight, what + ' wraps onto more than one line').toBeGreaterThan(parseFloat(getComputedStyle(field).lineHeight) * 1.5)
+}
+export const DeckTableLongCellWithoutFieldSizing = {
+  ...DeckTableLongCellBase, name: 'Deck, a long table cell wraps whole in a browser without field-sizing',
+  beforeEach: withoutFieldSizing,
+  render: (...args) => <>{DeckTableLongCellBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const cell = await within(canvasElement).findByRole('textbox', { name: 'Row 1, Item' })
+    await expect(getComputedStyle(cell).fieldSizing).toBe('fixed')
+    await waitFor(() => wrapsInside(cell, 'Row 1, Item'))
+  },
+}
+export const DeckReadingLongCellWithoutFieldSizing = {
+  ...page('/document/market-entry-deck?view=reading', { setup: longCellDeck }), name: 'Deck, reading, a long table cell wraps whole in a browser without field-sizing',
+  beforeEach: withoutFieldSizing,
+  play: async ({ canvasElement }) => {
+    const cell = await within(canvasElement).findByRole('textbox', { name: /row 1, Item$/ })
+    await expect(getComputedStyle(cell).fieldSizing).toBe('fixed')
+    await waitFor(() => wrapsInside(cell, 'Reading row 1, Item'))
+  },
+}
+export const DeckTableLongCellReadOnly = {
+  ...DeckTableLongCellBase, name: 'Deck, a long table cell shows whole in the slide strip and in Present',
+  render: (...args) => <>{DeckTableLongCellBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const firstCell = root => [...root.querySelectorAll('.dk-slide-table td')].find(td => td.textContent === LONG_CELL)
+    await waitFor(() => shownWhole(firstCell(canvasElement.querySelector('.dk-thumb[aria-selected=true]')), 'the strip thumbnail cell'))
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await expect(within(stage).getByText('2 / 6')).toBeVisible()
+    await waitFor(() => shownWhole(firstCell(stage), 'the Present cell'))
+    await userEvent.keyboard('{Escape}')
+  },
+}
+const TALL_ROWS = Array.from({ length: 16 }, (_, i) => ['Quận ' + (i + 1), String(100 + i * 10), String(110 + i * 10)])
+const tallTableDeck = () => {
+  tableDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? { ...s, table: { ...s.table, rows: TALL_ROWS } } : s))
+}
+const DeckTableRowsPastSlideBase = page('/document/market-entry-deck', { setup: tallTableDeck })
+export const DeckTableRowsPastSlide = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, table rows past the slide bottom are cut with no sign today',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
+    await waitFor(() => {
+      const slide = canvasElement.querySelector('.dk-canvas .dk-slide').getBoundingClientRect()
+      const last = canvasElement.querySelector('.dk-canvas .dk-slide-table tbody tr:last-child').getBoundingClientRect()
+      expect(last.top, 'the last row starts below the slide, where overflow: hidden cuts it').toBeGreaterThan(slide.bottom)
+    })
+    await expect(canvasElement.querySelector('.dk-canvas').textContent).not.toMatch(/more rows|\+\d+ rows/i)
+  },
+}
 const DeckLayoutKeepsTextStillBase = {
   ...page('/document/market-entry-deck', { setup: switchedDeck }), name: 'Deck, a one-line slide moved to two columns',
   play: async ({ canvasElement }) => {

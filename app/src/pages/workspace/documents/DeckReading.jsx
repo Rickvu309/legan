@@ -3,6 +3,7 @@ import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
 import { layoutLabel, makeSlide } from './deckModel.js'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.js'
+import { enterAddsNoLine, oneLine } from './tableActions.js'
 import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
@@ -193,7 +194,9 @@ function TableText({ slide, set, name }) {
   const table = slide.table
   if (!table) return null
   const numeric = numericColumns(table)
-  const cell = (value, onValue, label) => set ? <Input bare value={value} aria-label={label} onChange={e => onValue(e.target.value)} /> : value
+  const cell = (value, onValue, label) => set
+    ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
+    : value
   return (
     <div className="dr-table-scroll">
       <table className="dr-table">
