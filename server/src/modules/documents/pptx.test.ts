@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Deck } from './model.ts'
-import { exportPptx } from './pptx.ts'
+import { BODY_FLOOR_PT, exportPptx } from './pptx.ts'
 import { SAMPLE } from './fixtures.testkit.ts'
 import { assertPackage, count, part, unzip, type Parts } from './ooxml.testkit.ts'
 
@@ -14,7 +14,7 @@ async function exported(title: string, slides: Deck['slides']) {
   return { file, parts }
 }
 
-const texts = (xml: string) => [...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(m => m[1])
+const texts = (xml: string) => [...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(m => m[1] ?? '')
 const relsOf = (parts: Parts, path: string) => {
   const dir = path.slice(0, path.lastIndexOf('/'))
   const name = path.slice(path.lastIndexOf('/') + 1)
@@ -38,7 +38,7 @@ test('every layout exports as editable PowerPoint objects', async () => {
   const slide = (n: number) => part(parts, `ppt/slides/slide${n}.xml`)
   assert.deepEqual(texts(slide(1)), ['Báo cáo thẩm định – Phúc An', 'Target company', 'Prepared for the investment committee', 'Draft'])
   assert.deepEqual(texts(slide(2)), ['Bán lẻ tiện lợi là con đường nhanh nhất', 'Nguồn: Legan', '2', 'Lý do một', 'Lý do hai'])
-  assert.deepEqual(texts(slide(3)), ['3', '01', 'Thị trường', 'Phần này chứng minh điều gì'])
+  assert.deepEqual(texts(slide(3)), ['Thị trường', '3', '01', 'Phần này chứng minh điều gì'])
   assert.deepEqual(texts(slide(4)), ['Doanh thu tăng đều', 'Nguồn: BCTC', '4', 'Doanh thu, tỷ đồng', 'KEY TAKEAWAY', 'Tăng 18% mỗi năm'])
   assert.deepEqual(texts(slide(5)), ['Điểm mạnh và rủi ro', '5', 'Điểm mạnh', 'Một', 'Hai', 'Rủi ro', 'Ba'])
   assert.deepEqual(texts(slide(6)), ['Kết quả so với kế hoạch', '6', 'Chỉ tiêu', 'Kế hoạch', 'Doanh thu', '1.480', 'EBITDA', '148'])
@@ -113,13 +113,26 @@ test('an empty deck still exports a valid file', async () => {
   assert.match(part(parts, '[Content_Types].xml'), /<Override PartName="\/ppt\/slideMasters\/slideMaster1\.xml" ContentType="application\/vnd\.openxmlformats-officedocument\.presentationml\.slideMaster\+xml"\/>/)
 })
 
-test('a very long table stays one native table on its slide', async () => {
+test('a very long table continues on following slides with its header row and title', async () => {
   const rows = Array.from({ length: 1000 }, (_, i) => [`Hàng ${i + 1}`, String(i)])
-  const { parts } = await exported('Dài', [{ id: 't', layout: 'table', title: 'Bảng dài', body: '', notes: '', source: '', table: { columns: ['Tên', 'Số'], rows } }])
-  const slide = part(parts, 'ppt/slides/slide1.xml')
-  assert.equal(count(slide, /<a:tbl>/), 1)
-  assert.equal(count(slide, /<a:tr /), 1001)
-  assert.equal([...parts.keys()].filter(p => /^ppt\/slides\/slide\d+\.xml$/.test(p)).length, 1)
+  const { parts } = await exported('Dài', [
+    { id: 't', layout: 'table', title: 'Bảng dài', body: '', notes: 'Ghi chú', source: 'Nguồn: BCTC', table: { columns: ['Tên', 'Số'], rows } },
+    { id: 'e', layout: 'section', title: 'Hết', body: '', notes: '', source: '' },
+  ])
+  const found = tables(parts)
+  const slides = slidePaths(parts)
+  assert.equal(slides.length, found.length + 1)
+  assert.ok(found.length > 1)
+  assert.deepEqual(found.map(t => t.title), found.map((_, i) => (i ? 'Bảng dài (continued)' : 'Bảng dài')))
+  for (const t of found) {
+    assert.equal(count(part(parts, t.path), /<a:tbl>/), 1)
+    assert.deepEqual(t.rows[0], ['Tên', 'Số'])
+    assert.ok(t.bottom <= SLIDE_H, `${t.path} runs below the slide`)
+  }
+  assert.deepEqual(found.flatMap(t => t.rows.slice(1)), rows)
+  slides.forEach((path, i) => assert.ok(texts(part(parts, path)).includes(String(i + 1)), `${path} is numbered ${i + 1}`))
+  const notes = [...parts.keys()].filter(p => /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(p)).filter(p => texts(part(parts, p)).includes('Ghi chú'))
+  assert.equal(notes.length, 1, 'speaker notes stay on the first slide only')
 })
 
 const chart = (unit: string) => ({ label: 'Doanh thu', unit, series: [{ label: 'T1', value: 131 }, { label: 'T3', value: 172 }] })
@@ -134,4 +147,103 @@ test('a chart without a takeaway draws no empty panel, and a word unit is set ap
   const code = (n: number) => /<c:numFmt formatCode="([^"]*)"/.exec(part(parts, chartOf(parts, n) ?? ''))?.[1]
   assert.equal(code(1), '#,##0&quot; triệu đồng&quot;')
   assert.equal(code(2), '#,##0&quot;%&quot;')
+})
+
+const LONG_TITLE = 'Doanh thu bán lẻ tiện lợi tăng đều qua ba năm và vượt kế hoạch ở mọi vùng, nhất là miền Nam'
+const LONG_BODY = Array.from({ length: 12 }, (_, i) => `Lý do ${i + 1}: cửa hàng mới mở ở khu dân cư đông, chi phí thuê thấp và khách quay lại nhiều.`).join('\n')
+const TABLE_ROWS = Array.from({ length: 25 }, (_, i) => [`Chỉ tiêu ${i + 1}`, String((i + 1) * 37)])
+const EVERY_LAYOUT: Deck['slides'] = [
+  { id: 'l1', layout: 'title', title: 'Báo cáo thẩm định', body: 'Phúc An', notes: '', source: '' },
+  { id: 'l2', layout: 'action', title: LONG_TITLE, body: LONG_BODY, notes: '', source: 'Nguồn: Legan' },
+  { id: 'l3', layout: 'chart', title: 'Doanh thu tăng đều', body: 'Tăng 18%', notes: '', source: '', chart: { label: 'Doanh thu', unit: '', series: [{ label: '2024', value: 1 }] } },
+  { id: 'l4', layout: 'twoColumn', title: 'Điểm mạnh và rủi ro', body: '', notes: '', source: '', columns: [{ heading: 'Mạnh', text: 'Một' }, { heading: 'Rủi ro', text: 'Hai' }] },
+  { id: 'l5', layout: 'table', title: 'Kết quả theo chỉ tiêu', body: '', notes: '', source: '', table: { columns: ['Chỉ tiêu', 'Giá trị'], rows: TABLE_ROWS.slice(0, 2) } },
+  { id: 'l6', layout: 'section', title: 'Thị trường', body: '', notes: '', source: '' },
+]
+const LAYOUT_NAMES: Record<Deck['slides'][number]['layout'], string> = { title: 'Title', action: 'Action title', chart: 'Chart', twoColumn: 'Two columns', table: 'Table', section: 'Section' }
+const SLIDE_H = 6858000
+const shapes = (xml: string) => [...xml.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/g)].map(m => m[0])
+const slidePaths = (parts: Parts) => [...parts.keys()].filter(p => /^ppt\/slides\/slide\d+\.xml$/.test(p)).toSorted((a, b) => Number(/\d+/.exec(a)?.[0]) - Number(/\d+/.exec(b)?.[0]))
+const layoutOf = (parts: Parts, slide: string) => {
+  const target = /Target="\.\.\/slideLayouts\/(slideLayout\d+\.xml)"/.exec(relsOf(parts, slide))?.[1]
+  return target ? part(parts, `ppt/slideLayouts/${target}`) : ''
+}
+
+test('every slide holds its title in PowerPoint’s title placeholder', async () => {
+  const { parts } = await exported('Mọi bố cục', EVERY_LAYOUT)
+  EVERY_LAYOUT.forEach((s, i) => {
+    const titled = shapes(part(parts, `ppt/slides/slide${i + 1}.xml`)).filter(sp => /<p:ph\b[^>]*\btype="(title|ctrTitle)"/.test(sp))
+    assert.equal(titled.length, 1, `slide ${i + 1} (${s.layout}) has one title placeholder`)
+    assert.equal(texts(titled[0] ?? '').join(''), s.title, `slide ${i + 1} title placeholder holds its title`)
+  })
+  const action = shapes(part(parts, 'ppt/slides/slide2.xml')).find(sp => /<p:ph\b[^>]*type="title"/.test(sp)) ?? ''
+  assert.match(action, /<a:off x="633968" y="798556"\/><a:ext cx="10923759" cy="777221"\/>/, 'the title keeps its place and size')
+  assert.match(action, /sz="2450" b="1"/)
+  assert.match(action, /<a:srgbClr val="202124"\/>/)
+})
+
+test('every slide uses a slide layout named for its Legan layout', async () => {
+  const { parts } = await exported('Mọi bố cục', EVERY_LAYOUT)
+  EVERY_LAYOUT.forEach((s, i) => {
+    const name = /<p:cSld name="([^"]*)"/.exec(layoutOf(parts, `ppt/slides/slide${i + 1}.xml`))?.[1]
+    assert.equal(name, LAYOUT_NAMES[s.layout], `slide ${i + 1} (${s.layout})`)
+  })
+  const layouts = [...parts.keys()].filter(p => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p)).map(p => part(parts, p))
+  assert.deepEqual(layouts.map(l => /<p:cSld name="([^"]*)"/.exec(l)?.[1]).toSorted(), Object.values(LAYOUT_NAMES).toSorted())
+  for (const l of layouts) assert.match(l, /<p:ph\b[^>]*type="title"/)
+  assert.equal(count(part(parts, 'ppt/slideMasters/slideMaster1.xml'), /<p:sldLayoutId /), 6)
+})
+
+test('a long body asks PowerPoint to fit it and keeps every word', async () => {
+  const { parts } = await exported('Dài', [EVERY_LAYOUT[1] as Deck['slides'][number]])
+  const body = shapes(part(parts, 'ppt/slides/slide1.xml')).find(sp => sp.includes('Lý do 1:')) ?? ''
+  assert.match(body, /<a:normAutofit\b/, 'the body text frame shrinks to fit')
+  const sizes = [...body.matchAll(/<a:rPr\b[^>]* sz="(\d+)"/g)].map(m => Number(m[1]) / 100)
+  assert.ok(sizes.every(size => size < 16.8 && size >= BODY_FLOOR_PT), `the body is set smaller, down to the floor: ${sizes.join(', ')}`)
+  assert.deepEqual(texts(body), LONG_BODY.split('\n'))
+})
+
+function tables(parts: Parts) {
+  return slidePaths(parts).flatMap(path => {
+    const xml = part(parts, path)
+    const frame = /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/.exec(xml)?.[0]
+    if (!frame) return []
+    const top = Number(/<p:xfrm><a:off x="\d+" y="(\d+)"\/>/.exec(frame)?.[1])
+    const rows = [...frame.matchAll(/<a:tr h="(\d+)">([\s\S]*?)<\/a:tr>/g)]
+    const height = rows.reduce((sum, [, h, row = '']) => {
+      const cell = /<a:tcPr[^>]*marT="(\d+)"[^>]*marB="(\d+)"/.exec(row) ?? /<a:tcPr[^>]*marB="(\d+)"[^>]*marT="(\d+)"/.exec(row)
+      const size = Math.max(...[...row.matchAll(/ sz="(\d+)"/g)].map(m => Number(m[1])))
+      const measured = (cell ? Number(cell[1]) + Number(cell[2]) : 0) + (size / 100) * 1.2 * 12700
+      return sum + Math.max(Number(h), measured)
+    }, 0)
+    return [{ path, bottom: top + height, title: texts(shapes(xml).find(sp => /<p:ph\b[^>]*type="title"/.test(sp)) ?? '').join(''), rows: rows.map(([, , row = '']) => texts(row)) }]
+  })
+}
+
+test('a long table never runs below the slide', async () => {
+  const { parts } = await exported('Bảng', [{ ...(EVERY_LAYOUT[4] as Deck['slides'][number]), table: { columns: ['Chỉ tiêu', 'Giá trị'], rows: TABLE_ROWS } }])
+  const found = tables(parts)
+  assert.ok(found.length > 1)
+  for (const t of found) assert.ok(t.bottom <= SLIDE_H, `${t.path}: the table ends at ${Math.round(t.bottom)} EMU, below the slide at ${SLIDE_H}`)
+  assert.deepEqual(found.flatMap(t => t.rows.slice(1)), TABLE_ROWS)
+})
+
+test('a chart with no data exports its title and no bars', async () => {
+  for (const empty of [{ label: '', unit: '', series: [] }, undefined]) {
+    const { parts } = await exported('Trống', [{ id: 'c', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: empty }])
+    const slide = part(parts, 'ppt/slides/slide1.xml')
+    assert.ok(texts(slide).includes('Doanh thu'))
+    assert.equal(chartOf(parts, 1), null)
+    assert.equal([...parts.keys()].filter(p => p.startsWith('ppt/charts/')).length, 0)
+    assert.ok(!texts(slide).some(t => /^(40|55|70|2024|2025|2026)$/.test(t ?? '')))
+  }
+})
+
+test('a body too long for the floor size keeps every word at the floor and leaves the rest to PowerPoint’s autofit', async () => {
+  const body = Array.from({ length: 60 }, (_, i) => `Dòng ${i + 1} với nhiều chữ để không vừa trang ngay cả khi chữ đã nhỏ nhất có thể.`).join('\n')
+  const { parts } = await exported('Rất dài', [{ id: 'a', layout: 'action', title: 'Rất dài', body, notes: '', source: '' }])
+  const frame = shapes(part(parts, 'ppt/slides/slide1.xml')).find(sp => sp.includes('Dòng 1 ')) ?? ''
+  assert.match(frame, /<a:normAutofit\b/)
+  assert.deepEqual([...new Set([...frame.matchAll(/<a:rPr\b[^>]* sz="(\d+)"/g)].map(m => Number(m[1])))], [BODY_FLOOR_PT * 100])
+  assert.deepEqual(texts(frame), body.split('\n'))
 })
