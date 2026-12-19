@@ -22,6 +22,7 @@ import { readOnSight } from '../../../lib/inbox.js'
 import { replyDraftKey, usePendingReply, useReplySending } from '../replies.js'
 import { promptTitle } from '../quote.js'
 import { QuoteChip, removeQuoteOnBackspace } from '../QuotedText.jsx'
+import { useReplySources } from '../replySources.js'
 import './session-page.css'
 
 const NO_COMPUTER = {}
@@ -151,6 +152,7 @@ export function SessionPage({ session, back = null }) {
   const foot = useRef(null)
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
+  const attach = useReplySources(session)
   const [quote, setQuote] = useState(null)
   useQuoteBack(session, setQuote)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
@@ -178,7 +180,8 @@ export function SessionPage({ session, back = null }) {
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
     const asked = quote && { label: quote.label, text: quote.text }
-    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked })) {
+    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked, ...attach.sent() })) {
+      attach.clear()
       if (asked) setQuote(null)
       follow.toEnd()
     }
@@ -228,7 +231,7 @@ export function SessionPage({ session, back = null }) {
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} {...attach.pill} />
         </div>
       </Panel>
     </SplitView>
