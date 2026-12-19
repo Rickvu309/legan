@@ -20,7 +20,7 @@ click button Create project
 url /project/
 drawn
 click button Add resource
-click menuitem Upload files…
+click menuitem ~Upload files…
 upload ci/verify/fixtures/acceptance/sales-q1.csv, ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/acceptance/q1-targets.docx
 find button ~sales-q1.csv 222 B
 find button ~customer-notes.md 325 B

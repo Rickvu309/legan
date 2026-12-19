@@ -170,6 +170,32 @@ export const ProjectResourceRows = {
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/DOCX, PDF/))
   },
 }
+const drag = (el, type) => {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], dropEffect: 'none' } })
+  el.dispatchEvent(event)
+}
+const TYPES_AND_LIMIT = 'DOCX, PDF, XLSX, CSV, PPTX, text, Markdown or images, up to 50 MB'
+
+export const ProjectUploadTypesAndLimit = {
+  ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project upload says the file types and size limit',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const resources = (await c.findByRole('button', { name: 'Resources' })).closest('section')
+    await userEvent.click(within(resources).getByRole('button', { name: 'Add resource' }))
+    const upload = await screen.findByRole('menuitem', { name: /^Upload files…/ })
+    await expect(upload).toHaveTextContent('Up to 50 MB')
+    await userEvent.keyboard('{Escape}')
+    drag(resources, 'dragenter')
+    const zone = await waitFor(() => { const el = resources.querySelector('.ws-dropzone'); expect(el).not.toBeNull(); return el })
+    await expect(zone).toHaveTextContent('Drop files to add them to')
+    await expect(zone).toHaveTextContent(TYPES_AND_LIMIT)
+    drag(resources, 'dragleave')
+    await waitFor(() => expect(resources.querySelector('.ws-dropzone')).toBeNull())
+    await userEvent.hover(within(resources).getByText('Can’t use .mov files'))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Use DOCX, PDF, XLSX, CSV, PPTX, text, Markdown or images'))
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
