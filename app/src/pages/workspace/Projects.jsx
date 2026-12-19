@@ -13,6 +13,7 @@ import { dv } from './kit/dates.js'
 import { slug, sortBy } from './kit/lists.js'
 import { PickButton } from './kit/pick.jsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'
+import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.js'
 import { stamped } from '../../lib/when.js'
 
 
@@ -214,7 +215,8 @@ export function Projects({ team }) {
   const filterBtn = useRef(null), displayBtn = useRef(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef(null)
   const ctx = { people, teams, labels, initiatives }
   const wrapRef = useRef(null)
-  const compact = useNarrow(wrapRef, 900)
+  const width = useWidth(wrapRef)
+  const compact = width > 0 && width < 900
 
   const fields = useMemo(() => [
     { id: 'status', label: 'Status', icon: 'wsHexagon', options: PROJECT_STATUS.map(st => ({ value: st.id, label: st.label, iconNode: <ProjectStatusIcon status={st.id} /> })) },
@@ -384,6 +386,7 @@ export function Projects({ team }) {
     ) },
     ...['health', 'priority', 'teams', 'initiatives', 'lead', 'members', 'start', 'target', 'issues', 'labels', 'status'].filter(k => shown.some(x => x.id === k)).map(k => column[k]),
   ]
+  const fitted = fitColumns(columns, width, LIST_GIVES_WAY)
 
   const body = !list.length ? (
     <EmptyState variant="compact" illustration="filter" title="No matching projects" text="Projects that match these filters show up here." action={<Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button>} />
@@ -393,7 +396,7 @@ export function Projects({ team }) {
     <div ref={wrapRef} className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}
       onMouseOver={e => { hoverId.current = e.target.closest?.('tr')?.querySelector('[data-project]')?.dataset.project ?? hoverId.current }}
       onMouseLeave={() => { hoverId.current = null }}>
-      <DataTable label="Projects" className="ws-dtable ws-ptable" columns={columns} rows={groups ? undefined : list} groups={groups || undefined}
+      <DataTable label="Projects" className="ws-dtable ws-ptable" columns={fitted} rows={groups ? undefined : list} groups={groups || undefined}
         selectedIds={focusId ? [focusId] : undefined} onRowClick={open} rowActions={rowMenu} />
     </div>
   )
@@ -417,7 +420,8 @@ export function ProjectTable({ projects }) {
   const lastClick = useRef({ x: 0, y: 0 })
   const ctx = { people, teams, labels, initiatives }
   const wrapRef = useRef(null)
-  const narrow = useNarrow(wrapRef, 640)
+  const width = useWidth(wrapRef)
+  const narrow = width > 0 && width < 640
   const rowMenu = p => projectRowMenu(p, ctx, {
     onDate: kind => setDateFor({ kind, id: p.id, anchor: noAnchor(lastClick.current.x, lastClick.current.y) }),
     onDelete: () => deleteProject(p.id),
@@ -432,23 +436,23 @@ export function ProjectTable({ projects }) {
   const p = dateFor && projects.find(x => x.id === dateFor.id)
   return (
     <div ref={wrapRef} className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}>
-      <DataTable label="Projects" className="ws-dtable ws-ptable" columns={columns} rows={projects} onRowClick={x => navigate('/project/' + x.id)} rowActions={rowMenu} />
+      <DataTable label="Projects" className="ws-dtable ws-ptable" columns={fitColumns(columns, width, TABLE_GIVES_WAY)} rows={projects} onRowClick={x => navigate('/project/' + x.id)} rowActions={rowMenu} />
       {p && <StoryDatePopover anchor={dateFor.anchor} label={dateFor.kind === 'start' ? 'Start date' : 'Target date'} onClose={() => setDateFor(null)} value={p[dateFor.kind]}
         onChange={v => setProject(p.id, { [dateFor.kind]: v })} />}
     </div>
   )
 }
 
-function useNarrow(ref, width) {
-  const [narrow, setNarrow] = useState(false)
+function useWidth(ref) {
+  const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const measure = () => setNarrow(el.clientWidth < width)
+    const measure = () => setWidth(el.clientWidth)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
   })
-  return narrow
+  return width
 }

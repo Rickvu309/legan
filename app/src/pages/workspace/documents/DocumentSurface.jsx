@@ -53,8 +53,8 @@ export function settleDocument(id) {
   else void flushDocument(id).catch(() => {})
 }
 
-export const canShowHistory = (doc, preferences) => preferences?.history !== false && !isDeck(doc)
-  && (available('localDocuments') ? !!doc?.revisions?.length : !!doc)
+export const canShowHistory = (doc, preferences) => !!doc && preferences?.history !== false
+  && (isDeck(doc) || !available('localDocuments') || !!doc.revisions?.length)
 
 const VIEW_LABELS = { reading: 'Reading', layout: 'Layout' }
 
@@ -466,7 +466,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     onClose: refocus => {
       const host = reviewCol.current?.closest('.ds, .panel')
       marks.closeReview()
-      if (refocus) requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
+      if (refocus) requestAnimationFrame(() => (host?.querySelector('.ds-changes [aria-pressed]') || host?.querySelector('[role=radiogroup] [aria-checked=true]'))?.focus())
     },
   })
   const revealed = useRef(false)
@@ -551,6 +551,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     && <DocHistory key={deck ? versionsOf(doc)[0]?.n : doc.revision} doc={doc} readOnly={readOnly} onClose={() => onHistoryChange?.(false)} />
 
   const runLine = <><div className="spacer" />{!lock.busy && marks.group}</>
+  const historyButton = open => canHistory && <IconButton icon="docHistory" kind="secondary" label="Version history" onClick={open} />
 
   if (deck) {
     const deckToolbar = (
@@ -559,7 +560,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {note}
         {runLine}
         <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
-        <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
+        {historyButton(() => onHistoryChange?.(true))}
         <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
         {askButton}
         {lock.line}
@@ -617,6 +618,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {note}
       {runLine}
       {doc && canHistory && <SaveVersionControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={openHistory} />}
+      {doc && historyButton(openHistory)}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {askButton}
       {lock.line}

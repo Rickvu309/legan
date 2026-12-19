@@ -13,7 +13,7 @@ const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 
 function uploadError(u) {
-  if (u.error === TOO_LARGE) return `${formatSize(u.size)} is larger than 50 MB`
+  if (u.error === TOO_LARGE) return formatSize(u.size) ? `${formatSize(u.size)} is larger than 50 MB` : TOO_LARGE
   if (u.error === EMPTY_FILE) return 'This file is empty'
   if (u.error === UNSUPPORTED) return /\.\w+$/.test(u.name) ? `Can’t use ${u.name.match(/\.\w+$/)[0].toLowerCase()} files` : 'Can’t use this kind of file'
   return u.error

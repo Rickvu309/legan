@@ -40,6 +40,6 @@ export function useUploads({ onReady } = {}) {
     remove,
     clear: () => setFiles([]),
     uploading: files.some(f => f.state === 'uploading'),
-    ready: files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId, name: f.name })),
+    ready: files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated })),
   }
 }
