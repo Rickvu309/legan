@@ -48,8 +48,9 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-tip-standard { color: var(--muted); }
 .ws-doc-body, .ws-doc-col > .dr { margin-top: 33px; }
 .ws-doc-body > .ws-editor > :not(.wx-h):first-child { margin-top: 5px; }
-.ws-tfields { container: tfields / inline-size; display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 2px; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
+.ws-tfields { container: tfields / inline-size; display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 0; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
 .ws-tfield { display: contents; }
+.ws-tfield + .ws-tfield > * { margin-top: 2px; }
 .ws-tfield label { font-size: var(--text-sm); color: var(--muted); padding-top: 6px; line-height: 20px; }
 .ws-tfield .wx-req { color: var(--caption); margin-left: 2px; }
 .ws-tfield :is(input, textarea) { resize: none; font-size: var(--text-sm); line-height: 20px; padding: 6px 8px; margin-left: -8px; border-radius: var(--r-sm); color: var(--heading); width: 100%; }
@@ -59,11 +60,11 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-tfield.wx-missing label { color: var(--error-text); }
 .ws-tfield.wx-missing :is(input, textarea) { box-shadow: inset 0 0 0 1px var(--error); }
 @container tfields (max-width: 440px) {
-  .ws-tfields { row-gap: 0; }
   .ws-tfield > * { grid-column: 1 / -1; }
-  .ws-tfield label { padding-top: 8px; margin-bottom: var(--space-1); }
+  .ws-tfield label { padding-top: 8px; }
   .ws-tfield + .ws-tfield label { margin-top: var(--space-4); }
-  .ws-tfield :is(input, textarea) { overflow-wrap: break-word; }
+  .ws-tfield + .ws-tfield :is(input, textarea) { margin-top: 0; }
+  .ws-tfield :is(input, textarea) { overflow-wrap: break-word; padding-block: var(--space-1); }
 }
 .ws-ask { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
 .ws-ask-h { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }

@@ -50,6 +50,14 @@
 a.setlist-row, button.setlist-row { width: 100%; text-align: left; }
 a.setlist-row[href], button.setlist-row:enabled { color: inherit; }
 
+.setlist-section { container: settings-section / inline-size; }
+@container settings-section (max-width: 440px) {
+  .setlist-head { flex-wrap: wrap; row-gap: var(--space-0-5); }
+  .setlist-head-text { display: contents; }
+  .setlist-title { flex: 1; min-width: 0; }
+  .setlist-desc { order: 1; flex-basis: 100%; }
+}
+
 .setlist-card { container: settings-card / inline-size; }
 @container settings-card (max-width: 400px) {
   .setlist-row { flex-wrap: wrap; gap: var(--space-2); }
