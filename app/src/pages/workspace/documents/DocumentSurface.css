@@ -61,10 +61,10 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-tfield.wx-missing :is(input, textarea) { box-shadow: inset 0 0 0 1px var(--error); }
 @container tfields (max-width: 440px) {
   .ws-tfield > * { grid-column: 1 / -1; }
-  .ws-tfield label { padding-top: 8px; }
+  .ws-tfield label { padding-top: 8px; margin-bottom: var(--space-0-5); }
   .ws-tfield + .ws-tfield label { margin-top: var(--space-4); }
   .ws-tfield + .ws-tfield :is(input, textarea) { margin-top: 0; }
-  .ws-tfield :is(input, textarea) { overflow-wrap: break-word; padding-block: var(--space-1); }
+  .ws-tfield :is(input, textarea) { overflow-wrap: break-word; padding-block: var(--space-0-5); }
 }
 .ws-ask { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
 .ws-ask-h { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
@@ -84,7 +84,7 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-doc-col { padding-top: 32px; }
   .ws-doc-titlerow { flex-direction: column; gap: var(--space-2); }
   .ws-doc-titlerow .ws-doc-title { flex: none; }
-  .ws-addpage { margin-top: 0; }
+  .ws-addpage { margin-top: 0; margin-inline-start: calc(-1px - var(--space-2)); }
 }
 :is(.ds-tools, .panel-tools):has(> .ds-working) { position: relative; }
 .ds-working { position: absolute; inset-block-start: calc(100% - var(--panel-gutter)); inset-inline: var(--panel-gutter); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-height: var(--control-sm); padding-inline-start: var(--space-2-5); border-radius: var(--r-item); background: var(--row-highlight); box-shadow: var(--shadow-bar); font-size: var(--text-xs); color: var(--body); }

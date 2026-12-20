@@ -5,7 +5,7 @@ import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout,
+  Popover, usePopover, Tooltip, Callout, useCut,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -451,21 +451,6 @@ function IssueView({ issue, headerActions, as }) {
       )}
     </Panel>
   )
-}
-
-function useCut() {
-  const [cut, setCut] = useState(false)
-  const watch = useRef(null)
-  const ref = useCallback(el => {
-    watch.current?.disconnect()
-    watch.current = null
-    if (!el) { setCut(false); return }
-    const measure = () => setCut(el.scrollWidth > el.clientWidth)
-    measure()
-    watch.current = new ResizeObserver(measure)
-    watch.current.observe(el)
-  }, [])
-  return [ref, cut]
 }
 
 function LinkChip({ name, icon, onOpen }) {

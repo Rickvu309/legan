@@ -44,6 +44,8 @@ const pillsAt = width => ({
       await expect(doc.defaultView.getComputedStyle(text).textOverflow, name).toBe('ellipsis')
     }
     const frame = within(doc.body)
+    await expect(pills.filter(p => p.textContent.includes(LONG_LEAD)), 'only the lead pill names the lead').toHaveLength(1)
+    await expect(frame.getByRole('button', { name: /^Members / }).querySelector('.ws-pill-text'), 'a lead who is the only member counts as one member').toHaveTextContent(/^1 member$/)
     const team = pills.find(p => p.textContent.includes(LONG_TEAM))
     const teamText = team.querySelector('.ws-pill-text')
     const teamCut = teamText.scrollWidth > teamText.clientWidth
@@ -67,3 +69,17 @@ const pillsAt = width => ({
 })
 export const ProjectPropertiesAt320 = pillsAt(320)
 export const ProjectPropertiesAt390 = pillsAt(390)
+
+const threeMembers = () => update(s => ({
+  projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, members: ['ln', ...s.people.map(x => x.id).filter(id => id !== 'ln').slice(0, 2)] } : p),
+}))
+
+export const ProjectThreeMembers = {
+  ...page('/project/q1-launch', { setup: threeMembers }),
+  name: 'Project members pill counts its members',
+  play: async ({ canvasElement }) => {
+    const members = await within(canvasElement).findByRole('button', { name: /^Members / })
+    await expect(members.querySelector('.ws-pill-text')).toHaveTextContent(/^3 members$/)
+    await expect(members.querySelectorAll('.avatar, [class*=avatar]').length, 'the pill keeps its avatar stack').toBeGreaterThan(0)
+  },
+}

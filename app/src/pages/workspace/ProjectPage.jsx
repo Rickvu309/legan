@@ -231,7 +231,7 @@ function ProjectBody({ p, tab, compose }) {
   const membersMenu = { width: 240, search: true, placeholder: 'Add members…', searchShortcut: 'P M', hotkey: 'p m' }
   const teamsMenu = { width: 220, search: true, placeholder: 'Change team…', searchShortcut: 'P T', hotkey: 'p t' }
   const labelsMenu = { width: 240, search: true, placeholder: 'Add labels…', searchShortcut: 'P L', hotkey: 'p l' }
-  const membersLabel = members.length ? (members.length === 1 ? members[0].name : `${members.length} members`) : null
+  const membersLabel = members.length ? `${members.length} ${members.length === 1 ? 'member' : 'members'}` : null
   const statusIcon = size => <ProjectStatusIcon status={p.status} progress={pct} size={size} />
 
   const title = (
@@ -278,9 +278,9 @@ function ProjectBody({ p, tab, compose }) {
       <PillTip name={lead?.name}>{ref => <PickButton className={'ws-pill' + (lead ? '' : ' noval')} items={pick.lead} {...leadMenu} label="Lead">
         {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}<span ref={ref} className="ws-pill-text">{lead?.name || 'Lead'}</span>
       </PickButton>}</PillTip>
-      {available('members') && <PillTip name={membersLabel}>{ref => <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
-        {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}<span ref={ref} className="ws-pill-text">{membersLabel || 'Members'}</span>
-      </PickButton>}</PillTip>}
+      {available('members') && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
+        {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}<span className="ws-pill-text">{membersLabel || 'Members'}</span>
+      </PickButton>}
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
       <DateButton className={'ws-pill' + (p.target ? '' : ' noval')} value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>
       <PillTip name={team?.name}>{ref => <PickButton className="ws-pill" items={pick.teams} {...teamsMenu} label="Team"><Icon name={teamIcon(team) || 'teamClient'} /><span ref={ref} className="ws-pill-text">{team?.name || 'Team'}</span></PickButton>}</PillTip>
