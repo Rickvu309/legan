@@ -38,6 +38,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const revWaiters = new Set()
   const held = new Map()
   const pins = new Map()
+  let holds = 0
   const heldListeners = new Set()
   const queueListeners = new Set()
   let cursor = 0
@@ -283,14 +284,20 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return { change: rest, fields, base: before }
   }
 
+  const strictOf = (collection, data) => Object.fromEntries((STRICT[collection] ?? []).map(f => [f, data?.[f]]))
+
+  function revHolding(k, collection, base) {
+    const copy = server.get(k)
+    return copy && !copy.deleted && same(strictOf(collection, copy.data), base) ? copy.rev : 0
+  }
+
   function keep(k, collection, id, fields, base) {
     const pin = pins.get(k)
     pins.delete(k)
-    if (pin?.rev !== undefined && !held.has(k)) base = { ...base, ...pin.base }
-    const entry = held.get(k) ?? { collection, id, fields: {}, baseRev: pin?.rev ?? expectedRev(k), base: {} }
+    const made = strictOf(collection, base)
+    const entry = held.get(k) ?? { collection, id, fields: {}, hold: ++holds, ...(pin ?? { base: made, madeOn: revHolding(k, collection, made) }) }
     for (const [f, value] of Object.entries(fields)) {
-      if (!(f in entry.base)) entry.base[f] = base[f]
-      if (same(base[f], value)) delete entry.fields[f]
+      if (same(base?.[f], value)) delete entry.fields[f]
       else entry.fields[f] = value
     }
     if (Object.keys(entry.fields).length) held.set(k, entry)
@@ -330,14 +337,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (queued) void flush()
   }
 
-  function release(collection, id, sent, rev) {
+  function release(collection, id, sent, rev, hold) {
     const k = rk(collection, id)
     const entry = held.get(k)
-    if (!entry) return
+    if (!entry || (hold !== undefined && hold !== entry.hold)) return
     if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value)) delete entry.fields[f]
     if (!sent || !Object.keys(entry.fields).length) drop(k)
-    else if (rev !== undefined) {
-      entry.baseRev = rev
+    else if (rev !== undefined && Object.keys(sent).some(f => f in entry.base)) {
+      entry.madeOn = rev
       entry.base = { ...entry.base, ...sent }
     }
     const key = keyOf(collection, id)
@@ -425,15 +432,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return
     }
     const k = rk(change.collection, change.id)
-    const before = server.get(k)
     if (!setServer(record)) return
     saveCache()
-    const mine = held.get(k)
-    const pin = pins.get(k)
-    if (pin && record.deleted) pins.delete(k)
-    else if (pin && pin.rev === undefined && !STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) pin.rev = (before?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
-    if (mine && record.deleted) drop(k)
-    else if (mine && STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) mine.baseRev += record.rev - (before?.rev ?? 0)
+    if (record.deleted) {
+      pins.delete(k)
+      drop(k)
+    }
     const key = keyOf(change.collection, change.id)
     if (key) markDirty(key)
   }
@@ -655,13 +659,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const k = rk(collection, id)
       const entry = held.get(k)
       if (!entry) return null
-      return { fields: { ...entry.fields }, baseRev: entry.baseRev, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])) }
+      return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])) }
     },
     pin(collection, id) {
       const k = rk(collection, id)
       if (held.has(k) || pins.has(k)) return
       const data = pendingView(k)
-      if (data) pins.set(k, { base: Object.fromEntries((STRICT[collection] ?? []).map(f => [f, data[f]])) })
+      if (!data) return
+      const base = strictOf(collection, data)
+      pins.set(k, { base, madeOn: revHolding(k, collection, base) })
     },
     unpin(collection, id) {
       pins.delete(rk(collection, id))
