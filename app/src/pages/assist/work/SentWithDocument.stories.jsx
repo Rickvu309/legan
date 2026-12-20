@@ -1,7 +1,7 @@
 import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../../lib/store.js'
 import { demoComputer } from '../../../lib/agent/computer.js'
-import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
+import { STORY_NOW, frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.js'
 
 export default {
@@ -53,7 +53,7 @@ const lineUnder = (canvasElement, text) => waitFor(() =>
   within(within(canvasElement).getByText(text, { selector: '.as-bubble' }).closest('.ses-prompt')).getByRole('group', { name: 'Sent with' }))
 
 export const SentWithDeckStill = {
-  ...page('/workbench', { setup: deckThread }),
+  ...page('/workbench', { now: STORY_NOW, setup: deckThread }),
   name: 'Sent with a deck, a follow-up, still',
   play: async ({ canvasElement }) => {
     const follow = await lineUnder(canvasElement, FOLLOW)
@@ -95,8 +95,8 @@ const roomThread = title => () => {
   return '/workbench/story-room'
 }
 
-export const SentWithChipRoom = { ...page('/workbench', { setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
-export const SentWithChipRoomLong = { ...page('/workbench', { setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
+export const SentWithChipRoom = { ...page('/workbench', { now: STORY_NOW, setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
+export const SentWithChipRoomLong = { ...page('/workbench', { now: STORY_NOW, setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
 
 const rowAt320 = async (canvasElement, base) => {
   const { doc } = await frameReady(canvasElement, base, found => !!found.querySelector('.ses-sent'))
