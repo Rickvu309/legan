@@ -9,7 +9,8 @@ import {
 } from './channels.js'
 import { triageTeam } from '../../lib/triage.js'
 import { available } from '../../lib/available.js'
-import { ChannelsStatus as RemoteChannelsStatus, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
+import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
+import { confirmParts } from './remoteChannels.js'
 import './channels.css'
 
 const CRUMB = { to: '/settings/connections', label: 'Integrations' }
@@ -119,7 +120,7 @@ function DemoEmail() {
           {ch.allowedSenders.length + (ch.pendingSenders?.length ?? 0) > 0 && (
             <SettingsCard flush>
               {[...ch.allowedSenders, ...(ch.pendingSenders ?? [])].map(a => (
-                <SettingsRow key={a} label={a} description={ch.allowedSenders.includes(a) ? undefined : 'Waiting for the email from this address.'}>
+                <SettingsRow key={a} label={a} description={ch.allowedSenders.includes(a) ? undefined : <ConfirmSentence {...confirmParts(ch.address)} />}>
                   <RowMenu label={`Actions for ${a}`} items={[
                     { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => { removeSender(a); toast(`${a} removed`) } },
                   ]} />
