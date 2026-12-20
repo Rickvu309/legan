@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { demoComputer } from '../../lib/agent/computer.js'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { STORY_NOW, page, pageParameters } from '../StoryPage.jsx'
 import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {
@@ -441,7 +441,7 @@ const withHistory = () => {
 }
 
 export const AgentPanelHistory = {
-  ...page(PATH, { setup: withHistory }),
+  ...page(PATH, { now: STORY_NOW, setup: withHistory }),
   name: 'Agent panel history lists work about this issue first, then by day',
   play: async () => {
     const root = await panel()
@@ -477,10 +477,11 @@ function OpenHistory() {
   return null
 }
 
-const historyPage = page(PATH, { setup: withHistory })
+const historyPage = page(PATH, { now: STORY_NOW, setup: withHistory })
 
 export const AgentPanelHistoryOpen = {
   render: () => <>{historyPage.render()}<OpenHistory /></>,
+  beforeEach: historyPage.beforeEach,
   name: 'Agent panel history menu, open',
   play: async () => {
     const menu = await screen.findByRole('menu', { name: 'Chat history' })

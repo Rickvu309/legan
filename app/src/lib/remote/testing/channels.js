@@ -11,7 +11,7 @@ export function standInChannels({ address, senders = [], held = [] }) {
     const mail = allow && init.method === 'POST' && held.find(m => m.id === decodeURIComponent(allow[1]) && m.reason === 'unknown_sender')
     if (allow) {
       if (!mail) return json(404, { error: { code: 'not_found', message: 'No such held mail' } })
-      const sender = { address: mail.from.address, status: 'pending', verifyAddress: `confirm-${mail.id}@in.example.test`, verifyExpiresAt: '2026-12-19T09:40:00.000Z' }
+      const sender = { address: mail.from.address, status: 'pending', verifyAddress: `confirm-${mail.id}@in.example.test`, verifyExpiresAt: new Date(Date.now() + 30 * 60000).toISOString() }
       known = [...known.filter(s => s.address !== sender.address), sender]
       return json(201, { sender })
     }

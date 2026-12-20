@@ -25,7 +25,30 @@ function Page({ path, fresh, signedOut, setup }) {
 }
 
 export const pageParameters = { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } }
-export const page = (path, opts = {}) => ({ render: () => <Page path={path} {...opts} /> })
+
+const RealDate = Date
+export const STORY_NOW = '2026-12-18T10:30:00+07:00'
+export const realClock = () => globalThis.Date === RealDate
+
+export function pinClock(at) {
+  const offset = new RealDate(at).getTime() - RealDate.now()
+  if (Number.isNaN(offset)) throw new Error('pinClock needs a date it can read, not ' + at)
+  const now = () => RealDate.now() + offset
+  const Pinned = new Proxy(RealDate, {
+    construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [now()], newTarget === Pinned ? target : newTarget),
+    apply: () => new RealDate(now()).toString(),
+    get: (target, key) => (key === 'now' ? now : Reflect.get(target, key)),
+  })
+  globalThis.Date = Pinned
+  return () => { globalThis.Date = RealDate }
+}
+
+export const atClock = at => () => pinClock(at)
+
+export const page = (path, { now, ...opts } = {}) => ({
+  render: () => <Page path={path} {...opts} />,
+  ...(now && { beforeEach: atClock(now) }),
+})
 
 export const inFrame = (id, width, title) => ({
   render: () => <iframe title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,

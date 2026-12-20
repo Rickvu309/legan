@@ -1,5 +1,5 @@
 import { expect, userEvent, within } from 'storybook/test'
-import { pageParameters } from '../StoryPage.jsx'
+import { atClock, pageParameters } from '../StoryPage.jsx'
 import { reset } from '../../lib/store.js'
 import { standInChannels } from '../../lib/remote/testing/channels.js'
 import { RemoteEmail } from './remoteChannelPages.jsx'
@@ -14,6 +14,7 @@ export default {
 }
 
 const STRANGER = 'mara@northwind-legal.example'
+const HELD_NOW = '2026-12-18T18:00:00+07:00'
 
 const HELD = [
   { id: 'held_1', from: { address: STRANGER, name: 'Mara Quill' }, subject: 'Quote for the spring move', at: '2026-12-18T09:40:00.000Z', reason: 'unknown_sender' },
@@ -31,7 +32,7 @@ function stubChannels() {
 
 export const HeldMail = {
   name: 'Held mail, one row per reason',
-  beforeEach: stubChannels,
+  beforeEach: [atClock(HELD_NOW), stubChannels],
   render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteEmail /></div>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
