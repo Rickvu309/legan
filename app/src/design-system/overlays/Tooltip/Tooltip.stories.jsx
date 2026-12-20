@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useHotkey } from '../../hooks/useHotkey.js'
+import { useCut } from '../../hooks/useCut.js'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { IssueList } from '../../docs/IssueList.jsx'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -176,5 +177,145 @@ export const EscapeClosesDialogUnderPointerTip = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Version history' })).toBeNull())
     await expect(screen.queryByRole('tooltip')).toBeNull()
+  },
+}
+
+const LONG_NAME = 'Biên bản họp hội đồng quản trị về kế hoạch mở rộng thị trường'
+const SHORT_NAME = 'Biên bản'
+const nameBox = { display: 'block', width: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+
+function CutName({ start, next }) {
+  const [name, setName] = useState(start)
+  const [ref, cut] = useCut()
+  return (
+    <Stack align="center">
+      <Tooltip label={cut ? name : ''}>
+        <Button data-cut={cut}><span ref={ref} style={nameBox}>{name}</span></Button>
+      </Tooltip>
+      <Button variant="secondary" onClick={() => setName(next)}>Rename</Button>
+    </Stack>
+  )
+}
+
+const pause = ms => new Promise(done => setTimeout(done, ms))
+const named = canvasElement => within(canvasElement).getAllByRole('button')[0]
+const rename = canvasElement => userEvent.click(within(canvasElement).getByRole('button', { name: 'Rename' }))
+const tipShown = async (trigger, text) => {
+  await userEvent.hover(trigger)
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text), { timeout: 3000 })
+  await userEvent.unhover(trigger)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+const noTip = async trigger => {
+  await userEvent.hover(trigger)
+  await pause(900)
+  expect(screen.queryByRole('tooltip')).toBeNull()
+  await userEvent.unhover(trigger)
+}
+
+export const CutNameRenamedShort = {
+  name: 'A cut name renamed to a short one loses its tooltip',
+  render: () => <CutName start={LONG_NAME} next={SHORT_NAME} />,
+  play: async ({ canvasElement }) => {
+    const trigger = named(canvasElement)
+    await waitFor(() => expect(trigger).toHaveAttribute('data-cut', 'true'))
+    await tipShown(trigger, LONG_NAME)
+    await rename(canvasElement)
+    await waitFor(() => expect(trigger, 'the short name is not cut').toHaveAttribute('data-cut', 'false'))
+    await noTip(trigger)
+  },
+}
+
+export const CutNameRenamedLong = {
+  name: 'A short name renamed to a long one gains a tooltip',
+  render: () => <CutName start={SHORT_NAME} next={LONG_NAME} />,
+  play: async ({ canvasElement }) => {
+    const trigger = named(canvasElement)
+    await pause(100)
+    expect(trigger).toHaveAttribute('data-cut', 'false')
+    await rename(canvasElement)
+    await waitFor(() => expect(trigger, 'the long name is cut').toHaveAttribute('data-cut', 'true'))
+    await tipShown(trigger, LONG_NAME)
+  },
+}
+
+const FIT_NAME = 'Hợp đồng dịch vụ số 0042'
+const fitBox = { display: 'block', width: 'fit-content', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '0.13px' }
+
+function Fitted({ label }) {
+  const [ref, cut] = useCut()
+  return (
+    <Tooltip label={cut ? FIT_NAME : ''}>
+      <Button aria-label={label} data-cut={cut}><span ref={ref} style={fitBox}>{FIT_NAME}</span></Button>
+    </Tooltip>
+  )
+}
+
+const textWidth = el => {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return range.getBoundingClientRect().width
+}
+
+const fitted = async (canvasElement, label, extra) => {
+  await document.fonts.ready
+  const trigger = within(canvasElement).getByRole('button', { name: label })
+  const name = trigger.firstElementChild
+  const natural = name.getBoundingClientRect().width
+  if (extra != null) name.style.width = natural + extra + 'px'
+  await pause(150)
+  return { trigger, name, natural }
+}
+
+export const CutNameJustOver = {
+  name: 'A name 0.8px wider than its box ends in an ellipsis and has a tooltip',
+  render: () => <Fitted label="Just over" />,
+  play: async ({ canvasElement }) => {
+    const { trigger, name } = await fitted(canvasElement, 'Just over', -0.8)
+    expect(textWidth(name) - name.getBoundingClientRect().width, 'the text measures wider than its clipped box').toBeGreaterThan(.5)
+    expect(name.scrollWidth - name.clientWidth, 'whole pixels hide most of the overflow').toBeLessThanOrEqual(1)
+    await waitFor(() => expect(trigger, 'the name is cut').toHaveAttribute('data-cut', 'true'))
+    await tipShown(trigger, FIT_NAME)
+  },
+}
+
+export const CutNameJustUnder = {
+  name: 'A name 0.4px narrower than its box is not cut',
+  render: () => <Fitted label="Just under" />,
+  play: async ({ canvasElement }) => {
+    const { trigger } = await fitted(canvasElement, 'Just under', .4)
+    expect(trigger, 'the name is not cut').toHaveAttribute('data-cut', 'false')
+    await noTip(trigger)
+  },
+}
+
+export const CutNameExactFit = {
+  name: 'A name whose box fits its fractional width exactly is not cut',
+  render: () => <Fitted label="Exact fit" />,
+  play: async ({ canvasElement }) => {
+    const { trigger, natural } = await fitted(canvasElement, 'Exact fit', null)
+    expect(natural % 1, 'the text width is fractional').not.toBe(0)
+    expect(trigger, 'the name is not cut').toHaveAttribute('data-cut', 'false')
+    await noTip(trigger)
+  },
+}
+
+function ScrollChild() {
+  const [ref, cut] = useCut()
+  return (
+    <div ref={ref} role="region" aria-label="Wide table" tabIndex={0} data-cut={cut} style={{ width: 200, overflowX: 'auto' }}>
+      <div><div style={{ width: 400, height: 24 }} /></div>
+    </div>
+  )
+}
+
+export const CutScrollChild = {
+  name: 'A scroll box whose block child holds wider content is cut',
+  render: () => <ScrollChild />,
+  play: async ({ canvasElement }) => {
+    const box = within(canvasElement).getByRole('region', { name: 'Wide table' })
+    await pause(150)
+    expect(textWidth(box), 'a range over the box sees only the block child').toBeLessThanOrEqual(box.getBoundingClientRect().width + .5)
+    await waitFor(() => expect(box, 'the box is cut').toHaveAttribute('data-cut', 'true'))
   },
 }

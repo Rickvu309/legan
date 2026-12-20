@@ -1,16 +1,48 @@
 import { useCallback, useRef, useState } from 'react'
 
+const LAYOUT_UNIT = 1 / 64
+
+function room(el) {
+  const style = getComputedStyle(el)
+  const px = name => parseFloat(style[name]) || 0
+  const borders = px('borderLeftWidth') + px('borderRightWidth')
+  const scrollbar = el.offsetWidth - el.clientWidth - borders
+  return el.getBoundingClientRect().width - borders - px('paddingLeft') - px('paddingRight') - Math.max(0, scrollbar)
+}
+
+function textWidth(el) {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return range.getBoundingClientRect().width
+}
+
+function isCut(el) {
+  return textWidth(el) - room(el) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
+}
+
 export function useCut() {
   const [cut, setCut] = useState(false)
-  const watch = useRef(null)
+  const stop = useRef(null)
   const ref = useCallback(el => {
-    watch.current?.disconnect()
-    watch.current = null
+    stop.current?.()
+    stop.current = null
     if (!el) { setCut(false); return }
-    const measure = () => setCut(el.scrollWidth > el.clientWidth)
+    const measure = () => setCut(isCut(el))
     measure()
-    watch.current = new ResizeObserver(measure)
-    watch.current.observe(el)
+    const resize = new ResizeObserver(measure)
+    resize.observe(el)
+    const mutation = new MutationObserver(measure)
+    mutation.observe(el, { characterData: true, childList: true, subtree: true })
+    const fonts = document.fonts
+    let live = true
+    fonts?.ready.then(() => { if (live) measure() })
+    fonts?.addEventListener?.('loadingdone', measure)
+    stop.current = () => {
+      live = false
+      resize.disconnect()
+      mutation.disconnect()
+      fonts?.removeEventListener?.('loadingdone', measure)
+    }
   }, [])
   return [ref, cut]
 }
