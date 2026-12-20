@@ -232,7 +232,7 @@ export const BreadcrumbTooltip = {
 }
 
 export const BreadcrumbFocusBox = {
-  name: 'With breadcrumbs, a focused crumb link has a padded round box and a long one still ends in an ellipsis',
+  name: 'With breadcrumbs, a focused crumb link has a padded round box and a long one fits or ends in an ellipsis',
   render: () => (
     <Panel title={<Crumbs items={[{ label: 'Marketing', to: '/team/mkt' }, { label: 'Spring launch for the new customer portal, its help pages, the onboarding emails, the pricing page and the partner programme', to: '/projects/spring' }, { label: 'MKT-1' }]} />}>
       <EmptyState title="Breadcrumb focus" text="Tab to a crumb." />
@@ -250,8 +250,57 @@ export const BreadcrumbFocusBox = {
     await expect(ring.left <= words.left - 4 && ring.right >= words.right + 4, 'the focus ring box is at least 4px wider than the text on each side: ' + [ring.left, words.left, words.right, ring.right].join(' ')).toBe(true)
     await expect(getComputedStyle(team).borderRadius, 'the focus ring box is rounded like a menu item').toBe(getComputedStyle(document.documentElement).getPropertyValue('--r-item').trim())
     const long = c.getByRole('link', { name: /Spring launch/ })
-    await expect(long.scrollWidth > long.clientWidth && getComputedStyle(long).textOverflow === 'ellipsis', 'a long crumb is cut with an ellipsis').toBe(true)
+    await expect(long.scrollWidth <= long.clientWidth || getComputedStyle(long).textOverflow === 'ellipsis', 'a long crumb fits whole or ends in an ellipsis').toBe(true)
     await expect(long.getBoundingClientRect().right, 'a long crumb stays inside the header').toBeLessThanOrEqual(long.closest('.panel-head').getBoundingClientRect().right)
+  },
+}
+
+const wholeText = el => {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  const style = getComputedStyle(el)
+  const room = el.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return range.getBoundingClientRect().width <= room + .01
+}
+
+export const BreadcrumbNarrowPanel = {
+  name: 'With breadcrumbs, a long parent crumb in a narrow panel inside a wide window shrinks first and leaves the current crumb whole',
+  render: () => (
+    <div style={{ width: 352 }}>
+      <Panel title={<Crumbs items={[{ label: 'Phòng Kinh doanh và Chăm sóc khách hàng', to: '/team/sales' }, { label: 'Issues' }]} />}>
+        <EmptyState title="Narrow panel" text="The window is wide, the panel is not." />
+      </Panel>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const link = c.getByRole('link', { name: /Phòng Kinh doanh/ })
+    const head = link.closest('.panel-head')
+    await expect(window.innerWidth, 'the window is wide').toBeGreaterThan(900)
+    await expect(head.scrollWidth, 'the header does not overflow').toBeLessThanOrEqual(head.clientWidth)
+    const last = c.getByText('Issues', { selector: '[aria-current=page]' })
+    await expect(wholeText(last), 'the current crumb shows whole').toBe(true)
+    const spacer = [...head.children].find(el => el.classList.contains('spacer'))
+    await expect(spacer.getBoundingClientRect().width, 'the parent is cut only when the row has no room left').toBeLessThanOrEqual(1)
+    await expect(link.scrollWidth > link.clientWidth && getComputedStyle(link).textOverflow === 'ellipsis', 'the cut parent crumb ends in an ellipsis').toBe(true)
+    await expect(c.getByText('Issues', { selector: '[aria-current=page]' }).getBoundingClientRect().right, 'the last crumb stays inside the header').toBeLessThanOrEqual(head.getBoundingClientRect().right)
+  },
+}
+
+export const BreadcrumbWidePanelLongParent = {
+  name: 'With breadcrumbs, a long parent crumb in a full-width panel stays whole while the row has room',
+  render: () => (
+    <Panel title={<Crumbs items={[{ label: 'Phòng Kinh doanh và Chăm sóc khách hàng khu vực miền Nam và các tỉnh Tây Nguyên', to: '/team/sales' }, { label: 'Issues' }]} />}>
+      <EmptyState title="Wide panel" text="The row has room for the whole name." />
+    </Panel>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const link = c.getByRole('link', { name: /Phòng Kinh doanh/ })
+    await expect(window.innerWidth, 'the window is wide').toBeGreaterThan(1200)
+    await expect(wholeText(link), 'the long parent shows whole').toBe(true)
+    const last = c.getByText('Issues', { selector: '[aria-current=page]' })
+    await expect(wholeText(last), 'the current crumb shows whole').toBe(true)
   },
 }
 

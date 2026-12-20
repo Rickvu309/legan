@@ -433,6 +433,7 @@
 .ws-chord .kbd { min-width: 18px; height: 18px; }
 .ws-crumb { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-crumb > .ico, .ws-crumb > .avatar { flex: none; }
+.ws-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ws-detail-panel .ws-crumb { color: var(--body); }
 .ws-crumb-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; flex: none; }
 .ws-pdetail:not(.wx-full) { gap: var(--space-4); padding-right: var(--space-3); }

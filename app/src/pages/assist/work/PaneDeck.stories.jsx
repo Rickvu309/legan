@@ -261,6 +261,40 @@ export const PaneDeckViewSwitchesAt520WithReducedMotion = {
     }
   },
 }
+const paneStrip = width => ({
+  ...page('/workbench', { setup: deckSession }),
+  name: `Pane deck at ${width}px puts the slides in a row between the toolbar and the slide`,
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(width)
+    await waitFor(() => {
+      const box = q => part(pane, q).getBoundingClientRect()
+      const bar = box('.dk-slidebar'), strip = box('.dk-strip'), canvas = box('.dk-canvas')
+      expect(part(pane, '.dk-strip [role=listbox]').getAttribute('aria-orientation'), `${width}px: the slides are a row`).toBe('horizontal')
+      expect(strip.top, `${width}px: the slides start under the toolbar`).toBeGreaterThanOrEqual(bar.bottom - 1)
+      expect(strip.bottom, `${width}px: the slides end above the slide`).toBeLessThanOrEqual(canvas.top + 1)
+      const parts = [...pane.querySelectorAll('.dk-slidebar > *, .dk-slidebar > * > button')].map(c => c.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0)
+      expect(Math.max(...parts.map(r => r.top)), `${width}px: the toolbar is one row`).toBeLessThan(Math.min(...parts.map(r => r.bottom)))
+      for (const option of pane.querySelectorAll('.dk-strip [role=option]')) expect(option.getBoundingClientRect().height, `${width}px: a thumbnail is at least 44px tall`).toBeGreaterThanOrEqual(44)
+      expect(canvas.width, `${width}px: the slide`).toBeGreaterThanOrEqual(220)
+    })
+  },
+})
+export const PaneDeckStripAt420 = paneStrip(420)
+export const PaneDeckStripAt520 = paneStrip(520)
+export const PaneDeckExpandedKeepsSideStrip = {
+  ...page('/workbench', { setup: () => deckSession() + '&expand=1' }),
+  name: 'Pane deck expanded keeps the slides in a column beside the slide',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await shown()
+    await waitFor(() => expect(pane.closest('.split').dataset.mode).toBe('expanded'))
+    await waitFor(() => {
+      expect(part(pane, '.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('vertical')
+      expect(part(pane, '.dk-strip').getBoundingClientRect().right).toBeLessThanOrEqual(part(pane, '.dk-canvas').getBoundingClientRect().left)
+    })
+  },
+}
 
 export const PaneDeckSlideFitsAt640 = {
   ...page('/workbench', { setup: deckSession }),
@@ -270,7 +304,7 @@ export const PaneDeckSlideFitsAt640 = {
 }
 
 
-const LONG_POINT = 'Thành phố Hồ Chí Minh và các tỉnh lân cận'
+const LONG_POINT = 'Thành phố Hồ Chí Minh và các tỉnh lân cận phía Đông Nam Bộ'
 function chartPaneSession() {
   const to = deckSession()
   const chart = { id: 'pane-long-chart', layout: 'chart', title: 'Doanh thu theo vùng', body: '', notes: '', source: '', chart: { label: 'Doanh thu', unit: 'tỷ đồng', series: [{ label: LONG_POINT, value: 40 }, { label: 'Hà Nội', value: 70 }] } }
@@ -290,13 +324,14 @@ export const PaneDeckChartLabelEllipsis = {
       return found
     })
     await expect(input).toHaveValue(LONG_POINT)
-    await expect(input.scrollWidth).toBeGreaterThan(input.clientWidth)
+    await expect(input.scrollWidth, `the long point label is cut at 520px (scroll ${input.scrollWidth}, client ${input.clientWidth})`).toBeGreaterThan(input.clientWidth)
     await expect(getComputedStyle(input).textOverflow).toBe('ellipsis')
   },
 }
 
 const LONG_PROJECT = 'Northwind partner onboarding and regional pricing review'
 const LONG_TEAM = 'Customer success and partner marketing'
+const CHIP_MAX = 320
 function longScopeSession() {
   const to = deckSession()
   update(s => ({
@@ -308,7 +343,7 @@ function longScopeSession() {
 
 export const PaneDeckLongScopeAt420 = {
   ...page('/workbench', { setup: longScopeSession }),
-  name: 'Pane deck at 420 cuts a long project and team chip with an ellipsis inside the head',
+  name: 'Pane deck at 420 keeps a long project and team chip inside the head, cut with an ellipsis only when it runs out of room',
   beforeEach: forgetSplit,
   play: async () => {
     const pane = await paneAt(420)
@@ -319,8 +354,11 @@ export const PaneDeckLongScopeAt420 = {
       await expect(box.left >= head.left - 1 && box.right <= head.right + 1, `${name} sits inside the head`).toBe(true)
       const label = chip.querySelector('.ws-chip-cut')
       await expect(label, `${name} has a label that can end in an ellipsis`).not.toBeNull()
-      await expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
-      await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+      await expect(getComputedStyle(label).textOverflow, `${name} ends in an ellipsis`).toBe('ellipsis')
+      if (label.scrollWidth <= label.clientWidth) continue
+      const row = chip.closest('.ws-doc-chips'), style = getComputedStyle(row)
+      const widest = Math.min(CHIP_MAX, row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+      await expect(Math.round(Math.abs(box.width - widest)), `${name} is cut at 420px only once it is as wide as a chip can be`).toBeLessThanOrEqual(1)
     }
   },
 }

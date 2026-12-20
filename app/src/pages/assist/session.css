@@ -27,7 +27,8 @@
 .ses-prompt-row:empty { display: none; }
 .ses-prompt-note { color: var(--error-text); }
 .ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
-.ses-sent .btn { min-width: 0; color: var(--muted); text-decoration-line: none; }
+.ses-sent .btn { min-width: 0; padding-inline: var(--space-1-5); color: var(--muted); text-decoration-line: none; }
+.ses-sent .btn.ses-sent-doc { flex-shrink: 100; min-width: var(--control-sm); }
 .ses-sent-name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ses-sent-unread { color: var(--error-text); }
 .ses-sent-kind { color: var(--muted); }
