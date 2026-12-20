@@ -3,6 +3,7 @@ import { toast } from '../../../design-system'
 import {
   canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
 } from './tableEdits.js'
+import { enterAddsNoLine } from './oneLineKeys.js'
 
 export const cellKey = (row, column) => `${row},${column}`
 const focusCell = (slide, key) => requestAnimationFrame(() => document.querySelector(`.dk-canvas [data-table="${slide}"] [data-cell="${key}"]`)?.focus())
@@ -90,11 +91,7 @@ export function columnItems(table, act, row, column) {
 
 export const cellItems = (table, act, row, column) => [...rowItems(table, act, row, column), { separator: true }, ...columnItems(table, act, row, column)]
 
-export const oneLine = value => value.replace(/\r?\n/g, ' ')
-
-export function enterAddsNoLine(e) {
-  if (e.key === 'Enter' && !(e.nativeEvent ?? e).isComposing) e.preventDefault()
-}
+export { enterAddsNoLine, oneLine } from './oneLineKeys.js'
 
 const rowMoveKey = e => e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')
 

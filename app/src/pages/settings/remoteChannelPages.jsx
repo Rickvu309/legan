@@ -7,7 +7,7 @@ import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, P
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
-  TELEGRAM_RULE, channelCards, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  TELEGRAM_RULE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.js'
 import './channels.css'
 
@@ -158,6 +158,8 @@ async function renewSender(address) {
   }
 }
 
+export const ConfirmSentence = ({ head, address, tail }) => <>{head}<strong>{address}</strong>{tail}</>
+
 function Sender({ row }) {
   const d = useDates()
   const menu = <RowMenu label={`Actions for ${row.address}`} items={[
@@ -166,7 +168,7 @@ function Sender({ row }) {
   if (row.status === 'allowed') return <SettingsRow label={row.address}><span className="ch-actions"><Val>Allowed</Val>{menu}</span></SettingsRow>
   if (row.verifyAddress) return (
     <SettingsRow label={row.address}
-      description={<>Waiting for the email from this address. Send one email from it to <strong>{row.verifyAddress}</strong>{row.expiresAt && <> before {d.when(row.expiresAt)}</>}.</>}>
+      description={<ConfirmSentence {...confirmParts(row.verifyAddress, row.expiresAt ? d.when(row.expiresAt) : null)} />}>
       <span className="ch-actions">
         <IconButton icon="copy" size="sm" label={`Copy ${row.verifyAddress}`} onClick={() => copyWithToast(row.verifyAddress, 'Address copied')} />
         {menu}
