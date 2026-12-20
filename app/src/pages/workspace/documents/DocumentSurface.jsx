@@ -400,7 +400,7 @@ function useBodyEditing({ id, doc, newDocument }) {
     const nid = ensure(titleRef.current, body)
     if (!nid) return
     const client = remote()
-    client?.arm('documents', nid)
+    client?.arm('documents', nid, { body })
     try {
       patch('documents', nid, leaving ? { body } : { body, ...touch() })
     } finally {

@@ -291,10 +291,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return copy && !copy.deleted && same(strictOf(collection, copy.data), base) ? copy.rev : 0
   }
 
-  function keep(k, collection, id, fields, base, armed = false) {
-    const pin = armed && pins.get(k)?.armed ? pins.get(k) : null
+  function keep(k, collection, id, fields, base, pin = null) {
     const made = strictOf(collection, base)
-    const entry = held.get(k) ?? { collection, id, fields: {}, hold: ++holds, ...(pin ?? { base: made, madeOn: revHolding(k, collection, made) }) }
+    const existing = held.get(k)
+    const entry = existing && (!pin || existing.hold === pin.saw)
+      ? existing
+      : { collection, id, fields: { ...existing?.fields }, hold: ++holds, ...(pin ? { base: pin.base, madeOn: pin.madeOn } : { base: made, madeOn: revHolding(k, collection, made) }) }
     for (const [f, value] of Object.entries(fields)) {
       if (same(base?.[f], value)) delete entry.fields[f]
       else entry.fields[f] = value
@@ -325,7 +327,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!(key in state) && !(key in shadow)) continue
       for (const raw of changes(key, shadow[key], state[key])) {
         const { change, fields, base } = hold(key, raw)
-        if (fields) keep(rk(raw.collection, raw.id), raw.collection, raw.id, fields, base, true)
+        if (fields) {
+          const k = rk(raw.collection, raw.id)
+          keep(k, raw.collection, raw.id, fields, base, pins.get(k)?.armed ? pins.get(k) : null)
+        }
         if (change) {
           enqueue(key, change)
           queued = true
@@ -333,7 +338,6 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
       shadow[key] = state[key]
     }
-    for (const pin of pins.values()) pin.armed = false
     if (queued) void flush()
   }
 
@@ -670,11 +674,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const data = pendingView(k)
       if (!data) return
       const base = strictOf(collection, { ...data, ...shown })
-      pins.set(k, { base, madeOn: revHolding(k, collection, base) })
+      pins.set(k, { base, madeOn: revHolding(k, collection, base), saw: held.get(k)?.hold ?? 0 })
     },
-    arm(collection, id) {
-      const pin = pins.get(rk(collection, id))
-      if (pin) pin.armed = true
+    arm(collection, id, fields) {
+      const k = rk(collection, id)
+      const pin = pins.get(k)
+      if (!pin) return
+      const view = pendingView(k)
+      pin.armed = (STRICT[collection] ?? []).some(f => f in fields && !same(view?.[f], fields[f]))
     },
     unpin(collection, id) {
       pins.delete(rk(collection, id))
