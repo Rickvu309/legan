@@ -396,8 +396,13 @@ function useBodyEditing({ id, doc, newDocument }) {
     if (!idRef.current && empty && !titleRef.current.trim()) return
     const nid = ensure(titleRef.current, body)
     if (!nid) return
-    patch('documents', nid, leaving ? { body } : { body, ...touch() })
-    remote()?.unpin('documents', nid)
+    const client = remote()
+    client?.arm('documents', nid)
+    try {
+      patch('documents', nid, leaving ? { body } : { body, ...touch() })
+    } finally {
+      client?.unpin('documents', nid)
+    }
   }
   const leave = () => flush(true)
   const onBody = body => {

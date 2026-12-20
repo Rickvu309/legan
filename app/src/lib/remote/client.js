@@ -292,17 +292,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function keep(k, collection, id, fields, base) {
-    const pin = pins.get(k)
+    const pin = pins.get(k)?.armed ? pins.get(k) : null
     const made = strictOf(collection, base)
     const entry = held.get(k) ?? { collection, id, fields: {}, hold: ++holds, ...(pin ?? { base: made, madeOn: revHolding(k, collection, made) }) }
     for (const [f, value] of Object.entries(fields)) {
       if (same(base?.[f], value)) delete entry.fields[f]
       else entry.fields[f] = value
     }
-    if (Object.keys(entry.fields).length) {
-      held.set(k, entry)
-      pins.delete(k)
-    } else drop(k)
+    if (Object.keys(entry.fields).length) held.set(k, entry)
+    else drop(k)
     for (const fn of heldListeners) fn(collection, id)
   }
 
@@ -672,6 +670,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!data) return
       const base = strictOf(collection, { ...data, ...shown })
       pins.set(k, { base, madeOn: revHolding(k, collection, base) })
+    },
+    arm(collection, id) {
+      const pin = pins.get(rk(collection, id))
+      if (pin) pin.armed = true
     },
     unpin(collection, id) {
       pins.delete(rk(collection, id))
