@@ -1,2 +1,9 @@
 .ws-resdocs > .ws-upload { grid-column: 1 / -1; width: auto; margin-inline: 0; padding-left: var(--space-2); }
 .ws-resdocs .reslink.file-row:has(.reslink-dot) { grid-column: 1 / -1; }
+.ws-resdocs { container: resdocs / inline-size; }
+@container resdocs (width < 360px) {
+  .ws-resdocs .reslink.file-row { height: auto; min-height: var(--control-lg); align-items: flex-start; }
+  .ws-resdocs .file-row .reslink-main { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-1-5); row-gap: 2px; align-items: center; padding-block: var(--space-2); }
+  .ws-resdocs .file-row .reslink-sub { grid-column: 2; max-width: none; font-size: var(--text-xs); line-height: 16px; }
+  .ws-resdocs .file-row .reslink-remove { margin-top: var(--space-1-5); }
+}
