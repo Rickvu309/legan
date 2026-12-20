@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, openDialog, copyWithToast, toast } from '../../design-system'
-import { Page, Val, MenuRow, MetaGap, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
+import { Page, Val, MenuRow, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import {
   CHANNELS, DEMO_CODE, EMAIL, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, heldMail, removeSender,
   sendTestMessage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
 } from './channels.js'
 import { triageTeam } from '../../lib/triage.js'
 import { available } from '../../lib/available.js'
-import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
+import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, HeldNote, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import { confirmParts } from './remoteChannels.js'
 import './channels.css'
 
@@ -81,7 +81,7 @@ function Held({ kind }) {
       {rows.length === 0 ? <div className="ch-held-empty"><EmptyState variant="inline" title="No mail was held in the last 30 days." /></div> : (
         <SettingsCard flush>
           {rows.map(row => (
-            <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
+            <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<HeldNote row={row} when={d.when} />}>
               {row.senderStatus && <Val>{row.senderStatus}</Val>}
             </SettingsRow>
           ))}
