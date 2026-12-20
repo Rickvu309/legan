@@ -216,6 +216,7 @@ const longScope = threads => () => {
 const nextFrame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 const isCut = label => label.scrollWidth > label.clientWidth
 const headChips = canvasElement => [...canvasElement.querySelectorAll('.dk-head .ws-doc-chips .ws-chip')]
+const CHIP_MAX = 320
 const headChipsFit = async (canvasElement, width) => {
   await atWidth(canvasElement, width, async () => {
     const chips = headChips(canvasElement)
@@ -225,8 +226,11 @@ const headChipsFit = async (canvasElement, width) => {
       const chip = chips.find(c => c.textContent.includes(name))
       const cut = chip.querySelector('.ws-chip-cut')
       await expect(cut, `${name} has a label that can end in an ellipsis at ${width}px`).not.toBeNull()
-      await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
-      await expect(isCut(cut)).toBe(true)
+      await expect(getComputedStyle(cut).textOverflow, `${name} ends in an ellipsis at ${width}px`).toBe('ellipsis')
+      if (!isCut(cut)) continue
+      const row = chip.closest('.ws-doc-chips'), style = getComputedStyle(row)
+      const widest = Math.min(CHIP_MAX, row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+      await expect(Math.round(Math.abs(chip.getBoundingClientRect().width - widest)), `${name} is cut at ${width}px only once it is as wide as a chip can be`).toBeLessThanOrEqual(1)
     }
   })
 }
@@ -329,5 +333,38 @@ export const ReportTemplateChipAt320 = {
       await userEvent.hover(chip)
       await expect(await tipLines(), 'the name, then the standard, on two lines').toEqual([LONG_TEMPLATE, congVanTemplate().standard])
     })
+  },
+}
+
+const colourOf = value => {
+  const probe = document.createElement('span')
+  probe.style.color = value
+  document.body.append(probe)
+  const colour = getComputedStyle(probe).color
+  probe.remove()
+  return colour
+}
+
+export const ReportTemplateTipMutesStandard = {
+  ...page('/documents', {
+    setup: () => {
+      addCongVan()
+      const { template } = getState().documents.find(d => d.id === 'cong-van-gia-han')
+      update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === template ? { ...t, name: LONG_TEMPLATE } : t) }))
+      return '/document/cong-van-gia-han'
+    },
+  }), name: 'Document work, a cut template chip tooltip shows the standard in muted text under the name',
+  play: async ({ canvasElement }) => {
+    const chip = await templateChip(canvasElement)
+    await waitFor(() => expect(isCut(chip.querySelector('.ws-chip-cut'))).toBe(true))
+    await userEvent.hover(chip)
+    const tip = await screen.findByRole('tooltip', {}, { timeout: 2000 })
+    const { standard } = congVanTemplate()
+    const second = [...tip.querySelectorAll('*')].find(el => el.textContent.trim() === standard)
+    await expect(second, 'the standard sits in its own element').toBeTruthy()
+    const first = second.parentElement
+    const muted = colourOf('var(--muted)')
+    await expect(getComputedStyle(second).color, 'the standard line is muted').toBe(muted)
+    await expect(getComputedStyle(first).color, 'the name line is not muted').not.toBe(muted)
   },
 }

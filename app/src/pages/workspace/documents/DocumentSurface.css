@@ -45,6 +45,7 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-chip-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ws-chip:has(> .ws-chip-cut) { max-width: min(320px, 100%); }
 .ws-tchip { color: var(--muted); }
+.ws-tip-standard { color: var(--muted); }
 .ws-doc-body, .ws-doc-col > .dr { margin-top: 33px; }
 .ws-doc-body > .ws-editor > :not(.wx-h):first-child { margin-top: 5px; }
 .ws-tfields { container: tfields / inline-size; display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 2px; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
@@ -77,6 +78,7 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-doc { padding-inline: 46px 24px; }
 }
 @container (max-width: 560px) {
+  .ws-doc { padding-inline: var(--panel-title-inset); }
   :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-state { display: none; }
   .ws-doc-col { padding-top: 32px; }
   .ws-doc-titlerow { flex-direction: column; gap: var(--space-2); }

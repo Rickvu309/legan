@@ -533,10 +533,10 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       if (refocus) requestAnimationFrame(() => (host?.querySelector('.ds-changes [aria-pressed]') || host?.querySelector('[role=radiogroup] [aria-checked=true]'))?.focus())
     },
   })
-  const comparing = !!review.shows
+  const comparing = review.shows ? (review.use ? 'use' : 'show') : null
   useEffect(() => {
     onComparing?.(comparing)
-    return () => onComparing?.(false)
+    return () => onComparing?.(null)
   }, [comparing, onComparing])
   const revealed = useRef(false)
   useEffect(() => {
@@ -551,11 +551,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const first = useRef(null)
   const docRoot = useRef(null)
   const rowEnd = useRef(null)
-  const rail = useRef(null)
+  const [rail, setRail] = useState(null)
   const railed = deck && view === 'layout'
   useLayoutEffect(() => {
     const strip = lock.box.current
-    const edge = railed ? rail.current : null
+    const edge = railed ? rail : null
     if (!strip || !edge) return undefined
     const bar = strip.offsetParent
     const place = () => { strip.style.insetInlineStart = edge.getBoundingClientRect().right - bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingInlineStart) + 'px' }
@@ -567,7 +567,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       observer.disconnect()
       strip.style.insetInlineStart = ''
     }
-  }, [railed, lock.busy, lock.box])
+  }, [railed, rail, lock.busy, lock.box])
   const position = useRef(null)
   const controls = useRef(null)
   const [print, setPrint] = useState(false)
@@ -585,7 +585,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }, [marks.reviewing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeView = next => {
-    marks.closeReview()
+    if (view === 'reading' && !review.kept) marks.closeReview()
     if (next === view) return
     flush()
     if (docRoot.current) position.current = rememberPosition(docRoot.current)
@@ -605,6 +605,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     focusTitle: () => { titleField.current?.focus(); titleField.current?.select() },
     flagMissingFields: () => setFlagged(true),
     print: () => printLayout(),
+    useKept: () => review.use?.(),
   }))
 
   const askLegan = () => onAskLegan?.({ id: idRef.current, title: titleRef.current.trim() })
@@ -679,7 +680,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       toolbar: deckToolbar,
       body: (
         <>
-          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={rail} head={
+          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={
             <div className="dk-head">
               <KeptNote doc={doc} onCompare={openHistory} className="in-head" />
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
@@ -748,7 +749,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 {pages.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo('/document/' + d.id)} onClick={openLink('/document/' + d.id, onOpenPage)}><Icon name="docRow" />{d.title}</a>)}
               </div>
             )}
-            {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br />{template.standard}</span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
+            {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
               <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={review.shows ?? doc?.body ?? []} incoming={review.shows ? undefined : editing.incoming} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
