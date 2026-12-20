@@ -96,7 +96,11 @@ press Enter
 url /workbench/
 wait run settled
 server new inbox has "outcome":"done"
-go /inbox
+find complementary Document pane
+click link Inbox
 drawn
 find option ~Legan [stand-in:report] Inbox watched check
+find-no option ~Unread Legan [stand-in:report] Inbox watched check
+reload
+drawn
 find-no option ~Unread Legan [stand-in:report] Inbox watched check
