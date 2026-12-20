@@ -1,5 +1,5 @@
 import { same } from '../../../lib/remote/index.js'
-import { isAutosave } from './historyRows.js'
+import { isAutosave, localVersions } from './historyRows.js'
 
 export const versionsFor = (records, documentId) =>
   (Array.isArray(records) ? records : []).filter(v => v && v.document === documentId && Number.isInteger(v.n)).toSorted((a, b) => b.n - a.n)
@@ -43,4 +43,34 @@ export function refusalText(error, action) {
   if (error?.code === 'document_changed') return 'The document changed just now. Try the restore again.'
   if (error?.message) return error.message
   return `Could not ${action}. Try again.`
+}
+
+const blocksKey = blocks => JSON.stringify((blocks ?? []).map(({ id, ...rest }) => rest))
+
+export function localDocumentHeader(doc) {
+  const revisions = (doc.revisions ?? []).filter(r => r.applied !== false)
+  const versions = localVersions(revisions)
+  if (!isAutosave(versions[0])) return { n: revisions[0]?.n || 1, edited: blocksKey(revisions[0]?.body) !== blocksKey(doc.body) }
+  return headerState(versions, { n: revisions[0].n, content: revisions[0].body }, doc.body)
+}
+
+const NOT_SAVED = 'The current text couldn’t be saved, so nothing was replaced.'
+
+export async function adoptKept({ edited, save, restore }) {
+  let saved = null
+  if (edited) {
+    try {
+      saved = await save()
+    } catch (error) {
+      throw new Error(`${NOT_SAVED} ${refusalText(error, 'save')}`)
+    }
+    if (!saved) throw new Error(`${NOT_SAVED} Try again.`)
+    if (saved.status === 'conflict') throw new Error(`The document changed while the current text was being saved, so nothing was replaced. Your text is kept as version ${saved.version.n}.`)
+  }
+  try {
+    await restore()
+  } catch (error) {
+    const kept = saved ? `The current text is saved as version ${saved.version.n}. ` : ''
+    throw new Error(kept + refusalText(error, 'use Legan’s version'))
+  }
 }

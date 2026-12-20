@@ -1,15 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Spinner, Tooltip, reduced, toast, useHotkey } from '../../../design-system'
+import { Button, Spinner, Tooltip, confirmDialog, reduced, toast, useHotkey } from '../../../design-system'
 import { available } from '../../../lib/available.js'
-import { flushDocument } from '../../../lib/remote/index.js'
-import { useStore } from '../../../lib/store.js'
+import { flushDocument, same, saveDocument } from '../../../lib/remote/index.js'
+import { getState, update, useStore } from '../../../lib/store.js'
+import { localHeader, saveLocalDocument } from './DeckDoc.jsx'
 import { ChangeSteps, restoreLocalBody } from './DocHistory.jsx'
-import { restoreVersion } from './deckModel.js'
+import { restoreVersion, saveVersion } from './deckModel.js'
 import { blockText } from './docDiff.js'
 import { insertedSpans, reviewSteps } from './runChanges.js'
 import { markReviewed, useRunChanges } from './runReview.js'
 import { restoreServerVersion } from './serverVersions.js'
-import { refusalText } from './versionHistory.js'
+import { adoptKept, localDocumentHeader, refusalText } from './versionHistory.js'
 import './RunReview.css'
 
 const LABEL = 'Review changes'
@@ -27,6 +28,38 @@ async function restoreBefore(doc, changes, me) {
     return
   }
   restoreLocalBody(doc, changes.beforeContent, me)
+}
+
+const fresh = id => getState().documents.find(d => d.id === id)
+
+function recordLocal(id, n, change) {
+  update(s => {
+    const mine = (s.documentVersions ?? []).filter(v => v.document === id)
+    if (!mine.length || mine.some(v => v.n === n)) return {}
+    const top = mine.reduce((a, b) => (a.n > b.n ? a : b))
+    const { why, ...base } = top
+    return { documentVersions: [...s.documentVersions, { ...base, id: `ver_${id}_${n}`, n, rev: n, at: new Date().toISOString(), by: s.session.me, run: null, applied: true, restoredFrom: null, ...change }] }
+  })
+}
+
+async function saveCurrent(doc, deck) {
+  if (!available('localDocuments')) return saveDocument(doc.id, { newVersion: true })
+  const n = deck ? saveVersion(doc.id, 'Saved by you') : saveLocalDocument(fresh(doc.id))
+  recordLocal(doc.id, n, { reason: 'saved' })
+  return { status: 'saved', version: { n } }
+}
+
+async function restoreKept(doc, n, content, deck, me) {
+  if (!available('localDocuments')) {
+    await flushDocument(doc.id)
+    await restoreServerVersion(doc.id, n)
+    return
+  }
+  if (deck) {
+    if (!restoreVersion(doc.id, n)) throw new Error(`Version ${n} isn’t saved on this device.`)
+  } else restoreLocalBody(fresh(doc.id), content, me, n)
+  const now = fresh(doc.id)
+  recordLocal(doc.id, deck ? now.versions[0].n : now.revisions[0].n, { reason: 'restore', restoredFrom: n })
 }
 
 const selector = (deck, id) => (deck ? `[data-slide="${CSS.escape(id)}"]` : `[data-block="${CSS.escape(id)}"]`)
@@ -196,6 +229,29 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
       setRestoring(false)
     }
   }
+  const current = deck ? doc?.slides : doc?.body
+  const local = available('localDocuments')
+  const saved = local && kept && doc ? (deck ? localHeader(doc) : localDocumentHeader(doc)) : null
+  const edited = kept && (local ? !!saved?.edited : !!changes.beforeContent && !same(current ?? [], changes.beforeContent))
+  const keptAs = local ? saved?.n : span?.before?.n
+  const next = local ? ((deck ? doc?.versions?.[0]?.n : doc?.revisions?.[0]?.n) ?? 0) + 1 : changes.next
+  const canUse = !readOnly && kept && ready && steps.length > 0
+  const use = () => {
+    if (!canUse) return
+    const n = span.after.n
+    const content = changes.afterContent
+    confirmDialog({
+      title: `Replace the current text with Legan’s version ${n}?`,
+      body: edited ? `The current text is saved as version ${next} first, so you can go back to it.` : `The current text stays in version history as version ${keptAs}.`,
+      confirm: 'Use Legan’s version',
+      onConfirm: async () => {
+        await adoptKept({ edited, save: () => saveCurrent(doc, deck), restore: () => restoreKept(doc, n, content, deck, me) })
+        finish()
+        toast(`Legan’s version ${n} is now the current text`)
+        onClose(true)
+      },
+    })
+  }
   const canRestore = !readOnly && !!span?.current && !!span.before && !!entries
   const doneButton = <Button kind="primary" size="sm" onClick={done}>Done</Button>
   const state = !span || changes.created ? <span className="ws-review-state">There are no changes to review.</span>
@@ -210,7 +266,9 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
       onClose(false)
     },
     lead: span?.before && !(kept && entries && !steps.length) && <p className="ws-review-lead"><span className="ds-changes-mark" aria-hidden="true" />{kept ? `How Legan’s version ${span.after.n} differs from the current text` : `What Legan changed since version ${span.before.n}`}</p>,
+    kept,
     shows: kept && ready ? changes.afterContent : null,
+    use: canUse ? use : null,
     layer: ready && <ReviewLayer col={col} deck={deck} steps={steps} at={at} onGo={go} />,
     dock: (
       <div className="ws-review-dock">
@@ -218,6 +276,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
           {state ?? <>
             <ChangeSteps total={steps.length} at={Math.max(at, 0)} onGo={go} />
             <i />
+            {canUse && <Button size="sm" aria-label="Use Legan’s version" onClick={use}><span>Use<span className="ws-review-use-more"> Legan’s version</span></span></Button>}
             {canRestore && <Button size="sm" disabled={restoring} aria-label="Restore previous version" onClick={restore}><span>Restore<span className="ws-review-restore-more"> previous version</span></span></Button>}
           </>}
           {doneButton}

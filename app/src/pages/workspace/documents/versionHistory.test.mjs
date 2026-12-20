@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorOf, headerState, newestApplied, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.js'
+import { adoptKept, authorOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.js'
 
 const v = (n, over = {}) => ({ id: `ver_x_${n}`, document: 'deck-1', n, kind: 'deck', reason: 'saved', by: 'acct_1', run: null, restoredFrom: null, rev: n, applied: true, title: 'Deck', bytes: 10, at: `2026-12-17T0${n}:00:00.000Z`, ...over })
 
@@ -85,4 +85,52 @@ test('an autosave that holds every edit can still be kept with Save version', ()
   assert.deepEqual(saveStatus(header, false), { text: 'Saved', save: true })
   assert.deepEqual(saveStatus(header, true), { text: 'Edited since version 3' })
   assert.deepEqual(headerState([v(4, { reason: 'saved', kept: true })], { n: 4, content: slides }, slides), { n: 4, edited: false })
+})
+
+const para = text => ({ id: 'b1', type: 'p', text })
+
+test('the local header skips a revision Legan kept without applying it', () => {
+  const doc = { body: [para('200 recipients')], revisions: [{ n: 2, who: 'legan', applied: false, body: [para('248 recipients')] }, { n: 1, who: 'legan', body: [para('200 recipients')] }] }
+  assert.deepEqual(localDocumentHeader(doc), { n: 1, edited: false })
+  assert.deepEqual(saveStatus(localDocumentHeader(doc), false), { text: 'Version 1 saved' })
+  assert.deepEqual(localDocumentHeader({ ...doc, body: [para('230 recipients')] }), { n: 1, edited: true })
+  assert.deepEqual(localDocumentHeader({ ...doc, revisions: [{ ...doc.revisions[0], applied: true }, doc.revisions[1]] }), { n: 2, edited: true })
+})
+
+const steps = ({ save, restore }) => {
+  const done = []
+  return {
+    done,
+    save: async () => { done.push('save'); return save() },
+    restore: async () => { done.push('restore'); return restore?.() },
+  }
+}
+
+test('using a kept version saves unsaved edits first, then restores it', async () => {
+  const run = steps({ save: () => ({ status: 'saved', version: { n: 3 } }) })
+  await adoptKept({ edited: true, save: run.save, restore: run.restore })
+  assert.deepEqual(run.done, ['save', 'restore'])
+  const clean = steps({ save: () => ({ status: 'saved', version: { n: 3 } }) })
+  await adoptKept({ edited: false, save: clean.save, restore: clean.restore })
+  assert.deepEqual(clean.done, ['restore'])
+})
+
+test('using a kept version changes nothing when the save fails or conflicts', async () => {
+  const failed = steps({ save: () => { throw Object.assign(new Error(''), { code: 'network' }) } })
+  await assert.rejects(adoptKept({ edited: true, save: failed.save, restore: failed.restore }),
+    { message: 'The current text couldn’t be saved, so nothing was replaced. Legan can’t be reached right now. Check your connection, then try to save again.' })
+  assert.deepEqual(failed.done, ['save'])
+  const conflict = steps({ save: () => ({ status: 'conflict', version: { n: 3 } }) })
+  await assert.rejects(adoptKept({ edited: true, save: conflict.save, restore: conflict.restore }),
+    { message: 'The document changed while the current text was being saved, so nothing was replaced. Your text is kept as version 3.' })
+  assert.deepEqual(conflict.done, ['save'])
+  const none = steps({ save: () => null })
+  await assert.rejects(adoptKept({ edited: true, save: none.save, restore: none.restore }), { message: 'The current text couldn’t be saved, so nothing was replaced. Try again.' })
+  assert.deepEqual(none.done, ['save'])
+})
+
+test('a restore that fails after the save says where the current text went', async () => {
+  const run = steps({ save: () => ({ status: 'saved', version: { n: 3 } }), restore: () => { throw new Error('') } })
+  await assert.rejects(adoptKept({ edited: true, save: run.save, restore: run.restore }),
+    { message: 'The current text is saved as version 3. Could not use Legan’s version. Try again.' })
 })

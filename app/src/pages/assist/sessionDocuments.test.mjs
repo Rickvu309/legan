@@ -97,3 +97,13 @@ test('a document nothing in the session touched is linked to the first run, and 
   assert.deepEqual(did([edited], { runs, activities: [] }), { byRun: { 'run-1': ['doc-a Linked'] }, loose: [] })
   assert.deepEqual(did([edited], { runs: [], activities: [] }), { byRun: {}, loose: ['doc-a'] })
 })
+
+test('a kept version is marked used once a later restore brings it back', () => {
+  const kept = { document: 'doc-a', n: 2, run: 'run-3', applied: false, why: 'edited' }
+  const used = runDocuments([report], [kept, { document: 'doc-a', n: 3, run: null, applied: true, reason: 'restore', restoredFrom: 2, by: 'u-mai' }])
+  assert.deepEqual(used.get('run-3')[0].used, { by: 'u-mai' })
+  const other = runDocuments([report], [kept, { document: 'doc-a', n: 3, run: null, applied: true, reason: 'restore', restoredFrom: 1, by: 'u-mai' }])
+  assert.equal(other.get('run-3')[0].used, undefined)
+  const applied = runDocuments([report], [{ ...kept, applied: true }, { document: 'doc-a', n: 3, reason: 'restore', restoredFrom: 2 }])
+  assert.equal(applied.get('run-3')[0].used, undefined)
+})
