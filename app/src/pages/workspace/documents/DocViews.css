@@ -47,8 +47,9 @@
   :is(.ws-doc-panel .panel-tools, .ds-tools) > .spacer + * { margin-inline-start: auto; }
 }
 @container (max-width: 310px) {
-  .ws-doc-panel .panel-tools { padding-inline: var(--space-1); gap: var(--space-0-5); }
+  .ws-doc-panel .panel-tools { padding-inline: var(--space-1) var(--panel-gutter); gap: var(--space-0-5); }
   :is(.ws-doc-panel .panel-tools, .ds-tools) .ws-agent { margin: 0; padding-inline: var(--space-1-5); }
+  .ws-doc-panel:has(.ds-present) .panel-tools .ws-agent { padding-inline: var(--space-1); }
   .ds-tools { padding-inline: var(--space-1); gap: var(--space-0-5); }
 }
 .ws-layout-body { background: var(--shell); overflow-anchor: none; scrollbar-gutter: stable; }
