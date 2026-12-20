@@ -551,11 +551,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const first = useRef(null)
   const docRoot = useRef(null)
   const rowEnd = useRef(null)
-  const rail = useRef(null)
+  const [rail, setRail] = useState(null)
   const railed = deck && view === 'layout'
   useLayoutEffect(() => {
     const strip = lock.box.current
-    const edge = railed ? rail.current : null
+    const edge = railed ? rail : null
     if (!strip || !edge) return undefined
     const bar = strip.offsetParent
     const place = () => { strip.style.insetInlineStart = edge.getBoundingClientRect().right - bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingInlineStart) + 'px' }
@@ -567,7 +567,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       observer.disconnect()
       strip.style.insetInlineStart = ''
     }
-  }, [railed, lock.busy, lock.box])
+  }, [railed, rail, lock.busy, lock.box])
   const position = useRef(null)
   const controls = useRef(null)
   const [print, setPrint] = useState(false)
@@ -680,7 +680,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       toolbar: deckToolbar,
       body: (
         <>
-          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={rail} head={
+          <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} onAsk={askSlide} railRef={setRail} head={
             <div className="dk-head">
               <KeptNote doc={doc} onCompare={openHistory} className="in-head" />
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}

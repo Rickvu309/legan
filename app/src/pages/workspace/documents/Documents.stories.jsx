@@ -778,6 +778,257 @@ export const DeckTableRowsPastSlideInPresent = {
     await waitFor(() => moreRows(stage, 'Present'))
   },
 }
+const STRIP_TITLES = ['Ba thị trường thử', 'Giá thuê theo quận', 'Kênh bán hàng', 'Đối thủ chính', 'Chi phí mở điểm', 'Lộ trình 18 tháng', 'Rủi ro pháp lý']
+const twelveSlideDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, [...deck.slides, ...STRIP_TITLES.map((title, i) => slideFrom({ layout: 'action', title }, 'strip-' + i))])
+}
+const visible = r => r.width > 0 && r.height > 0
+const stripLayout = (root, label) => {
+  const box = q => root.querySelector(q).getBoundingClientRect()
+  const bar = box('.dk-slidebar'), strip = box('.dk-strip'), canvas = box('.dk-canvas')
+  expect(root.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation'), label + ': the slides are a row').toBe('horizontal')
+  expect(strip.top, label + ': the slides start under the toolbar').toBeGreaterThanOrEqual(bar.bottom - 1)
+  expect(strip.bottom, label + ': the slides end above the slide').toBeLessThanOrEqual(canvas.top + 1)
+  const parts = [...root.querySelectorAll('.dk-slidebar > *, .dk-slidebar > * > button')].map(c => c.getBoundingClientRect()).filter(visible)
+  expect(Math.max(...parts.map(r => r.top)), label + ': the toolbar is one row').toBeLessThan(Math.min(...parts.map(r => r.bottom)))
+  for (const option of root.querySelectorAll('.dk-strip [role=option]')) expect(option.getBoundingClientRect().height, label + ': a thumbnail is at least 44px tall').toBeGreaterThanOrEqual(44)
+  return canvas
+}
+const DeckPhoneStripBase = page('/document/market-entry-deck', { setup: twelveSlideDeck })
+export const DeckPhoneStrip = {
+  ...DeckPhoneStripBase, name: 'Deck with twelve slides on slide 9',
+  render: (...args) => <>{DeckPhoneStripBase.render(...args)}<Then run={pickSlide(9)} /></>,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.dk-strip [role=option]')).toHaveLength(12))
+    await waitFor(() => expect(canvasElement.querySelectorAll('.dk-strip [role=option]')[8].getAttribute('aria-selected')).toBe('true'))
+  },
+}
+export const DeckPhoneStripMenu = {
+  ...DeckPhoneStripBase, name: 'Deck with twelve slides on slide 9, its slide menu open when the window is narrow',
+  render: (...args) => <>{DeckPhoneStripBase.render(...args)}<Then run={pickSlide(9)} /></>,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.dk-strip [role=option]')).toHaveLength(12))
+    const more = canvasElement.querySelector('.dk-doc.is-narrow .dk-slidebar [aria-label$=" actions"]')
+    if (!more) return
+    await userEvent.click(more)
+    await screen.findByRole('menuitem', { name: /Duplicate slide/ })
+  },
+}
+const PHONE = 'pages--deck-phone-strip'
+const phoneDeck = canvasElement => frameReady(canvasElement, PHONE, found => found.querySelectorAll('.dk-strip [role=option]')[8]?.getAttribute('aria-selected') === 'true')
+const currentInView = (doc, label) => {
+  const list = doc.querySelector('.dk-strip [role=listbox]').getBoundingClientRect()
+  const at = doc.querySelector('.dk-strip [role=option][aria-selected=true]').getBoundingClientRect()
+  expect(at.left, label + ': the current slide starts inside the strip').toBeGreaterThanOrEqual(list.left - 1)
+  expect(at.right, label + ': the current slide ends inside the strip').toBeLessThanOrEqual(list.right + 1)
+}
+const phoneStripAt = width => ({
+  ...inFrame(PHONE, width, 'Deck at ' + width + 'px'),
+  name: `Deck in a ${width}px window puts the slides in a row between the toolbar and the slide`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await phoneDeck(canvasElement)
+    await waitFor(() => {
+      const canvas = stripLayout(doc, width + 'px')
+      expect(canvas.width, `the slide at ${width}px`).toBeGreaterThanOrEqual(220)
+      expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(doc.documentElement.clientWidth)
+      currentInView(doc, `${width}px, slide 9`)
+      const wrap = doc.querySelector('.dk-canvas-wrap')
+      const gap = canvas.top - doc.querySelector('.dk-strip').getBoundingClientRect().bottom
+      expect(doc.querySelector('.dk-data'), 'slide 9 has no data panel').toBeNull()
+      expect(gap, `${width}px: the slide starts right under the slides`).toBeLessThanOrEqual(parseFloat(getComputedStyle(wrap).paddingTop) + 1)
+    })
+  },
+})
+export const DeckPhoneStripAt390 = phoneStripAt(390)
+export const DeckPhoneStripAt320 = phoneStripAt(320)
+const emptyDeck = () => {
+  addDeck()
+  setSlides(getDeck('market-entry-deck').id, [])
+}
+const narrowMatchesWidth = (root, what) => {
+  const doc = root.querySelector('.dk-doc')
+  const narrow = doc.getBoundingClientRect().width < 560
+  expect(doc.classList.contains('is-narrow'), `${what}: narrow only when the deck is under 560px`).toBe(narrow)
+  expect(root.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation'), what).toBe(narrow ? 'horizontal' : 'vertical')
+  return narrow
+}
+export const DeckEmptyGetsCover = {
+  ...page('/document/market-entry-deck', { setup: emptyDeck }), name: 'Deck, an empty deck that gets its cover slide sizes its strip to its own width',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add a cover slide' }))
+    await waitFor(() => expect(canvasElement.querySelectorAll('.dk-strip [role=option]')).toHaveLength(1))
+    await waitFor(() => narrowMatchesWidth(canvasElement, 'after the cover slide'))
+  },
+}
+export const DeckEmptyGetsCoverAt320 = {
+  ...inFrame('pages--deck-empty-gets-cover', 320, 'Empty deck at 320px'),
+  name: 'Deck in a 320px window, an empty deck that gets its cover slide shows the slide row',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--deck-empty-gets-cover', found => found.querySelectorAll('.dk-strip [role=option]').length === 1, 12000)
+    await waitFor(() => expect(narrowMatchesWidth(doc, '320px'), 'narrow at 320px').toBe(true))
+  },
+}
+export const DeckStripFocusAcross560 = {
+  ...inFrame(PHONE, 1000, 'Deck across 560px'),
+  name: 'Deck keeps focus on the same slide when the strip moves across 560px',
+  play: async ({ canvasElement }) => {
+    const { frame, doc } = await phoneDeck(canvasElement)
+    const user = userEvent.setup({ document: doc })
+    const third = () => doc.querySelectorAll('.dk-strip [role=option]')[2]
+    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('vertical'))
+    await user.click(third())
+    await waitFor(() => expect(doc.activeElement).toBe(third()))
+    for (const [width, orientation] of [[390, 'horizontal'], [1000, 'vertical'], [390, 'horizontal']]) {
+      frame.style.width = width + 'px'
+      await waitFor(() => {
+        expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation'), `${width}px`).toBe(orientation)
+        expect(doc.activeElement, `${width}px: focus stays on slide 3`).toBe(third())
+      }, { timeout: 3000 })
+    }
+  },
+}
+export const DeckActionsFocusAcross560 = {
+  ...inFrame(PHONE, 1000, 'Deck actions across 560px'),
+  name: 'Deck moves focus between Duplicate slide and the slide menu when the toolbar crosses 560px',
+  play: async ({ canvasElement }) => {
+    const { frame, doc } = await phoneDeck(canvasElement)
+    await waitFor(() => expect(doc.querySelector('.dk-slidebar [aria-label="Duplicate slide"]')).not.toBeNull())
+    doc.querySelector('.dk-slidebar [aria-label="Duplicate slide"]').focus()
+    for (const [width, label] of [[390, /^Slide \d+ actions$/], [1000, /^Duplicate slide$/]]) {
+      frame.style.width = width + 'px'
+      await waitFor(() => expect(doc.activeElement.getAttribute('aria-label') || '', `${width}px`).toMatch(label), { timeout: 3000 })
+    }
+  },
+}
+const CHART_DECK = 'pages--deck-stored-chart-keeps-numbers'
+const reorderStill = (width, row) => ({
+  ...inFrame(CHART_DECK, width, `Deck reorder at ${width}px`),
+  name: `Deck reorders a slide at ${width}px without moving the page away from the chart data`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, CHART_DECK, found => !!found.querySelector(`.dk-strip${row ? '.is-row' : ''} [role=option][aria-selected=true]`) && !!found.querySelector('.dk-data'))
+    const user = userEvent.setup({ document: doc })
+    const list = doc.querySelector('.dk-strip [role=listbox]')
+    const selected = () => doc.querySelector('.dk-strip [role=option][aria-selected=true]')
+    const options = () => [...doc.querySelectorAll('.dk-strip [role=option]')]
+    const from = options().indexOf(selected())
+    selected().focus({ preventScroll: true })
+    doc.querySelector('.dk-data').scrollIntoView({ block: 'start' })
+    const scrollers = []
+    for (let at = list.parentElement; at; at = at.parentElement) if (at.scrollHeight > at.clientHeight) scrollers.push(at)
+    const before = scrollers.map(at => at.scrollTop)
+    await expect(before.some(top => top > 0), 'the page is scrolled down to the chart data').toBe(true)
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}')
+    await waitFor(() => expect(options().indexOf(selected())).toBe(from + 1))
+    await new Promise(done => setTimeout(done, 300))
+    await expect(scrollers.map(at => at.scrollTop), 'nothing but the strip scrolls').toEqual(before)
+    const box = list.getBoundingClientRect(), at = selected().getBoundingClientRect()
+    await expect(at.left >= box.left - 1 && at.right <= box.right + 1 && at.top >= box.top - 1 && at.bottom <= box.bottom + 1, 'the moved slide is inside the strip').toBe(true)
+  },
+})
+export const DeckStripReorderKeepsPageStill = reorderStill(390, true)
+export const DeckStripReorderKeepsPageStillWide = {
+  ...inFrame(PHONE, 1000, 'Deck reorder in the side strip'),
+  name: 'Deck reorders a slide in the side strip by scrolling only the strip',
+  play: async ({ canvasElement }) => {
+    const { doc } = await phoneDeck(canvasElement)
+    const user = userEvent.setup({ document: doc })
+    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('vertical'))
+    const list = doc.querySelector('.dk-strip [role=listbox]')
+    const selected = () => doc.querySelector('.dk-strip [role=option][aria-selected=true]')
+    const options = () => [...doc.querySelectorAll('.dk-strip [role=option]')]
+    selected().focus({ preventScroll: true })
+    list.scrollTop = 0
+    await expect(selected().getBoundingClientRect().top, 'slide 9 starts below the strip once it is scrolled to the top').toBeGreaterThan(list.getBoundingClientRect().bottom)
+    const scrollers = []
+    for (let at = list.parentElement; at; at = at.parentElement) scrollers.push(at)
+    const before = scrollers.map(at => at.scrollTop)
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await waitFor(() => expect(options().indexOf(selected())).toBe(9))
+    await new Promise(done => setTimeout(done, 300))
+    await expect(scrollers.map(at => at.scrollTop), 'nothing but the strip scrolls').toEqual(before)
+    const box = list.getBoundingClientRect(), at = selected().getBoundingClientRect()
+    await expect(at.top >= box.top - 1 && at.bottom <= box.bottom + 1, 'the moved slide is inside the strip').toBe(true)
+    await expect(Math.round(at.bottom), 'the strip scrolled just enough').toBeGreaterThanOrEqual(Math.round(box.bottom) - 2)
+  },
+}
+const askAt = (width, tip) => ({
+  ...inFrame(PHONE, width, `Deck Ask Legan at ${width}px`),
+  name: tip ? `Deck in a ${width}px window names Ask Legan in a tooltip while its label is hidden` : `Deck in a ${width}px window shows Ask Legan with its label and no tooltip`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await phoneDeck(canvasElement)
+    const user = userEvent.setup({ document: doc })
+    const ask = doc.querySelector('.dk-slidebar [aria-label^="Ask Legan about slide"]')
+    await expect(doc.querySelector('.dk-slidebar-ask').getClientRects().length === 0, 'the label is hidden').toBe(tip)
+    await user.hover(ask)
+    if (tip) {
+      const shown = await waitFor(() => {
+        const found = doc.querySelector('[role=tooltip]')
+        expect(found, 'the tooltip shows').not.toBeNull()
+        return found
+      }, { timeout: 2000 })
+      await expect(shown.textContent).toBe(ask.getAttribute('aria-label'))
+    } else {
+      await new Promise(done => setTimeout(done, 900))
+      await expect(doc.querySelector('[role=tooltip]'), 'no tooltip while the label shows').toBeNull()
+    }
+  },
+})
+export const DeckAskTooltipAt320 = askAt(320, true)
+export const DeckAskNoTooltipAt1440 = askAt(1440, false)
+export const DeckPhoneStripKeysAt320 = {
+  ...inFrame(PHONE, 320, 'Deck keys at 320px'),
+  name: 'Deck in a 320px window moves, reorders and edits slides by keyboard',
+  play: async ({ canvasElement }) => {
+    const { doc } = await phoneDeck(canvasElement)
+    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('horizontal'))
+    const user = userEvent.setup({ document: doc })
+    const options = () => [...doc.querySelectorAll('.dk-strip [role=option]')]
+    const current = () => options().findIndex(o => o.getAttribute('aria-selected') === 'true')
+    const titles = () => options().map(o => o.querySelector('.sr-only').textContent.replace(/^[^:]*: /, ''))
+    const count = () => doc.querySelector('.dk-slidebar-n').textContent
+    options()[current()].focus()
+    await user.keyboard('{Home}')
+    await waitFor(() => expect(current()).toBe(0))
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() => expect(current()).toBe(1))
+    const start = titles()
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}')
+    await waitFor(() => expect(titles()[2]).toBe(start[1]))
+    await expect(current()).toBe(2)
+    await user.keyboard('{Alt>}{ArrowLeft}{/Alt}')
+    await waitFor(() => expect(titles()).toEqual(start))
+    await user.keyboard('{End}')
+    await waitFor(() => expect(current()).toBe(11))
+    await waitFor(() => currentInView(doc, 'after End'))
+    const actions = () => [...doc.querySelectorAll('.dk-slidebar button')].find(b => / actions$/.test(b.getAttribute('aria-label') || ''))
+    const choose = async name => {
+      if (doc.activeElement !== actions()) {
+        doc.querySelector('.dk-slidebar-layout').focus()
+        for (let i = 0; i < 6 && doc.activeElement !== actions(); i++) await user.tab()
+      }
+      await expect(doc.activeElement, 'Tab reaches the slide actions').toBe(actions())
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(doc.querySelector('[role=menu]')).not.toBeNull())
+      const active = () => doc.getElementById(doc.activeElement?.getAttribute('aria-activedescendant') || '')
+      for (let i = 0; i < 8 && !active()?.textContent?.includes(name); i++) await user.keyboard('{ArrowDown}')
+      await expect(active()?.textContent, 'the arrow keys reach ' + name).toContain(name)
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(doc.querySelector('[role=menu]')).toBeNull())
+    }
+    const end = titles()
+    await choose('Move left')
+    await waitFor(() => expect(titles()[10]).toBe(end[11]))
+    await expect(current()).toBe(10)
+    await choose('Move right')
+    await waitFor(() => expect(titles()).toEqual(end))
+    await choose('Duplicate slide')
+    await waitFor(() => expect(count()).toBe('Slide 13 of 13'))
+    await choose('Delete slide')
+    await waitFor(() => expect(count()).toMatch(/of 12$/))
+  },
+}
 const DeckLayoutKeepsTextStillBase = {
   ...page('/document/market-entry-deck', { setup: switchedDeck }), name: 'Deck, a one-line slide moved to two columns',
   play: async ({ canvasElement }) => {
