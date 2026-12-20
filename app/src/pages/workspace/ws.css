@@ -172,6 +172,9 @@
 @container workspace-detail (max-width: 340px) {
   .ws-detail-panel .tab { font-size: var(--text-2xs); padding-inline: var(--space-1-5); }
   .ws-detail-panel .panel-head { gap: var(--space-1); padding-left: var(--space-2); }
+  .ws-detail-panel .crumb { gap: var(--space-1); }
+  .ws-detail-panel .ws-crumb-acts { margin-left: 0; gap: var(--space-1); }
+  .ws-detail-panel .ws-crumb-acts .icon-btn { margin-left: 0; }
 }
 @container workspace-detail (max-width: 480px) {
   .ws-detail-panel .crumb > .crumb-parent, .ws-detail-panel .crumb .sep { display: none; }
