@@ -379,12 +379,15 @@ function useBodyEditing({ id, doc, newDocument }) {
   const titleRef = useRef(title)
   const pending = useRef(null)
   const timer = useRef(0)
-  const shown = useRef(null)
+  const shown = useRef(doc ? doc.body : null)
 
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
     const made = newDocument?.create(t, body)
-    if (made) idRef.current = made
+    if (made) {
+      idRef.current = made
+      if (pending.current) remote()?.pin('documents', made, { body })
+    }
     return made
   }
   const flush = (leaving = false) => {
@@ -396,12 +399,17 @@ function useBodyEditing({ id, doc, newDocument }) {
     if (!idRef.current && empty && !titleRef.current.trim()) return
     const nid = ensure(titleRef.current, body)
     if (!nid) return
-    patch('documents', nid, leaving ? { body } : { body, ...touch() })
-    remote()?.unpin('documents', nid)
+    const client = remote()
+    client?.arm('documents', nid, { body })
+    try {
+      patch('documents', nid, leaving ? { body } : { body, ...touch() })
+    } finally {
+      client?.unpin('documents', nid)
+    }
   }
   const leave = () => flush(true)
   const onBody = body => {
-    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current)
+    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current, shown.current === null ? undefined : { body: shown.current })
     pending.current = body
     shown.current = body
     clearTimeout(timer.current)
@@ -433,9 +441,11 @@ function useBodyEditing({ id, doc, newDocument }) {
   useEffect(() => {
     if (!doc || pending.current) return
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
-    shown.current = doc.body
     setIncoming(doc.body)
   }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (incoming) shown.current = incoming
+  }, [incoming])
   const titleField = useRef(null)
   useEffect(() => {
     if (!doc || doc.title === (titleRef.current.trim() || 'Untitled') || titleField.current === document.activeElement) return

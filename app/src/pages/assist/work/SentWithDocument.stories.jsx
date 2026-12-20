@@ -1,7 +1,7 @@
 import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../../lib/store.js'
 import { demoComputer } from '../../../lib/agent/computer.js'
-import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
+import { STORY_NOW, frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.js'
 
 export default {
@@ -53,7 +53,7 @@ const lineUnder = (canvasElement, text) => waitFor(() =>
   within(within(canvasElement).getByText(text, { selector: '.as-bubble' }).closest('.ses-prompt')).getByRole('group', { name: 'Sent with' }))
 
 export const SentWithDeckStill = {
-  ...page('/workbench', { setup: deckThread }),
+  ...page('/workbench', { now: STORY_NOW, setup: deckThread }),
   name: 'Sent with a deck, a follow-up, still',
   play: async ({ canvasElement }) => {
     const follow = await lineUnder(canvasElement, FOLLOW)
@@ -95,8 +95,8 @@ const roomThread = title => () => {
   return '/workbench/story-room'
 }
 
-export const SentWithChipRoom = { ...page('/workbench', { setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
-export const SentWithChipRoomLong = { ...page('/workbench', { setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
+export const SentWithChipRoom = { ...page('/workbench', { now: STORY_NOW, setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
+export const SentWithChipRoomLong = { ...page('/workbench', { now: STORY_NOW, setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
 
 const rowAt320 = async (canvasElement, base) => {
   const { doc } = await frameReady(canvasElement, base, found => !!found.querySelector('.ses-sent'))
@@ -142,5 +142,70 @@ export const SentWithChipRoomLongAt320 = {
     await expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
     await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
     await fits(row)
+  },
+}
+
+const CARD_ASK = 'Sum up the client call for HAR-2.'
+const cardAt = minute => new Date(Date.UTC(2026, 11, 18, 9, minute)).toISOString()
+
+const runCard = title => () => update(s => {
+  const base = s.issues.find(i => i.team === 'mkt' && !i.archived)
+  return {
+    computer: { ...demoComputer(), ...s.computer, status: 'online' },
+    issues: [{ ...base, id: 'HAR-2', team: 'mkt', title: 'Client call follow-up', project: null, parent: null, draft: false, drafts: [] }, ...s.issues],
+    documents: [{ id: 'doc-card', title, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: cardAt(45), updatedBy: 'legan', body: [] }, ...s.documents],
+    activity: { ...s.activity, 'HAR-2': [{ id: 'session-story-card', kind: 'session', who: 'legan', session: 'story-card', time: '1:09 AM' }] },
+    agentRuns: [{ id: 'run-card', session: 'story-card', state: 'done', issue: 'HAR-2', document: null, sources: [], inputs: [
+      { fileId: 'file-card-copy', path: 'summary.md', document: 'doc-card' },
+      { fileId: 'f-card-1', path: 'inputs/Call notes.docx', text: 'ok' },
+      { fileId: 'f-card-2', path: 'inputs/Agenda.pdf', text: 'ok' },
+      { fileId: 'f-card-3', path: 'inputs/Budget.xlsx', text: 'ok' },
+    ] }, ...(s.agentRuns ?? [])],
+    agentSessions: [{
+      id: 'story-card', issue: 'HAR-2', document: null, documents: [], project: null, title: 'Client call', creator: s.session.me,
+      createdAt: cardAt(40), seenAt: cardAt(46), agent: 'claude', sessionId: 'story-card', plan: null, folder: 'work-story-card',
+      runs: [{ id: 'run-card', state: 'done', startedAt: cardAt(40), endedAt: cardAt(45), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: 'run-card-ask', runId: 'run-card', at: cardAt(40), type: 'prompt', body: CARD_ASK },
+        { id: 'run-card-end', runId: 'run-card', at: cardAt(45), type: 'response', body: 'The summary is ready.' },
+      ],
+    }, ...s.agentSessions],
+  }
+})
+
+const showCard = async ({ canvasElement }) => {
+  const row = await waitFor(() => {
+    const found = canvasElement.querySelector('li.ses-card [role="group"][aria-label="Sent with"]')
+    expect(found, 'the Sent with row on the run card').toBeTruthy()
+    return found
+  }, { timeout: 8000 })
+  row.closest('li.ses-card').scrollIntoView({ block: 'center' })
+}
+
+export const SentWithRunCard = { ...page('/issue/HAR-2', { setup: runCard('Summary') }), name: 'Sent with on an issue run card, HAR-2, a short document and three files', play: showCard }
+
+const cardRowAt320 = async (canvasElement, id) => {
+  const { doc } = await frameReady(canvasElement, id, found => !!found.querySelector('li.ses-card'))
+  return waitFor(() => {
+    const row = doc.querySelector('li.ses-card [role="group"][aria-label="Sent with"]')
+    expect(row, 'the Sent with row on the run card').toBeTruthy()
+    expect(within(row).getByRole('link', { name: 'HAR-2' }), 'the issue chip').toBeTruthy()
+    return row
+  })
+}
+
+const headWhole = async row => {
+  const head = row.closest('li.ses-card').querySelector('.actfeed-card-head')
+  const action = head.querySelector('.actfeed-action')
+  const spare = Math.round(head.querySelector('.spacer')?.getBoundingClientRect().width ?? 0)
+  await expect(action.textContent).toBe('finished')
+  await expect(action.scrollWidth, `"finished" is cut to ${action.clientWidth}px while the spacer holds ${spare}px`).toBeLessThanOrEqual(action.clientWidth)
+}
+
+export const SentWithRunCardAt320 = {
+  ...inFrame('pages--sent-with-run-card', 320, 'Run card at 320'),
+  play: async ({ canvasElement }) => {
+    const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card')
+    await headWhole(row)
   },
 }
