@@ -24,6 +24,8 @@
 .actfeed-action { color: var(--muted); }
 .actfeed-card-head .actfeed-actor { max-width: calc(100% - 18px - var(--space-2)); }
 .actfeed-card-head .actfeed-action { flex: 1 1 0; max-width: max-content; }
+.actfeed-card-head > .spacer { display: none; }
+.actfeed-card-head > .actfeed-card-actions { margin-inline-start: auto; }
 .actfeed-card-actions { display: flex; align-items: center; gap: var(--space-1); }
 .actfeed-body { font: var(--type-reading); color: var(--body); overflow-wrap: anywhere; }
 .actfeed-body > * { margin: 0; }
