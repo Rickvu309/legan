@@ -314,7 +314,9 @@ export const SettingsEmailConnect = {
     await userEvent.type(await addSender(), 'lan@kestrel.example{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
     await expect(senders.getByText('lan@kestrel.example')).toBeVisible()
-    await expect(senders.getByText('lan@kestrel.example').closest('.setlist-row')).toHaveTextContent('Waiting for the email from this address.')
+    const pendingRow = senders.getByText('lan@kestrel.example').closest('.setlist-row')
+    await expect(pendingRow).toHaveTextContent('Waiting for the email from this address. Send one email from it to task@in.legan.app.')
+    await expect(within(pendingRow).getByText('task@in.legan.app').tagName).toBe('STRONG')
     const signIn = getState().people.find(p => p.id === getState().session.me).email
     await expect(senders.getByText(signIn).closest('.setlist-row')).not.toHaveTextContent('Waiting for the email')
     const again = await addSender()
@@ -325,6 +327,21 @@ export const SettingsEmailConnect = {
     await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@kestrel.example' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
     await waitFor(() => expect(senders.queryByText('lan@kestrel.example')).toBeNull())
+  },
+}
+export const SettingsEmailPendingSender = {
+  ...page('/settings/connections/email', { fresh: true }),
+  name: 'Email, a new sender waits for its email',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
+    const senders = within(await c.findByRole('region', { name: 'Allowed senders' }))
+    await userEvent.click(senders.getByRole('button', { name: 'Add' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add a sender' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Sender email' }), 'lan@kestrel.example{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    await expect(senders.getByText('lan@kestrel.example')).toBeVisible()
+    senders.getByText('lan@kestrel.example').closest('.setlist-row').scrollIntoView({ block: 'center' })
   },
 }
 const SHARED = 'task@in.legan.app'
