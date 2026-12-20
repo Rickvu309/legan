@@ -57,5 +57,23 @@ export const DocumentColumnIndentAt320 = {
     const edges = [...doc.querySelectorAll('.ws-doc-icon, .ws-doc-titlerow, .ws-doc-titlerow > *, .ws-doc-page, .ws-doc-metarow, .ws-doc-meta')].filter(el => el.getBoundingClientRect().width > 0)
     await expect(edges.length).toBeGreaterThan(2)
     for (const el of edges) await expect(el.getBoundingClientRect().left, el.className + ' stays inside the panel').toBeGreaterThanOrEqual(panel.left)
+    await addPageOnTitleEdge(doc)
+  },
+}
+
+async function addPageOnTitleEdge(doc) {
+  const title = doc.querySelector('.ws-doc-title').getBoundingClientRect()
+  const add = await waitFor(() => { const found = doc.querySelector('.ws-addpage'); expect(found).not.toBeNull(); return found })
+  const plus = add.querySelector('svg').getBoundingClientRect()
+  await expect(Math.abs(plus.left - title.left), `Add page's plus starts at ${plus.left}, the title at ${title.left}`).toBeLessThanOrEqual(1)
+  await expect(add.getBoundingClientRect().top, 'Add page sits under the title').toBeGreaterThanOrEqual(title.bottom)
+}
+
+export const DocumentColumnIndentAt390 = {
+  ...inFrame(PAGE, 390, 'Document at 390px'),
+  name: 'Document at 390px starts Add page on the title\'s left edge',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, PAGE, found => !!found.querySelector('.ws-addpage'))
+    await addPageOnTitleEdge(doc)
   },
 }
