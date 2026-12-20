@@ -1233,3 +1233,18 @@ export const IssueLongActivityAt320 = {
     expect(Math.abs((box(glyph).top + box(glyph).bottom) / 2 - (box(actor).top + box(actor).bottom) / 2), 'the name stays on the avatar\'s row').toBeLessThanOrEqual(2)
   },
 }
+
+export const IssueLongActivityGlyphAt320 = {
+  ...inFrame('pages--issue-long-activity', 320, 'Long activity glyph at 320px'),
+  name: 'At 320px the avatar of a wrapped activity line sits on the line with the name',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))
+    const text = event.querySelector('.actfeed-text')
+    const line = parseFloat(getComputedStyle(text).lineHeight)
+    expect(box(text).height / line, 'the event wraps onto several lines').toBeGreaterThanOrEqual(3)
+    const first = event.querySelector('.actfeed-actor').getClientRects()[0]
+    const glyph = box(event.querySelector('.actfeed-glyph'))
+    expect(Math.abs((glyph.top + glyph.bottom) / 2 - (first.top + first.bottom) / 2), 'the avatar is centred on the first line').toBeLessThanOrEqual(1)
+  },
+}
