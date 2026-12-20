@@ -1,5 +1,5 @@
 import { expect, userEvent, within } from 'storybook/test'
-import { pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, pageParameters } from '../StoryPage.jsx'
 import { atClock } from '../../design-system/testing/clock.js'
 import { reset } from '../../lib/store.js'
 import { standInChannels } from '../../lib/remote/testing/channels.js'
@@ -53,5 +53,59 @@ export const HeldMail = {
     await expect(await within(row).findByText('Waiting for confirmation')).toBeVisible()
     await expect(within(section).queryByRole('button', { name: 'Allow this sender' })).toBeNull()
     await expect(section.querySelectorAll('.setlist-label')).toHaveLength(6)
+  },
+}
+
+const LONG_SENDER = 'delivered+northwind-accept1219b@mail.example.dev'
+const SOFT = '+-_.@/'
+
+const breaksIn = el => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, 4)
+  const chars = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      chars.push({ ch: node.data[i], top: range.getClientRects()[0]?.top ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push(chars.slice(0, i).map(x => x.ch).join(''))
+    last = c.top
+  })
+  return breaks
+}
+
+export const SenderLongAddress = {
+  name: 'An allowed sender with a long address',
+  beforeEach: () => {
+    reset()
+    return standInChannels({ address: 'requests@in.example.test', senders: [{ address: LONG_SENDER, status: 'allowed' }], held: [] })
+  },
+  render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteEmail /></div>,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText(LONG_SENDER)
+  },
+}
+
+export const SenderLongAddressAt320 = {
+  ...inFrame('pages-remote-email--sender-long-address', 320, 'A long sender address at 320'),
+  name: 'At 320 a long sender address breaks only after + - _ . @ or /, beside Allowed and its menu',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-remote-email--sender-long-address', found => [...found.querySelectorAll('.setlist-label')].some(el => el.textContent === LONG_SENDER))
+    const label = [...doc.querySelectorAll('.setlist-label')].find(el => el.textContent === LONG_SENDER)
+    await expect(label.textContent).toBe(LONG_SENDER)
+    const breaks = breaksIn(label)
+    for (const before of breaks) await expect(SOFT.includes(before.at(-1)), `the address breaks after "${before}"`).toBe(true)
+    const row = label.closest('.setlist-row')
+    const right = label.getBoundingClientRect().right
+    for (const el of [within(row).getByText('Allowed'), within(row).getByRole('button', { name: `Actions for ${LONG_SENDER}` })]) {
+      await expect(el.getBoundingClientRect().left, `${el.textContent || el.getAttribute('aria-label')} stays beside the address`).toBeGreaterThanOrEqual(right - 1)
+    }
   },
 }

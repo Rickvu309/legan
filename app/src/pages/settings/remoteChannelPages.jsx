@@ -3,7 +3,7 @@ import { useStore } from '../../lib/store.js'
 import { api } from '../../lib/remote/index.js'
 import { available } from '../../lib/available.js'
 import { triageTeam } from '../../lib/triage.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast, breakable } from '../../design-system'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.jsx'
 import { CHANNELS, EMAIL, useDates } from './channels.js'
 import {
@@ -165,9 +165,9 @@ function Sender({ row }) {
   const menu = <RowMenu label={`Actions for ${row.address}`} items={[
     { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => void removeSender(row.address) },
   ]} />
-  if (row.status === 'allowed') return <SettingsRow label={row.address}><span className="ch-actions"><Val>Allowed</Val>{menu}</span></SettingsRow>
+  if (row.status === 'allowed') return <SettingsRow label={breakable(row.address)}><span className="ch-actions"><Val>Allowed</Val>{menu}</span></SettingsRow>
   if (row.verifyAddress) return (
-    <SettingsRow label={row.address}
+    <SettingsRow label={breakable(row.address)}
       description={<ConfirmSentence {...confirmParts(row.verifyAddress, row.expiresAt ? d.when(row.expiresAt) : null)} />}>
       <span className="ch-actions">
         <IconButton icon="copy" size="sm" label={`Copy ${row.verifyAddress}`} onClick={() => copyWithToast(row.verifyAddress, 'Address copied')} />
@@ -176,7 +176,7 @@ function Sender({ row }) {
     </SettingsRow>
   )
   return (
-    <SettingsRow label={row.address}
+    <SettingsRow label={breakable(row.address)}
       description={row.status === 'expired' ? 'The day to confirm this address ran out. Get a new address to send the email to.' : 'Waiting for the email from this address. Get a new address to send it to.'}>
       <span className="ch-actions"><Button size="sm" onClick={() => void renewSender(row.address)}>Get new address</Button>{menu}</span>
     </SettingsRow>

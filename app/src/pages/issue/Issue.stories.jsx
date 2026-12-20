@@ -1234,6 +1234,40 @@ export const IssueLongActivityAt320 = {
   },
 }
 
+const breaksIn = el => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, 4)
+  const chars = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement.closest('time')) continue
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      chars.push({ ch: node.data[i], top: range.getClientRects()[0]?.top ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push(chars.slice(0, i).map(x => x.ch).join(''))
+    last = c.top
+  })
+  return breaks
+}
+
+export const IssueLongFileBreaksAt320 = {
+  ...inFrame('pages--issue-long-activity', 320, 'Long file name at 320px'),
+  name: 'At 320px a long file name in an activity line breaks only after _, - or a space, and reads the same',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const text = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text')
+    expect(text.textContent).toContain('đã liên kết tài liệu ' + LONG_FILE)
+    for (const before of breaksIn(text)) expect(/[\s_-]$/.test(before), `the line breaks after "${before.slice(-24)}"`).toBe(true)
+  },
+}
+
 export const IssueLongActivityGlyphAt320 = {
   ...inFrame('pages--issue-long-activity', 320, 'Long activity glyph at 320px'),
   name: 'At 320px the avatar of a wrapped activity line sits on the line with the name',
