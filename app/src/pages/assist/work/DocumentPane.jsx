@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, Button, DURATION, EASE, IconButton, Panel, Tabs, Tooltip, WorkSpinner, reduced } from '../../../design-system'
+import { ActionMenu, Button, DURATION, EASE, IconButton, Panel, Tabs, Tooltip, WorkSpinner, reduced, useCut } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.js'
@@ -22,26 +22,6 @@ function useWidth(ref) {
   return width
 }
 
-function useOverflow(ref, text) {
-  const [over, setOver] = useState(false)
-  useLayoutEffect(() => {
-    const node = ref.current
-    if (!node) return undefined
-    const measure = () => setOver(node.scrollWidth - node.clientWidth > 1)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    if (node.parentElement) observer.observe(node.parentElement)
-    let live = true
-    document.fonts?.ready.then(() => { if (live) measure() })
-    return () => {
-      live = false
-      observer.disconnect()
-    }
-  }, [ref, text])
-  return over
-}
-
 const MIN_TAB = 112
 const TAB_GAP = 2
 const MORE_MIN = 36
@@ -56,9 +36,8 @@ function fitTabs(ids, current, room) {
 
 function TabName({ doc }) {
   const working = useStore(s => !!documentRun(s, doc.id))
-  const name = useRef(null)
+  const [name, over] = useCut()
   const title = doc.title || 'Untitled'
-  const over = useOverflow(name, title)
   return (
     <>
       <span ref={name} className="dp-tab-name" data-overflow={over || undefined}>{title}</span>
