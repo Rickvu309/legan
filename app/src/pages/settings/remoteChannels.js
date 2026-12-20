@@ -8,6 +8,12 @@ export const TELEGRAM_STEPS = [
   'Press Start in Telegram, which opens the link, then press Start in the chat. From then on, send work to your bot. Only you can use it.',
 ]
 
+export const confirmParts = (verifyAddress, before) => ({
+  head: 'Waiting for the email from this address. Send one email from it to ',
+  address: verifyAddress,
+  tail: before ? ` before ${before}.` : '.',
+})
+
 export const BOTFATHER_URL = 'https://t.me/BotFather'
 
 export const telegramSteps = bot => [
