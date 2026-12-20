@@ -379,12 +379,15 @@ function useBodyEditing({ id, doc, newDocument }) {
   const titleRef = useRef(title)
   const pending = useRef(null)
   const timer = useRef(0)
-  const shown = useRef(doc?.body ?? null)
+  const shown = useRef(doc ? doc.body : null)
 
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
     const made = newDocument?.create(t, body)
-    if (made) idRef.current = made
+    if (made) {
+      idRef.current = made
+      if (pending.current) remote()?.pin('documents', made, { body })
+    }
     return made
   }
   const flush = (leaving = false) => {
@@ -406,7 +409,7 @@ function useBodyEditing({ id, doc, newDocument }) {
   }
   const leave = () => flush(true)
   const onBody = body => {
-    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current, shown.current && { body: shown.current })
+    if (!pending.current && idRef.current) remote()?.pin('documents', idRef.current, shown.current === null ? undefined : { body: shown.current })
     pending.current = body
     shown.current = body
     clearTimeout(timer.current)

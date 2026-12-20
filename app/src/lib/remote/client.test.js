@@ -2094,16 +2094,24 @@ test('text typed while a draft left from an earlier visit is sent, with the page
   page.tab.client.stop()
 })
 
-function bodyEditor(tab, id, { mounted } = {}) {
-  const stored = () => tab.store.getState().documents.find(d => d.id === id).body
+function bodyEditor(tab, id, { unsaved = false } = {}) {
+  const stored = () => tab.store.getState().documents.find(d => d.id === id)?.body
+  let made = !unsaved
   let pending = null
-  let shown = mounted === undefined ? stored() : mounted
+  let shown = unsaved ? null : stored()
   let incoming = null
   return {
     type(body) {
-      if (!pending) tab.client.pin('documents', id, shown && { body: shown })
+      if (!pending && made) tab.client.pin('documents', id, shown === null ? undefined : { body: shown })
       pending = body
       shown = body
+    },
+    title(name) {
+      if (made) return
+      const body = pending ?? []
+      tab.store.update(s => ({ documents: [...s.documents, { id, title: name, body }] }))
+      made = true
+      if (pending) tab.client.pin('documents', id, { body })
     },
     adopt() {
       if (pending) return
@@ -2504,5 +2512,144 @@ test('a burst whose flush fails on the page leaves no pin behind, so the next bu
   editor.flush()
   await settled(tab.client)
   assert.deepEqual(await outcome(), { sentBase: 2, save: 'saved', body: ['B', 'D'], kept: [] })
+  tab.client.stop()
+})
+
+async function titledFirst(competitor, typedOn) {
+  const { server, route, tab } = await burstPage([])
+  const editor = bodyEditor(tab, 'd', { unsaved: true })
+  editor.type(['A'])
+  editor.title('Plan')
+  if (typedOn) editor.type(['A', 'D'])
+  await settled(tab.client)
+  if (competitor) server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  await settled(tab.client)
+  tab.client.stop()
+  return { sentBase: lastBase(route), save: saved?.status ?? 'nothing sent', body: bodyOf(server), kept: realConflicts(route).map(v => v.content) }
+}
+
+test('text typed on a document that gets its title while the text is buffered, then typed on, saves as a conflict when another writer saved a body before the flush', async () => {
+  assert.deepEqual(await titledFirst(true, true), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+})
+
+test('text typed on a document that gets its title while the text is buffered saves as a conflict when another writer saved a body before the flush, with no more typing', async () => {
+  assert.deepEqual(await titledFirst(true, false), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A']] })
+})
+
+test('text typed on a document that gets its title while the text is buffered, then typed on, saves with no conflict when nobody else wrote', async () => {
+  assert.deepEqual(await titledFirst(false, true), { sentBase: 1, save: 'saved', body: ['A', 'D'], kept: [] })
+})
+
+test('a first keystroke on a document with no body saves as a conflict when another writer’s body arrived before the editor showed it', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan' }])
+  const editor = bodyEditor(tab, 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.type(['D'])
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['D']] })
+  tab.client.stop()
+})
+
+test('a first keystroke on a document with no body saves with no conflict when nobody else wrote', async () => {
+  const { tab, outcome } = await burstPage([{ id: 'd', title: 'Plan' }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['D'])
+  editor.flush()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 1, save: 'saved', body: ['D'], kept: [] })
+  tab.client.stop()
+})
+
+const duringFlush = (tab, write) => {
+  let done = false
+  const off = tab.store.subscribe(() => {
+    if (done) return
+    done = true
+    write()
+  })
+  return off
+}
+
+test('a project taken off the document by another part of the page during the flush leaves the flushed text on the body it was typed over', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['A', 'D'])
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  const off = duringFlush(tab, () => tab.edit('d', { project: undefined }))
+  editor.flush()
+  off()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 1, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+  tab.client.stop()
+})
+
+test('a body written by another part of the page during a flush that changed no text is based on what the store holds, not on the burst', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['A', 'x'])
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.type(['B'])
+  const off = duringFlush(tab, () => tab.edit('d', { body: ['B', 'tidied'] }))
+  editor.flush()
+  off()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 2, save: 'saved', body: ['B', 'tidied'], kept: [] })
+  tab.client.stop()
+})
+
+test('a project taken off a document after the page’s own save showed on the live update, with newer text buffered, leaves that text on the body it was typed over', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = await savingTab(server, slow.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['C'])
+  editor.flush()
+  await settled(tab.client)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saving = tab.saver.save('d')
+  await ticks()
+  await settled(tab.client)
+  editor.type(['C', 'D'])
+  tab.edit('d', { project: undefined })
+  const heldAfterPut = tab.client.held('documents', 'd')
+  answer.resolve()
+  assert.equal((await saving).status, 'saved')
+  await settled(tab.client)
+  const rev = server.records.get('documents/d').rev
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: rev, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ heldAfterPut, save: saved?.status ?? 'nothing sent', body: bodyOf(server), kept: realConflicts(route).map(v => v.content) }, { heldAfterPut: null, save: 'conflict', body: ['B'], kept: [['C', 'D']] })
+  tab.client.stop()
+})
+
+test('a burst typed back to the saved text while earlier text is held drops the hold and sends nothing', async () => {
+  const { server, route, tab } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['C'])
+  editor.flush()
+  await settled(tab.client)
+  editor.type(['A'])
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ saved, held: tab.client.held('documents', 'd'), saves: route.saves.length, body: bodyOf(server) }, { saved: null, held: null, saves: 0, body: ['A'] })
   tab.client.stop()
 })

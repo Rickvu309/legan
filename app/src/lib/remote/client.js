@@ -291,8 +291,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return copy && !copy.deleted && same(strictOf(collection, copy.data), base) ? copy.rev : 0
   }
 
-  function keep(k, collection, id, fields, base) {
-    const pin = pins.get(k)?.armed ? pins.get(k) : null
+  function keep(k, collection, id, fields, base, armed = false) {
+    const pin = armed && pins.get(k)?.armed ? pins.get(k) : null
     const made = strictOf(collection, base)
     const entry = held.get(k) ?? { collection, id, fields: {}, hold: ++holds, ...(pin ?? { base: made, madeOn: revHolding(k, collection, made) }) }
     for (const [f, value] of Object.entries(fields)) {
@@ -325,7 +325,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!(key in state) && !(key in shadow)) continue
       for (const raw of changes(key, shadow[key], state[key])) {
         const { change, fields, base } = hold(key, raw)
-        if (fields) keep(rk(raw.collection, raw.id), raw.collection, raw.id, fields, base)
+        if (fields) keep(rk(raw.collection, raw.id), raw.collection, raw.id, fields, base, true)
         if (change) {
           enqueue(key, change)
           queued = true
@@ -333,6 +333,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
       shadow[key] = state[key]
     }
+    for (const pin of pins.values()) pin.armed = false
     if (queued) void flush()
   }
 
