@@ -44,7 +44,7 @@ export const COLORS = [
   ]],
   ['Documents and overlays', [
     ['--paper', 'Page'], ['--paper-ink', 'Text', '--paper'], ['--paper-caption', 'Caption', '--paper'], ['--paper-rule', 'Divider'],
-    ['--paper-header', 'Header'], ['--viewer-bar', 'Toolbar'], ['--viewer-scrim', 'Preview backdrop'], ['--scrim', 'Dialog backdrop'],
+    ['--paper-header', 'Header'], ['--paper-accent', 'Accent'], ['--paper-accent-text', 'Accent text', '--paper'], ['--viewer-bar', 'Toolbar'], ['--viewer-scrim', 'Preview backdrop'], ['--scrim', 'Dialog backdrop'],
   ]],
   ['Charts', [
     ['--chart-mid', 'Medium'], ['--chart-low', 'Low'], ['--chart-neutral', 'Other'],

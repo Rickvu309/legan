@@ -1154,6 +1154,43 @@ const expectSpacedText = async root => {
   await expect(text.length).toBeGreaterThan(0)
   await expect(text.filter(el => getComputedStyle(el).textRendering !== 'geometricprecision').map(el => el.className || el.tagName)).toEqual([])
 }
+const PAPER_ACCENT_TEXT = 'rgb(32, 112, 86)'
+const PAPER_ACCENT = 'rgb(40, 129, 100)'
+const SECTION_SLIDE = slideFrom({ layout: 'section', title: 'The evidence', body: 'Three pilot kiosks ran for six months' }, 'paper-section')
+const appColor = (root, name) => {
+  const probe = root.ownerDocument.createElement('span')
+  probe.style.color = `var(${name})`
+  root.appendChild(probe)
+  const color = getComputedStyle(probe).color
+  probe.remove()
+  return color
+}
+export const DeckSectionSlidePaper = {
+  name: 'Deck, a section slide keeps its printed accent in every theme',
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <div style={{ display: 'grid', gap: 24, padding: 24, background: 'var(--panel)' }}>
+      <div style={{ width: 640 }}><SlideView slide={SECTION_SLIDE} number={4} label="Section slide" /></div>
+      <div style={{ width: 640 }}><SlideView slide={revenueChart()} number={5} label="Chart slide" /></div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const number = await waitFor(() => {
+      const found = canvasElement.querySelector('.dk-slide-section-no')
+      expect(found, 'the section number').not.toBeNull()
+      return found
+    })
+    await expect(getComputedStyle(number).color, 'the section number uses the paper accent').toBe(PAPER_ACCENT_TEXT)
+    const app = appColor(canvasElement, '--accent-text')
+    const dark = !!canvasElement.closest('[data-theme="dark"]')
+    await expect(app === PAPER_ACCENT_TEXT, 'outside the slide the app accent follows the theme').toBe(!dark)
+    const frame = number.closest('.dk-slide')
+    await expect(appColor(frame, '--accent'), 'the slide frame keeps the app accent for rings drawn on it').toBe(appColor(canvasElement, '--accent'))
+    const bar = canvasElement.querySelector('.dk-chart-bar:not(.estimate)')
+    await expect(getComputedStyle(bar).backgroundColor, 'chart bars fill with the paper accent').toBe(PAPER_ACCENT)
+  },
+}
+export const DeckSectionSlidePaperDark = { ...DeckSectionSlidePaper, name: 'Deck, a section slide keeps its printed accent in every theme, dark', globals: { theme: 'dark' } }
 export const DeckSmallSlideText = {
   name: 'Deck, small slide text keeps its letter spacing',
   parameters: { layout: 'fullscreen' },
