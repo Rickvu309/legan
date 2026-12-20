@@ -55,13 +55,12 @@ function useNarrow(beforeFlip) {
   return [setNode, narrow, node]
 }
 
-const SLIDE_ACTIONS = /^(Duplicate slide|Delete slide|Slide \d+ actions)$/
-
-function focusPlace(root) {
+function focusPlace(root, menuOpen) {
   const active = document.activeElement
+  if (menuOpen && active?.closest('[role=menu]')) return 'actions'
   if (!root?.contains(active)) return null
   if (active.closest('.dk-strip')) return 'strip'
-  if (SLIDE_ACTIONS.test(active.getAttribute('aria-label') || '')) return 'actions'
+  if (active.closest('[data-slide-action]')) return 'actions'
   return null
 }
 
@@ -190,15 +189,17 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
   const layout = usePopover()
   const [over, setOver] = useState({ id: null, n: 0 })
   const pending = useRef(null)
-  const [root, narrow, rootNode] = useNarrow(node => { pending.current = focusPlace(node) })
+  const slideMenu = useRef(false)
+  const [root, narrow, rootNode] = useNarrow(node => { pending.current = focusPlace(node, slideMenu.current) })
   const [askRef, askHidden] = useAskLabel()
   useLayoutEffect(() => {
     const place = pending.current
     pending.current = null
+    if (!narrow) slideMenu.current = false
     if (!place || !rootNode) return
     const target = place === 'strip'
       ? rootNode.querySelector('.dk-strip [role=option][aria-selected=true]')
-      : rootNode.querySelector(narrow ? '.dk-slidebar [aria-label$=" actions"]' : '.dk-slidebar [aria-label="Duplicate slide"]')
+      : rootNode.querySelector(narrow ? '.dk-slidebar [data-slide-action=menu]' : '.dk-slidebar [data-slide-action=duplicate]')
     target?.focus({ preventScroll: true })
   }, [narrow, rootNode])
   useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -273,10 +274,10 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
             </Button>}
           {layout.open && <Menu anchor={layout.anchor} onClose={layout.close} width={220} label="Layout" items={layoutItems(slide, setLayout)} />}
           <span className="spacer" />
-          {onAsk && <Tooltip label={askHidden ? `Ask Legan about slide ${index + 1}` : null}><Button ref={askRef} kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${index + 1}`} onClick={() => onAsk(slide.id)}><span className="dk-slidebar-ask">Ask Legan</span></Button></Tooltip>}
-          {!readOnly && !narrow && <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" onClick={() => duplicate(slide.id)} />}
-          {!readOnly && !narrow && <IconButton icon="trash" size="sm" label="Delete slide" disabled={slides.length === 1} onClick={() => remove(slide.id)} />}
-          {!readOnly && narrow && <ActionMenu label={`Slide ${index + 1} actions`} size="sm" width={220} items={slideItems} />}
+          {onAsk && <Tooltip side="top" label={askHidden ? `Ask Legan about slide ${index + 1}` : null}><Button ref={askRef} kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${index + 1}`} onClick={() => onAsk(slide.id)}><span className="dk-slidebar-ask">Ask Legan</span></Button></Tooltip>}
+          {!readOnly && !narrow && <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" data-slide-action="duplicate" onClick={() => duplicate(slide.id)} />}
+          {!readOnly && !narrow && <IconButton icon="trash" size="sm" label="Delete slide" data-slide-action="delete" disabled={slides.length === 1} onClick={() => remove(slide.id)} />}
+          {!readOnly && narrow && <ActionMenu label={`Slide ${index + 1} actions`} size="sm" width={220} items={slideItems} data-slide-action="menu" onOpenChange={open => { slideMenu.current = open }} />}
         </div>
         {narrow && strip}
         <div className="dk-canvas-wrap">
