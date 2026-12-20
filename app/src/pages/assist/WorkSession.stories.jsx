@@ -16,12 +16,26 @@ import { openAgentPanel } from './AgentPanel.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
-const leadLine = text => (_, el) => !!el?.classList?.contains('ws-review-lead-text') && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent))
-const leadShown = (shown, range) => {
-  if (range.getBoundingClientRect().width <= shown.getBoundingClientRect().width + 0.5) return 'whole'
-  const style = getComputedStyle(shown)
+const leadLine = text => (_, el) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent))
+const leadState = lead => {
+  const view = lead.ownerDocument.defaultView
+  const spans = [...lead.querySelectorAll('.ws-review-lead-wide, .ws-review-lead-narrow')].filter(span => view.getComputedStyle(span).display !== 'none')
+  if (spans.length !== 1) return { shown: spans.length }
+  const box = lead.querySelector('.ws-review-lead-text')
+  const range = lead.ownerDocument.createRange()
+  range.selectNodeContents(spans[0])
+  const style = view.getComputedStyle(box)
   const ends = style.textOverflow === 'ellipsis' && style.overflowX === 'hidden' && style.whiteSpace === 'nowrap' && !/flex|grid/.test(style.display)
-  return ends ? 'ellipsis' : 'cut off'
+  const fit = range.getBoundingClientRect().width <= box.getBoundingClientRect().width + 0.5 ? 'whole' : ends ? 'ellipsis' : 'cut off'
+  return { shown: 1, text: spans[0].textContent, fit }
+}
+const expectLead = (lead, sentence, n, fit) => {
+  const found = leadState(lead)
+  expect(found.shown, 'exactly one lead sentence is shown, and so read').toBe(1)
+  expect(found.text, 'the shown lead sentence').toBe(sentence)
+  expect(found.text, 'the shown lead keeps its version').toContain('version ' + n)
+  if (fit === 'whole') expect(found.fit, 'the lead sentence fits whole').toBe('whole')
+  else expect(found.fit, 'the lead sentence fits whole or ends in an ellipsis').not.toBe('cut off')
 }
 
 export default {
@@ -2280,26 +2294,20 @@ const keptBarAt320 = (inner, what) => ({
 export const DocumentKeptBarAt320 = keptBarAt320('pages--document-kept-bar', 'Document page, a kept compare')
 export const DocumentKeptDeckBarAt320 = keptBarAt320('pages--document-kept-deck-bar', 'Deck page, a kept compare')
 
-const keptLeadAt320 = (inner, what) => ({
-  ...inFrame(inner, 320, what + ' lead at 320px'),
-  name: what + ' in a 320px window shows its lead line whole',
+const keptLead = (inner, what, width, sentence, fit, note) => ({
+  ...inFrame(inner, width, what + ' at ' + width + 'px'),
+  name: what + ' in a ' + width + 'px window ' + note,
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, inner, found => !!found.querySelector('.ws-review-lead'))
-    await waitFor(() => {
-      const lead = doc.querySelector('.ws-review-lead')
-      expect(lead.textContent, 'the whole sentence stays for screen readers').toBe('How Legan’s version 2 differs from the current text')
-      const shown = lead.querySelector('.ws-review-lead-text') ?? lead
-      const range = doc.createRange()
-      range.selectNodeContents(shown)
-      const tail = shown.querySelector('.ws-review-lead-more')
-      if (tail) range.setEndBefore(tail)
-      expect(leadShown(shown, range), 'the lead line fits whole or ends in an ellipsis').not.toBe('cut off')
-      expect(lead.querySelector('.ws-review-lead-more')?.getBoundingClientRect().width, 'the narrow lead hides its tail from sight').toBeLessThanOrEqual(1)
-    })
+    await waitFor(() => expectLead(doc.querySelector('.ws-review-lead'), sentence, 2, fit))
   },
 })
-export const DocumentKeptLeadAt320 = keptLeadAt320('pages--document-kept-bar', 'Document page, a kept compare')
-export const DocumentKeptDeckLeadAt320 = keptLeadAt320('pages--document-kept-deck-bar', 'Deck page, a kept compare')
+const KEPT_WIDE = 'How Legan’s version 2 differs from the current text'
+const KEPT_NARROW = 'How Legan’s version 2 differs'
+export const DocumentKeptLeadWide = keptLead('pages--document-kept-bar', 'Document page, a kept compare', 1440, KEPT_WIDE, 'whole', 'shows one whole lead sentence')
+export const DocumentKeptLeadNarrow = keptLead('pages--document-kept-bar', 'Document page, a kept compare', 320, KEPT_NARROW, 'whole', 'shows its short lead sentence whole')
+export const DocumentKeptDeckLeadWide = keptLead('pages--document-kept-deck-bar', 'Deck page, a kept compare', 1440, KEPT_WIDE, 'whole', 'shows one whole lead sentence')
+export const DocumentKeptDeckLeadNarrow = keptLead('pages--document-kept-deck-bar', 'Deck page, a kept compare', 320, KEPT_NARROW, 'ellipsis', 'shows its short lead sentence whole or in an ellipsis, the safety net, since the window loses width to its scrollbar')
 
 export const DocumentKeptSaveLine = {
   ...page('/document/doc-run-1', { setup: () => { docSession(); withKeptVersion(KEPT_WHY); return '/document/doc-run-1' } }),
