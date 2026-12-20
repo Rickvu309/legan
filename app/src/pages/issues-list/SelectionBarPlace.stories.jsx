@@ -39,7 +39,7 @@ const placeAt = (id, width, what) => ({
     const { doc, win } = await frameReady(canvasElement, id, found => found.querySelector('.app .panel .tri-row, .app .panel input[type=checkbox], .app .panel [role=checkbox]'))
     await pickTwo(doc)
     const bar = await waitFor(() => { const found = doc.querySelector('.selbar'); expect(found, 'the selection bar shows').toBeTruthy(); return found }, { timeout: 4000 })
-    await new Promise(done => setTimeout(done, 400))
+    await Promise.all(bar.getAnimations().map(a => a.finished))
     const r = bar.getBoundingClientRect()
     const holder = bar.offsetParent ? bar.offsetParent.getBoundingClientRect() : { left: 0, right: win.innerWidth, bottom: win.innerHeight }
     const gap = parseFloat(win.getComputedStyle(bar).bottom)
