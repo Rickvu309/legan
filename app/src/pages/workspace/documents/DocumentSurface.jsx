@@ -467,8 +467,8 @@ function useBodyEditing({ id, doc, newDocument }) {
 }
 
 function useRunMarks(doc, busy) {
-  const changes = useRunChanges(doc, null, { skipReviewed: true })
   const [reviewing, setReviewing] = useState(null)
+  const changes = useRunChanges(doc, null, { skipReviewed: !reviewing })
   const [asked, take] = useReviewRequest(doc?.id)
   const [watched, setWatched] = useState(false)
   if (busy && !watched) setWatched(true)
@@ -478,7 +478,7 @@ function useRunMarks(doc, busy) {
     setReviewing({ n: asked.n })
   }, [asked]) // eslint-disable-line react-hooks/exhaustive-deps
   const { span } = changes
-  const offered = !!span?.current && !changes.created && !changes.reviewed && changes.count > 0 && !busy
+  const offered = !!span?.current && !changes.created && (!changes.reviewed || !!reviewing) && changes.count > 0 && !busy
   const shown = offered && !reviewing
   const dismiss = () => {
     if (span) markReviewed(doc.id, span.after.n)

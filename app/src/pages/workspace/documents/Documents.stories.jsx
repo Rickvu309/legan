@@ -340,6 +340,19 @@ const pressIn = (field, key, mods) => {
   return e.defaultPrevented
 }
 const TEXT_KEYS = [['ArrowLeft', { altKey: true }], ['ArrowRight', { altKey: true }], ['ArrowLeft', { altKey: true, shiftKey: true }], ['ArrowUp', { altKey: true, shiftKey: true }], ['ArrowDown', { altKey: true, shiftKey: true }]]
+export const DeckTableCellShortcutEnter = {
+  ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, Cmd or Ctrl+Enter in a table cell reaches app shortcuts',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    const cell = c.getByRole('textbox', { name: 'Row 2, Plan' })
+    await userEvent.click(cell)
+    await expect(pressIn(cell, 'Enter', { metaKey: true }), 'Cmd+Enter is left to app shortcuts').toBe(false)
+    await expect(pressIn(cell, 'Enter', { ctrlKey: true }), 'Ctrl+Enter is left to app shortcuts').toBe(false)
+    await expect(pressIn(cell, 'Enter', {}), 'a plain Enter adds no line').toBe(true)
+    await expect(pressIn(cell, 'Enter', { shiftKey: true }), 'Shift+Enter adds no line').toBe(true)
+  },
+}
 export const DeckTableKeysStayWithText = {
   ...page('/document/market-entry-deck', { setup: tableDeck }), name: 'Deck, word keys in a table cell edit the text',
   play: async ({ canvasElement }) => {
@@ -902,6 +915,23 @@ export const DeckActionsFocusAcross560 = {
     }
   },
 }
+export const DeckActionsMenuFocusAcross560 = {
+  ...inFrame(PHONE, 390, 'Deck slide menu across 560px'),
+  name: 'Deck moves focus from an open slide menu to Duplicate slide when the toolbar widens past 560px',
+  play: async ({ canvasElement }) => {
+    const { frame, doc } = await phoneDeck(canvasElement)
+    const user = userEvent.setup({ document: doc })
+    const menu = await waitFor(() => {
+      const found = doc.querySelector('.dk-slidebar [aria-haspopup=menu][aria-label$=" actions"]')
+      expect(found, 'the slide menu shows at 390px').not.toBeNull()
+      return found
+    }, { timeout: 3000 })
+    await user.click(menu)
+    await waitFor(() => expect(doc.activeElement.closest('[role=menu]'), 'focus is in the open menu').not.toBeNull())
+    frame.style.width = '1000px'
+    await waitFor(() => expect(doc.activeElement.getAttribute('aria-label') || doc.activeElement.tagName, '1000px').toBe('Duplicate slide'), { timeout: 3000 })
+  },
+}
 const CHART_DECK = 'pages--deck-stored-chart-keeps-numbers'
 const reorderStill = (width, row) => ({
   ...inFrame(CHART_DECK, width, `Deck reorder at ${width}px`),
@@ -969,6 +999,14 @@ const askAt = (width, tip) => ({
         return found
       }, { timeout: 2000 })
       await expect(shown.textContent).toBe(ask.getAttribute('aria-label'))
+      const box = await waitFor(() => {
+        const at = shown.getBoundingClientRect()
+        expect(at.bottom, 'the tooltip opens above Ask Legan').toBeLessThanOrEqual(ask.getBoundingClientRect().top)
+        return at
+      }, { timeout: 2000 })
+      const thumb = doc.querySelector('.dk-strip [role=option][aria-selected=true]').getBoundingClientRect()
+      const overlaps = box.left < thumb.right && box.right > thumb.left && box.top < thumb.bottom && box.bottom > thumb.top
+      await expect(overlaps, 'the tooltip leaves the selected slide in view').toBe(false)
     } else {
       await new Promise(done => setTimeout(done, 900))
       await expect(doc.querySelector('[role=tooltip]'), 'no tooltip while the label shows').toBeNull()
@@ -1141,6 +1179,43 @@ const expectSpacedText = async root => {
   await expect(text.length).toBeGreaterThan(0)
   await expect(text.filter(el => getComputedStyle(el).textRendering !== 'geometricprecision').map(el => el.className || el.tagName)).toEqual([])
 }
+const PAPER_ACCENT_TEXT = 'rgb(32, 112, 86)'
+const PAPER_ACCENT = 'rgb(40, 129, 100)'
+const SECTION_SLIDE = slideFrom({ layout: 'section', title: 'The evidence', body: 'Three pilot kiosks ran for six months' }, 'paper-section')
+const appColor = (root, name) => {
+  const probe = root.ownerDocument.createElement('span')
+  probe.style.color = `var(${name})`
+  root.appendChild(probe)
+  const color = getComputedStyle(probe).color
+  probe.remove()
+  return color
+}
+export const DeckSectionSlidePaper = {
+  name: 'Deck, a section slide keeps its printed accent in every theme',
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <div style={{ display: 'grid', gap: 24, padding: 24, background: 'var(--panel)' }}>
+      <div style={{ width: 640 }}><SlideView slide={SECTION_SLIDE} number={4} label="Section slide" /></div>
+      <div style={{ width: 640 }}><SlideView slide={revenueChart()} number={5} label="Chart slide" /></div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const number = await waitFor(() => {
+      const found = canvasElement.querySelector('.dk-slide-section-no')
+      expect(found, 'the section number').not.toBeNull()
+      return found
+    })
+    await expect(getComputedStyle(number).color, 'the section number uses the paper accent').toBe(PAPER_ACCENT_TEXT)
+    const app = appColor(canvasElement, '--accent-text')
+    const dark = !!canvasElement.closest('[data-theme="dark"]')
+    await expect(app === PAPER_ACCENT_TEXT, 'outside the slide the app accent follows the theme').toBe(!dark)
+    const frame = number.closest('.dk-slide')
+    await expect(appColor(frame, '--accent'), 'the slide frame keeps the app accent for rings drawn on it').toBe(appColor(canvasElement, '--accent'))
+    const bar = canvasElement.querySelector('.dk-chart-bar:not(.estimate)')
+    await expect(getComputedStyle(bar).backgroundColor, 'chart bars fill with the paper accent').toBe(PAPER_ACCENT)
+  },
+}
+export const DeckSectionSlidePaperDark = { ...DeckSectionSlidePaper, name: 'Deck, a section slide keeps its printed accent in every theme, dark', globals: { theme: 'dark' } }
 export const DeckSmallSlideText = {
   name: 'Deck, small slide text keeps its letter spacing',
   parameters: { layout: 'fullscreen' },
