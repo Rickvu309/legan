@@ -1,5 +1,25 @@
 import { useCallback, useRef, useState } from 'react'
 
+const LAYOUT_UNIT = 1 / 64
+
+function room(el) {
+  const style = getComputedStyle(el)
+  const px = name => parseFloat(style[name]) || 0
+  const borders = px('borderLeftWidth') + px('borderRightWidth')
+  const scrollbar = el.offsetWidth - el.clientWidth - borders
+  return el.getBoundingClientRect().width - borders - px('paddingLeft') - px('paddingRight') - Math.max(0, scrollbar)
+}
+
+function textWidth(el) {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return range.getBoundingClientRect().width
+}
+
+function isCut(el) {
+  return textWidth(el) - room(el) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
+}
+
 export function useCut() {
   const [cut, setCut] = useState(false)
   const stop = useRef(null)
@@ -7,7 +27,7 @@ export function useCut() {
     stop.current?.()
     stop.current = null
     if (!el) { setCut(false); return }
-    const measure = () => setCut(el.scrollWidth - el.clientWidth > 1)
+    const measure = () => setCut(isCut(el))
     measure()
     const resize = new ResizeObserver(measure)
     resize.observe(el)
