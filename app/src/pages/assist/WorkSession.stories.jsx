@@ -5,7 +5,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { retryStart, runAgain } from './sessions.js'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { STORY_NOW, atClock, frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { DURATION, toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
 import { requestReview } from '../workspace/documents/index.js'
@@ -446,7 +446,7 @@ export const SessionRerunRunningStill = {
 export const SessionRerunRunningStillDark = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRerunRunningStill = {
-  ...page('/workbench', { setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
+  ...page('/workbench', { now: STORY_NOW, setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
   name: 'Issue session ran again, running, still',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
@@ -492,7 +492,7 @@ const recoveredRuns = () => getState().agentSessions.find(x => x.id === 'story-r
 const noFailure = scope => expect(within(scope).queryByText(/Legan couldn’t finish|could not be written|Lost contact with/)).toBeNull()
 
 export const SessionRecovered = {
-  ...page('/workbench', { setup: () => recovered() }),
+  ...page('/workbench', { now: STORY_NOW, setup: () => recovered() }),
   name: 'Session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -508,7 +508,7 @@ export const SessionRecovered = {
 export const SessionRecoveredDark = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered = {
-  ...page('/workbench', { setup: () => recovered({ issue: 'MKT-84' }) }),
+  ...page('/workbench', { now: STORY_NOW, setup: () => recovered({ issue: 'MKT-84' }) }),
   name: 'Issue session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1627,7 +1627,7 @@ export const SessionDetailsFull = {
     },
   }),
   name: 'Session details, everything filled',
-  beforeEach: forgetSplit,
+  beforeEach: [atClock(STORY_NOW), forgetSplit],
   play: async () => {
     const p = await detailsPane()
     await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
@@ -1655,7 +1655,7 @@ export const SessionDetailsFullDark = { ...SessionDetailsFull, name: 'Session de
 export const SessionDetailsBare = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session details, bare thread',
-  beforeEach: forgetSplit,
+  beforeEach: [atClock(STORY_NOW), forgetSplit],
   play: async () => {
     const p = await detailsPane()
     const session = themeSession()
