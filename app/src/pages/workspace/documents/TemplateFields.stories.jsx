@@ -62,6 +62,12 @@ const fieldsAt = width => ({
       const within = Math.max(...boxes.map(([l, v]) => v.top - l.bottom))
       const between = Math.min(...boxes.slice(1).map(([l], i) => l.top - boxes[i][1].bottom))
       await expect(between, 'pairs sit further apart than a label sits from its value').toBeGreaterThanOrEqual(2 * within)
+      for (const [name, label, value] of pairs) {
+        const text = value.getBoundingClientRect().top + parseFloat(doc.defaultView.getComputedStyle(value).paddingTop)
+        await expect(text - label.getBoundingClientRect().bottom, name + ' value text starts one small step under its label').toBeLessThanOrEqual(4.5)
+        const style = doc.defaultView.getComputedStyle(value)
+        await expect(style.paddingTop, name + ' value box has the same room above and below its text').toBe(style.paddingBottom)
+      }
     }
     await expect(doc.getElementById('tf-cong-van-gia-han-parentOrg').placeholder, 'a placeholder that repeats its label reads Optional').toBe('Optional')
     await expect(doc.getElementById('tf-cong-van-gia-han-number').placeholder, 'any other placeholder stays as written').toBe('01/2027/CV-AB')
@@ -93,5 +99,34 @@ export const TemplateFieldsLastField = {
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(subject).not.toHaveFocus())
     await expect(subject.value).not.toMatch(/\n/)
+  },
+}
+
+const pressEnter = (field, mods) => {
+  const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...mods })
+  field.dispatchEvent(e)
+  return e.defaultPrevented
+}
+
+export const TemplateFieldsEnterKeys = {
+  ...page('/document/cong-van-gia-han', { setup: addCongVan }),
+  name: 'Template fields, Cmd or Ctrl+Enter reaches app shortcuts and Shift+Enter stays put',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const number = await c.findByRole('textbox', { name: 'Number' })
+    const copies = c.getByRole('textbox', { name: 'Copies to' })
+    await userEvent.click(number)
+    await expect(pressEnter(number, { metaKey: true }), 'Cmd+Enter is left to app shortcuts').toBe(false)
+    await expect(pressEnter(number, { ctrlKey: true }), 'Ctrl+Enter is left to app shortcuts').toBe(false)
+    await expect(number).toHaveFocus()
+    const value = number.value
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+    await expect(number, 'Shift+Enter keeps focus in a one-line field').toHaveFocus()
+    await expect(number.value, 'Shift+Enter adds no line to a one-line field').toBe(value)
+    const lines = copies.value.split('\n').length
+    await userEvent.click(copies)
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+    await waitFor(() => expect(copies.value.split('\n'), 'Shift+Enter still adds a line to a many-line field').toHaveLength(lines + 1))
+    await expect(copies).toHaveFocus()
   },
 }
