@@ -1,28 +1,33 @@
 import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
 import { Icon } from '../../../icons/Icon.jsx'
+import { useCut } from '../../../hooks/useCut.js'
+import { Tooltip } from '../../../overlays/Tooltip/Tooltip.jsx'
 import './ResourceLink.css'
 
 const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 'Pending', error: 'Failed' }
 
 export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, to, onClick, onRemove, className = '', ...props }) {
   const { routeHref } = useDesignSystem()
+  const [titleRef, cut] = useCut()
   const body = (
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
-      <span className="reslink-title">{title}</span>
+      <span ref={titleRef} className="reslink-title">{title}</span>
       {subtitle && <>{' '}<span className="reslink-sub">{subtitle}</span></>}
       {tone !== 'neutral' && <span className={`reslink-dot is-${tone}`} role="img" aria-label={TONE_LABEL[tone] || tone} />}
     </>
   )
   return (
     <span className={`reslink${variant === 'plain' ? ' is-plain' : ''}${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
-      {to != null && href == null
-        ? <a className="reslink-main" {...props} href={routeHref(to)} onClick={onClick}>{body}</a>
-        : href
-        ? <a className="reslink-main" {...props} href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
-        : onClick
-          ? <button type="button" className="reslink-main" {...props} onClick={onClick}>{body}</button>
-          : <span className="reslink-main" {...props}>{body}</span>}
+      <Tooltip label={cut ? title : ''}>
+        {to != null && href == null
+          ? <a className="reslink-main" {...props} href={routeHref(to)} onClick={onClick}>{body}</a>
+          : href
+          ? <a className="reslink-main" {...props} href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
+          : onClick
+            ? <button type="button" className="reslink-main" {...props} onClick={onClick}>{body}</button>
+            : <span className="reslink-main" {...props}>{body}</span>}
+      </Tooltip>
       {onRemove && (
         <button type="button" className="reslink-remove" onClick={onRemove} aria-label={`Remove ${title}`}>
           <Icon name="close" size={10} />
