@@ -9,6 +9,28 @@ import { withVersion } from './deckSlides.js'
 import { addDeck } from './storySetups.js'
 import { requestReview } from './runReview.js'
 
+const leadLine = text => (_, el) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent))
+const leadState = lead => {
+  const view = lead.ownerDocument.defaultView
+  const spans = [...lead.querySelectorAll('.ws-review-lead-wide, .ws-review-lead-narrow')].filter(span => view.getComputedStyle(span).display !== 'none')
+  if (spans.length !== 1) return { shown: spans.length }
+  const box = lead.querySelector('.ws-review-lead-text')
+  const range = lead.ownerDocument.createRange()
+  range.selectNodeContents(spans[0])
+  const style = view.getComputedStyle(box)
+  const ends = style.textOverflow === 'ellipsis' && style.overflowX === 'hidden' && style.whiteSpace === 'nowrap' && !/flex|grid/.test(style.display)
+  const fit = range.getBoundingClientRect().width <= box.getBoundingClientRect().width + 0.5 ? 'whole' : ends ? 'ellipsis' : 'cut off'
+  return { shown: 1, text: spans[0].textContent, fit }
+}
+const expectLead = (lead, sentence, n, fit) => {
+  const found = leadState(lead)
+  expect(found.shown, 'exactly one lead sentence is shown, and so read').toBe(1)
+  expect(found.text, 'the shown lead sentence').toBe(sentence)
+  expect(found.text, 'the shown lead keeps its version').toContain('version ' + n)
+  if (fit === 'whole') expect(found.fit, 'the lead sentence fits whole').toBe('whole')
+  else expect(found.fit, 'the lead sentence fits whole or ends in an ellipsis').not.toBe('cut off')
+}
+
 export default {
   title: 'Pages/Document surface',
   id: 'pages-document-surface',
@@ -382,7 +404,7 @@ export const ChangesAfterRun = {
     await userEvent.click(within(group).getByRole('button', { name: /^Review \d+ changes?$/ }))
     const bar = await c.findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('1 of 3'))
-    await expect(c.getByText('What Legan changed since version 1')).toBeVisible()
+    await expect(c.getByText(leadLine('What Legan changed since version 1'))).toBeVisible()
     await expect(c.getByText(RUN_LINE).closest('[data-changed]')).not.toBeNull()
     await expect(c.getByText(RUN_ADDED).closest('[data-changed]')).not.toBeNull()
     await expect(c.queryByText(RUN_REMOVED)).toBeNull()
@@ -691,6 +713,29 @@ export const ReviewBarClearOfReportEndAt320 = {
   play: ({ canvasElement }) => atWidth(canvasElement, 320, () => endClearOfBar(canvasElement, 'on the page at 320px')),
 }
 
+const leadOf = canvasElement => canvasElement.querySelector('.ws-review-lead')
+async function leadBothWidths(canvasElement, n) {
+  await waitFor(() => {
+    expect(leadOf(canvasElement), 'the review lead line shows').not.toBeNull()
+    expectLead(leadOf(canvasElement), 'What Legan changed since version ' + n, n, 'whole')
+  })
+  await atWidth(canvasElement, 320, () => waitFor(() => expectLead(leadOf(canvasElement), 'Changed since version ' + n, n, 'whole')))
+}
+
+export const ReviewLeadDeck = {
+  name: 'Review lead line of a deck on the page, one sentence wide and whole at 320px',
+  beforeEach: forget('deck-lead-320'),
+  render: () => <OnPage id="deck-lead-320" setup={() => { addRunDeck('deck-lead-320'); requestReview('deck-lead-320', 3) }} />,
+  play: ({ canvasElement }) => leadBothWidths(canvasElement, 2),
+}
+
+export const ReviewLeadReport = {
+  name: 'Review lead line of a report on the page, one sentence wide and whole at 320px',
+  beforeEach: forget('notes-lead-320'),
+  render: () => <OnPage id="notes-lead-320" setup={() => { addLongRunNotes('notes-lead-320'); requestReview('notes-lead-320', 2) }} />,
+  play: ({ canvasElement }) => leadBothWidths(canvasElement, 1),
+}
+
 export const DeckChangesAfterRun = {
   name: 'Deck changes after a run',
   beforeEach: forget(DECK),
@@ -985,7 +1030,7 @@ async function keepsPlace(canvasElement, count) {
   const mark = firstMark(canvasElement)
   const rest = place(canvasElement, mark)
   await review()
-  await expect(c.getByText(/^What Legan changed since version \d+$/)).toBeVisible()
+  await expect(c.getByText(leadLine(/^What Legan changed since version \d+$/))).toBeVisible()
   await samePlace(place(canvasElement, mark), rest)
   const toggle = within(await changesGroup(c)).getByRole('button', { name: /^Review \d+ changes?$/ })
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
