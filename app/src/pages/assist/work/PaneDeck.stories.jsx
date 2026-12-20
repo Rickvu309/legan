@@ -343,19 +343,22 @@ function longScopeSession() {
 
 export const PaneDeckLongScopeAt420 = {
   ...page('/workbench', { setup: longScopeSession }),
-  name: 'Pane deck at 420 keeps a long project and team chip inside the head, cut with an ellipsis only when it runs out of room',
+  name: 'Pane deck at 420 shows the long team chip whole and cuts the long project chip at the widest a chip can be',
   beforeEach: forgetSplit,
   play: async () => {
     const pane = await paneAt(420)
+    await waitFor(() => expect(pane.querySelector('.dk-doc.is-narrow'), 'the pane deck is in its narrow layout').not.toBeNull())
+    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     const head = part(pane, '.dk-head').getBoundingClientRect()
-    for (const name of [LONG_PROJECT, LONG_TEAM]) {
+    for (const [name, cut] of [[LONG_PROJECT, true], [LONG_TEAM, false]]) {
       const chip = within(pane).getByRole('button', { name: new RegExp(name) })
       const box = chip.getBoundingClientRect()
       await expect(box.left >= head.left - 1 && box.right <= head.right + 1, `${name} sits inside the head`).toBe(true)
       const label = chip.querySelector('.ws-chip-cut')
       await expect(label, `${name} has a label that can end in an ellipsis`).not.toBeNull()
       await expect(getComputedStyle(label).textOverflow, `${name} ends in an ellipsis`).toBe('ellipsis')
-      if (label.scrollWidth <= label.clientWidth) continue
+      await expect(label.scrollWidth > label.clientWidth, `${name} is ${cut ? 'cut' : 'whole'} at 420px (scroll ${label.scrollWidth}, client ${label.clientWidth})`).toBe(cut)
+      if (!cut) continue
       const row = chip.closest('.ws-doc-chips'), style = getComputedStyle(row)
       const widest = Math.min(CHIP_MAX, row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
       await expect(Math.round(Math.abs(box.width - widest)), `${name} is cut at 420px only once it is as wide as a chip can be`).toBeLessThanOrEqual(1)

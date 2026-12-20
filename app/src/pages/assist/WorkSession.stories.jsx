@@ -16,6 +16,28 @@ import { openAgentPanel } from './AgentPanel.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
 
+const leadLine = text => (_, el) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent))
+const leadState = lead => {
+  const view = lead.ownerDocument.defaultView
+  const spans = [...lead.querySelectorAll('.ws-review-lead-wide, .ws-review-lead-narrow')].filter(span => view.getComputedStyle(span).display !== 'none')
+  if (spans.length !== 1) return { shown: spans.length }
+  const box = lead.querySelector('.ws-review-lead-text')
+  const range = lead.ownerDocument.createRange()
+  range.selectNodeContents(spans[0])
+  const style = view.getComputedStyle(box)
+  const ends = style.textOverflow === 'ellipsis' && style.overflowX === 'hidden' && style.whiteSpace === 'nowrap' && !/flex|grid/.test(style.display)
+  const fit = range.getBoundingClientRect().width <= box.getBoundingClientRect().width + 0.5 ? 'whole' : ends ? 'ellipsis' : 'cut off'
+  return { shown: 1, text: spans[0].textContent, fit }
+}
+const expectLead = (lead, sentence, n, fit) => {
+  const found = leadState(lead)
+  expect(found.shown, 'exactly one lead sentence is shown, and so read').toBe(1)
+  expect(found.text, 'the shown lead sentence').toBe(sentence)
+  expect(found.text, 'the shown lead keeps its version').toContain('version ' + n)
+  if (fit === 'whole') expect(found.fit, 'the lead sentence fits whole').toBe('whole')
+  else expect(found.fit, 'the lead sentence fits whole or ends in an ellipsis').not.toBe('cut off')
+}
+
 export default {
   title: 'Pages/Work session',
   id: 'pages',
@@ -1927,7 +1949,7 @@ export const SessionCardOpensChanges = runStory('Session card opens the version�
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
-  await waitFor(() => expect(p.getByText('What Legan changed since version 1')).toBeVisible())
+  await waitFor(() => expect(p.getByText(leadLine('What Legan changed since version 1'))).toBeVisible())
   await userEvent.click(within(bar).getByRole('button', { name: 'Next change' }))
   await waitFor(() => expect(bar).toHaveTextContent('2 of 2'))
   await expect(within(bar).getByRole('button', { name: 'Restore previous version' })).toBeEnabled()
@@ -1985,6 +2007,58 @@ export const DocumentEscapeEndsReviewFromBlank = {
     document.activeElement?.blur()
     await expect(document.activeElement).toBe(document.body)
     await escapeEndsReviewThenLeaves()
+  },
+}
+
+const otherTabReviews = value => {
+  if (value == null) localStorage.removeItem('legan.reviewed.doc-run-1')
+  else localStorage.setItem('legan.reviewed.doc-run-1', value)
+  window.dispatchEvent(new StorageEvent('storage', { key: 'legan.reviewed.doc-run-1', newValue: value, storageArea: localStorage }))
+}
+const reviewToggle = () => screen.queryByRole('button', { name: /^Review \d+ changes?$/ })
+const settle = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+
+export const DocumentReviewHoldsMidReview = {
+  ...reviewedPage(),
+  name: 'Document page, mid-Review after another tab marks the changes reviewed, the toggle stays pressed',
+  beforeEach: () => {
+    localStorage.removeItem('legan.reviewed.doc-run-1')
+    return () => localStorage.removeItem('legan.reviewed.doc-run-1')
+  },
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+    otherTabReviews('2')
+    await settle()
+    await settle()
+    await expect(reviewToggle(), 'the pressed toggle stays while this tab is still reviewing').not.toBeNull()
+    await expect(reviewToggle()).toHaveAttribute('aria-pressed', 'true')
+  },
+}
+
+export const DocumentReviewHoldsWhenAnotherTabFinishes = {
+  ...reviewedPage(),
+  name: 'Document page, Review stays on with its toggle pressed when another tab marks the changes reviewed',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    const toggle = await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    try {
+      otherTabReviews('2')
+      await settle()
+      await settle()
+      await expect(reviewToggle(), 'the pressed toggle stays while this tab is still reviewing').not.toBeNull()
+      await expect(reviewToggle()).toHaveAttribute('aria-pressed', 'true')
+      await expect(reviewBar()).not.toBeNull()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(reviewBar()).toBeNull())
+      await waitFor(() => expect(reviewToggle(), 'once Review ends, the reviewed changes are no longer offered').toBeNull())
+      await waitFor(() => expect(document.activeElement, 'focus lands on the checked view').toBe(screen.getByRole('radio', { name: 'Reading' })))
+      await expect(onDocument()).toBe(true)
+    } finally {
+      localStorage.removeItem('legan.reviewed.doc-run-1')
+    }
   },
 }
 
@@ -2117,7 +2191,7 @@ export const SessionCardNotAppliedWhy = keptStory('Session card says why a versi
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent(/1 of \d/))
-  await waitFor(() => expect(p.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+  await waitFor(() => expect(p.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
   const only = await p.findByText('Leave out anyone who unsubscribed in 2026.')
   await expect(only.closest('[data-changed]')).not.toBeNull()
   await expect(within(bar).queryByRole('button', { name: 'Restore previous version' })).toBeNull()
@@ -2127,7 +2201,7 @@ export const SessionKeptReviewHidesSave = keptStory('Session kept version on sho
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Compare with the current text' }))
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
-  await waitFor(() => expect(p.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+  await waitFor(() => expect(p.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
   const title = p.getByRole('textbox', { name: 'Title' })
   const before = title.value
   await expect(title).toHaveAttribute('readonly')
@@ -2159,7 +2233,7 @@ export const DocumentKeptCompareMenuReadOnly = {
   beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
   play: async () => {
     const bar = await screen.findByRole('toolbar', { name: 'Review changes' })
-    await waitFor(() => expect(screen.getByText('How Legan’s version 2 differs from the current text')).toBeVisible())
+    await waitFor(() => expect(screen.getByText(leadLine('How Legan’s version 2 differs from the current text'))).toBeVisible())
     const during = await docMenuItems()
     await expect(during[0]).toMatch(/^Use Legan’s version/)
     await expect(during.some(label => /Add document page/.test(label))).toBe(false)
@@ -2272,6 +2346,21 @@ const keptBarAt320 = (inner, what) => ({
 export const DocumentKeptBarAt320 = keptBarAt320('pages--document-kept-bar', 'Document page, a kept compare')
 export const DocumentKeptDeckBarAt320 = keptBarAt320('pages--document-kept-deck-bar', 'Deck page, a kept compare')
 
+const keptLead = (inner, what, width, sentence, fit, note) => ({
+  ...inFrame(inner, width, what + ' at ' + width + 'px'),
+  name: what + ' in a ' + width + 'px window ' + note,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, inner, found => !!found.querySelector('.ws-review-lead'))
+    await waitFor(() => expectLead(doc.querySelector('.ws-review-lead'), sentence, 2, fit))
+  },
+})
+const KEPT_WIDE = 'How Legan’s version 2 differs from the current text'
+const KEPT_NARROW = 'How Legan’s version 2 differs'
+export const DocumentKeptLeadWide = keptLead('pages--document-kept-bar', 'Document page, a kept compare', 1440, KEPT_WIDE, 'whole', 'shows one whole lead sentence')
+export const DocumentKeptLeadNarrow = keptLead('pages--document-kept-bar', 'Document page, a kept compare', 320, KEPT_NARROW, 'whole', 'shows its short lead sentence whole')
+export const DocumentKeptDeckLeadWide = keptLead('pages--document-kept-deck-bar', 'Deck page, a kept compare', 1440, KEPT_WIDE, 'whole', 'shows one whole lead sentence')
+export const DocumentKeptDeckLeadNarrow = keptLead('pages--document-kept-deck-bar', 'Deck page, a kept compare', 320, KEPT_NARROW, 'ellipsis', 'shows its short lead sentence whole or in an ellipsis, the safety net, since the window loses width to its scrollbar')
+
 export const DocumentKeptSaveLine = {
   ...page('/document/doc-run-1', { setup: () => { docSession(); withKeptVersion(KEPT_WHY); return '/document/doc-run-1' } }),
   name: 'Document page, a kept version Legan did not apply is not called saved',
@@ -2346,7 +2435,7 @@ export const SessionCardNotAppliedMatches = keptStory('Session card kept version
   const bar = await within(await pane()).findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent('Legan’s version 2 matches the current text.'))
   await expect(bar).not.toHaveTextContent('There are no changes to review.')
-  await expect(within(await pane()).queryByText(/differs from the current text/)).toBeNull()
+  await expect(within(await pane()).queryByText(leadLine(/differs from the current text/))).toBeNull()
 }, true)
 
 const keptReviewStill = (name, same) => ({
