@@ -97,6 +97,8 @@
   --paper-caption: #62666D;
   --paper-rule: #CDCFD2;
   --paper-header: #F3F4F5;
+  --paper-accent: #288164;
+  --paper-accent-text: #207056;
   --viewer-bar: #1F2329;
   --viewer-scrim: rgba(17, 19, 24, .56);
   --shadow-paper: 0 10px 40px rgba(0, 0, 0, .3);
