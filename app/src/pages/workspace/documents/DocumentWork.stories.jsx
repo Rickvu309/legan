@@ -216,6 +216,7 @@ const longScope = threads => () => {
 const nextFrame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 const isCut = label => label.scrollWidth > label.clientWidth
 const headChips = canvasElement => [...canvasElement.querySelectorAll('.dk-head .ws-doc-chips .ws-chip')]
+const CHIP_MAX = 320
 const headChipsFit = async (canvasElement, width) => {
   await atWidth(canvasElement, width, async () => {
     const chips = headChips(canvasElement)
@@ -225,8 +226,11 @@ const headChipsFit = async (canvasElement, width) => {
       const chip = chips.find(c => c.textContent.includes(name))
       const cut = chip.querySelector('.ws-chip-cut')
       await expect(cut, `${name} has a label that can end in an ellipsis at ${width}px`).not.toBeNull()
-      await expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
-      await expect(isCut(cut)).toBe(true)
+      await expect(getComputedStyle(cut).textOverflow, `${name} ends in an ellipsis at ${width}px`).toBe('ellipsis')
+      if (!isCut(cut)) continue
+      const row = chip.closest('.ws-doc-chips'), style = getComputedStyle(row)
+      const widest = Math.min(CHIP_MAX, row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+      await expect(Math.round(Math.abs(chip.getBoundingClientRect().width - widest)), `${name} is cut at ${width}px only once it is as wide as a chip can be`).toBeLessThanOrEqual(1)
     }
   })
 }

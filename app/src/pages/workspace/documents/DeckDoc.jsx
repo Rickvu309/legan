@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textarea, toast, useLayer, usePopover } from '../../../design-system'
+import { ActionMenu, Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textarea, toast, Tooltip, useLayer, usePopover } from '../../../design-system'
 import { saveDocument } from '../../../lib/remote/index.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
@@ -19,24 +19,87 @@ const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, radio: true, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
 }))
 
-function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly, railRef }) {
+const STEPS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+const BACK = ['ArrowUp', 'ArrowLeft']
+const NARROW = 560
+
+function keepInView(list, item) {
+  if (!list || !item) return
+  const box = list.getBoundingClientRect(), at = item.getBoundingClientRect()
+  if (at.left < box.left) list.scrollLeft -= box.left - at.left
+  else if (at.right > box.right) list.scrollLeft += at.right - box.right
+  if (at.top < box.top) list.scrollTop -= box.top - at.top
+  else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom
+}
+
+function useNarrow(beforeFlip) {
+  const [node, setNode] = useState(null)
+  const [narrow, setNarrow] = useState(false)
+  const now = useRef(false)
+  const flip = useRef(beforeFlip)
+  flip.current = beforeFlip
+  useLayoutEffect(() => {
+    if (!node) return undefined
+    const check = () => {
+      const next = node.getBoundingClientRect().width < NARROW
+      if (next === now.current) return
+      flip.current?.(node)
+      now.current = next
+      setNarrow(next)
+    }
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [node])
+  return [setNode, narrow, node]
+}
+
+const SLIDE_ACTIONS = /^(Duplicate slide|Delete slide|Slide \d+ actions)$/
+
+function focusPlace(root) {
+  const active = document.activeElement
+  if (!root?.contains(active)) return null
+  if (active.closest('.dk-strip')) return 'strip'
+  if (SLIDE_ACTIONS.test(active.getAttribute('aria-label') || '')) return 'actions'
+  return null
+}
+
+function useAskLabel() {
+  const [node, setNode] = useState(null)
+  const [hidden, setHidden] = useState(false)
+  useLayoutEffect(() => {
+    if (!node) return undefined
+    const label = node.querySelector('.dk-slidebar-ask')
+    const check = () => setHidden(!label || label.getClientRects().length === 0)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [node])
+  return [setNode, hidden]
+}
+
+function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly, railRef, row = false }) {
   const list = useRef(null)
   const [drag, setDrag] = useState(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
-  const focusAt = i => requestAnimationFrame(() => list.current?.querySelectorAll('[role=option]')[i]?.focus())
+  const focusAt = i => requestAnimationFrame(() => list.current?.querySelectorAll('[role=option]')[i]?.focus({ preventScroll: true }))
+  const order = slides.map(s => s.id).join()
+  useLayoutEffect(() => { keepInView(list.current, list.current?.querySelector('[aria-selected=true]')) }, [selected, order, row])
 
   const keyDown = e => {
     const i = index
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (e.altKey && STEPS.includes(e.key)) {
       if (readOnly) return
       e.preventDefault()
-      const to = e.key === 'ArrowUp' ? i - 1 : i + 1
+      const to = BACK.includes(e.key) ? i - 1 : i + 1
       if (to < 0 || to >= slides.length) return
       onMove(i, to)
       focusAt(to)
-    } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+    } else if ([...STEPS, 'Home', 'End'].includes(e.key)) {
       e.preventDefault()
-      const to = e.key === 'Home' ? 0 : e.key === 'End' ? slides.length - 1 : Math.min(slides.length - 1, Math.max(0, i + (e.key === 'ArrowUp' ? -1 : 1)))
+      const to = e.key === 'Home' ? 0 : e.key === 'End' ? slides.length - 1 : Math.min(slides.length - 1, Math.max(0, i + (BACK.includes(e.key) ? -1 : 1)))
       onSelect(slides[to].id)
       focusAt(to)
     } else if (!readOnly && (e.key === 'Delete' || e.key === 'Backspace')) {
@@ -51,8 +114,8 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
 
   const itemsFor = (slide, i) => [
     { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => onDuplicate(slide.id) },
-    { id: 'up', label: 'Move up', shortcut: '⌥ ↑', disabled: i === 0, onSelect: () => onMove(i, i - 1) },
-    { id: 'down', label: 'Move down', shortcut: '⌥ ↓', disabled: i === slides.length - 1, onSelect: () => onMove(i, i + 1) },
+    { id: 'up', label: row ? 'Move left' : 'Move up', shortcut: row ? '⌥ ←' : '⌥ ↑', disabled: i === 0, onSelect: () => onMove(i, i - 1) },
+    { id: 'down', label: row ? 'Move right' : 'Move down', shortcut: row ? '⌥ →' : '⌥ ↓', disabled: i === slides.length - 1, onSelect: () => onMove(i, i + 1) },
     { id: 'layout', label: 'Layout', icon: 'dkLayoutAction', submenu: layoutItems(slide, onLayout), submenuWidth: 200 },
     { separator: true },
     { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => onDelete(slide.id) },
@@ -67,8 +130,8 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
   }
 
   return (
-    <nav ref={railRef} className="dk-strip" aria-label="Slides">
-      <div ref={list} className="dk-strip-list" role="listbox" aria-label="Slides" onKeyDown={keyDown}
+    <nav ref={railRef} className={'dk-strip' + (row ? ' is-row' : '')} aria-label="Slides">
+      <div ref={list} className="dk-strip-list" role="listbox" aria-label="Slides" aria-orientation={row ? 'horizontal' : 'vertical'} onKeyDown={keyDown}
         onDragOver={e => { if (drag) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); drop(drag?.over ?? slides.length) }}>
         {slides.map((slide, i) => {
@@ -87,7 +150,8 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
                 e.preventDefault()
                 e.stopPropagation()
                 const box = e.currentTarget.getBoundingClientRect()
-                const over = e.clientY > box.top + box.height / 2 ? i + 1 : i
+                const past = row ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2
+                const over = past ? i + 1 : i
                 if (over !== drag.over) setDrag({ ...drag, over })
               }}
               onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(drag?.over ?? i) }}>
@@ -99,18 +163,20 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
           return readOnly ? <div key={slide.id}>{thumb}</div> : <ContextMenu key={slide.id} items={itemsFor(slide, i)} width={220}>{thumb}</ContextMenu>
         })}
       </div>
-      {!readOnly && <div className="dk-strip-foot"><AddSlideButton onAdd={onAdd} /></div>}
+      {!readOnly && <div className="dk-strip-foot"><AddSlideButton onAdd={onAdd} compact={row} /></div>}
     </nav>
   )
 }
 
-function AddSlideButton({ onAdd }) {
+function AddSlideButton({ onAdd, compact }) {
   const add = usePopover()
   return (
     <>
-      <Button ref={add.ref} kind="ghost" size="sm" icon="plus" className="dk-strip-add" aria-expanded={add.open} onClick={add.toggle}>New slide</Button>
+      {compact
+        ? <IconButton ref={add.ref} icon="plus" size="sm" label="New slide" className="dk-strip-add" aria-expanded={add.open} onClick={add.toggle} />
+        : <Button ref={add.ref} kind="ghost" size="sm" icon="plus" className="dk-strip-add" aria-expanded={add.open} onClick={add.toggle}>New slide</Button>}
       {add.open && (
-        <Menu anchor={add.anchor} onClose={add.close} side="top" width={300} label="New slide"
+        <Menu anchor={add.anchor} onClose={add.close} side={compact ? 'bottom' : 'top'} width={300} label="New slide"
           items={LAYOUTS.map(l => ({ id: l.id, label: l.label, icon: l.icon, trail: <span className="dk-menu-hint">{l.hint}</span>, onSelect: () => onAdd(l.id) }))} />
       )}
     </>
@@ -123,6 +189,18 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
   const slide = slides[index]
   const layout = usePopover()
   const [over, setOver] = useState({ id: null, n: 0 })
+  const pending = useRef(null)
+  const [root, narrow, rootNode] = useNarrow(node => { pending.current = focusPlace(node) })
+  const [askRef, askHidden] = useAskLabel()
+  useLayoutEffect(() => {
+    const place = pending.current
+    pending.current = null
+    if (!place || !rootNode) return
+    const target = place === 'strip'
+      ? rootNode.querySelector('.dk-strip [role=option][aria-selected=true]')
+      : rootNode.querySelector(narrow ? '.dk-slidebar [aria-label$=" actions"]' : '.dk-slidebar [aria-label="Duplicate slide"]')
+    target?.focus({ preventScroll: true })
+  }, [narrow, rootNode])
   useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = next => setSlides(doc.id, next)
@@ -156,7 +234,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
 
   if (!slide) {
     return (
-      <div className="dk-doc">
+      <div ref={root} className="dk-doc">
         <div className="dk-stage">
           {head}
           <div className="dk-blank">
@@ -168,10 +246,21 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     )
   }
 
+  const strip = (
+    <SlideStrip railRef={narrow ? undefined : railRef} row={narrow} slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
+      onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
+  )
+  const slideItems = [
+    { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => duplicate(slide.id) },
+    { id: 'left', label: 'Move left', shortcut: '⌥ ←', disabled: index === 0, onSelect: () => move(index, index - 1) },
+    { id: 'right', label: 'Move right', shortcut: '⌥ →', disabled: index === slides.length - 1, onSelect: () => move(index, index + 1) },
+    { separator: true },
+    { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => remove(slide.id) },
+  ]
+
   return (
-    <div className="dk-doc">
-      <SlideStrip railRef={railRef} slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
-        onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
+    <div ref={root} className={'dk-doc' + (narrow ? ' is-narrow' : '')}>
+      {!narrow && strip}
       <div className="dk-stage">
         {head}
         <div className="dk-slidebar" role="toolbar" aria-label="Slide">
@@ -180,14 +269,16 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
             ? <span className="dk-slidebar-layout wx-static"><Icon name={LAYOUTS.find(l => l.id === slide.layout)?.icon} /><span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span></span>
             : <Button ref={layout.ref} kind="ghost" size="sm" className="dk-slidebar-layout" icon={LAYOUTS.find(l => l.id === slide.layout)?.icon}
               aria-haspopup="menu" aria-expanded={layout.open} aria-label={`Layout: ${layoutLabel(slide.layout)}`} onClick={layout.toggle}>
-              <span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span><Icon name="caretDown" />
+              {!narrow && <span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span>}<Icon name="caretDown" />
             </Button>}
           {layout.open && <Menu anchor={layout.anchor} onClose={layout.close} width={220} label="Layout" items={layoutItems(slide, setLayout)} />}
           <span className="spacer" />
-          {onAsk && <Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${index + 1}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button>}
-          {!readOnly && <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" onClick={() => duplicate(slide.id)} />}
-          {!readOnly && <IconButton icon="trash" size="sm" label="Delete slide" disabled={slides.length === 1} onClick={() => remove(slide.id)} />}
+          {onAsk && <Tooltip label={askHidden ? `Ask Legan about slide ${index + 1}` : null}><Button ref={askRef} kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${index + 1}`} onClick={() => onAsk(slide.id)}><span className="dk-slidebar-ask">Ask Legan</span></Button></Tooltip>}
+          {!readOnly && !narrow && <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" onClick={() => duplicate(slide.id)} />}
+          {!readOnly && !narrow && <IconButton icon="trash" size="sm" label="Delete slide" disabled={slides.length === 1} onClick={() => remove(slide.id)} />}
+          {!readOnly && narrow && <ActionMenu label={`Slide ${index + 1} actions`} size="sm" width={220} items={slideItems} />}
         </div>
+        {narrow && strip}
         <div className="dk-canvas-wrap">
           <div className="dk-canvas">
             <SlideView key={slide.id} slide={slide} number={index + 1} section={sectionNumber(slides, index)}

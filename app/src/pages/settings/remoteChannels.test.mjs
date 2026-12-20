@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { ApiError } from '../../lib/remote/index.js'
-import { UNREACHABLE, channelCards, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.js'
+import { UNREACHABLE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.js'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
 const state = {
@@ -116,4 +116,9 @@ test('held mail says who, what and why in plain words, and only an unknown sende
   assert.equal(pending.senderStatus, 'Waiting for confirmation')
   assert.equal(heldRows([{ id: 'h1', from: { address: 'pat@example.com', name: null }, subject: 'x', at: 'now', reason: 'unknown_sender' }], [{ address: 'pat@example.com', status: 'allowed' }])[0].senderStatus, 'Allowed')
   assert.equal(heldRows([{ id: 'h5', from: { address: 'a@b.co', name: null }, subject: 'x', at: 'now', reason: 'something_new' }])[0].reason, 'Not accepted')
+})
+
+test('the confirmation sentence names the address to send from, with the deadline when there is one', () => {
+  assert.deepEqual(confirmParts('task+v-abc@in.legan.app', 'Dec 18, 9:40 AM'), { head: 'Waiting for the email from this address. Send one email from it to ', address: 'task+v-abc@in.legan.app', tail: ' before Dec 18, 9:40 AM.' })
+  assert.equal(confirmParts('task+v-abc@in.legan.app', null).tail, '.')
 })
