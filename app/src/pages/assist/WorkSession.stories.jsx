@@ -2010,6 +2010,58 @@ export const DocumentEscapeEndsReviewFromBlank = {
   },
 }
 
+const otherTabReviews = value => {
+  if (value == null) localStorage.removeItem('legan.reviewed.doc-run-1')
+  else localStorage.setItem('legan.reviewed.doc-run-1', value)
+  window.dispatchEvent(new StorageEvent('storage', { key: 'legan.reviewed.doc-run-1', newValue: value, storageArea: localStorage }))
+}
+const reviewToggle = () => screen.queryByRole('button', { name: /^Review \d+ changes?$/ })
+const settle = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+
+export const DocumentReviewHoldsMidReview = {
+  ...reviewedPage(),
+  name: 'Document page, mid-Review after another tab marks the changes reviewed, the toggle stays pressed',
+  beforeEach: () => {
+    localStorage.removeItem('legan.reviewed.doc-run-1')
+    return () => localStorage.removeItem('legan.reviewed.doc-run-1')
+  },
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+    otherTabReviews('2')
+    await settle()
+    await settle()
+    await expect(reviewToggle(), 'the pressed toggle stays while this tab is still reviewing').not.toBeNull()
+    await expect(reviewToggle()).toHaveAttribute('aria-pressed', 'true')
+  },
+}
+
+export const DocumentReviewHoldsWhenAnotherTabFinishes = {
+  ...reviewedPage(),
+  name: 'Document page, Review stays on with its toggle pressed when another tab marks the changes reviewed',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    await screen.findByRole('toolbar', { name: 'Review changes' })
+    const toggle = await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    try {
+      otherTabReviews('2')
+      await settle()
+      await settle()
+      await expect(reviewToggle(), 'the pressed toggle stays while this tab is still reviewing').not.toBeNull()
+      await expect(reviewToggle()).toHaveAttribute('aria-pressed', 'true')
+      await expect(reviewBar()).not.toBeNull()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(reviewBar()).toBeNull())
+      await waitFor(() => expect(reviewToggle(), 'once Review ends, the reviewed changes are no longer offered').toBeNull())
+      await waitFor(() => expect(document.activeElement, 'focus lands on the checked view').toBe(screen.getByRole('radio', { name: 'Reading' })))
+      await expect(onDocument()).toBe(true)
+    } finally {
+      localStorage.removeItem('legan.reviewed.doc-run-1')
+    }
+  },
+}
+
 export const DocumentEscapeClosesContentsFirst = {
   ...page('/document/doc-run-1', {
     setup: () => {

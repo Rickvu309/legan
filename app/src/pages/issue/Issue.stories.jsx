@@ -1172,3 +1172,79 @@ export const IssueLongSubIssueAt320 = {
     checkSubSpacing(subSpacing(doc))
   },
 }
+
+const LONG_PERSON = 'Nguyễn Thị Phương Thảo Trần-Hoàng Bảo Ngọc'
+const LONG_FILE = 'Hợp_đồng_dịch_vụ_Northwind_Industries_Holdings_số_0042_bản_ký_cuối_cùng'
+
+const withLongActivity = () => update(s => ({
+  people: [...s.people, { id: 'wc-long', name: LONG_PERSON, first: 'Thảo', initials: 'NW', color: '#68628B', email: 'thao@northwind.example', title: 'Kế toán trưởng', role: 'Member', teams: ['mkt'], online: false }],
+  activity: {
+    ...s.activity,
+    'MKT-1': [
+      ...(s.activity['MKT-1'] || []),
+      { id: 'wc-e1', kind: 'event', who: 'wc-long', text: 'đã liên kết tài liệu ' + LONG_FILE, time: 'Mar 1, 2024' },
+      { id: 'wc-c1', kind: 'comment', who: 'wc-long', text: 'Đoạn 99: số liệu đã đối chiếu xong.', time: 'Mar 2, 2024' },
+    ],
+  },
+}))
+
+export const IssueLongActivity = {
+  ...page('/issue/MKT-1', { setup: withLongActivity }),
+  name: 'Activity from a person with a long name about a long file',
+  play: async () => {
+    const card = await waitFor(() => {
+      const found = [...document.querySelectorAll('.actfeed-card')].find(el => el.textContent.includes('Đoạn 99'))
+      expect(found).toBeTruthy()
+      return found
+    })
+    card.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const IssueLongActivityAt320 = {
+  ...inFrame('pages--issue-long-activity', 320, 'Long activity at 320px'),
+  name: 'At 320px an activity line wraps a long file name and keeps its date, and a comment keeps 12 letters of a long name and the full date',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))
+    const text = event.querySelector('.actfeed-text')
+    const feed = box(event)
+    expect(text.scrollWidth, 'the event line is not clipped').toBeLessThanOrEqual(text.clientWidth + 1)
+    expect(box(text).right, 'the event line ends inside the feed').toBeLessThanOrEqual(feed.right + .5)
+    const date = event.querySelector('.actfeed-time')
+    expect(date.textContent).toBe('Mar 1, 2024')
+    expect(box(date).right, 'the event date shows inside the feed').toBeLessThanOrEqual(feed.right + .5)
+    expect(box(date).width).toBeGreaterThan(20)
+    const card = [...doc.querySelectorAll('.actfeed-card')].find(el => el.textContent.includes('Đoạn 99'))
+    const actor = card.querySelector('.actfeed-card-head .actfeed-actor')
+    const probe = doc.createElement('span')
+    probe.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap'
+    probe.textContent = LONG_PERSON.slice(0, 12)
+    actor.after(probe)
+    const twelve = box(probe).width
+    probe.remove()
+    expect(box(actor).width, 'the comment keeps at least 12 letters of the name').toBeGreaterThanOrEqual(twelve)
+    const time = card.querySelector('.actfeed-card-head .actfeed-time')
+    expect(time.textContent).toBe('Mar 2, 2024')
+    expect(time.scrollWidth, 'the full date shows').toBeLessThanOrEqual(time.clientWidth)
+    expect(box(time).right, 'the date ends inside the card').toBeLessThanOrEqual(box(card).right + .5)
+    for (const part of card.querySelectorAll('.actfeed-card-head > *')) expect(box(part).right, (part.className || part.tagName) + ' ends inside the card').toBeLessThanOrEqual(box(card).right + .5)
+    const glyph = card.querySelector('.actfeed-card-head .actfeed-glyph')
+    expect(Math.abs((box(glyph).top + box(glyph).bottom) / 2 - (box(actor).top + box(actor).bottom) / 2), 'the name stays on the avatar\'s row').toBeLessThanOrEqual(2)
+  },
+}
+
+export const IssueLongActivityGlyphAt320 = {
+  ...inFrame('pages--issue-long-activity', 320, 'Long activity glyph at 320px'),
+  name: 'At 320px the avatar of a wrapped activity line sits on the line with the name',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))
+    const text = event.querySelector('.actfeed-text')
+    const line = parseFloat(getComputedStyle(text).lineHeight)
+    expect(box(text).height / line, 'the event wraps onto several lines').toBeGreaterThanOrEqual(3)
+    const first = event.querySelector('.actfeed-actor').getClientRects()[0]
+    const glyph = box(event.querySelector('.actfeed-glyph'))
+    expect(Math.abs((glyph.top + glyph.bottom) / 2 - (first.top + first.bottom) / 2), 'the avatar is centred on the first line').toBeLessThanOrEqual(1)
+  },
+}
