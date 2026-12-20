@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { api } from '../../lib/remote/index.js'
 import { demoState } from '../../lib/agent/computer.js'
 import { getState, update } from '../../lib/store.js'
@@ -349,6 +349,43 @@ const forwarding = async c => (await c.findByRole('button', { name: 'Copy addres
 const noOwnAddress = async canvasElement => {
   await expect(canvasElement).not.toHaveTextContent(/get an address|your own address|your address/i)
 }
+export const SettingsEmailSectionHeads = {
+  ...page('/settings/connections/email'),
+  name: 'Email, a section head with an action and one without',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const senders = await c.findByRole('region', { name: 'Allowed senders' })
+    await c.findByRole('region', { name: 'Held mail' })
+    senders.scrollIntoView({ block: 'start' })
+  },
+}
+
+const HEADS_ID = 'pages--settings-email-section-heads'
+const sectionIn = (doc, name) => doc.querySelector(`section[aria-label="${name}"]`)
+const descFillsHead = section => {
+  const head = section.querySelector('.setlist-head')
+  const style = getComputedStyle(head)
+  const content = head.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const width = section.querySelector('.setlist-desc').getBoundingClientRect().width
+  expect(Math.abs(width - content) <= 1, `${section.getAttribute('aria-label')}: the description is ${width}px wide, the section's content is ${content}px`).toBe(true)
+}
+
+export const SettingsEmailSectionHeadsAt320 = {
+  ...inFrame(HEADS_ID, 320, 'Email settings at 320'),
+  name: 'Email settings at 320, a section description takes the full width under its title and action',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, HEADS_ID, d => sectionIn(d, 'Allowed senders')?.querySelector('.setlist-desc') && sectionIn(d, 'Held mail')?.querySelector('.setlist-desc'))
+    const senders = sectionIn(doc, 'Allowed senders')
+    await waitFor(() => {
+      descFillsHead(senders)
+      descFillsHead(sectionIn(doc, 'Held mail'))
+      const title = senders.querySelector('.setlist-title').getBoundingClientRect()
+      const add = senders.querySelector('.setlist-head-actions').getBoundingClientRect()
+      expect(add.top < title.bottom && add.bottom > title.top, `Add sits at ${add.top}–${add.bottom}, the title at ${title.top}–${title.bottom}`).toBe(true)
+    })
+  },
+}
+
 export const SettingsEmailSharedAddress = {
   ...page('/settings/connections/email', { fresh: true }),
   name: 'Email connects to the shared address',
