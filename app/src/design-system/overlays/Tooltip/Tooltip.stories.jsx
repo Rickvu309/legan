@@ -300,6 +300,34 @@ export const CutNameExactFit = {
   },
 }
 
+const padBox = { ...fitBox, padding: '0 12px', textRendering: 'geometricPrecision' }
+
+function ScaledFitted({ label }) {
+  const [ref, cut] = useCut()
+  return (
+    <div style={{ transform: 'scale(.9)', transformOrigin: 'left top' }}>
+      <Tooltip label={cut ? FIT_NAME : ''}>
+        <Button aria-label={label} data-cut={cut}><span ref={ref} style={padBox}>{FIT_NAME}</span></Button>
+      </Tooltip>
+    </div>
+  )
+}
+
+export const CutNameScaled = {
+  name: 'In a box scaled to 90%, a padded name that fits is not cut and a shorter box still cuts it',
+  render: () => <Stack><ScaledFitted label="Scaled fit" /><ScaledFitted label="Scaled cut" /></Stack>,
+  play: async ({ canvasElement }) => {
+    const fit = await fitted(canvasElement, 'Scaled fit', null)
+    expect(fit.name.getBoundingClientRect().width, 'the box is drawn at 90%').toBeLessThan(fit.name.offsetWidth - 1)
+    expect(fit.trigger, 'the fitting name is not cut').toHaveAttribute('data-cut', 'false')
+    await noTip(fit.trigger)
+    const short = await fitted(canvasElement, 'Scaled cut', null)
+    short.name.style.width = short.name.offsetWidth - 8 + 'px'
+    await waitFor(() => expect(short.trigger, 'the narrowed name is cut').toHaveAttribute('data-cut', 'true'))
+    await tipShown(short.trigger, FIT_NAME)
+  },
+}
+
 function ScrollChild() {
   const [ref, cut] = useCut()
   return (

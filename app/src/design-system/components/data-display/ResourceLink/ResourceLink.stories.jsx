@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { expect, fn, screen, userEvent, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { ResourceLink } from './ResourceLink.jsx'
 import { Button, Inline, Popover, Stack, Text, usePopover } from '../../../index.js'
 
@@ -110,5 +110,46 @@ export const Plain = {
     await expect(args.onClick).toHaveBeenCalledWith('brief')
     await userEvent.click(c.getByRole('button', { name: 'Remove Customer list notes' }))
     await expect(args.onRemove).toHaveBeenCalledWith('notes')
+  },
+}
+
+const LONG_TITLE = 'Biên bản họp hội đồng quản trị về kế hoạch mở rộng thị trường'
+
+export const CutTitle = {
+  name: 'A cut title names itself in a tooltip on hover and keyboard focus',
+  render: () => (
+    <div style={{ display: 'grid', gap: 8, width: 220 }}>
+      <ResourceLink title={LONG_TITLE} icon="docRow" onClick={() => {}} />
+      <ResourceLink title="Q1 launch brief" icon="docRow" onClick={() => {}} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const long = c.getByRole('button', { name: LONG_TITLE })
+    const short = c.getByRole('button', { name: 'Q1 launch brief' })
+    await userEvent.hover(long)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(LONG_TITLE), { timeout: 3000 })
+    await userEvent.unhover(long)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.tab()
+    await expect(long).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('tooltip'), 'keyboard focus shows the whole title').toHaveTextContent(LONG_TITLE))
+    await userEvent.tab()
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.hover(short)
+    await new Promise(done => setTimeout(done, 900))
+    await expect(screen.queryByRole('tooltip'), 'a whole title shows no tooltip').toBeNull()
+    await userEvent.unhover(short)
+  },
+}
+
+export const CutTitleHovered = {
+  name: 'A cut title with the pointer on it',
+  render: CutTitle.render,
+  play: async ({ canvasElement }) => {
+    const long = within(canvasElement).getByRole('button', { name: LONG_TITLE })
+    await userEvent.hover(long)
+    await new Promise(done => setTimeout(done, 1200))
+    await expect(long).toBeVisible()
   },
 }

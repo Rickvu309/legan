@@ -2,22 +2,32 @@ import { useCallback, useRef, useState } from 'react'
 
 const LAYOUT_UNIT = 1 / 64
 
-function room(el) {
-  const style = getComputedStyle(el)
+function scaleOf(el, style) {
+  const px = name => parseFloat(style[name]) || 0
+  const width = parseFloat(style.width)
+  const layout = Number.isNaN(width) ? el.offsetWidth
+    : style.boxSizing === 'border-box' ? width
+    : width + px('paddingLeft') + px('paddingRight') + px('borderLeftWidth') + px('borderRightWidth')
+  return layout > 0 ? el.getBoundingClientRect().width / layout : 1
+}
+
+function room(el, style, scale) {
   const px = name => parseFloat(style[name]) || 0
   const borders = px('borderLeftWidth') + px('borderRightWidth')
   const scrollbar = el.offsetWidth - el.clientWidth - borders
-  return el.getBoundingClientRect().width - borders - px('paddingLeft') - px('paddingRight') - Math.max(0, scrollbar)
+  return el.getBoundingClientRect().width / scale - borders - px('paddingLeft') - px('paddingRight') - (scrollbar >= 2 ? scrollbar : 0)
 }
 
-function textWidth(el) {
+function textWidth(el, scale) {
   const range = document.createRange()
   range.selectNodeContents(el)
-  return range.getBoundingClientRect().width
+  return range.getBoundingClientRect().width / scale
 }
 
 function isCut(el) {
-  return textWidth(el) - room(el) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
+  const style = getComputedStyle(el)
+  const scale = scaleOf(el, style)
+  return textWidth(el, scale) - room(el, style, scale) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
 }
 
 export function useCut() {
