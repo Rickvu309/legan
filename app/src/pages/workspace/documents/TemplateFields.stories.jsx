@@ -65,6 +65,8 @@ const fieldsAt = width => ({
       for (const [name, label, value] of pairs) {
         const text = value.getBoundingClientRect().top + parseFloat(doc.defaultView.getComputedStyle(value).paddingTop)
         await expect(text - label.getBoundingClientRect().bottom, name + ' value text starts one small step under its label').toBeLessThanOrEqual(4.5)
+        const style = doc.defaultView.getComputedStyle(value)
+        await expect(style.paddingTop, name + ' value box has the same room above and below its text').toBe(style.paddingBottom)
       }
     }
     await expect(doc.getElementById('tf-cong-van-gia-han-parentOrg').placeholder, 'a placeholder that repeats its label reads Optional').toBe('Optional')
