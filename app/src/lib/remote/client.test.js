@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createClient } from './client.js'
 import { createSaver } from './documents.js'
-import { changes, project } from './records.js'
+import { changes, project, same } from './records.js'
 
 function fakeServer({ strict = { documents: ['body'] } } = {}) {
   const records = new Map()
@@ -2086,18 +2086,26 @@ test('text typed while a draft left from an earlier visit is sent, with the page
   page.tab.client.stop()
 })
 
-function bodyEditor(tab, id) {
+function bodyEditor(tab, id, { mounted } = {}) {
   const stored = () => tab.store.getState().documents.find(d => d.id === id).body
   let pending = null
-  let shown = stored()
+  let shown = mounted === undefined ? stored() : mounted
+  let incoming = null
   return {
     type(body) {
-      if (!pending) tab.client.pin('documents', id, { body: shown })
+      if (!pending) tab.client.pin('documents', id, shown && { body: shown })
       pending = body
       shown = body
     },
     adopt() {
-      if (!pending) shown = stored()
+      if (pending) return
+      const body = stored()
+      if (shown === null || same(shown, body)) shown = body
+      else incoming = body
+    },
+    install() {
+      if (incoming) shown = incoming
+      incoming = null
     },
     flush() {
       tab.edit(id, { body: pending })
@@ -2199,5 +2207,142 @@ test('text typed while a save is answered saves with no conflict when the live u
     body: bodyOf(server),
     conflicts: realConflicts(route).length,
   }, { sentBase: 2, save: 'saved', body: ['C', 'D'], conflicts: 0 })
+  tab.client.stop()
+})
+
+async function burstPage(docs) {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), docs)
+  const outcome = async () => {
+    const saved = await tab.saver.save('d')
+    await settled(tab.client)
+    return { sentBase: lastBase(route), save: saved?.status ?? 'nothing sent', body: bodyOf(server), kept: realConflicts(route).map(v => v.content) }
+  }
+  return { server, route, tab, outcome }
+}
+
+test('a project taken off a document while its text is still being typed never lets that text save over a body another writer saved after', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['A', 'D'])
+  tab.edit('d', { project: undefined })
+  await settled(tab.client)
+  assert.equal(server.records.get('documents/d').rev, 2)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 1, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+  tab.client.stop()
+})
+
+test('a project taken off a document after a save was answered, while text typed during that save is still buffered, never lets the text save over a body another writer saved after', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = await savingTab(server, slow.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['C'])
+  editor.flush()
+  await settled(tab.client)
+  const answer = deferred()
+  slow.gate.after = answer
+  const saving = tab.saver.save('d')
+  await ticks()
+  await settled(tab.client)
+  editor.type(['C', 'D'])
+  answer.resolve()
+  assert.equal((await saving).status, 'saved')
+  await settled(tab.client)
+  tab.edit('d', { project: undefined })
+  await settled(tab.client)
+  const rev = server.records.get('documents/d').rev
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: rev, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ rev, sentBase: lastBase(route), save: saved?.status ?? 'nothing sent', body: bodyOf(server), kept: realConflicts(route).map(v => v.content) }, { rev: 3, sentBase: 2, save: 'conflict', body: ['B'], kept: [['C', 'D']] })
+  tab.client.stop()
+})
+
+test('a keystroke on the old text while the editor is still installing another writer’s body saves as a conflict and their body stays', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.adopt()
+  editor.type(['A', 'D'])
+  editor.install()
+  editor.flush()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+  tab.client.stop()
+})
+
+test('a first keystroke on a document just opened, before the page has looked at the store again, saves as a conflict when another writer’s body arrived meanwhile', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  editor.type(['A', 'D'])
+  editor.flush()
+  await settled(tab.client)
+  assert.deepEqual(await outcome(), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+  tab.client.stop()
+})
+
+test('a document made from its title while its first text is still buffered saves the next burst with no conflict', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [])
+  tab.store.update(s => ({ documents: [...s.documents, { id: 'd', title: 'Plan', body: ['first'] }] }))
+  await settled(tab.client)
+  tab.edit('d', { body: ['first'] })
+  await settled(tab.client)
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['first', 'second'])
+  editor.flush()
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  assert.deepEqual({ sentBase: lastBase(route), save: saved?.status ?? 'nothing sent', body: bodyOf(server), conflicts: realConflicts(route).length }, { sentBase: 1, save: 'saved', body: ['first', 'second'], conflicts: 0 })
+  tab.client.stop()
+})
+
+test('typing into a stored empty paragraph that has no text property saves with no conflict, and so does the next burst', async () => {
+  const { server, route, tab } = await burstPage([{ id: 'd', title: 'Plan', body: [{ id: 'b1', type: 'p' }] }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type([{ id: 'b1', type: 'p', text: '' }, { id: 'b2', type: 'p', text: 'x' }])
+  editor.flush()
+  await settled(tab.client)
+  const first = await tab.saver.save('d')
+  await settled(tab.client)
+  editor.adopt()
+  editor.type([{ id: 'b1', type: 'p', text: '' }, { id: 'b2', type: 'p', text: 'xy' }])
+  editor.flush()
+  await settled(tab.client)
+  const second = await tab.saver.save('d')
+  assert.deepEqual({ saves: [first?.status, second?.status], bases: route.saves.map(s => s.baseRev), body: bodyOf(server), conflicts: realConflicts(route).length }, { saves: ['saved', 'saved'], bases: [1, 2], body: [{ id: 'b1', type: 'p', text: '' }, { id: 'b2', type: 'p', text: 'xy' }], conflicts: 0 })
+  tab.client.stop()
+})
+
+test('a second burst after the first one was saved and came back on the live update saves with no conflict', async () => {
+  const { server, route, tab } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['A', 'one'])
+  editor.flush()
+  await settled(tab.client)
+  const first = await tab.saver.save('d')
+  await settled(tab.client)
+  editor.adopt()
+  editor.install()
+  editor.type(['A', 'one', 'two'])
+  editor.flush()
+  await settled(tab.client)
+  const second = await tab.saver.save('d')
+  assert.deepEqual({ saves: [first?.status, second?.status], bases: route.saves.map(s => s.baseRev), body: bodyOf(server), conflicts: realConflicts(route).length }, { saves: ['saved', 'saved'], bases: [1, 2], body: ['A', 'one', 'two'], conflicts: 0 })
   tab.client.stop()
 })

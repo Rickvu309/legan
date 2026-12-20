@@ -379,7 +379,7 @@ function useBodyEditing({ id, doc, newDocument }) {
   const titleRef = useRef(title)
   const pending = useRef(null)
   const timer = useRef(0)
-  const shown = useRef(null)
+  const shown = useRef(doc?.body ?? null)
 
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
@@ -433,9 +433,11 @@ function useBodyEditing({ id, doc, newDocument }) {
   useEffect(() => {
     if (!doc || pending.current) return
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
-    shown.current = doc.body
     setIncoming(doc.body)
   }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (incoming) shown.current = incoming
+  }, [incoming])
   const titleField = useRef(null)
   useEffect(() => {
     if (!doc || doc.title === (titleRef.current.trim() || 'Untitled') || titleField.current === document.activeElement) return
