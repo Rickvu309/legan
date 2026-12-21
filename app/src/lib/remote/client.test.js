@@ -2746,3 +2746,80 @@ test('a burst typed back to the saved text while earlier text is held drops the 
   assert.deepEqual({ saved, held: tab.client.held('documents', 'd'), saves: route.saves.length, body: bodyOf(server) }, { saved: null, held: null, saves: 0, body: ['A'] })
   tab.client.stop()
 })
+
+async function restoredDraft(when) {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  if (when === 'before') tab.client.restore('documents', 'd', { body: ['B', 'draft'] })
+  editor.type(['A', 'D'])
+  if (when === 'after') tab.client.restore('documents', 'd', { body: ['B', 'draft'] })
+  editor.adopt()
+  editor.flush()
+  await settled(tab.client)
+  const result = await outcome()
+  tab.client.stop()
+  return result
+}
+
+test('a draft restored just before the first keystroke on text the editor still shows never lends that text the other writer’s revision', async () => {
+  assert.deepEqual(await restoredDraft('before'), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+})
+
+test('a draft restored just after the first keystroke never lends the typed text the other writer’s revision', async () => {
+  assert.deepEqual(await restoredDraft('after'), { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
+})
+
+test('text typed on a restored draft the editor shows carries on from that draft, with no conflict', async () => {
+  const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
+  const editor = bodyEditor(tab, 'd')
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  await settled(tab.client)
+  tab.client.restore('documents', 'd', { body: ['B', 'draft'] })
+  await settled(tab.client)
+  editor.adopt()
+  editor.install()
+  editor.type(['B', 'draft', 'D'])
+  editor.flush()
+  await settled(tab.client)
+  assert.deepEqual({ shown: editor.shown, ...(await outcome()) }, { shown: ['B', 'draft', 'D'], sentBase: 2, save: 'saved', body: ['B', 'draft', 'D'], kept: [] })
+  tab.client.stop()
+})
+
+async function typedWithoutShown(docs, changes, other, typed) {
+  const { server, tab, outcome } = await burstPage(docs)
+  changes(tab)
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: other }])
+  await settled(tab.client)
+  tab.client.pin('documents', 'd', typed.shown)
+  const flushed = { body: typed.body }
+  tab.client.arm('documents', 'd', flushed)
+  tab.edit('d', flushed)
+  tab.client.unpin('documents', 'd')
+  await settled(tab.client)
+  const result = await outcome()
+  tab.client.stop()
+  return result
+}
+
+test('text typed before the page knows what the editor shows carries on from a restored draft, so it never saves over a body another writer saved', async () => {
+  const seen = await typedWithoutShown(
+    [{ id: 'd', title: 'Plan', body: ['A'] }],
+    tab => tab.client.restore('documents', 'd', { body: ['C'] }),
+    { body: ['B'] },
+    { shown: undefined, body: ['C', 'D'] },
+  )
+  assert.deepEqual(seen, { sentBase: 1, save: 'conflict', body: ['B'], kept: [['C', 'D']] })
+})
+
+test('text typed on held body and slides keeps the hold’s base when only the body is known, so the held slides never ride on another writer’s revision', async () => {
+  const seen = await typedWithoutShown(
+    [{ id: 'd', title: 'Plan', body: ['A'], slides: ['S'] }],
+    tab => tab.edit('d', { body: ['C'], slides: ['U'] }),
+    { body: ['C'], slides: ['T'] },
+    { shown: { body: ['C'] }, body: ['C', 'D'] },
+  )
+  assert.deepEqual(seen, { sentBase: 1, save: 'conflict', body: ['C'], kept: [['C', 'D']] })
+})
