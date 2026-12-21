@@ -22,7 +22,7 @@ import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
 import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.ts'
 
-const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
+const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
 const leadState = (lead: HTMLElement) => {
   const view = lead.ownerDocument.defaultView!
   const spans = [...lead.querySelectorAll<HTMLElement>('.ws-review-lead-wide, .ws-review-lead-narrow')].filter(span => view.getComputedStyle(span).display !== 'none')
@@ -2390,7 +2390,7 @@ const keptBarAt320 = (inner: string, what: string): Story => ({
   ...inFrame(inner, 320, what + ' at 320px'),
   name: what + ' in a 320px window fits its change bar on one row',
   play: async ({ canvasElement }) => {
-    const { doc }: { doc: Document } = await frameReady(canvasElement, inner, (found: Document) => !found.querySelector<HTMLElement>('[role="toolbar"][aria-label="Review changes"] button'))
+    const { doc }: { doc: Document } = await frameReady(canvasElement, inner, (found: Document) => !!found.querySelector<HTMLElement>('[role="toolbar"][aria-label="Review changes"] button'))
     await waitFor(() => {
       const bar = doc.querySelector<HTMLElement>('[role="toolbar"][aria-label="Review changes"]')!
       const steps = bar.textContent.match(/\d+ of \d+/)
@@ -2418,7 +2418,7 @@ const keptLead = (inner: string, what: string, width: number, sentence: string, 
   ...inFrame(inner, width, what + ' at ' + width + 'px'),
   name: what + ' in a ' + width + 'px window ' + note,
   play: async ({ canvasElement }) => {
-    const { doc }: { doc: Document } = await frameReady(canvasElement, inner, (found: Document) => !found.querySelector<HTMLElement>('.ws-review-lead'))
+    const { doc }: { doc: Document } = await frameReady(canvasElement, inner, (found: Document) => !!found.querySelector<HTMLElement>('.ws-review-lead'))
     await waitFor(() => expectLead(doc.querySelector<HTMLElement>('.ws-review-lead')!, sentence, 2, fit))
   },
 })
