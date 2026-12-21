@@ -18,6 +18,7 @@ Run `node ci/dev.mjs brief <path>` before you change a page or a part. It prints
 - **Linear behaviour.** When in doubt, do what Linear does (popover edge aligned to its trigger with a 4px gap, 32px menu rows,
   type-to-filter in menus, Esc closes the top layer, Enter confirms, arrow keys move).
 - Copy: short, sentence case, no em dashes. Use the words on the canvas.
+- **Fix the shared part, not one call site.** When a fault repeats across screens (truncation tooltips, narrow wrapping, scroll cues, menu or overlay behaviour), fix the design-system primitive or shared hook once instead of shipping per-screen patches.
 
 ## Find a part before you build one
 

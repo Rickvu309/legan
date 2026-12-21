@@ -18,6 +18,14 @@ test('every node ci command an area prints names a script, command and flags tha
   assert.deepEqual(problems, [])
 })
 
+test('every area brief includes the root scoping and engineering-judgment norms', () => {
+  for (const area of AREAS) {
+    const text = brief(root, area.paths.map(path => path.replace(/\/$/, '')))
+    assert.match(text, /## How to scope and finish work \(AGENTS\.md\)/, area.name)
+    assert.match(text, /Own a whole problem, not one symptom at a time/, area.name)
+  }
+})
+
 test('a brief for each area stays short enough to read in one call', () => {
   const cases = [...AREAS.map(area => area.paths.map(path => path.replace(/\/$/, ''))), ['app/src/pages/workspace/documents'], ['app/src/design-system/overlays/Menu']]
   for (const paths of cases) {
