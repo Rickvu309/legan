@@ -121,7 +121,7 @@ test('every motion rule fails on a planted line that is not listed, and passes i
       'export const G = ({ el, d }) => el.animate([], { duration: d })',
       'export const H = () => <Kbd keys="Mod K" />',
     ].join('\n'))
-    const chat = join(root, 'src', 'pages', 'assist', 'chat.jsx')
+    const chat = join(root, 'src', 'pages', 'assist', 'chat.tsx')
     const chatLines = readFileSync(chat, 'utf8').split('\n').length
     appendFileSync(chat, 'export const plantedScroll = el => { el.scrollTop = 0 }\n')
     let out = ''
@@ -148,10 +148,10 @@ test('every motion rule fails on a planted line that is not listed, and passes i
       `${jsx}:4 js/motion-token-only`,
       `${jsx}:5 js/keys-use-mod`,
       `${jsx}:6 js/status-stable-key`,
-      `src/pages/assist/chat.jsx:${chatLines} js/thread-scroll-owner`,
+      `src/pages/assist/chat.tsx:${chatLines} js/thread-scroll-owner`,
     ]
-    for (const want of expected) assert.ok(found.includes(want), `${want} not reported; got ${found.filter(f => f.includes('planted') || f.includes('Planted') || f.includes('chat.jsx')).join(', ')}`)
-    const planted = found.filter(f => /planted-motion\.css|PlantedMotion\.jsx|planted-bar|planted-card/.test(f) || f.startsWith('src/pages/assist/chat.jsx'))
+    for (const want of expected) assert.ok(found.includes(want), `${want} not reported; got ${found.filter(f => f.includes('planted') || f.includes('Planted') || f.includes('chat.tsx')).join(', ')}`)
+    const planted = found.filter(f => /planted-motion\.css|PlantedMotion\.jsx|planted-bar|planted-card/.test(f) || f.startsWith('src/pages/assist/chat.tsx'))
     assert.deepEqual(planted.filter(f => !expected.includes(f)), [], 'the good twins pass')
     assert.equal(findings.filter(f => f.file === TODO_FILE).length, 0, 'a stale entry is never a finding')
   } finally {

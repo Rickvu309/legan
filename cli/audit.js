@@ -325,7 +325,7 @@ export async function audit(app, targets = [], options = {}) {
   const motionShowcase = [join(dsDir, 'docs'), join(dsDir, 'foundations', 'MotionLab.css')]
 
   const files = resolveTargets(app, targets, !!options.changed)
-  const allSrcFiles = walkFiles(srcDir).filter(f => /\.(css|jsx?|mdx)$/.test(f))
+  const allSrcFiles = walkFiles(srcDir).filter(f => /\.(css|[jt]sx?|mdx)$/.test(f))
   const definedTokens = new Set()
   const dsTokens = new Set()
   const validIcons = new Set()

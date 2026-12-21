@@ -1,7 +1,7 @@
 metadata:
   purpose: The agent pages, with the inbox, workbench, agent panel, search and command menu.
 layer: feature
-public: [data.js, index.jsx]
+public: [data.ts, index.tsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime

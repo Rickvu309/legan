@@ -129,9 +129,9 @@ const LIST_AT_667 = {
   },
   seen: {},
 }
-const suggestions = { lane: 'a11y', name: 'pages--agent-panel-issue-suggestions', files: ['app/src/pages/assist/AgentPanel.stories.jsx'], error: 'expected <div class="ap-start"> to be null' }
-const addComputer = { lane: 'stories', name: 'pages--work-home-add-computer-at-420', files: ['app/src/pages/assist/work/NewSession.stories.jsx'], error: 'true' }
-const deckFits = { lane: 'stories', name: 'pages--pane-deck-slide-fits-at-420', files: ['app/src/pages/assist/work/PaneTabs.stories.jsx'], error: 'Cannot read properties of null' }
+const suggestions = { lane: 'a11y', name: 'pages--agent-panel-issue-suggestions', files: ['app/src/pages/assist/AgentPanel.stories.tsx'], error: 'expected <div class="ap-start"> to be null' }
+const addComputer = { lane: 'stories', name: 'pages--work-home-add-computer-at-420', files: ['app/src/pages/assist/work/NewSession.stories.tsx'], error: 'true' }
+const deckFits = { lane: 'stories', name: 'pages--pane-deck-slide-fits-at-420', files: ['app/src/pages/assist/work/PaneTabs.stories.tsx'], error: 'Cannot read properties of null' }
 const inFolder = record => [record.files[0].replace(/[^/]+$/, 'Other.jsx')]
 
 test('the story lanes are the sharded story lanes: stories, a11y and parity', () => {

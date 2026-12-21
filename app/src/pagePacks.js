@@ -1,4 +1,4 @@
-const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
+const modules = import.meta.glob('./pages/*/index.{jsx,tsx}', { eager: true })
 const packOf = file => file.split('/')[2]
 const packs = Object.fromEntries(Object.entries(modules).map(([file, module]) => [packOf(file), module]))
 
