@@ -1188,6 +1188,25 @@ const withLongActivity = () => update(s => ({
   },
 }))
 
+const DATED_CODE = 'BIENBANDOICHIEUQ4NORTHWIND24'
+const withDatedActivity = () => {
+  withLongActivity()
+  update(s => ({ activity: { ...s.activity, 'MKT-1': [...s.activity['MKT-1'], { id: 'wc-e2', kind: 'event', who: 'wc-long', text: 'đã gửi biên bản ' + DATED_CODE, time: 'Mar 3, 2024' }] } }))
+}
+
+export const IssueLongActivityDated = {
+  ...page('/issue/MKT-1', { setup: withDatedActivity }),
+  name: 'Activity whose last event ends in a long code, so its date has no room beside it',
+  play: async () => {
+    const event = await waitFor(() => {
+      const found = [...document.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(DATED_CODE))
+      expect(found).toBeTruthy()
+      return found
+    })
+    event.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const IssueLongActivity = {
   ...page('/issue/MKT-1', { setup: withLongActivity }),
   name: 'Activity from a person with a long name about a long file',
@@ -1233,6 +1252,47 @@ export const IssueLongActivityAt320 = {
     expect(Math.abs((box(glyph).top + box(glyph).bottom) / 2 - (box(actor).top + box(actor).bottom) / 2), 'the name stays on the avatar\'s row').toBeLessThanOrEqual(2)
   },
 }
+
+const breaksIn = el => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, 4)
+  const chars = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement.closest('time')) continue
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      chars.push({ ch: node.data[i], top: range.getClientRects()[0]?.top ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push({ before: chars.slice(0, i).map(x => x.ch).join(''), next: c.ch })
+    last = c.top
+  })
+  return breaks
+}
+
+const fileBreaks = width => ({
+  ...inFrame('pages--issue-long-activity', width, `Long file name at ${width}px`),
+  name: `At ${width}px a long file name in an activity line breaks only before its underscores, never inside a word, and reads the same`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const text = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text')
+    expect(text.textContent).toContain('đã liên kết tài liệu ' + LONG_FILE)
+    const from = text.textContent.indexOf(LONG_FILE)
+    const breaks = breaksIn(text)
+    for (const { before, next } of breaks) expect(/[\s-]$/.test(before) || '_-./'.includes(next), `the line breaks between "${before.slice(-24)}" and "${next}"`).toBe(true)
+    const inFile = breaks.filter(({ before }) => before.length > from && before.length < from + LONG_FILE.length)
+    expect(inFile.length, 'the file name wraps').toBeGreaterThan(0)
+    for (const { before, next } of inFile) expect(next, `the file name's line after "${before.slice(-16)}" starts with _`).toBe('_')
+  },
+})
+export const IssueLongFileBreaksAt320 = fileBreaks(320)
+export const IssueLongFileBreaksAt390 = fileBreaks(390)
 
 export const IssueLongActivityGlyphAt320 = {
   ...inFrame('pages--issue-long-activity', 320, 'Long activity glyph at 320px'),
@@ -1339,20 +1399,20 @@ const textBefore = date => {
 }
 
 export const IssueLongActivityDateAt390 = {
-  ...inFrame('pages--issue-long-activity', 390, 'Long activity dates at 390px'),
+  ...inFrame('pages--issue-long-activity-dated', 390, 'Long activity dates at 390px'),
   name: 'At 390px an activity date follows a real space, starts its own line flush when it wraps, and keeps its gap on a shared line',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity-dated', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(DATED_CODE)))
     const events = [...doc.querySelectorAll('.actfeed-event')]
-    const long = events.find(el => el.textContent.includes(LONG_FILE))
+    expect(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text').textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
+    const long = events.find(el => el.textContent.includes(DATED_CODE))
     const text = long.querySelector('.actfeed-text')
-    expect(text.textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
     const date = long.querySelector('.actfeed-time')
     const before = textBefore(date)
     expect(box(date).top, 'the date wraps onto its own line').toBeGreaterThan(before.top + 4)
     expect(Math.abs(box(date).left - box(text).left), 'a wrapped date starts at the line\'s left edge').toBeLessThanOrEqual(.5)
     const shared = events.map(el => el.querySelector('.actfeed-time')).filter(Boolean).filter(d => Math.abs(textBefore(d).top - box(d).top) < 4)
-    expect(shared.length, 'some dates share a line with their text').toBeGreaterThan(0)
+    expect(shared, 'the file name\'s date fits beside its last line').toContain(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-time'))
     for (const d of shared) {
       const gap = box(d).left - textBefore(d).right
       expect(gap, d.textContent + ' keeps its gap').toBeGreaterThanOrEqual(7)
@@ -1415,3 +1475,76 @@ const draftLinkWhole = (width, oneLine) => ({
 export const IssueCommentDraftAt320 = draftLinkWhole(320, false)
 export const IssueCommentDraftAt390 = draftLinkWhole(390, null)
 export const IssueCommentDraftAt1440 = draftLinkWhole(1440, true)
+
+const LONG_ASSIGNEE = 'Nguyễn Thị Phương Thảo Trần-Hoàng (thao.tranhoang.ketoan@northwind-industries.example)'
+const withLongAssignee = () => update(s => ({
+  people: [...s.people, { id: 'wc-assignee', name: LONG_ASSIGNEE, first: 'Thảo', initials: 'NT', color: '#5B7F6A', email: 'thao.tranhoang.ketoan@northwind-industries.example', title: 'Kế toán', role: 'Member', teams: ['mkt'], online: false }],
+  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, assignee: 'wc-assignee' } : i),
+}))
+
+export const IssueLongAssignee = { ...page('/issue/MKT-1', { setup: withLongAssignee }), name: 'A work item assigned to someone with a long name' }
+
+export const IssueLongAssigneeHover = {
+  ...page('/issue/MKT-1', { setup: withLongAssignee }),
+  name: 'A work item assigned to someone with a long name, with the pointer on the assignee chip',
+  play: async () => {
+    const find = () => waitFor(() => {
+      const found = [...document.querySelectorAll('.proplist-row')].find(el => el.textContent.includes(LONG_ASSIGNEE) && el.checkVisibility())
+      expect(found).toBeTruthy()
+      return found
+    })
+    await find()
+    await new Promise(done => setTimeout(done, 500))
+    const chip = await find()
+    const name = [...chip.querySelectorAll('.proplist-value, .proplist-value *')].reverse().find(el => el.textContent === LONG_ASSIGNEE)
+    await userEvent.hover(chip)
+    if (name.scrollWidth > name.clientWidth) await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_ASSIGNEE)
+    await new Promise(done => setTimeout(done, 1200))
+    await expect(chip).toBeVisible()
+  },
+}
+
+const assigneeChip = async canvasElement => {
+  const { doc } = await frameReady(canvasElement, 'pages--issue-long-assignee', found => [...found.querySelectorAll('.iss-inline .proplist-row')].some(el => el.textContent.includes(LONG_ASSIGNEE)))
+  const chip = [...doc.querySelectorAll('.iss-inline .proplist-row')].find(el => el.textContent.includes(LONG_ASSIGNEE))
+  const name = [...chip.querySelectorAll('.proplist-value, .proplist-value *')].reverse().find(el => el.textContent === LONG_ASSIGNEE)
+  return { doc, chip, name }
+}
+
+export const IssueLongAssigneeAt320 = {
+  ...inFrame('pages--issue-long-assignee', 320, 'Long assignee at 320px'),
+  name: 'At 320px a cut assignee chip names the whole person in a tooltip on hover and on keyboard focus',
+  play: async ({ canvasElement }) => {
+    const { doc, chip, name } = await assigneeChip(canvasElement)
+    expect(box(chip).right, 'the chip ends inside the column').toBeLessThanOrEqual(box(doc.querySelector('.iss-main')).right + .5)
+    expect(getComputedStyle(name).textOverflow, 'the name ends in an ellipsis').toBe('ellipsis')
+    expect(name.scrollWidth, 'the long name is cut short').toBeGreaterThan(name.clientWidth)
+    expect(chip.hasAttribute('title'), 'no native tooltip').toBe(false)
+    hoverChip(doc, chip)
+    await waitFor(() => expect(tipOf(doc), 'the cut assignee shows on hover').toBe(LONG_ASSIGNEE), { timeout: 3000 })
+    leaveChip(doc, chip)
+    await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
+    tabTo(doc, chip)
+    await waitFor(() => expect(tipOf(doc), 'the cut assignee shows on keyboard focus').toBe(LONG_ASSIGNEE), { timeout: 3000 })
+    chip.blur()
+    await waitFor(() => expect(tipOf(doc)).toBeNull())
+  },
+}
+
+export const IssueShortAssigneeNoTip = {
+  ...inFrame('pages--issue-toolbar-phone', 320, 'Short assignee at 320px'),
+  name: 'At 320px a whole assignee chip has no tooltip',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-toolbar-phone', found => !!found.querySelector('.iss-inline .proplist-row'))
+    const chip = [...doc.querySelectorAll('.iss-inline .proplist-row')].find(el => el.textContent.includes('Tuấn Đỗ'))
+    expect(chip, 'the assignee chip shows').toBeTruthy()
+    hoverChip(doc, chip)
+    await new Promise(done => setTimeout(done, 900))
+    expect(tipOf(doc), 'no tooltip on hover').toBeNull()
+    leaveChip(doc, chip)
+    tabTo(doc, chip)
+    await new Promise(done => setTimeout(done, 300))
+    expect(tipOf(doc), 'no tooltip on focus').toBeNull()
+    chip.blur()
+  },
+}

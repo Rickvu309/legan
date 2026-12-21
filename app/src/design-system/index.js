@@ -18,6 +18,7 @@ export { Icon, registerIcons } from './icons/Icon.jsx'
 export { icons }
 
 export { Text } from './components/primitives/Text/Text.jsx'
+export { breakable } from './components/primitives/Text/breakable.jsx'
 export { Stack, Inline } from './components/primitives/Stack/Stack.jsx'
 export { Divider } from './components/primitives/Divider/Divider.jsx'
 
