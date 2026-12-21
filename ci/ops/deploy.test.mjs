@@ -6,7 +6,7 @@ import { isGuarded, walkNpm } from '../../app/scripts/npm-walk.mjs'
 import { run } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 
-const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'npm') || (c.name === 'npx' && c.args.at(-1) !== 'whoami')
+const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' || (c.name === 'npx' && c.args.at(-1) !== 'whoami')
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
 
 async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
@@ -33,13 +33,13 @@ test('a dry run prints the plan, Worker first when the runner changed, and chang
   assert.match(text, /^Plan: site, then backend \(the runner changed, so the Worker goes first\)\.$/m)
   const plan = text.split('\n').filter(line => /^ {2}(site|backend|smoke)/.test(line)).map(line => line.trim().split(/\s+/).slice(0, 3).join(' '))
   assert.deepEqual(plan, [
-    'site npm ci', 'site npm ci', 'site npm --prefix', 'site wait until', 'site wait until',
+    'site bun install', 'site bun install', 'site bun --cwd', 'site wait until', 'site wait until',
     'backend railway variable', 'backend railway up', 'backend wait until',
     'smoke node ci/smoke.mjs',
   ])
   assert.match(text, /^Dry run: nothing was changed\.$/m)
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
-  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['gh headSha,status,conclusion', 'gh status,conclusion', 'npx whoami', 'railway --json', 'railway whoami'])
+  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['bun --version', 'gh headSha,status,conclusion', 'gh status,conclusion', 'npx whoami', 'railway --json', 'railway whoami'])
   assert.deepEqual(platform.state.controls, [])
   assert.deepEqual(platform.state.writes, [])
   assert.equal(platform.state.backend, repo.first)
@@ -54,7 +54,7 @@ test('a deploy puts both parts live in order, smoke-checks both commits, and a s
   assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
     `railway variable set LEGAN_VERSION=${sha} --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --skip-deploys`,
     `railway up server --path-as-root --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api --detach --message ${sha}`,
-    'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run deploy',
+    'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run deploy',
   ])
   assert.match(text, new RegExp(`^ok {6}the backend answers ${sha.slice(0, 7)} after \\d+s$`, 'm'))
   assert.match(text, new RegExp(`^ok {6}the site settled on ${sha.slice(0, 7)} after \\d+s: 3 answers in a row over \\d+s, 2 new hashed files answered 200 each time; first new answer after \\d+s; saw 0 old answers, 0 after the first new one, 0 missing file answers$`, 'm'))
@@ -82,7 +82,7 @@ test('a runner release publishes the Worker, checks its runner manifest, then de
   const backend = lines.findIndex(line => line.startsWith('run     railway variable set'))
   assert.ok(manifest > 0 && manifest < backend, 'the manifest is checked before the backend is touched')
   assert.equal(platform.state.backend, sha)
-  assert.equal(fakes.calls().filter(MUTATING).at(0).name, 'npm')
+  assert.equal(fakes.calls().filter(MUTATING).at(0).name, 'bun')
 })
 
 test('a Worker that serves an old runner manifest stops the deploy before the backend', async t => {
@@ -102,7 +102,7 @@ test('only the part with changes is deployed, and the smoke check uses the commi
   const sha = repo.commit({ 'server/src/main.ts': 'export const s = 3\n' })
   const { code, text } = await deploy()
   assert.equal(code, 0, text)
-  assert.equal(fakes.calls().some(c => c.name === 'npm' || c.name === 'npx'), false)
+  assert.equal(fakes.calls().some(c => c.name === 'bun' || c.name === 'npm' || c.name === 'npx'), false)
   assert.equal(platform.state.backend, sha)
   assert.deepEqual(platform.state.site, { commit: repo.first, dirty: false })
   assert.match(text, /^All 6 checks passed\.$/m)
@@ -113,7 +113,7 @@ test('--site and --backend limit what is deployed', async t => {
   repo.commit({ 'app/src/App.jsx': 'export const a = 4\n', 'server/src/main.ts': 'export const s = 4\n' })
   const { code, text } = await deploy('--site')
   assert.equal(code, 0, text)
-  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => c.name), ['npm', 'npm', 'npm'])
+  assert.deepEqual(fakes.calls().filter(MUTATING).map(c => c.name), ['bun', 'bun', 'bun'])
   assert.match(text, /^Deployed site at/m)
 })
 
@@ -149,12 +149,13 @@ test('it refuses a dirty checkout, a HEAD that is not origin/main, and red ci, a
 })
 
 test('missing sign-in is a setup problem: exit 2', async t => {
-  const { repo, fakes, deploy } = await setup(t, { tools: { railway: false, wrangler: false } })
+  const { repo, fakes, deploy } = await setup(t, { tools: { railway: false, wrangler: false, bun: false } })
   repo.commit({ 'app/src/App.jsx': 'export const a = 8\n', 'server/src/main.ts': 'export const s = 8\n' })
   const { code, text } = await deploy()
   assert.equal(code, 2)
   assert.match(text, /^refuse {2}railway is not signed in: run railway login$/m)
   assert.match(text, /^refuse {2}wrangler is not signed in: run npx --yes wrangler@4\.173\.1 login in site\/$/m)
+  assert.match(text, /^refuse {2}bun is not on PATH$/m)
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
 })
 
@@ -188,7 +189,7 @@ test('a failed step stops the deploy and points at its log without printing it',
   repo.commit({ 'app/src/App.jsx': 'export const a = 10\n' })
   const { code, text } = await deploy()
   assert.equal(code, 1)
-  assert.match(text, /^failed {2}npm --prefix exited 1, its output is in .*site-deploy\.log$/m)
+  assert.match(text, /^failed {2}bun --cwd exited 1, its output is in .*site-deploy\.log$/m)
   assert.match(text, /^Deploy failed at the site\./m)
 })
 
@@ -356,9 +357,9 @@ test('every guarded entry point a deploy plans starts under the guard with the r
   const commands = text.split('\n').filter(line => /^ {2}(site|backend|smoke)\s/.test(line)).map(line => line.trim().split(/\s+/).slice(1))
   const guarded = []
   for (const [program, ...args] of commands) {
-    if (program === 'npm') {
+    if (program === 'bun' || program === 'npm') {
       const walk = walkNpm(args, { cwd: root })
-      assert.equal(walk.status, 0, `npm ${args.join(' ')}\n${walk.output}`)
+      assert.equal(walk.status, 0, `${program} ${args.join(' ')}\n${walk.output}`)
       for (const step of walk.guarded) {
         assert.equal(step.status, 0, `${step.label} was refused: ${step.stderr}`)
         assert.ok(step.reason?.length >= 12, `${step.label} ran with no reason of its own`)
@@ -371,7 +372,7 @@ test('every guarded entry point a deploy plans starts under the guard with the r
     }
   }
   assert.deepEqual(guarded, ['check-browser.mjs'])
-  const rollbackBuild = walkNpm(['--prefix', 'site', 'run', 'build'], { cwd: root })
+  const rollbackBuild = walkNpm(['--cwd', 'site', 'run', 'build'], { cwd: root })
   assert.equal(rollbackBuild.status, 0, rollbackBuild.output)
   assert.deepEqual(rollbackBuild.guarded, [])
 })

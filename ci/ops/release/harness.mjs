@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 
-const FAKE = String.raw`#!/usr/bin/env node
-const { appendFileSync, readFileSync } = require('node:fs')
+const FAKE = `#!${process.execPath}\n` + String.raw`const { appendFileSync, readFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { join, basename } = require('node:path')
 const name = basename(process.argv[1])
@@ -39,8 +38,9 @@ async function main() {
     process.stdout.write(config.wrangler ? 'You are logged in with an OAuth Token.\n' : 'You are not authenticated. Please run wrangler login.\n')
     return finish(0)
   }
-  if (name === 'npm') {
-    if (args.join(' ') === '--prefix site run build') {
+  if (name === 'npm' || name === 'bun') {
+    if (name === 'bun' && args[0] === '--version') return finish(0)
+    if (args.join(' ') === '--prefix site run build' || args.join(' ') === '--cwd site run build') {
       if (config.siteBuildFails) return finish(1)
       const { mkdirSync, writeFileSync } = require('node:fs')
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
@@ -48,7 +48,7 @@ async function main() {
       writeFileSync('site/dist/version.json', JSON.stringify({ commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }))
       return finish(0)
     }
-    if (args.join(' ') === '--prefix site run deploy') {
+    if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === '--cwd site run deploy') {
       if (config.siteDeployFails) return finish(1)
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version
@@ -221,7 +221,9 @@ export function makeRepo({ backendOrigin }) {
     return git('rev-parse', 'HEAD')
   }
   const first = commit({
-    'site/package.json': JSON.stringify({ scripts: { deploy: 'npm run check && npx --yes wrangler@4.173.1 deploy' } }),
+    'app/bun.lock': '{}\n',
+    'site/bun.lock': '{}\n',
+    'site/package.json': JSON.stringify({ scripts: { deploy: 'bun run check && npx --yes wrangler@4.173.1 deploy' } }),
     'site/wrangler.jsonc': JSON.stringify({ vars: { BACKEND_ORIGIN: backendOrigin } }),
     'server/src/main.ts': 'export {}\n',
     'server/.dockerignore': readFileSync(join(import.meta.dirname, '../../../server/.dockerignore'), 'utf8'),
@@ -234,20 +236,21 @@ export function makeRepo({ backendOrigin }) {
   return { dir, work, git, commit, first, remove: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
-export function fakeTools(platform, { ci = 'success', railway = true, wrangler = true, ...rest } = {}) {
+export function fakeTools(platform, { ci = 'success', railway = true, wrangler = true, bun = true, ...rest } = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'legan-ops-bin-'))
   const log = join(bin, 'calls.jsonl')
   writeFileSync(log, '')
   writeFileSync(join(bin, 'fake.json'), JSON.stringify({ log, control: platform.site + '/__control', ci, railway, wrangler, ...rest }))
-  for (const name of ['railway', 'npx', 'npm', 'gh']) {
+  for (const name of ['railway', 'npx', 'npm', ...(bun ? ['bun'] : []), 'gh']) {
     writeFileSync(join(bin, name), FAKE)
     chmodSync(join(bin, name), 0o755)
   }
-  const gitDir = dirname(execFileSync('which', ['git'], { encoding: 'utf8' }).trim())
+  symlinkSync(process.execPath, join(bin, 'node'))
+  symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(bin, 'git'))
   const config = join(bin, 'fake.json')
   return {
     set: patch => writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), ...patch })),
-    env: { PATH: [bin, dirname(process.execPath), gitDir, '/usr/bin', '/bin'].join(delimiter), HOME: bin, GIT_CONFIG_NOSYSTEM: '1' },
+    env: { PATH: bin, HOME: bin, GIT_CONFIG_NOSYSTEM: '1' },
     calls: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
     remove: () => rmSync(bin, { recursive: true, force: true }),
   }

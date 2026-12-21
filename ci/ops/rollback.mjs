@@ -174,7 +174,15 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const runnerChanged = parts.some(name => range(name).some(file => file.startsWith('runner/')))
   const order = parts.length === 2 ? (runnerChanged ? ['backend', 'site'] : ['site', 'backend']) : parts
 
-  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')]]) {
+  const siteUsesBun = sha => {
+    try {
+      git('cat-file', '-e', `${sha}:app/bun.lock`)
+      return true
+    } catch {
+      return false
+    }
+  }
+  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site') && siteUsesBun(plans.site.target)]]) {
     if (!wanted) continue
     const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
     if (problem) setup.push(problem)
@@ -185,7 +193,9 @@ export async function run(argv, io, { now = Date.now } = {}) {
   const steps = {
     site: sha => [
       `git worktree add --detach ${workdir(sha)} ${sha}`,
-      'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
+      siteUsesBun(sha)
+        ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun --cwd site run build, in the worktree'
+        : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
       `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads`,
@@ -236,9 +246,15 @@ export async function run(argv, io, { now = Date.now } = {}) {
       if (!dir) return false
       const runnerFile = join(dir, 'runner/package.json')
       const runnerVersion = runnerChanged && existsSync(runnerFile) ? JSON.parse(readFileSync(runnerFile, 'utf8')).version : null
-      if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-      if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-      if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+      if (siteUsesBun(sha)) {
+        if (!(await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
+        if (!(await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
+        if (!(await step('site-build', 'bun', ['--cwd', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+      } else {
+        if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
+        if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
+        if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+      }
       try {
         await carry({ from: siteUrl, dist: join(dir, 'site/dist'), say: line => io.out(`ok      ${line}`) })
       } catch (error) {

@@ -51,7 +51,7 @@ mkdirSync(join(dist, 'fonts'), { recursive: true })
 writeFileSync(join(dist, 'version.json'), JSON.stringify({ commit, dirty }) + '\n')
 
 const vite = join(appDir, 'node_modules/.bin/vite')
-if (!existsSync(vite)) throw new Error('The app is not installed. Run npm ci --prefix app from the repository root, then build again.')
+if (!existsSync(vite)) throw new Error('The app is not installed. Run bun install --frozen-lockfile --cwd app from the repository root, then build again.')
 const requireApp = createRequire(join(appDir, 'package.json'))
 const { build } = requireApp('vite')
 const { output } = await build({

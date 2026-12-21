@@ -52,6 +52,11 @@ export async function signedIn(tool, { root, env, wrangler }) {
     if (r.missing) return 'the railway CLI is not on PATH'
     return r.code === 0 ? null : 'railway is not signed in: run railway login'
   }
+  if (tool === 'bun') {
+    const r = await runProgram('bun', ['--version'], { cwd: root, env, timeout: MINUTE })
+    if (r.missing) return 'bun is not on PATH'
+    return r.code === 0 ? null : 'bun --version failed'
+  }
   const r = await runProgram('npx', ['--yes', wrangler, 'whoami'], { cwd: join(root, 'site'), env, timeout: 2 * MINUTE })
   if (r.missing) return 'npx is not on PATH'
   if (r.code !== 0 || !/logged in/i.test(r.stdout) || /not (logged in|authenticated)/i.test(r.stdout)) return `wrangler is not signed in: run npx --yes ${wrangler} login in site/`

@@ -32,7 +32,7 @@ function assertSelects(paths, want) {
 
 test('each row selects its lanes', () => {
   for (const [path, want] of [
-    ['app/package.json', appEverything], ['app/package-lock.json', appEverything], ['cli/package.json', everything],
+    ['app/package.json', appEverything], ['app/bun.lock', appEverything], ['cli/package.json', everything],
     ['ci/acceptance.mjs', staticOnly], ['ci/acceptance.test.mjs', staticOnly], ['ci/acceptance/agent.mjs', standIns], ['ci/acceptance/local.mjs', standIns],
     ['ci/smoke.mjs', smoke], ['ci/smoke.test.mjs', smoke], ['ci/local-site.mjs', smoke],
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything], ['ci/run.mjs', everything],
@@ -74,12 +74,12 @@ test('the chart value cases the export shares with the app run both the server a
 })
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
-  for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) {
+  for (const path of ['server/package.json', 'server/bun.lock', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) {
     assertSelects([path], server)
   }
-  for (const path of ['runner/package.json', 'runner/package-lock.json']) assertSelects([path], runner)
-  for (const path of ['.railway/package.json', '.railway/package-lock.json']) assertSelects([path], image)
-  for (const path of ['site/package.json', 'site/package-lock.json', 'site/README.md']) assertSelects([path], site)
+  for (const path of ['runner/package.json', 'runner/bun.lock']) assertSelects([path], runner)
+  for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
+  for (const path of ['site/package.json', 'site/bun.lock', 'site/README.md']) assertSelects([path], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
   assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'image', 'journeys'], stories: null })
   assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'journeys', 'install', 'windows'], stories: null })
@@ -92,7 +92,7 @@ test('the shared types run both type checks and the image, and no browser lane',
 
 test('app-only changes never select server or image', () => {
   for (const path of [
-    'app/package.json', 'app/package-lock.json', 'app/.storybook/preview.jsx',
+    'app/package.json', 'app/bun.lock', 'app/.storybook/preview.jsx',
     'app/src/design-system/index.js', 'app/src/data/seed.ts', 'app/vite.config.js',
     'app/index.html', 'app/login.html', 'app/src/areas.js', 'app/src/auth/SignIn.jsx',
     'app/scripts/check-ui.mjs', 'app/src/pages/org/Views.tsx', 'app/src/shell/Shell.jsx',
@@ -139,7 +139,7 @@ test('an earlier row wins over a later one', () => {
 })
 
 test('anything the map cannot place runs everything and says why', () => {
-  for (const path of ['.github/workflows/red-main.yml', '.github/actions/setup-app/action.yml', '.node-version']) {
+  for (const path of ['.github/workflows/red-main.yml', '.github/actions/setup-app/action.yml', '.node-version', '.bun-version']) {
     assert.ok(assertSelects([path], everything).includes(path), path)
   }
   assert.ok(assertSelects(['cli/check.js', '.node-version'], everything).includes('.node-version'))
@@ -215,7 +215,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     writeFileSync(join(dir, 'cli/x.js'), '')
     assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
     mkdirSync(join(dir, 'server'))
-    writeFileSync(join(dir, 'server/package-lock.json'), '{}')
+    writeFileSync(join(dir, 'server/bun.lock'), '{}')
     assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })

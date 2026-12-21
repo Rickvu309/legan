@@ -103,14 +103,14 @@ test('stack up --ref unpacks the commit, links packages whose lock matches and i
   git('init', '-q')
   for (const name of ['app', 'server']) {
     mkdirSync(join(repo, name))
-    writeFileSync(join(repo, name, 'package-lock.json'), `{"v":1,"${name}":true}`)
+    writeFileSync(join(repo, name, 'bun.lock'), `{"v":1,"${name}":true}`)
   }
   writeFileSync(join(repo, 'marker.txt'), 'old')
   git('add', '-A')
   git('commit', '-q', '-m', 'old')
   const old = git('rev-parse', 'HEAD')
   writeFileSync(join(repo, 'marker.txt'), 'new')
-  writeFileSync(join(repo, 'server', 'package-lock.json'), '{"v":2}')
+  writeFileSync(join(repo, 'server', 'bun.lock'), '{"v":2}')
   git('commit', '-q', '-am', 'new')
   for (const name of ['app', 'server']) mkdirSync(join(repo, name, 'node_modules'))
   const installed = []

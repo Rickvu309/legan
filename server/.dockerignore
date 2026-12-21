@@ -1,6 +1,6 @@
 *
 !package.json
-!package-lock.json
+!bun.lock
 !docker-entrypoint.sh
 !src/
 src/**/*.test.ts

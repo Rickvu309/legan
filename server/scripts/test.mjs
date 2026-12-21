@@ -30,7 +30,7 @@ function runNode(args, env) {
 }
 
 if (!userArgs.length && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
-  process.exitCode = await runNode([heavySlotScript, 'npm --prefix server test', '--', process.execPath, import.meta.filename], process.env)
+  process.exitCode = await runNode([heavySlotScript, 'bun --cwd server run test', '--', process.execPath, import.meta.filename], process.env)
 } else if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.trim()) {
   process.exitCode = await runNode(testArgs, process.env)
 } else {
