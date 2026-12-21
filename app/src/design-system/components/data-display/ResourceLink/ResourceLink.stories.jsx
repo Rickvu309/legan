@@ -3,6 +3,7 @@ import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { ResourceLink } from './ResourceLink.jsx'
 import { watchedCount } from '../../../hooks/useCut.js'
 import { Button, Inline, Popover, Stack, Text, usePopover } from '../../../index.js'
+import { readAx } from '../../../testing/accessibility.js'
 
 const summaries = {
   pr: 'Checks the contact email before saving a new client.',
@@ -320,5 +321,32 @@ export const PhoneNames = {
     await new Promise(done => setTimeout(done, 900))
     await expect(screen.queryByRole('tooltip'), 'a whole title shows no tooltip').toBeNull()
     await userEvent.unhover(long)
+  },
+}
+
+const CHIPS = [['customer-notes.md', '325 B'], [LONG_FILE, '2 KB'], ['delivered+northwind-accept1219b@mail.example.dev']]
+const chipName = (title, size) => size ? title + ' ' + size : title
+
+export const ChipNames = {
+  name: 'A chip whose long file name or address is broken for wrapping is still named with its plain name and size',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <Stack gap={2} align="start">
+      {CHIPS.map(([title, size]) => <ResourceLink key={title} title={title} subtitle={size} icon="docRow" onClick={noop} onRemove={noop} />)}
+      {CHIPS.map(([title, size]) => <ResourceLink key={'link ' + title} title={title} subtitle={size} icon="docRow" href="#files" />)}
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const names = {}
+    const want = {}
+    for (const [title, size] of CHIPS) {
+      for (const role of ['button', 'link']) {
+        const read = await readAx(c.getByRole(role, { name: chipName(title, size) }))
+        if (read) names[role + ' ' + title] = read.name
+        want[role + ' ' + title] = chipName(title, size)
+      }
+    }
+    if (Object.keys(names).length) await expect(names, 'Chromium names each chip with its plain name, and read ' + JSON.stringify(names)).toEqual(want)
   },
 }
