@@ -1475,3 +1475,76 @@ const draftLinkWhole = (width, oneLine) => ({
 export const IssueCommentDraftAt320 = draftLinkWhole(320, false)
 export const IssueCommentDraftAt390 = draftLinkWhole(390, null)
 export const IssueCommentDraftAt1440 = draftLinkWhole(1440, true)
+
+const LONG_ASSIGNEE = 'Nguyễn Thị Phương Thảo Trần-Hoàng (thao.tranhoang.ketoan@northwind-industries.example)'
+const withLongAssignee = () => update(s => ({
+  people: [...s.people, { id: 'wc-assignee', name: LONG_ASSIGNEE, first: 'Thảo', initials: 'NT', color: '#5B7F6A', email: 'thao.tranhoang.ketoan@northwind-industries.example', title: 'Kế toán', role: 'Member', teams: ['mkt'], online: false }],
+  issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, assignee: 'wc-assignee' } : i),
+}))
+
+export const IssueLongAssignee = { ...page('/issue/MKT-1', { setup: withLongAssignee }), name: 'A work item assigned to someone with a long name' }
+
+export const IssueLongAssigneeHover = {
+  ...page('/issue/MKT-1', { setup: withLongAssignee }),
+  name: 'A work item assigned to someone with a long name, with the pointer on the assignee chip',
+  play: async () => {
+    const find = () => waitFor(() => {
+      const found = [...document.querySelectorAll('.proplist-row')].find(el => el.textContent.includes(LONG_ASSIGNEE) && el.checkVisibility())
+      expect(found).toBeTruthy()
+      return found
+    })
+    await find()
+    await new Promise(done => setTimeout(done, 500))
+    const chip = await find()
+    const name = [...chip.querySelectorAll('.proplist-value, .proplist-value *')].reverse().find(el => el.textContent === LONG_ASSIGNEE)
+    await userEvent.hover(chip)
+    if (name.scrollWidth > name.clientWidth) await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_ASSIGNEE)
+    await new Promise(done => setTimeout(done, 1200))
+    await expect(chip).toBeVisible()
+  },
+}
+
+const assigneeChip = async canvasElement => {
+  const { doc } = await frameReady(canvasElement, 'pages--issue-long-assignee', found => [...found.querySelectorAll('.iss-inline .proplist-row')].some(el => el.textContent.includes(LONG_ASSIGNEE)))
+  const chip = [...doc.querySelectorAll('.iss-inline .proplist-row')].find(el => el.textContent.includes(LONG_ASSIGNEE))
+  const name = [...chip.querySelectorAll('.proplist-value, .proplist-value *')].reverse().find(el => el.textContent === LONG_ASSIGNEE)
+  return { doc, chip, name }
+}
+
+export const IssueLongAssigneeAt320 = {
+  ...inFrame('pages--issue-long-assignee', 320, 'Long assignee at 320px'),
+  name: 'At 320px a cut assignee chip names the whole person in a tooltip on hover and on keyboard focus',
+  play: async ({ canvasElement }) => {
+    const { doc, chip, name } = await assigneeChip(canvasElement)
+    expect(box(chip).right, 'the chip ends inside the column').toBeLessThanOrEqual(box(doc.querySelector('.iss-main')).right + .5)
+    expect(getComputedStyle(name).textOverflow, 'the name ends in an ellipsis').toBe('ellipsis')
+    expect(name.scrollWidth, 'the long name is cut short').toBeGreaterThan(name.clientWidth)
+    expect(chip.hasAttribute('title'), 'no native tooltip').toBe(false)
+    hoverChip(doc, chip)
+    await waitFor(() => expect(tipOf(doc), 'the cut assignee shows on hover').toBe(LONG_ASSIGNEE), { timeout: 3000 })
+    leaveChip(doc, chip)
+    await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
+    tabTo(doc, chip)
+    await waitFor(() => expect(tipOf(doc), 'the cut assignee shows on keyboard focus').toBe(LONG_ASSIGNEE), { timeout: 3000 })
+    chip.blur()
+    await waitFor(() => expect(tipOf(doc)).toBeNull())
+  },
+}
+
+export const IssueShortAssigneeNoTip = {
+  ...inFrame('pages--issue-toolbar-phone', 320, 'Short assignee at 320px'),
+  name: 'At 320px a whole assignee chip has no tooltip',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-toolbar-phone', found => !!found.querySelector('.iss-inline .proplist-row'))
+    const chip = [...doc.querySelectorAll('.iss-inline .proplist-row')].find(el => el.textContent.includes('Tuấn Đỗ'))
+    expect(chip, 'the assignee chip shows').toBeTruthy()
+    hoverChip(doc, chip)
+    await new Promise(done => setTimeout(done, 900))
+    expect(tipOf(doc), 'no tooltip on hover').toBeNull()
+    leaveChip(doc, chip)
+    tabTo(doc, chip)
+    await new Promise(done => setTimeout(done, 300))
+    expect(tipOf(doc), 'no tooltip on focus').toBeNull()
+    chip.blur()
+  },
+}
