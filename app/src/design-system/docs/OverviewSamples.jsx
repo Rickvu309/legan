@@ -83,8 +83,8 @@ const samples = {
   Input: <Input placeholder="Issue title" readOnly />,
   Kbd: <Inline gap={1}><Kbd>⇧</Kbd><Kbd>⌘</Kbd><Kbd>P</Kbd></Inline>,
   LeganLogo: <LeganLogo size={46} />,
-  ModelLogo: <Inline gap={3}>{['claude', 'gpt-5', 'gemini', 'llama', 'mistral', 'deepseek'].map(model =>
-    <ModelLogo key={model} model={model} size={22} />)}</Inline>,
+  ModelLogo: <Inline gap={3}>{['claude', 'gpt-5', 'gemini', 'llama'].map(model =>
+    <ModelLogo key={model} model={model} size={18} />)}</Inline>,
   PriorityIcon: <Inline gap={3}>{['low', 'medium', 'high', 'urgent'].map(priority =>
     <PriorityIcon key={priority} priority={priority} size={18} />)}</Inline>,
   ProgressRing: <Inline gap={3}>{[25, 50, 75, 100].map(value =>
