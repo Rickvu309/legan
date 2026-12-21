@@ -66,7 +66,7 @@
 .ses-callout-actions { display: flex; align-items: center; gap: var(--space-2); }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 
-.ses-file-list { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.ses-file-list { container: reslink / inline-size; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .ses-file-body { max-height: min(60vh, 560px); overflow: auto; padding: var(--space-2) var(--space-5) var(--space-4); }
 .ses-file-body pre { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--body); }
 .as-md { font-size: var(--text-sm); line-height: 1.6; color: var(--body); overflow-wrap: anywhere; }
