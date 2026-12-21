@@ -54,7 +54,23 @@ function oneShotStyles(root) {
   return found
 }
 
-export const settled = (el, options) => Promise.all(el.getAnimations(options).filter(finite).map(a => a.finished.catch(() => null)))
+const SETTLE_ROUNDS = 50
+const running = (el, options) => el.getAnimations(options).filter(a => finite(a) && a.playState === 'running')
+const nextFrame = el => new Promise(done => (el.defaultView ?? el.ownerDocument.defaultView).requestAnimationFrame(() => done()))
+
+export async function settled(el, options) {
+  for (let round = 0; round < SETTLE_ROUNDS; round++) {
+    let left = running(el, options)
+    if (!left.length) {
+      await nextFrame(el)
+      left = running(el, options)
+      if (!left.length) return
+    }
+    await Promise.all(left.map(a => a.finished.catch(() => null)))
+  }
+  const names = running(el, options).map(a => describe(a.effect.target) + ' runs ' + (a.animationName || a.transitionProperty || a.id || 'an animation'))
+  throw new Error('Animations never settled after ' + SETTLE_ROUNDS + ' rounds: ' + [...new Set(names)].join(', '))
+}
 
 export async function expectNoEntranceOnLoad(canvas) {
   const running = canvas.getAnimations({ subtree: true })
