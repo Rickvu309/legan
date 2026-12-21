@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { mkdtempSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
-import { settleVisuals } from './settle.mjs'
+import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
@@ -342,6 +342,7 @@ async function launchCdp() {
   let seq = 0
   const pending = new Map()
   const buckets = new Map()
+  const axReaders = new Map()
   ws.addEventListener('close', () => {
     for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
     pending.clear()
@@ -352,6 +353,8 @@ async function launchCdp() {
       const { ok, bad } = pending.get(m.id)
       pending.delete(m.id)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
+    } else if (m.method === 'Runtime.bindingCalled' && m.params.name === AX_BINDING && axReaders.has(m.sessionId)) {
+      axReaders.get(m.sessionId)(m.params)
     } else if (buckets.has(m.sessionId)) {
       const error = browserError(m)
       if (error) buckets.get(m.sessionId).push(error)
@@ -376,6 +379,10 @@ async function launchCdp() {
     await tabSend('Runtime.enable')
     await tabSend('Log.enable')
     await tabSend('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await tabSend('Runtime.addBinding', { name: AX_BINDING })
+    await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__leganAxReady = true' })
+    let axOn = null
+    axReaders.set(sessionId, call => readAx(tabSend, call, axOn ??= tabSend('Accessibility.enable')))
     await tabSend('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
     await tabSend('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
     if (axeSource) await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })
@@ -408,6 +415,26 @@ async function saveFailure(tab, name) {
 }
 
 const A11Y_WORLD = 'legan-accessibility'
+const AX_BINDING = '__leganAxRead'
+const AX_TEXT = new Set(['StaticText', 'LineBreak'])
+
+async function readAx(send, { payload, executionContextId: contextId }, enabled) {
+  const { id } = JSON.parse(payload)
+  const answer = value => send('Runtime.evaluate', { expression: `window.__leganAxAnswer(${id}, ${JSON.stringify(JSON.stringify(value))})`, contextId }).catch(() => {})
+  try {
+    await enabled
+    const { result } = await send('Runtime.evaluate', { expression: `window.__leganAxTargets.get(${id})`, contextId })
+    if (!result.objectId) throw new Error('the node to read is gone')
+    const { node } = await send('DOM.describeNode', { objectId: result.objectId })
+    const { nodes } = await send('Accessibility.getPartialAXTree', { backendNodeId: node.backendNodeId, fetchRelatives: false })
+    const own = nodes.find(n => !n.ignored) ?? nodes[0]
+    const { nodes: inside } = await send('Accessibility.queryAXTree', { backendNodeId: node.backendNodeId })
+    const leaves = inside.filter(n => !n.ignored && AX_TEXT.has(n.role?.value)).map(n => ({ role: n.role.value, name: String(n.name?.value ?? '') }))
+    await answer({ role: String(own?.role?.value ?? ''), name: String(own?.name?.value ?? ''), leaves })
+  } catch (error) {
+    await answer({ error: error.message })
+  }
+}
 let missNextSheet = false
 async function checkPreviewRetry(cdp, url) {
   const probe = new URL(url)
@@ -460,6 +487,7 @@ const inventory = {
 }
 
 let scaledChecked = 0
+const reread = new Map()
 const scaledAllowed = new Set()
 async function checkEntry(tab, entry) {
   const { id, type, title } = entry
@@ -478,8 +506,15 @@ async function checkEntry(tab, entry) {
   if (a11y && !r.error && !r.play && !r.timeout) {
     const { frameTree } = await tab.send('Page.getFrameTree')
     const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
-    const issues = await tab.evalJS(`(${checkAccessibility})()`, executionContextId)
-    if (issues.length) r.error = issues.join('\n    ')
+    const steady = await steadyRead({
+      watch: () => tab.evalJS(`(${watchChanges})()`),
+      read: () => tab.evalJS(`(${checkAccessibility})()`, executionContextId),
+      take: () => tab.evalJS(`(${takeChanges})()`),
+      settle: () => tab.evalJS(`(${settleVisuals})()`),
+    })
+    if (steady.rereads) reread.set(id, steady.changed)
+    if (steady.problem) r.error = steady.problem
+    else if (steady.result.length) r.error = steady.result.join('\n    ')
   }
   if (capture && !r.error && !r.play && !r.timeout) {
     if (!await tab.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
@@ -562,6 +597,15 @@ const failed = results.filter(Boolean)
 for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs, 'documentation pages']]) {
   const count = failed.filter(f => f.type === type).length
   if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
+}
+if (a11y) {
+  const line = `a11y: read ${reread.size} ${reread.size === 1 ? 'entry' : 'entries'} again after the page changed during the check${reread.size ? ': ' + [...reread].map(([entry, changed]) => entry + ' (' + changed + ')').join('; ') : ''}.`
+  console.log(line)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${line}\n`)
+  if (process.env.CI_ARTIFACTS_DIR) {
+    mkdirSync(process.env.CI_ARTIFACTS_DIR, { recursive: true })
+    writeFileSync(join(process.env.CI_ARTIFACTS_DIR, 'a11y-reread.txt'), line + '\n')
+  }
 }
 if (!a11y && !capture) {
   console.log(`Scaled text: ${scaledChecked} text elements checked`)

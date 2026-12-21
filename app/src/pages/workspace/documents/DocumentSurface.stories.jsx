@@ -1345,6 +1345,90 @@ export const DeckReadingWideTable = {
   play: async ({ canvasElement }) => wideTableFits(canvasElement),
 }
 
+const TEXT_DECK = 'deck-text-table'
+const TEXT_TABLE = {
+  columns: ['Quầy', 'Ghi chú'],
+  rows: [['Riverside', 'Hàng chờ dài nhất lúc 7:40 sáng, nhất là thứ hai'], ['Old Quarter', 'Cần thêm ly nhỏ trước 8 giờ cho khách quen']],
+}
+const textSlides = [{ layout: 'table', title: 'Ghi chú theo quầy', chart: undefined, table: TEXT_TABLE }]
+const addTextDeck = () => addTableDeck(TEXT_DECK, textSlides)
+const viewTextDeck = () => addTableDeck(TEXT_DECK, textSlides, true)
+
+const readingTable = canvasElement => waitFor(() => {
+  const found = canvasElement.querySelector('.dr-table')
+  if (!found) throw new Error('a table')
+  return found
+})
+const contentOf = cell => {
+  const inner = cell.querySelector('.dr-cell, textarea')
+  if (inner) return inner.getBoundingClientRect().width - (textOf(cell) ? parseFloat(getComputedStyle(inner).paddingLeft) + parseFloat(getComputedStyle(inner).paddingRight) : 0)
+  const css = getComputedStyle(cell)
+  return cell.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+}
+
+async function bodyCellsWiden(canvasElement) {
+  const table = await readingTable(canvasElement)
+  const box = table.parentElement
+  await waitFor(() => expect(box.scrollWidth, 'the twelve-column table scrolls in its box').toBeGreaterThan(box.clientWidth))
+  const room = canvasElement.querySelector('.dr').getBoundingClientRect().width
+  const cap = Math.min(measure(table, '0'.repeat(24)), room * 0.66)
+  const texts = [...table.querySelectorAll('tbody td:not(.num)')].filter(cell => valueOf(cell) !== 'Phânphốidượcphẩmtoànquốc2027')
+  await expect(texts.length, 'the table has text cells').toBeGreaterThan(4)
+  await waitFor(async () => {
+    for (const cell of texts) {
+      const text = valueOf(cell)
+      const want = Math.min(measure(table, text), cap)
+      await expect(contentOf(cell), `"${text}" gets its text's width up to ${Math.round(cap)}px, not the column's 90px minimum`).toBeGreaterThanOrEqual(want - 1)
+      await expect(contentOf(cell), `"${text}" is capped like a heading`).toBeLessThanOrEqual(Math.max(cap, cell.clientWidth) + 1)
+      await expect(textRight(cell), `"${text}" ends inside its cell`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+    }
+  })
+  const short = texts.find(cell => valueOf(cell) === 'Hà Nội')
+  if (!textOf(short)) await expect(short.querySelector('.dr-cell').getBoundingClientRect().width, 'a short cell is as wide as its text').toBeLessThanOrEqual(measure(table, 'Hà Nội') + 1)
+  for (const cell of texts.filter(textOf)) await expect(textOf(cell).getBoundingClientRect().width, 'a field fills its cell').toBeGreaterThanOrEqual(cell.clientWidth - 22.5)
+  const t = within(table)
+  for (const value of WIDE_TABLE.rows.flat()) await expect(t.getByRole('cell', { name: value })).toBeInTheDocument()
+}
+
+async function textTableFits(canvasElement) {
+  const table = await readingTable(canvasElement)
+  const box = table.parentElement
+  await settle()
+  await expect(box.scrollWidth, 'a text table that fits by wrapping still fits').toBeLessThanOrEqual(box.clientWidth)
+  await expect(box, 'a fitting table is not a region').not.toHaveAttribute('role')
+  for (const cell of table.querySelectorAll('tbody td')) await expect(textRight(cell), `"${valueOf(cell)}" ends inside its cell`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+}
+
+export const DeckReadingWideTableBodyAt320 = {
+  name: 'Deck reading, body text in a scrolling table takes its width up to 24ch at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => bodyCellsWiden(canvasElement)),
+}
+
+export const DeckReadingWideTableBodyEditingAt320 = {
+  name: 'Deck reading, an editor\'s body fields in a scrolling table take their width up to 24ch at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => bodyCellsWiden(canvasElement)),
+}
+
+export const DeckReadingWideTableBody = {
+  name: 'Deck reading, body text in a scrolling table takes its width up to 24ch on a wide page',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => bodyCellsWiden(canvasElement),
+}
+
+export const DeckReadingTextTableFitsAt320 = {
+  name: 'Deck reading, a text table that fits by wrapping does not start scrolling at 320px',
+  render: () => <OnPage id={TEXT_DECK} setup={viewTextDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => textTableFits(canvasElement)),
+}
+
+export const DeckReadingTextTableFitsEditingAt320 = {
+  name: 'Deck reading, an editor\'s text table that fits by wrapping does not start scrolling at 320px',
+  render: () => <OnPage id={TEXT_DECK} setup={addTextDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => textTableFits(canvasElement)),
+}
+
 const REPORT_TABLE = 'report-table'
 const REPORT_ROWS = [['Kiosk', 'Cups a day', 'Revenue (million VND)'], ['Riverside', '1,240', '128.05'], ['Old Quarter', '980', '96.4']]
 const LONG_HEAD = 'Doanhthutheonhàphânphối2027'
@@ -2149,4 +2233,133 @@ export const DeckPageBarOneRowAt320 = {
   beforeEach: forget('deck-page-bar-320'),
   render: () => <OnPage id="deck-page-bar-320" setup={reviewedDeckPage('deck-page-bar-320')} />,
   play: ({ canvasElement }) => pageBarOneRow(canvasElement, 320),
+}
+
+const cueBox = (canvasElement, selector) => waitFor(() => {
+  const found = canvasElement.querySelector(selector)
+  if (!found) throw new Error('a table box')
+  return found
+})
+
+async function cueWhileMore(box) {
+  await expect(box.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(box.clientWidth + 1)
+  box.scrollIntoView({ block: 'center' })
+  box.scrollLeft = 0
+  await settle()
+  await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+  await expect(getComputedStyle(box).maskImage, 'the right edge fades').not.toBe('none')
+  const table = box.firstElementChild
+  const cell = table.querySelector('tbody td, tr:last-child td')
+  const at = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) }
+  const shown = { table: at(table), cell: at(cell) }
+  box.classList.remove('scrolls')
+  const plain = { table: at(table), cell: at(cell) }
+  box.classList.add('scrolls')
+  await expect(shown, 'the cue moves neither the table nor its cells').toEqual(plain)
+  const edge = box.getBoundingClientRect()
+  const row = cell.getBoundingClientRect()
+  const hit = box.ownerDocument.elementFromPoint(edge.right - 6, row.top + row.height / 2)
+  await expect(!!hit && box.contains(hit), 'a press under the fade still lands in the table').toBe(true)
+  box.scrollLeft = box.scrollWidth
+  await waitFor(() => expect(box, 'at the right end the cue is gone').not.toHaveClass('scrolls'))
+  await expect(getComputedStyle(box).maskImage).toBe('none')
+  box.scrollLeft = 0
+  await waitFor(() => expect(box, 'scrolled back, the cue returns').toHaveClass('scrolls'))
+}
+
+async function noCueWhenFits(box) {
+  await expect(box.scrollWidth, 'the table fits its box').toBeLessThanOrEqual(box.clientWidth + 1)
+  await settle()
+  await expect(box).not.toHaveClass('scrolls')
+  await expect(getComputedStyle(box).maskImage).toBe('none')
+}
+
+export const DeckReadingWideTableCueAt320 = {
+  name: 'Deck reading, a twelve-column table fades its right edge while there is more to see at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
+}
+
+export const DeckReadingWideTableEditingCueAt320 = {
+  name: 'Deck reading, an editor\'s twelve-column table fades its right edge while there is more to see at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
+}
+
+export const DeckReadingTableFitsNoCue = {
+  name: 'Deck reading, a table that fits shows no fade',
+  render: () => <OnPage id={UNIT_DECK} setup={viewUnitDeck} />,
+  play: async ({ canvasElement }) => noCueWhenFits(await cueBox(canvasElement, '.dr-table-scroll')),
+}
+
+export const ReportTableFiveColumnsCueAt320 = {
+  name: 'Report, a five-column table fades its right edge while there is more to see at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.ed-table-scroll'))),
+}
+
+export const ReportTableFitsNoCue = {
+  name: 'Report, a table that fits shows no fade',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => noCueWhenFits(await cueBox(canvasElement, '.ed-table-scroll')),
+}
+
+const fadeOf = box => getComputedStyle(box).maskImage
+
+async function tabOnto(box) {
+  const tabbable = [...box.ownerDocument.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter(el => el.getClientRects().length && !el.closest('[inert]'))
+  tabbable[tabbable.indexOf(box) - 1].focus()
+  for (let i = 0; i < 4 && document.activeElement !== box; i++) await userEvent.tab()
+  await expect(document.activeElement, 'Tab lands on the table').toBe(box)
+}
+
+export const DeckReadingTableFocusShowsRingAt320 = {
+  name: 'Deck reading, a cut table in focus drops its fade so its whole focus ring shows at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const box = await cueBox(canvasElement, '.dr-table-scroll')
+    box.scrollIntoView({ block: 'center' })
+    box.scrollLeft = 0
+    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await expect(box).toHaveAttribute('role', 'region')
+    await tabOnto(box)
+    await settle()
+    const focused = { fade: fadeOf(box), ring: box.matches(':focus-visible') && getComputedStyle(box).outlineStyle }
+    await userEvent.tab()
+    await settle()
+    const away = { inside: box.contains(document.activeElement), cue: box.classList.contains('scrolls'), fade: fadeOf(box) }
+    await userEvent.tab({ shift: true })
+    box.scrollIntoView({ block: 'center' })
+    await settle()
+    const back = { active: document.activeElement === box, fade: fadeOf(box) }
+    await expect(focused.ring, 'the table shows its keyboard ring').toBe('solid')
+    await expect(focused.fade, 'in focus, the table drops its fade so the whole ring shows').toBe('none')
+    await expect(away.inside, 'Tab moves off the table').toBe(false)
+    await expect(away.cue, 'off the table, more to the right still shows the cue').toBe(true)
+    await expect(away.fade, 'off the table, the fade comes back').not.toBe('none')
+    await expect(back, 'Shift+Tab back onto the table drops the fade again').toEqual({ active: true, fade: 'none' })
+  }),
+}
+
+export const ReportTableCellTypingNoFadeAt320 = {
+  name: 'Report, a cell being edited at the right edge drops the table fade at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const box = await cueBox(canvasElement, '.ed-table-scroll')
+    box.scrollIntoView({ block: 'center' })
+    const cell = within(box).getByRole('textbox', { name: 'Row 2, column 3' })
+    cell.focus({ preventScroll: true })
+    box.scrollLeft = 0
+    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await settle()
+    const editing = { active: document.activeElement === cell, fade: fadeOf(box) }
+    cell.blur()
+    box.scrollLeft = 0
+    await waitFor(() => expect(box).toHaveClass('scrolls'))
+    await settle()
+    const left = fadeOf(box)
+    await expect(editing, 'while a cell is edited, the table has no fade').toEqual({ active: true, fade: 'none' })
+    await expect(left, 'once the cell loses focus, the fade comes back').not.toBe('none')
+  }),
 }

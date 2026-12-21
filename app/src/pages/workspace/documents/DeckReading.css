@@ -47,6 +47,9 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-table .num, .dr-table .num :is(input, textarea) { text-align: end; font-variant-numeric: tabular-nums; }
 .dr-table:not(.dr-chart) td.num { white-space: nowrap; }
 .dr-table thead .dr-cell { display: block; width: max-content; max-width: min(24ch, 66cqi); }
+.dr-size { display: none; }
+[data-scrolls] .dr-table td:not(.num) :is(.dr-cell, .dr-size) { display: block; width: max-content; min-width: min-content; max-width: min(24ch, 66cqi); }
+[data-scrolls] .dr-table .dr-size { height: 0; overflow: hidden; visibility: hidden; }
 .dr-table thead .num .dr-cell { margin-inline-start: auto; }
 .dr-table thead textarea { width: max-content; min-width: 100%; max-width: min(24ch, 66cqi); }
 .dr-table caption { caption-side: top; padding-bottom: var(--space-1-5); text-align: start; font: var(--type-caption); color: var(--muted); }
