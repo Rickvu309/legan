@@ -5,7 +5,7 @@ import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -701,7 +701,7 @@ function Event({ a }) {
   return (
     <ActivityItem actor={gmail || sent || delivery ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
       icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
-      action={<>{a.text}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+      action={<>{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {a.attach?.length > 0 && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 }
@@ -782,8 +782,8 @@ function Comment({ c, issueId, onReply, session: thread }) {
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
                 <div className="rp-draft">
-                  <Icon name="mail" />
-                  <a href={hrefTo('/review/' + issueId)}>{r.draft.name}, revision {r.draft.revision}</a><a href={hrefTo('/review/' + issueId + '?compare=1')}>Compare edits</a>
+                  <span className="rp-draft-icon"><Icon name="mail" /></span>
+                  <span className="rp-draft-links"><a href={hrefTo('/review/' + issueId)}>{r.draft.name}, revision {r.draft.revision}</a><a href={hrefTo('/review/' + issueId + '?compare=1')}>Compare edits</a></span>
                 </div>
               )}
             </div>

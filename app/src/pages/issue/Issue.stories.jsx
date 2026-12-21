@@ -1188,6 +1188,25 @@ const withLongActivity = () => update(s => ({
   },
 }))
 
+const DATED_CODE = 'BIENBANDOICHIEUQ4NORTHWIND24'
+const withDatedActivity = () => {
+  withLongActivity()
+  update(s => ({ activity: { ...s.activity, 'MKT-1': [...s.activity['MKT-1'], { id: 'wc-e2', kind: 'event', who: 'wc-long', text: 'đã gửi biên bản ' + DATED_CODE, time: 'Mar 3, 2024' }] } }))
+}
+
+export const IssueLongActivityDated = {
+  ...page('/issue/MKT-1', { setup: withDatedActivity }),
+  name: 'Activity whose last event ends in a long code, so its date has no room beside it',
+  play: async () => {
+    const event = await waitFor(() => {
+      const found = [...document.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(DATED_CODE))
+      expect(found).toBeTruthy()
+      return found
+    })
+    event.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const IssueLongActivity = {
   ...page('/issue/MKT-1', { setup: withLongActivity }),
   name: 'Activity from a person with a long name about a long file',
@@ -1233,6 +1252,47 @@ export const IssueLongActivityAt320 = {
     expect(Math.abs((box(glyph).top + box(glyph).bottom) / 2 - (box(actor).top + box(actor).bottom) / 2), 'the name stays on the avatar\'s row').toBeLessThanOrEqual(2)
   },
 }
+
+const breaksIn = el => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, 4)
+  const chars = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement.closest('time')) continue
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      chars.push({ ch: node.data[i], top: range.getClientRects()[0]?.top ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push({ before: chars.slice(0, i).map(x => x.ch).join(''), next: c.ch })
+    last = c.top
+  })
+  return breaks
+}
+
+const fileBreaks = width => ({
+  ...inFrame('pages--issue-long-activity', width, `Long file name at ${width}px`),
+  name: `At ${width}px a long file name in an activity line breaks only before its underscores, never inside a word, and reads the same`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const text = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text')
+    expect(text.textContent).toContain('đã liên kết tài liệu ' + LONG_FILE)
+    const from = text.textContent.indexOf(LONG_FILE)
+    const breaks = breaksIn(text)
+    for (const { before, next } of breaks) expect(/[\s-]$/.test(before) || '_-./'.includes(next), `the line breaks between "${before.slice(-24)}" and "${next}"`).toBe(true)
+    const inFile = breaks.filter(({ before }) => before.length > from && before.length < from + LONG_FILE.length)
+    expect(inFile.length, 'the file name wraps').toBeGreaterThan(0)
+    for (const { before, next } of inFile) expect(next, `the file name's line after "${before.slice(-16)}" starts with _`).toBe('_')
+  },
+})
+export const IssueLongFileBreaksAt320 = fileBreaks(320)
+export const IssueLongFileBreaksAt390 = fileBreaks(390)
 
 export const IssueLongActivityGlyphAt320 = {
   ...inFrame('pages--issue-long-activity', 320, 'Long activity glyph at 320px'),
@@ -1339,20 +1399,20 @@ const textBefore = date => {
 }
 
 export const IssueLongActivityDateAt390 = {
-  ...inFrame('pages--issue-long-activity', 390, 'Long activity dates at 390px'),
+  ...inFrame('pages--issue-long-activity-dated', 390, 'Long activity dates at 390px'),
   name: 'At 390px an activity date follows a real space, starts its own line flush when it wraps, and keeps its gap on a shared line',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity-dated', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(DATED_CODE)))
     const events = [...doc.querySelectorAll('.actfeed-event')]
-    const long = events.find(el => el.textContent.includes(LONG_FILE))
+    expect(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text').textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
+    const long = events.find(el => el.textContent.includes(DATED_CODE))
     const text = long.querySelector('.actfeed-text')
-    expect(text.textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
     const date = long.querySelector('.actfeed-time')
     const before = textBefore(date)
     expect(box(date).top, 'the date wraps onto its own line').toBeGreaterThan(before.top + 4)
     expect(Math.abs(box(date).left - box(text).left), 'a wrapped date starts at the line\'s left edge').toBeLessThanOrEqual(.5)
     const shared = events.map(el => el.querySelector('.actfeed-time')).filter(Boolean).filter(d => Math.abs(textBefore(d).top - box(d).top) < 4)
-    expect(shared.length, 'some dates share a line with their text').toBeGreaterThan(0)
+    expect(shared, 'the file name\'s date fits beside its last line').toContain(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-time'))
     for (const d of shared) {
       const gap = box(d).left - textBefore(d).right
       expect(gap, d.textContent + ' keeps its gap').toBeGreaterThanOrEqual(7)
@@ -1360,3 +1420,58 @@ export const IssueLongActivityDateAt390 = {
     }
   },
 }
+
+export const IssueCommentDraft = {
+  ...page('/issue/MKT-1'),
+  name: 'A comment reply links its draft and the compare view',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.rp-draft')).toBeTruthy())
+    canvasElement.querySelector('.rp-draft').closest('.rp').scrollIntoView({ block: 'center' })
+  },
+}
+
+const lineBoxes = el => {
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(el)
+  const rects = [...range.getClientRects()].filter(r => r.width > 0)
+  const first = rects.reduce((a, b) => (b.top < a.top - 1 || (Math.abs(b.top - a.top) <= 1 && b.left < a.left) ? b : a))
+  return { first, lines: new Set(rects.map(r => Math.round(r.top))).size }
+}
+const draftLinkWhole = (width, oneLine) => ({
+  ...inFrame('pages--issue-comment-draft', width, `Comment draft link at ${width}px`),
+  name: `A comment's draft link at ${width}px keeps "revision 2" and "Compare edits" whole${oneLine === true ? ' on one line' : oneLine === false ? ', moving Compare edits under the name' : ''}`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-comment-draft', found => found.querySelectorAll('.rp-draft a').length === 2)
+    await waitFor(() => {
+      const draft = doc.querySelector('.rp-draft')
+      const [name, compare] = [...draft.querySelectorAll('a')]
+      expect(name.textContent).toBe('Q1 launch email, revision 2')
+      expect(compare.textContent).toBe('Compare edits')
+      expect(getComputedStyle(name).textOverflow, 'the name has no ellipsis').not.toBe('ellipsis')
+      expect(name.scrollWidth, 'the name shows whole').toBeLessThanOrEqual(name.clientWidth || name.scrollWidth)
+      const n = lineBoxes(name)
+      const c = lineBoxes(compare)
+      expect(c.lines, 'Compare edits stays on one line').toBe(1)
+      const beside = Math.abs(c.first.top - n.first.top) <= 1
+      const room = box(draft)
+      const seen = `reply ${Math.round(room.left)}-${Math.round(room.right)}, name ${Math.round(n.first.left)}-${Math.round(box(name).right)} on ${n.lines} lines, Compare edits ${Math.round(c.first.left)}-${Math.round(box(compare).right)} on ${c.lines} lines`
+      expect(box(compare).right, 'Compare edits ends inside the reply: ' + seen).toBeLessThanOrEqual(room.right + .5)
+      expect(box(name).right, 'the name ends inside the reply: ' + seen).toBeLessThanOrEqual(room.right + .5)
+      if (!beside) {
+        expect(c.first.top, 'Compare edits sits under the name').toBeGreaterThan(n.first.top)
+        expect(Math.abs(c.first.left - n.first.left), `Compare edits starts ${c.first.left - n.first.left}px from the name's left edge`).toBeLessThanOrEqual(1)
+        const apart = (box(compare).top + box(compare).bottom) / 2 - (box(name).top + box(name).bottom) / 2
+        expect(apart, `the stacked links' centres are ${apart}px apart, at least 24px for touch`).toBeGreaterThanOrEqual(24)
+      }
+      expect(n.lines === 1 || !beside, `the name breaks over ${n.lines} lines with Compare edits beside it`).toBe(true)
+      const icon = box(draft.querySelector('.ico')).top + box(draft.querySelector('.ico')).height / 2
+      const line = n.first.top + n.first.height / 2
+      expect(Math.abs(icon - line), `the mail icon's middle is ${icon - line}px from the first line's middle`).toBeLessThanOrEqual(1.5)
+      if (oneLine === true) expect(beside && n.lines === 1, 'name and Compare edits share one line').toBe(true)
+      if (oneLine === false) expect(beside, 'at this width Compare edits moves under the name: ' + seen).toBe(false)
+    })
+  },
+})
+export const IssueCommentDraftAt320 = draftLinkWhole(320, false)
+export const IssueCommentDraftAt390 = draftLinkWhole(390, null)
+export const IssueCommentDraftAt1440 = draftLinkWhole(1440, true)

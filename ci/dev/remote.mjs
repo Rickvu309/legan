@@ -19,10 +19,14 @@ const FIND_TRIES = 30
 const SETTLE_TRIES = 10
 const FIND_PACE = { near: 3000, late: 15000 }
 const USUAL_OF = 5
+const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000
+const PRUNE_STEP_MS = 1000
+const AGE_UNITS = { m: 60000, h: 3600000, d: 86400000 }
 
 export const USAGE = `Usage:
   node ci/dev.mjs remote <task> [options] [--repeat <n>] [--include-dirty] [--no-wait] [--json]
   node ci/dev.mjs remote --status [--wait] [--run <id>] [--json]
+  node ci/dev.mjs remote --prune [--delete] [--json]
 
 Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the setup the ci workflow uses:
   ${LANE_TASKS.filter(t => !STORY_TASKS.includes(t) && t !== 'server').join(' | ')}      one lane of node ci/run.mjs
@@ -45,6 +49,9 @@ prints the failing lines of a red run, downloads the run's files (failure screen
   --include-dirty  run on HEAD plus your uncommitted and untracked files, as a scratch commit. Your tree and index stay as they are
   --no-wait        print the run URL and return; read it later with remote --status
   --status         read the newest remote run started from this worktree, or --run <id>; --wait follows it to the end
+  --prune          list the scratch branches under remote/ on origin, from any worktree or machine, whose workflow runs
+                   all ended over a day ago. A branch with a run queued or in progress, with no run, or that moved since its
+                   newest run is kept. It only prints the list; --delete deletes them, each leased at the commit it listed
   --json           print one JSON object
 
 Exit codes: 0 green, 1 red or refused, 2 a usage or setup problem, ${UNREACHABLE} CI or origin could not be reached.`
@@ -247,7 +254,7 @@ function started(r, { ref, copies }) {
   }
   try {
     const answer = JSON.parse(splitResponse(r.stdout).body || '{}')
-    return answer.workflow_run_id ? { id: answer.workflow_run_id, url: answer.html_url } : null
+    return usableId(answer?.workflow_run_id) ? { id: answer.workflow_run_id, url: answer.html_url } : null
   } catch {
     return null
   }
@@ -295,11 +302,23 @@ async function download({ gh, root }, id, only = []) {
   return { dir: relative(root, dir), names, note: names.length ? null : 'the run kept no files', report: report ? readFileSync(report, 'utf8').trimEnd() : null }
 }
 
-async function dropRef({ gitLater }, record) {
+async function deleteRef({ gitLater }, ref, sha) {
+  const r = await gitLater(['push', '--quiet', `--force-with-lease=refs/heads/${ref}:${sha}`, 'origin', `:refs/heads/${ref}`])
+  if (r.ok || /remote ref does not exist/i.test(r.stderr)) return 'deleted'
+  return /stale info|fetch first|non-fast-forward/i.test(r.stderr) ? 'moved' : firstLine(r.stderr.replace(/^error: /m, '')) || 'git push failed'
+}
+
+async function dropRef(t, record) {
   if (!record.ref || record.dropped) return null
-  const r = await gitLater(['push', '--quiet', `--force-with-lease=refs/heads/${record.ref}:${record.sha}`, 'origin', `:refs/heads/${record.ref}`])
-  if (r.ok || /remote ref does not exist|unable to delete/i.test(r.stderr)) return `deleted the scratch branch ${record.ref}`
-  return `kept the scratch branch ${record.ref}: it moved, so a newer remote run uses it`
+  const gone = await deleteRef(t, record.ref, record.sha)
+  if (gone === 'deleted') return { note: `deleted the scratch branch ${record.ref}`, done: true }
+  if (gone === 'moved') return { note: `kept the scratch branch ${record.ref}: it moved, so a newer remote run uses it`, done: true }
+  return { note: `could not delete the scratch branch ${record.ref}: ${gone}. node ci/dev.mjs remote --prune --delete deletes it once its run is over a day old`, done: false }
+}
+
+const stays = (error, record) => {
+  if (error instanceof Stop && record.ref && !record.dropped) error.message = `${error.message} The scratch branch ${record.ref} stays while run ${record.id} may still be going: node ci/dev.mjs remote --status --wait --run ${record.id} deletes it when the run ends, and remote --prune --delete once the run is over a day old.`
+  return error
 }
 
 export function historyOf(roots) {
@@ -325,10 +344,10 @@ export function usualFor(records, record) {
 
 async function follow(t, io, values, record) {
   const usual = usualFor(historyOf([t.root, ...worktreesOf(t.git)]), record)
-  const wait = pacer({ usual, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(record.started ?? '') || Date.now() })
+  const wait = pacer({ usual, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(record.started ?? '') || Date.now(), ...io.pace })
   let last = ''
   for (;;) {
-    const run = await readRun(t, record.id)
+    const run = await readRun(t, record.id).catch(error => { throw stays(error, record) })
     const seconds = run.status === 'completed' ? elapsed(run, record) : undefined
     const verdict = verdictOf(run, record, seconds)
     if (!verdict.done && values.wait) {
@@ -350,8 +369,9 @@ async function follow(t, io, values, record) {
       result.fileNames = files.names
       result.fileNote = files.note
       result.report = files.report
-      result.refNote = await dropping
-      saveRecord(t.root, { ...record, dropped: true, conclusion: run.conclusion, seconds })
+      const dropped = await dropping
+      result.refNote = dropped?.note ?? null
+      saveRecord(t.root, { ...record, dropped: record.dropped || Boolean(dropped?.done), conclusion: run.conclusion, seconds })
     }
     return result
   }
@@ -450,6 +470,63 @@ async function start(positionals, values, io) {
   return result.code
 }
 
+const ago = ms => ms >= AGE_UNITS.d ? `${Math.floor(ms / AGE_UNITS.d)}d` : ms >= AGE_UNITS.h ? `${Math.floor(ms / AGE_UNITS.h)}h` : `${Math.max(1, Math.floor(ms / AGE_UNITS.m))}m`
+
+export function pruneVerdict(runs, { sha, total, now }) {
+  if (!runs.length) return { keep: 'no workflow run was started on it' }
+  const unnamed = runs.find(r => typeof r?.path !== 'string' || !r.path)
+  if (unnamed) return { keep: `run ${unnamed?.id} names no workflow file, so it may not be a scratch branch` }
+  if (runs.some(r => r.path !== `.github/workflows/${WORKFLOW}`)) return { keep: 'it has a run of another workflow, so it is not a scratch branch' }
+  if (total > runs.length) return { keep: `it has ${total} runs, more than one page shows` }
+  const open = runs.find(r => r.status !== 'completed')
+  if (open) return { keep: `run ${open.id} is ${String(open.status).replace(/_/g, ' ')}` }
+  const newest = runs.reduce((a, b) => Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a)
+  if (newest.head_sha !== sha) return { keep: `it points at ${sha.slice(0, 7)}, not at ${String(newest.head_sha).slice(0, 7)} that its newest run ${newest.id} ran, so a run may be about to start` }
+  const since = now - Math.max(...runs.map(r => Date.parse(r.updated_at)))
+  if (!(since >= 0)) return { keep: 'its runs carry no readable end time' }
+  if (since <= PRUNE_AFTER_MS) return { keep: `its newest run ${newest.id} ended ${ago(since)} ago, within a day` }
+  return { line: `run ${newest.id} ${newest.conclusion}, ended ${ago(since)} ago` }
+}
+
+const unreadLine = r => {
+  const status = r.ok ? 'the answer was not JSON' : firstLine(r.stderr) || 'gh gave no reason'
+  const why = /HTTP 404|Not Found/i.test(status) ? '. A 404 here most likely means the repo or the gh sign-in is wrong, not the branch: a branch with no runs reads as an empty list.' : ''
+  return `its runs could not be read: ${status}; nothing was deleted for it${why}`
+}
+
+async function prune(values, io) {
+  const t = tools(io)
+  const listed = t.git(['ls-remote', '--heads', 'origin', 'refs/heads/remote/*'])
+  if (!listed.ok) throw new Stop(UNREACHABLE, `Could not list the scratch branches on origin: ${firstLine(listed.stderr)}`)
+  const heads = listed.stdout.split('\n').map(line => line.split('\t')).filter(([, name]) => name?.startsWith('refs/heads/remote/')).map(([sha, name]) => ({ sha, ref: name.slice('refs/heads/'.length) }))
+  const wait = pacer({ knob: io.env.LEGAN_REMOTE_POLL_MS, near: PRUNE_STEP_MS, far: PRUNE_STEP_MS, late: PRUNE_STEP_MS, ...io.pace })
+  const rows = []
+  for (const [at, head] of heads.entries()) {
+    if (at) await wait()
+    const r = await t.read(`repos/{owner}/{repo}/actions/runs?branch=${encodeURIComponent(head.ref)}&per_page=100`)
+    let answer = null
+    try {
+      answer = r.ok ? JSON.parse(r.stdout) : null
+    } catch {}
+    const verdict = Array.isArray(answer?.workflow_runs)
+      ? pruneVerdict(answer.workflow_runs, { sha: head.sha, total: answer.total_count ?? 0, now: Date.now() })
+      : { keep: unreadLine(r) }
+    let row = verdict.keep ? { ...head, action: 'keep', why: verdict.keep } : { ...head, action: values.delete ? 'deleted' : 'would delete', why: verdict.line }
+    if (row.action === 'deleted') {
+      const gone = await deleteRef(t, head.ref, head.sha)
+      if (gone === 'moved') row = { ...head, action: 'keep', why: 'it moved on origin before its delete, so a newer run uses it' }
+      else if (gone !== 'deleted') row = { ...head, action: 'keep', why: `the delete failed: ${gone}` }
+    }
+    rows.push(row)
+    if (!values.json) io.out(`${row.action.padEnd(7)} ${row.ref}: ${row.why}`)
+  }
+  const chosen = rows.filter(row => row.action !== 'keep')
+  const scope = `${heads.length} scratch branch${heads.length === 1 ? '' : 'es'} under remote/ whose runs all ended over a day ago`
+  if (values.json) io.out(JSON.stringify({ deleting: Boolean(values.delete), [values.delete ? 'deleted' : 'wouldDelete']: chosen.map(row => row.ref), refs: rows }))
+  else io.out(values.delete ? `Deleted ${chosen.length} of ${scope}; kept ${rows.length - chosen.length}.` : `Dry run: would delete ${chosen.length} of ${scope}; deleted none. node ci/dev.mjs remote --prune --delete deletes them.`)
+  return 0
+}
+
 async function status(values, io) {
   const t = tools(io)
   const records = readRecords(t.root)
@@ -471,6 +548,7 @@ export async function run(argv, io) {
         only: { type: 'string' }, shard: { type: 'string' }, site: { type: 'string' }, machines: { type: 'string' }, rounds: { type: 'string' }, issues: { type: 'string' },
         repeat: { type: 'string' }, 'include-dirty': { type: 'boolean' }, 'no-wait': { type: 'boolean' }, json: { type: 'boolean' },
         status: { type: 'boolean' }, wait: { type: 'boolean' }, run: { type: 'string' }, help: { type: 'boolean' },
+        prune: { type: 'boolean' }, delete: { type: 'boolean' },
       },
     })
   } catch (error) {
@@ -486,8 +564,16 @@ export async function run(argv, io) {
     io.err(`--wait and --run go with --status.\n${USAGE}`)
     return 2
   }
+  if (values.delete && !values.prune) {
+    io.err(`--delete goes with --prune.\n${USAGE}`)
+    return 2
+  }
+  if (values.prune && (values.status || positionals.length)) {
+    io.err(`--prune takes no task and does not go with --status.\n${USAGE}`)
+    return 2
+  }
   try {
-    return values.status ? await status(values, io) : await start(positionals, values, io)
+    return values.prune ? await prune(values, io) : values.status ? await status(values, io) : await start(positionals, values, io)
   } catch (error) {
     if (!(error instanceof Stop)) throw error
     if (values.json) io.out(JSON.stringify({ error: error.message, code: error.code }))

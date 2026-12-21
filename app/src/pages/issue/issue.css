@@ -187,7 +187,10 @@
 .cm-replies { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-2-5) calc(-1 * var(--space-4)) 0; padding: var(--space-3) var(--space-4) 0; border-top: 1px solid var(--separator); }
 .cm-replies .rp + .rp { position: relative; padding-top: var(--space-3); }
 .cm-replies .rp + .rp::before { content: ""; position: absolute; top: 0; left: 26px; right: 0; border-top: 1px solid var(--separator); }
-.rp-draft { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 500; color: var(--body); height: 16px; }
+.rp-draft { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 500; color: var(--body); line-height: 16px; }
+.rp-draft-icon { display: flex; flex: none; align-items: center; height: 16px; }
+.rp-draft-links { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+.rp-draft-links a { min-width: 0; overflow-wrap: anywhere; }
 .rp-draft .ico { color: var(--muted); margin-right: 2px; }
 .rp-draft a:hover { text-decoration: underline; }
 .iss-side .iss-build, .iss-side .iss-run-off { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin-bottom: var(--space-5); }

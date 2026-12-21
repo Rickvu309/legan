@@ -125,7 +125,7 @@ function started(r, ref) {
   }
   try {
     const answer = JSON.parse(splitResponse(r.stdout).body || '{}')
-    return answer.workflow_run_id ? { id: answer.workflow_run_id, url: answer.html_url } : null
+    return usableId(answer?.workflow_run_id) ? { id: answer.workflow_run_id, url: answer.html_url } : null
   } catch {
     return null
   }

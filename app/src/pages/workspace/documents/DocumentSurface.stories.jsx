@@ -1443,20 +1443,36 @@ export const ReportTableLongHeadingWide = {
   play: async ({ canvasElement }) => columnsEven(await reportTableFits(canvasElement, { rows: LONG_ROWS, breaks: [LONG_HEAD] })),
 }
 
+async function typingKeepsWidths(canvasElement, typed, value, slack = 0.5) {
+  const table = await tableIn(canvasElement)
+  const before = columnWidths(table)
+  const field = within(table).getByRole('textbox', { name: 'Row 2, column 1' })
+  await userEvent.click(field)
+  await userEvent.keyboard('{End}' + typed)
+  await settle()
+  await expect(field).toHaveValue(value)
+  const after = columnWidths(table)
+  for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]), `column ${i + 1} keeps its width while typing (${Math.round(before[i])} to ${Math.round(width)})`).toBeLessThanOrEqual(slack)
+}
+
 export const ReportTableTypingAt320 = {
   name: 'Report, typing in a cell keeps the column widths at 320px',
   render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
-  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
-    const table = await tableIn(canvasElement)
-    const before = columnWidths(table)
-    const field = within(table).getByRole('textbox', { name: 'Row 2, column 1' })
-    await userEvent.click(field)
-    await userEvent.keyboard('{End} by the riverside market')
-    await settle()
-    await expect(field).toHaveValue('Riverside by the riverside market')
-    const after = columnWidths(table)
-    for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]), `column ${i + 1} keeps its width while typing (${Math.round(before[i])} to ${Math.round(width)})`).toBeLessThanOrEqual(0.5)
-  }),
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => typingKeepsWidths(canvasElement, ' by the riverside market', 'Riverside by the riverside market')),
+}
+
+const LONG_WORD = 'Riversidemarketsupplierconsolidationsummary'
+
+export const ReportTableTypingLongWordAt320 = {
+  name: 'Report, typing one long unbreakable word in a cell keeps the column widths at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => typingKeepsWidths(canvasElement, ' ' + LONG_WORD, 'Riverside ' + LONG_WORD, 1)),
+}
+
+export const ReportTableTypingLongWordWide = {
+  name: 'Report, typing one long unbreakable word in a cell keeps the column widths on a wide page',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => typingKeepsWidths(canvasElement, ' ' + LONG_WORD, 'Riverside ' + LONG_WORD, 1),
 }
 
 export const ReportTableFiveColumnsAt320 = {
