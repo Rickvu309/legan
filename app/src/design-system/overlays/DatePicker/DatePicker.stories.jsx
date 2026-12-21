@@ -3,6 +3,7 @@ import { expect, fn, userEvent, within, screen, waitFor } from 'storybook/test'
 import { DatePicker, DatePopover, formatDate } from './DatePicker.jsx'
 import { usePopover } from '../Popover/Popover.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
+import { STORY_NOW, atClock } from '../../testing/clock.js'
 
 function Controlled({ value: initial = null, onChange, ...args }) {
   const [value, setValue] = useState(initial)
@@ -68,6 +69,7 @@ export const InsidePopover = {
 }
 
 export const Interactive = {
+  beforeEach: atClock(STORY_NOW),
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const today = new Date()

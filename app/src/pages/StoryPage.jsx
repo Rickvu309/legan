@@ -26,29 +26,35 @@ function Page({ path, fresh, signedOut, setup }) {
 
 export const pageParameters = { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } }
 
-const RealDate = Date
-export const STORY_NOW = '2026-12-18T10:30:00+07:00'
-export const realClock = () => globalThis.Date === RealDate
-
-export function pinClock(at) {
-  const offset = new RealDate(at).getTime() - RealDate.now()
-  if (Number.isNaN(offset)) throw new Error('pinClock needs a date it can read, not ' + at)
-  const now = () => RealDate.now() + offset
-  const Pinned = new Proxy(RealDate, {
-    construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [now()], newTarget === Pinned ? target : newTarget),
-    apply: () => new RealDate(now()).toString(),
-    get: (target, key) => (key === 'now' ? now : Reflect.get(target, key)),
-  })
-  globalThis.Date = Pinned
-  return () => { globalThis.Date = RealDate }
+const runSteps = (steps, ran) => async context => {
+  const undo = []
+  try {
+    for (const step of steps) {
+      const done = await step(context)
+      if (typeof done === 'function') undo.unshift(done)
+    }
+  } catch (error) {
+    for (const done of undo) await done()
+    throw error
+  }
+  ran(true)
+  return async () => {
+    ran(false)
+    for (const done of undo) await done()
+  }
 }
 
-export const atClock = at => () => pinClock(at)
-
-export const page = (path, { now, ...opts } = {}) => ({
-  render: () => <Page path={path} {...opts} />,
-  ...(now && { beforeEach: atClock(now) }),
-})
+export const page = (path, { now, beforeEach, ...opts } = {}) => {
+  const steps = [...(now ? [now] : []), ...[].concat(beforeEach ?? [])]
+  let ready = false
+  return {
+    render: () => {
+      if (now && !ready) throw new Error('This page story pins its clock, but its beforeEach from page() did not run: a beforeEach set after page() replaced it. Pass it as page(path, { now, beforeEach }) instead.')
+      return <Page path={path} {...opts} />
+    },
+    ...(steps.length && { beforeEach: runSteps(steps, on => { ready = on }) }),
+  }
+}
 
 export const inFrame = (id, width, title) => ({
   render: () => <iframe title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 700, border: 0 }} />,
