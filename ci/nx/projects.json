@@ -1,0 +1,156 @@
+{
+  "cacheEpoch": 1,
+  "projects": [
+    {
+      "name": "shared",
+      "root": "shared",
+      "implicitDependencies": [],
+      "targets": {}
+    },
+    {
+      "name": "app",
+      "root": "app",
+      "implicitDependencies": ["shared"],
+      "targets": {
+        "tokens": {
+          "command": "node ci/nx/task.mjs app bun run --silent check:tokens",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled"],
+          "outputs": []
+        },
+        "icons": {
+          "command": "node ci/nx/task.mjs app bun run --silent check:icons",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled"],
+          "outputs": []
+        },
+        "lint": {
+          "command": "node ci/nx/task.mjs app bun run --silent lint",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled", { "env": "OUTTRUE_BASELINE" }],
+          "outputs": []
+        },
+        "typecheck": {
+          "command": "node ci/nx/task.mjs app bun run --silent typecheck",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/shared/**/*", "appInstalled"],
+          "outputs": []
+        },
+        "harness": {
+          "command": "node ci/nx/task.mjs app bun run --silent check:harness",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled", { "runtime": "node ci/nx.mjs utc-date" }],
+          "outputs": []
+        },
+        "ds-audit": {
+          "command": "node ci/nx/task.mjs . node cli/legan-ds.js audit app/src/pages --quiet",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/cli/**/*", "appInstalled"],
+          "outputs": []
+        },
+        "test-contracts": {
+          "command": "node ci/nx/task.mjs app bun run --silent test:contracts",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/shared/**/*", "appTestReads", "appInstalled"],
+          "outputs": []
+        }
+      }
+    },
+    {
+      "name": "server",
+      "root": "server",
+      "implicitDependencies": ["shared"],
+      "targets": {
+        "typecheck": {
+          "command": "node ci/nx/task.mjs server bun run --silent typecheck",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/server/**/*", "{workspaceRoot}/shared/**/*", "serverInstalled"],
+          "outputs": []
+        },
+        "lint": {
+          "command": "node ci/nx/task.mjs server bun run --silent lint",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/server/**/*", "{workspaceRoot}/runner/**/*", "serverInstalled", { "env": "OUTTRUE_BASELINE" }],
+          "outputs": []
+        },
+        "test": {
+          "command": "node ci/nx/task.mjs server bun run test",
+          "cache": false,
+          "inputs": ["toolchain"],
+          "outputs": []
+        }
+      }
+    },
+    {
+      "name": "runner",
+      "root": "runner",
+      "implicitDependencies": [],
+      "targets": {
+        "test": {
+          "command": "node ci/nx/task.mjs runner bun run test",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/runner/**/*"],
+          "outputs": []
+        }
+      }
+    },
+    {
+      "name": "cli",
+      "root": "cli",
+      "implicitDependencies": ["app"],
+      "targets": {
+        "test": {
+          "command": "node ci/nx/task.mjs cli bun run test",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/cli/**/*", "{workspaceRoot}/app/**/*", "{workspaceRoot}/packwerk.yml", "{workspaceRoot}/shared/**/*", "appInstalled"],
+          "outputs": []
+        }
+      }
+    },
+    {
+      "name": "site",
+      "root": "site",
+      "implicitDependencies": ["app", "runner", "server"],
+      "targets": {
+        "build": {
+          "command": "node ci/nx/task.mjs site bun run build",
+          "cache": false,
+          "inputs": ["toolchain"],
+          "outputs": []
+        }
+      }
+    },
+    {
+      "name": "railway",
+      "root": ".railway",
+      "implicitDependencies": [],
+      "targets": {
+        "typecheck": {
+          "command": "node ci/nx/task.mjs .railway bun run --silent typecheck",
+          "cache": false,
+          "inputs": ["toolchain", "{workspaceRoot}/.railway/**/*", "railwayInstalled"],
+          "outputs": []
+        }
+      }
+    },
+    {
+      "name": "ci",
+      "root": "ci",
+      "implicitDependencies": ["app", "runner", "site"],
+      "targets": {
+        "boundaries": {
+          "command": "node ci/nx/task.mjs app bun run --silent check:boundaries",
+          "cache": false,
+          "inputs": ["toolchain", "packs"],
+          "outputs": []
+        },
+        "checks": {
+          "command": "node ci/nx/task.mjs . node ci/checks.mjs",
+          "cache": false,
+          "inputs": ["toolchain"],
+          "outputs": []
+        }
+      }
+    }
+  ]
+}

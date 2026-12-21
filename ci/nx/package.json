@@ -1,0 +1,7 @@
+{
+  "name": "legan-nx-tools",
+  "private": true,
+  "devDependencies": {
+    "nx": "24.1.1"
+  }
+}

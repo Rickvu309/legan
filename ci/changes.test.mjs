@@ -125,6 +125,16 @@ test('the install and windows lanes run on costly machines, so only the runner a
   assert.match(reason, /ci\/run\.mjs matches the ci row/)
 })
 
+test('a change to the Nx config, its pinned tools or its adapter runs every lane and every story', () => {
+  assert.equal(assertSelects(['nx.json'], everything), 'nx.json matches no row')
+  assert.equal(assertSelects(['ci/nx/bun.lock'], everything), 'ci/nx/bun.lock matches the package file row')
+  assert.equal(assertSelects(['ci/nx/package.json'], everything), 'ci/nx/package.json matches the package file row')
+  for (const path of ['ci/nx/projects.json', 'ci/nx/plugin.cjs', 'ci/nx/task.mjs', 'ci/nx.mjs', 'ci/checks/nx.mjs']) {
+    assert.equal(assertSelects([path], everything), `${path} matches the ci row`)
+  }
+  assert.equal(assertSelects(['.gitignore'], everything), '.gitignore matches no row')
+})
+
 test('the remote workflow runs the static lane, where ci/remote.test.mjs reads it', () => {
   assertSelects(['.github/workflows/remote.yml'], staticOnly)
 })
