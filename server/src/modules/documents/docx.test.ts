@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import JSZip from 'jszip'
 import { exportDocx } from './docx.ts'
 import { pageFormat } from './docxLayout.ts'
 import { markdownToBlocks } from './markdown.ts'
@@ -225,4 +226,24 @@ test('a template with a broken page format falls back to a plain A4 page, and a 
   assert.deepEqual([m['top'], m['left'], m['right']], [25, 25, 25].map(twips))
   assert.match(xml, /<w:pgSz w:w="11906" w:h="16838"/)
   assert.ok(allText(xml).startsWith('Thư mờiNội dung.'))
+})
+
+test('the wall clock never reaches a Word export: the same date gives the same bytes, and every part carries that date', async t => {
+  const body = BODY.filter(b => !('html' in b))
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-03-01T10:00:00Z') })
+  const first = await exportDocx({ title: 'Bản ghi nhớ', body }, { at: AT })
+  t.mock.timers.tick(7_000)
+  const second = await exportDocx({ title: 'Bản ghi nhớ', body }, { at: AT })
+  assert.deepEqual(second.bytes, first.bytes)
+  const zip = await JSZip.loadAsync(second.bytes)
+  for (const file of Object.values(zip.files)) assert.equal(file.date.toISOString(), '2026-12-16T09:00:00.000Z', file.name)
+  assert.match(part(await unzip(second.bytes), 'docProps/core.xml'), /<dcterms:created[^>]*>2026-12-16T09:00:00Z<\/dcterms:created>/)
+})
+
+test('a document exported with no date still opens and carries the wall clock as before', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-03-01T10:00:00Z') })
+  const file = await exportDocx({ title: 'Bản ghi nhớ', body: BODY })
+  const parts = await unzip(file.bytes)
+  assertPackage(parts)
+  assert.match(part(parts, 'docProps/core.xml'), /<dcterms:created[^>]*>2027-03-01T10:00:00.000Z<\/dcterms:created>/)
 })
