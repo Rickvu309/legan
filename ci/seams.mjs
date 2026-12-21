@@ -8,6 +8,8 @@ const { parseSync } = requireApp('oxc-parser')
 const YAML = requireApp('yaml')
 
 export const REACHES = {
+  app: ['shared'],
+  server: ['shared'],
   site: ['app', 'runner', 'server'],
   ci: ['app', 'runner', 'site'],
   '.agents': ['ci'],
@@ -79,7 +81,7 @@ export function findSeams({ root, files }) {
     }
     if (!file.startsWith('app/src/')) continue
     if (!CALLERS.some(c => file.startsWith(c))) {
-      for (const m of src.matchAll(SERVER_CALL)) found.push({ rule: 'server-call', file, line: lineAt(m.index), message: 'only app/src/lib/remote calls the server and only app/src/lib/agent/agentTransport.js calls the local agent worker; use api() or another name from app/src/lib/remote/index.js' })
+      for (const m of src.matchAll(SERVER_CALL)) found.push({ rule: 'server-call', file, line: lineAt(m.index), message: 'only app/src/lib/remote calls the server and only app/src/lib/agent/agentTransport.js calls the local agent worker; use api() or another name from app/src/lib/remote/index.ts' })
     }
     if (!file.startsWith('app/src/lib/') && posix.dirname(file) !== 'app/src') {
       for (const m of src.matchAll(MODE_CALL)) found.push({ rule: 'mode', file, line: lineAt(m.index), message: 'only app/src/lib and the app entry ask remoteMode(); ask available(feature) from app/src/lib/available.js, or move the signed-in and demo branches into app/src/lib' })

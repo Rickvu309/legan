@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
-import { flushDocument, saveDocument } from '../../../lib/remote/index.js'
+import { flushDocument, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.js'
 import { patch, update, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'

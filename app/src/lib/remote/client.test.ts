@@ -1,19 +1,82 @@
 import assert from 'node:assert/strict'
 import process from 'node:process'
 import { test } from 'node:test'
-import { createClient } from './client.js'
-import { createSaver } from './documents.js'
-import { changes, project, same } from './records.js'
+import type { SyncedKey } from '../../../../shared/index.ts'
+import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
+import { createClient } from './client.ts'
+import type { SaveEvent } from './documents.ts'
+import { createSaver } from './documents.ts'
+import type { Data } from './records.ts'
+import { changes, project, same } from './records.ts'
 
-function fakeServer({ strict = { documents: ['body'] } } = {}) {
-  const records = new Map()
-  const done = new Map()
-  const log = []
-  const sources = new Set()
+type Row = {
+  id?: string
+  name?: string
+  title?: string
+  body?: unknown[]
+  slides?: unknown[]
+  kind?: string
+  lead?: string
+  pinned?: boolean
+  project?: string | null
+  text?: unknown
+  reactions?: unknown
+  replies?: unknown
+  outcome?: unknown
+  line?: unknown
+  read?: unknown
+  snoozed?: unknown
+  touched?: unknown
+  flag?: unknown
+  updatedAt?: unknown
+}
+
+type Sent = { mutationId: string; op: 'put' | 'patch' | 'delete'; collection: string; id: string; data?: Data; baseRev?: number }
+
+type SentMutation = Omit<Sent, 'data'> & { data: Row }
+
+type StoredRow = { data: Row; rev: number; deleted: boolean }
+
+type ServerRow = StoredRow & { collection: string; id: string }
+
+type LogEntry = ServerRow & { seq: number; op: Sent['op']; origin: string; mutationId: string }
+
+type RowMap = Omit<Map<string, StoredRow>, 'get'> & { get(key: string): StoredRow }
+
+type Init = RequestInit
+
+type Fetch = (url: string, init?: Init) => Promise<SyncResponse>
+
+type Handler = (event: { data: string; lastEventId?: string | undefined }) => void
+
+type State = {
+  session: { me: string; signedIn: boolean }
+  route: string
+  projects: Row[]
+  issues: Row[]
+  documents: Row[]
+  teams: Row[]
+  activity: Record<string, Row[]>
+  settings: { theme: string }
+  inbox: Row[]
+  inboxUnread: number
+  computer: { agent: string; models: Record<string, string>; name?: string }
+  documentTemplates: Row[]
+  documentVersions?: Row[]
+  remote: { status: SyncStatus }
+}
+
+type Patch = Partial<State> | ((state: State) => Partial<State>)
+
+function fakeServer({ strict = { documents: ['body'] } }: { strict?: Record<string, string[]> } = {}) {
+  const records = new Map<string, StoredRow>()
+  const done = new Map<string, Outcome>()
+  const log: LogEntry[] = []
+  const sources = new Set<FakeEventSource>()
   let seq = 0
-  const calls = { mutations: [], failNext: 0, status: 200, signedIn: true }
+  const calls: { mutations: SentMutation[][]; failNext: number; status: number; signedIn: boolean; applyThenFail?: boolean } = { mutations: [], failNext: 0, status: 200, signedIn: true }
 
-  function mutateOne(m) {
+  function mutateOne(m: Sent): Outcome {
     const k = `${m.collection}/${m.id}`
     const row = records.get(k)
     const rev = row?.rev ?? 0
@@ -25,23 +88,23 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
       if (!live) return { status: 'refused', reason: 'deleted' }
     }
     if (m.op === 'patch' && !live) return { status: 'refused', reason: row ? 'deleted' : 'not_found' }
-    const data = m.op === 'delete' ? null : m.op === 'patch' ? { ...row.data, ...m.data } : m.data
+    const data = (m.op === 'delete' ? null : m.op === 'patch' ? { ...row!.data, ...m.data } : m.data) as Row
     const fields = strict[m.collection] ?? []
-    if (live && m.op !== 'delete' && m.baseRev === undefined && fields.some(f => JSON.stringify(row.data[f]) !== JSON.stringify(data[f]))) return { status: 'conflict', record: record() }
+    if (live && m.op !== 'delete' && m.baseRev === undefined && fields.some(f => JSON.stringify(row.data[f as keyof Row]) !== JSON.stringify(data[f as keyof Row]))) return { status: 'conflict', record: record() }
     const next = { data, rev: rev + 1, deleted: m.op === 'delete' }
     records.set(k, next)
-    const change = { seq: ++seq, collection: m.collection, id: m.id, op: m.op, data, rev: next.rev, deleted: next.deleted, origin: 'browser', mutationId: m.mutationId }
+    const change: LogEntry = { seq: ++seq, collection: m.collection, id: m.id, op: m.op, data, rev: next.rev, deleted: next.deleted, origin: 'browser', mutationId: m.mutationId }
     log.push(change)
     return { status: 'applied', seq: change.seq, record: { collection: m.collection, id: m.id, ...next } }
   }
 
-  function mutate(mutations) {
+  function mutate(mutations: Sent[]) {
     const results = mutations.map(m => {
       if (done.has(m.mutationId)) {
-        const first = done.get(m.mutationId)
+        const first = done.get(m.mutationId)!
         const row = records.get(`${m.collection}/${m.id}`)
         const now = first.status === 'conflict' ? { ...first, record: row ? { collection: m.collection, id: m.id, ...row } : null } : first
-        return { mutationId: m.mutationId, status: 'duplicate', first: now }
+        return { mutationId: m.mutationId, status: 'duplicate' as const, first: now }
       }
       const outcome = mutateOne(m)
       done.set(m.mutationId, outcome)
@@ -51,9 +114,9 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
     return results
   }
 
-  const response = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
+  const response = (status: number, body: unknown): SyncResponse => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 
-  async function fetch(url, init = {}) {
+  async function fetch(url: string, init: Init = {}): Promise<SyncResponse> {
     if (url.endsWith('/auth/session')) return response(calls.signedIn ? 200 : 401, { account: { id: 'acct_1', email: 'a@b.co' } })
     if (!calls.signedIn) return response(401, {})
     if (url.endsWith('/sync/snapshot')) {
@@ -64,7 +127,7 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
       return response(200, { seq, records: live })
     }
     if (url.endsWith('/sync/mutations')) {
-      const { mutations } = JSON.parse(init.body)
+      const { mutations } = JSON.parse(init.body as string) as { mutations: SentMutation[] }
       calls.mutations.push(mutations)
       if (calls.failNext > 0) {
         calls.failNext--
@@ -79,7 +142,15 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
   }
 
   class FakeEventSource {
-    constructor(url) {
+    declare static opened: FakeEventSource[]
+    declare url: string
+    declare after: number
+    declare handlers: Record<string, Handler>
+    declare closed: boolean
+    declare sent: number
+    declare onerror: ((event: Event) => void) | null
+    declare onmessage?: Handler
+    constructor(url: string) {
       this.url = url
       this.after = Number(new URL(url, 'http://x').searchParams.get('after'))
       this.handlers = {}
@@ -94,10 +165,10 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
         this.emit('ready', { seq })
       })
     }
-    addEventListener(type, fn) {
+    addEventListener(type: string, fn: Handler) {
       this.handlers[type] = fn
     }
-    emit(type, data, id) {
+    emit(type: string, data: unknown, id?: string) {
       if (!this.closed) this.handlers[type]?.({ data: JSON.stringify(data), lastEventId: id })
     }
     follow() {
@@ -118,42 +189,54 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
   }
   FakeEventSource.opened = []
 
-  return { fetch, EventSource: FakeEventSource, records, log, calls, sources, mutate, reset: () => { records.clear(); log.length = 0; seq = 0 } }
+  return { fetch, EventSource: FakeEventSource, records: records as unknown as RowMap, log, calls, sources, mutate, reset: () => { records.clear(); log.length = 0; seq = 0 } }
 }
 
-function fakeStore(initial) {
-  let state = initial
-  const listeners = new Set()
-  const updates = []
+type Wire = { fetch: Fetch; EventSource: ClientOptions['EventSource'] }
+
+function fakeStore(initial: Partial<State> & Data) {
+  let state = initial as State
+  const listeners = new Set<() => void>()
+  const updates: Partial<State>[] = []
   return {
     updates,
     getState: () => state,
-    update(fn) {
+    update(fn: Patch) {
       const next = typeof fn === 'function' ? fn(state) : fn
       updates.push(next)
       state = { ...state, ...next }
       for (const l of listeners) l()
     },
-    subscribe(l) {
+    subscribe(l: () => void) {
       listeners.add(l)
       return () => listeners.delete(l)
     },
   }
 }
 
+type Store = ReturnType<typeof fakeStore>
+
+type FakeServer = ReturnType<typeof fakeServer>
+
+type Source = InstanceType<FakeServer['EventSource']>
+
+type Seed = { collection: string; id: string; data: Data }
+
+type MutationsBody = { mutations: SentMutation[] }
+
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
-async function settled(client) {
+async function settled(client: Client) {
   for (let i = 0; i < 5; i++) {
     await client.idle()
     await tick()
   }
 }
 
-const base = () => ({ session: { me: 'mv', signedIn: true }, route: '/x', projects: [], issues: [], activity: {}, settings: { theme: 'light' }, documents: [] })
-const defaults = () => ({ projects: [], issues: [], activity: {}, documents: [], settings: { theme: 'light' }, teams: [{ id: 'cl', name: 'Client work' }] })
+const base = (): Partial<State> => ({ session: { me: 'mv', signedIn: true }, route: '/x', projects: [], issues: [], activity: {}, settings: { theme: 'light' }, documents: [] })
+const defaults = (): Data => ({ projects: [], issues: [], activity: {}, documents: [], settings: { theme: 'light' }, teams: [{ id: 'cl', name: 'Client work' }] })
 
-function open(server, store = fakeStore(base()), extra = {}) {
-  const sleeps = []
+function open(server: Wire, store = fakeStore(base()), extra: Partial<ClientOptions> = {}) {
+  const sleeps: number[] = []
   const client = createClient({ store, fetch: server.fetch, EventSource: server.EventSource, defaults, sleep: ms => (sleeps.push(ms), Promise.resolve()), random: () => 0.5, ...extra })
   return { client, store, sleeps }
 }
@@ -175,7 +258,7 @@ test('diff turns array, map and value keys into put, patch and delete, and only 
   ])
   assert.deepEqual(changes('settings', { theme: 'light' }, { theme: 'dark' }).map(c => [c.op, c.collection, c.id, c.data]), [['put', 'storeValues', 'settings', { value: { theme: 'dark' } }]])
   assert.deepEqual(changes('settings', { theme: 'dark' }, undefined).map(c => [c.op, c.id]), [['delete', 'settings']])
-  assert.equal(project('route', '/x').size, 0)
+  assert.equal(project('route' as SyncedKey, '/x').size, 0)
 })
 
 test('start loads the snapshot into synced keys only, and makes the defaults exactly once across two tabs', async () => {
@@ -237,20 +320,20 @@ test('a built-in document template the server holds without an outline gets it b
 test('a cached snapshot fills the store before the server answers, then the server copy replaces it', async () => {
   const server = fakeServer()
   server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Fresh' } }])
-  let release
-  const gate = new Promise(resolve => (release = resolve))
-  const asked = []
-  const fetch = async (url, init = {}) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => (release = resolve))
+  const asked: unknown[] = []
+  const fetch = async (url: string, init: Init = {}) => {
     if (url.endsWith('/sync/snapshot')) {
-      asked.push(init.headers?.['if-none-match'])
+      asked.push((init.headers as Record<string, string> | undefined)?.['if-none-match'])
       await gate
     }
     return server.fetch(url, init)
   }
-  const written = []
+  const written: unknown[] = []
   const cache = {
     read: async () => ({ seq: 1, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Cached' }, rev: 1, deleted: false }] }),
-    write: async snap => void written.push(snap),
+    write: async (snap: unknown) => void written.push(snap),
   }
   const tab = open({ ...server, fetch }, fakeStore(base()), { cache })
   assert.equal(await tab.client.start(), true)
@@ -266,7 +349,7 @@ test('a prefetched snapshot is used instead of asking again, and an unreadable c
   const server = fakeServer()
   server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Kept' } }])
   let asked = 0
-  const fetch = (url, init) => {
+  const fetch = (url: string, init?: Init) => {
     if (url.endsWith('/sync/snapshot')) asked++
     return server.fetch(url, init)
   }
@@ -280,11 +363,11 @@ test('a prefetched snapshot is used instead of asking again, and an unreadable c
 })
 
 test('a prefetched 304 keeps the cached records only when the cache is at the seq it asked about', async () => {
-  for (const [asked, expectRefetch] of [[1, false], [7, true]]) {
+  for (const [asked, expectRefetch] of [[1, false], [7, true]] as const) {
     const server = fakeServer()
     server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Server' } }])
     let refetched = 0
-    const fetch = (url, init) => {
+    const fetch = (url: string, init?: Init) => {
       if (url.endsWith('/sync/snapshot')) refetched++
       return server.fetch(url, init)
     }
@@ -326,9 +409,9 @@ test('the queue sends store changes in order and resends a failed batch with the
 
   const [first, ...again] = server.calls.mutations
   assert.ok(again.length >= 2)
-  assert.deepEqual(again[0].map(m => m.mutationId), first.map(m => m.mutationId), 'the resend reuses every mutation id')
-  assert.deepEqual(first.map(m => m.op), ['put', 'put'])
-  assert.ok(sleeps.length >= 2 && sleeps[1] > sleeps[0], 'backs off')
+  assert.deepEqual(again[0]!.map(m => m.mutationId), first!.map(m => m.mutationId), 'the resend reuses every mutation id')
+  assert.deepEqual(first!.map(m => m.op), ['put', 'put'])
+  assert.ok(sleeps.length >= 2 && sleeps[1]! > sleeps[0]!, 'backs off')
   assert.equal(server.log.filter(c => c.id === 'p-new' && c.op === 'put').length, 1, 'applied once although sent three times')
   assert.equal(server.records.get('projects/p-new').data.name, 'Renamed')
   assert.equal(client.pendingCount(), 0)
@@ -352,7 +435,7 @@ test('the echo of its own mutation does not touch the store, and a change from a
 
   two.store.update(s => ({ issues: s.issues.map(i => ({ ...i, title: 'Edited in two' })) }))
   await settled(two.client)
-  await waitFor(() => one.store.getState().issues[0].title === 'Edited in two')
+  await waitFor(() => one.store.getState().issues[0]!.title === 'Edited in two')
 })
 
 test('a local edit still waiting to be sent survives a remote change to the same record', async () => {
@@ -379,11 +462,11 @@ test('a dropped stream reconnects from its cursor with backoff, and a resync rel
   server.mutate([{ mutationId: 'o1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'one' } }])
   await waitFor(() => store.getState().projects.length === 1)
   const cursor = client.cursor
-  const first = server.EventSource.opened.at(-1)
+  const first = server.EventSource.opened.at(-1)!
   first.fail()
   server.mutate([{ mutationId: 'o2', op: 'put', collection: 'projects', id: 'p2', data: { id: 'p2', name: 'two' } }])
   await waitFor(() => store.getState().projects.length === 2)
-  const second = server.EventSource.opened.at(-1)
+  const second = server.EventSource.opened.at(-1)!
   assert.notEqual(second, first)
   assert.equal(second.after, cursor)
   assert.ok(sleeps.length >= 1)
@@ -405,7 +488,7 @@ test('a conflict reaches the hook with the server record and the losing content,
   await settled(one.client)
   await settled(two.client)
 
-  const got = []
+  const got: Conflict[] = []
   one.client.onConflict('projects', c => got.push(c))
   server.calls.failNext = 1
   one.store.update(s => ({ projects: [...s.projects, { id: 'p', name: 'mine' }] }))
@@ -413,8 +496,8 @@ test('a conflict reaches the hook with the server record and the losing content,
   await settled(two.client)
   await settled(one.client)
   await waitFor(() => got.length === 1)
-  assert.equal(got[0].mine.data.name, 'mine')
-  assert.equal(got[0].server.data.name, 'theirs')
+  assert.equal(got[0]!.mine.data!['name'], 'mine')
+  assert.equal(got[0]!.server!.data!['name'], 'theirs')
   await waitFor(() => one.store.getState().projects.find(p => p.id === 'p')?.name === 'theirs')
 
   server.calls.failNext = 1
@@ -423,7 +506,7 @@ test('a conflict reaches the hook with the server record and the losing content,
   await settled(one.client)
   await settled(two.client)
   await waitFor(() => two.client.unresolvedConflicts().length === 1)
-  assert.equal(two.client.unresolvedConflicts()[0].mine.data.name, 'from two')
+  assert.equal(two.client.unresolvedConflicts()[0]!.mine.data!['name'], 'from two')
   const late = []
   two.client.onConflict('projects', c => late.push(c))
   assert.equal(late.length, 1)
@@ -437,7 +520,7 @@ test('body and slides edits are held for the save route, never sent by sync, and
   tab.store.update(s => ({ documents: [{ id: 'd', title: 'Plan', body: ['v1'] }, { id: 'k', kind: 'deck', title: 'Deck', slides: ['s1'] }] }))
   await settled(tab.client)
   assert.deepEqual(server.records.get('documents/d').data.body, ['v1'], 'a new document is created with its body')
-  const heard = []
+  const heard: string[] = []
   tab.client.onHeld((collection, id) => heard.push(`${collection}/${id}`))
 
   tab.store.update(s => ({ documents: s.documents.map(d => d.id === 'd' ? { ...d, body: ['mine'], title: 'Plan 2' } : d) }))
@@ -447,21 +530,21 @@ test('body and slides edits are held for the save route, never sent by sync, and
   assert.equal(server.records.get('documents/d').data.title, 'Plan', 'the title waits while the body is held')
   assert.deepEqual(tab.client.parked('documents', 'd'), { title: 'Plan 2' })
   assert.deepEqual(server.records.get('documents/d').data.body, ['v1'])
-  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd').body, ['mine'], 'the store keeps showing the edit')
-  assert.equal(tab.store.getState().documents.find(d => d.id === 'd').title, 'Plan 2', 'the store shows the waiting title')
+  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd')!.body, ['mine'], 'the store keeps showing the edit')
+  assert.equal(tab.store.getState().documents.find(d => d.id === 'd')!.title, 'Plan 2', 'the store shows the waiting title')
   assert.deepEqual(heard, ['documents/d'])
-  assert.deepEqual(tab.client.held('documents', 'd').fields, { body: ['mine'] })
-  assert.deepEqual(tab.client.held('documents', 'd').base, { body: ['v1'] })
-  assert.equal(tab.client.held('documents', 'd').baseRev, 1)
+  assert.deepEqual(tab.client.held('documents', 'd')!.fields, { body: ['mine'] })
+  assert.deepEqual(tab.client.held('documents', 'd')!.base, { body: ['v1'] })
+  assert.equal(tab.client.held('documents', 'd')!.baseRev, 1)
 
   server.mutate([{ mutationId: 'other-1', op: 'patch', collection: 'documents', id: 'd', data: { pinned: true } }])
-  await waitFor(() => tab.store.getState().documents.find(d => d.id === 'd').pinned === true)
-  assert.equal(tab.client.held('documents', 'd').baseRev, 2, 'a change elsewhere to other fields moves the base')
-  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd').body, ['mine'])
+  await waitFor(() => tab.store.getState().documents.find(d => d.id === 'd')!.pinned === true)
+  assert.equal(tab.client.held('documents', 'd')!.baseRev, 2, 'a change elsewhere to other fields moves the base')
+  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd')!.body, ['mine'])
 
   server.mutate([{ mutationId: 'save-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { body: ['mine'] } }])
   await tab.client.reached('documents', 'd', 3)
-  assert.equal(tab.client.held('documents', 'd').baseRev, 1, 'a content change elsewhere keeps the base, so a save from it is a conflict')
+  assert.equal(tab.client.held('documents', 'd')!.baseRev, 1, 'a content change elsewhere keeps the base, so a save from it is a conflict')
   tab.client.release('documents', 'd', { body: ['mine'] }, 3)
   assert.equal(tab.client.held('documents', 'd'), null)
   await settled(tab.client)
@@ -476,9 +559,9 @@ test('body and slides edits are held for the save route, never sent by sync, and
   server.mutate([{ mutationId: 'theirs-1', op: 'patch', collection: 'documents', id: 'k', baseRev: 1, data: { slides: ['theirs'] } }])
   await waitFor(() => server.records.get('documents/k').rev === 2)
   await settled(tab.client)
-  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'k').slides, ['s3'])
+  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'k')!.slides, ['s3'])
   tab.client.release('documents', 'k')
-  await waitFor(() => tab.store.getState().documents.find(d => d.id === 'k').slides[0] === 'theirs')
+  await waitFor(() => tab.store.getState().documents.find(d => d.id === 'k')!.slides![0] === 'theirs')
   tab.store.update(s => ({ documents: s.documents.filter(d => d.id !== 'k') }))
   await settled(tab.client)
   assert.equal(server.records.get('documents/k').deleted, true)
@@ -500,7 +583,7 @@ test('two tabs creating the same id get a conflict, not an overwrite', async () 
   await settled(one.client)
   assert.equal(server.records.get('issues/MKT-2').data.title, 'two')
   await waitFor(() => one.client.unresolvedConflicts().length === 1)
-  assert.equal(one.client.unresolvedConflicts()[0].mine.data.title, 'one')
+  assert.equal(one.client.unresolvedConflicts()[0]!.mine.data!['title'], 'one')
 })
 
 test('without a session the client stops at start and sends nothing', async () => {
@@ -514,7 +597,7 @@ test('without a session the client stops at start and sends nothing', async () =
   assert.deepEqual(server.calls.mutations, [])
 })
 
-async function waitFor(check, ms = 2000) {
+async function waitFor(check: () => unknown, ms = 2000) {
   const end = Date.now() + ms
   while (!check()) {
     if (Date.now() > end) throw new Error('timed out')
@@ -571,7 +654,7 @@ test('server-owned versions reach the store with no echo, and reached waits unti
   ])
   await later
   assert.equal(done, true)
-  assert.deepEqual(tab.store.getState().documents[0].slides, [{ id: 's1' }])
+  assert.deepEqual(tab.store.getState().documents[0]!.slides, [{ id: 's1' }])
   await settled(tab.client)
   assert.deepEqual(tab.store.getState().documentVersions, [{ id: 'ver_abc_1', document: 'd1', n: 1, reason: 'saved', applied: true, rev: 1 }])
   assert.equal(tab.client.revOf('documents', 'd1'), 2)
@@ -589,8 +672,8 @@ const channelRecords = () => [
   { collection: 'activity', id: 'act-in3', data: { issue: 'MKT-8', kind: 'event', who: null, text: 'created the issue from a Telegram message', at: '2026-12-17T08:00:00.000Z', attach: [], source: { kind: 'telegram', from: '@ana', name: 'Ana Ruiz' } } },
 ]
 
-const seedRecords = (server, list) => server.mutate(list.map((r, i) => ({ mutationId: `seed-${i}`, op: 'put', ...r })))
-const ids = list => list.map(a => a.id)
+const seedRecords = (server: FakeServer, list: Seed[]) => server.mutate(list.map((r, i) => ({ mutationId: `seed-${i}`, op: 'put' as const, ...r })))
+const ids = (list: readonly Row[] | undefined) => list!.map(a => a.id)
 
 test('server activity records fold onto their work item by time, and loading them sends nothing back', async () => {
   const server = fakeServer()
@@ -603,7 +686,7 @@ test('server activity records fold onto their work item by time, and loading the
   assert.deepEqual(Object.keys(activity).sort(), ['MKT-7', 'MKT-8'], 'no act- record becomes a key of its own')
   assert.deepEqual(ids(activity['MKT-7']), ['act-in1', 'act-run1', 'act-run1-document', 'act-me1', 'act-in2'])
   assert.deepEqual(ids(activity['MKT-8']), ['act-in3'])
-  assert.deepEqual(activity['MKT-7'][2], { id: 'act-run1-document', ...channelRecords()[2].data })
+  assert.deepEqual(activity['MKT-7']![2], { id: 'act-run1-document', ...channelRecords()[2]!.data })
 
   server.mutate([{ mutationId: 'srv-run2', op: 'put', collection: 'activity', id: 'act-run2', data: { issue: 'MKT-7', kind: 'comment', who: 'legan', text: 'Added the budget.', at: '2026-12-17T09:25:00.000Z', replies: [], attach: [], session: 'ch-in1', run: 'run2' } }])
   await settled(client)
@@ -618,7 +701,7 @@ test('an edit to a server comment patches only that record, and an own comment w
   const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
   await client.start()
   await settled(client)
-  const edit = (issue, fn) => store.update(s => ({ activity: { ...s.activity, [issue]: fn(s.activity[issue]) } }))
+  const edit = (issue: string, fn: (list: Row[]) => Row[]) => store.update(s => ({ activity: { ...s.activity, [issue]: fn(s.activity[issue]!) } }))
   const sent = () => server.calls.mutations.flat().map(m => [m.op, m.collection, m.id, m.data])
 
   edit('MKT-7', list => list.map(a => (a.id === 'act-run1' ? { ...a, reactions: { '👍': ['mv'] } } : a)))
@@ -636,7 +719,7 @@ test('an edit to a server comment patches only that record, and an own comment w
   const mine = { id: 'act-me2', kind: 'comment', who: 'mv', text: 'Sending it now', at: '2026-12-17T09:30:00.000Z', replies: [] }
   edit('MKT-7', list => [...list, mine])
   await settled(client)
-  assert.deepEqual(sent(), [['put', 'activity', 'MKT-7', { value: [channelRecords()[4].data.value[0], mine] }]])
+  assert.deepEqual(sent(), [['put', 'activity', 'MKT-7', { value: [channelRecords()[4]!.data.value![0], mine] }]])
 
   server.calls.mutations.length = 0
   const first = { id: 'act-me3', kind: 'comment', who: 'mv', text: 'On it', at: '2026-12-17T08:30:00.000Z', replies: [] }
@@ -651,8 +734,8 @@ test('an edit to a server comment patches only that record, and an own comment w
   await settled(again.client)
   const reloaded = again.store.getState().activity
   assert.deepEqual(ids(reloaded['MKT-7']), ['act-in1', 'act-run1', 'act-run1-document', 'act-me1', 'act-in2', 'act-me2'])
-  assert.deepEqual(reloaded['MKT-7'][1].reactions, { '👍': ['mv'] })
-  assert.deepEqual(reloaded['MKT-7'][4].replies, [reply])
+  assert.deepEqual(reloaded['MKT-7']![1]!.reactions, { '👍': ['mv'] })
+  assert.deepEqual(reloaded['MKT-7']![4]!.replies, [reply])
   assert.deepEqual(ids(reloaded['MKT-8']), ['act-in3', 'act-me3'])
   again.client.stop()
 })
@@ -669,7 +752,7 @@ test('project splits a work item feed into its own record and one record per ser
   assert.deepEqual(changes('activity', { 'MKT-7': [] }, { 'MKT-7': [] }), [])
 })
 
-const notice = (id, at, extra = {}) => ({ collection: 'inbox', id, data: { issue: null, session: id, run: `run-${id}`, who: 'legan', kind: 'agent', line: 'Legan finished working on this', at, read: false, archived: false, snoozed: null, ...extra } })
+const notice = (id: string, at: string, extra: Data = {}) => ({ collection: 'inbox', id, data: { issue: null, session: id, run: `run-${id}`, who: 'legan', kind: 'agent', line: 'Legan finished working on this', at, read: false, archived: false, snoozed: null, ...extra } })
 
 test('Inbox rows the server writes show newest first with the unread count, and the count is never sent', async () => {
   const server = fakeServer()
@@ -706,9 +789,9 @@ test('a server change landing between an Inbox edit and its answer shows in the 
       { collection: 'storeOrder', id: 'inbox', data: { ids: ['ses-a'] } },
     ])
     const store = fakeStore({ ...base(), inbox: [], inboxUnread: 0 })
-    const quiet = []
-    const fetch = async (url, init) => {
-      if (url.endsWith('/sync/mutations') && JSON.parse(init.body).mutations.some(m => m.collection === 'inbox' && m.data?.read) && !quiet.length) {
+    const quiet: Source[] = []
+    const fetch = async (url: string, init?: Init) => {
+      if (url.endsWith('/sync/mutations') && (JSON.parse(init!.body as string) as MutationsBody).mutations.some(m => m.collection === 'inbox' && m.data?.read) && !quiet.length) {
         quiet.push(...server.sources)
         server.sources.clear()
         server.mutate([{ mutationId: 'srv-working', op: 'patch', collection: 'inbox', id: 'ses-a', data: { outcome: 'working', line: 'Legan is working on this' } }])
@@ -726,7 +809,7 @@ test('a server change landing between an Inbox edit and its answer shows in the 
     await settled(client)
     store.update(s => ({ inbox: s.inbox.map(n => n.id === 'ses-a' ? { ...n, read: true } : n) }))
     await settled(client)
-    const row = () => { const { outcome, line, read, snoozed } = store.getState().inbox[0]; return { outcome, line, read, snoozed } }
+    const row = () => { const { outcome, line, read, snoozed } = store.getState().inbox[0]!; return { outcome, line, read, snoozed } }
     const shown = { outcome: 'working', line: 'Legan is working on this', read: true, snoozed: '2026-12-19T09:00:00.000Z' }
     assert.deepEqual(row(), shown, `answer ${streamFirst ? 'after' : 'before'} the stream`)
     for (const source of quiet.splice(0)) {
@@ -740,24 +823,30 @@ test('a server change landing between an Inbox edit and its answer shows in the 
   }
 })
 
-function saveRoute(server) {
-  const versions = []
-  const answers = new Map()
-  const saves = []
-  const gate = { hold: null }
-  const save = async (id, input, options = {}) => {
+type SaveInput = { requestId: string; baseRev?: number; title?: unknown; body?: unknown; slides?: unknown; newVersion?: boolean }
+
+type SaveAnswer = { status: string; rev: number; version: { n: number } }
+
+type SaveOptions = { keepalive?: boolean }
+
+function saveRoute(server: FakeServer) {
+  const versions: { id: string; reason: string; rev: number | undefined; content: unknown }[] = []
+  const answers = new Map<string, SaveAnswer>()
+  const saves: { id: string; baseRev: number | undefined; keepalive: boolean; title: unknown }[] = []
+  const gate: { hold: Promise<unknown> | null; offline?: boolean } = { hold: null }
+  const save = async (id: string, input: SaveInput, options: SaveOptions = {}): Promise<SaveAnswer> => {
     saves.push({ id, baseRev: input.baseRev, keepalive: !!options.keepalive, title: input.title })
     if (gate.hold) await gate.hold
     if (gate.offline) throw Object.assign(new TypeError('offline'), { code: 'network' })
-    if (answers.has(input.requestId)) return answers.get(input.requestId)
+    if (answers.has(input.requestId)) return answers.get(input.requestId)!
     const row = server.records.get(`documents/${id}`)
     const field = 'slides' in input ? 'slides' : 'body'
-    let answer
+    let answer: SaveAnswer
     if (input.baseRev !== row.rev) {
       versions.push({ id, reason: 'conflict', rev: input.baseRev, content: input[field] })
       answer = { status: 'conflict', rev: row.rev, version: { n: versions.length } }
     } else {
-      const [done] = server.mutate([{ mutationId: `documents:${input.requestId}`, op: 'patch', collection: 'documents', id, baseRev: row.rev, data: { [field]: input[field], ...(input.title ? { title: input.title } : {}) } }])
+      const [done] = server.mutate([{ mutationId: `documents:${input.requestId}`, op: 'patch', collection: 'documents', id, baseRev: row.rev, data: { [field]: input[field], ...(input.title ? { title: input.title } : {}) } }]) as unknown as [{ record: { rev: number } }]
       versions.push({ id, reason: 'saved', rev: done.record.rev, content: input[field] })
       answer = { status: 'saved', rev: done.record.rev, version: { n: versions.length } }
     }
@@ -768,24 +857,28 @@ function saveRoute(server) {
 }
 
 function memoryStorage() {
-  const map = new Map()
-  return { map, getItem: k => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k) }
+  const map = new Map<string, string>()
+  return { map, getItem: (k: string) => (map.has(k) ? map.get(k)! : null), setItem: (k: string, v: unknown) => map.set(k, String(v)), removeItem: (k: string) => map.delete(k) }
 }
 
-async function documentTab(server, route, { storage = memoryStorage(), docs } = {}) {
-  const tab = open(server, undefined, { fetch: (url, init) => server.fetch(url, init) })
+type Route = ReturnType<typeof saveRoute>
+
+type MemoryStorage = ReturnType<typeof memoryStorage>
+
+async function documentTab(server: FakeServer, route: Route, { storage = memoryStorage(), docs }: { storage?: MemoryStorage; docs?: Row[] } = {}) {
+  const tab = open(server, undefined, { fetch: (url: string, init?: Init) => server.fetch(url, init) })
   await tab.client.start()
   if (docs) {
     tab.store.update(() => ({ documents: docs }))
     await settled(tab.client)
   }
-  const events = []
+  const events: SaveEvent[] = []
   const saver = createSaver({ client: tab.client, api: route.api, emit: e => events.push(e), setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
-  const edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const edit = (id: string, changes: Row) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
   return { ...tab, saver, events, storage, edit }
 }
 
-const realConflicts = route => route.versions.filter(v => v.reason === 'conflict')
+const realConflicts = (route: Route) => route.versions.filter(v => v.reason === 'conflict')
 
 test('a document typed in bursts, with its metadata and title changing between them, saves with no conflict', async () => {
   const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
@@ -801,7 +894,7 @@ test('a document typed in bursts, with its metadata and title changing between t
   await settled(tab.client)
   const answer = await tab.saver.save('d')
   await settled(tab.client)
-  assert.equal(answer.status, 'saved')
+  assert.equal(answer!.status, 'saved')
   assert.deepEqual(realConflicts(route), [])
   assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two', 'three'])
   assert.equal(server.records.get('documents/d').data.title, 'Plan 2')
@@ -818,7 +911,7 @@ test('a deck edited twice, each edit writing updatedAt, saves with no conflict',
   await settled(tab.client)
   tab.edit('k', { slides: ['s1', 's2', 's3'], updatedAt: 'b' })
   await settled(tab.client)
-  assert.equal((await tab.saver.save('k')).status, 'saved')
+  assert.equal((await tab.saver.save('k'))!.status, 'saved')
   await settled(tab.client)
   assert.deepEqual(realConflicts(route), [])
   assert.deepEqual(server.records.get('documents/k').data.slides, ['s1', 's2', 's3'])
@@ -832,16 +925,16 @@ test('typing while a save is slow keeps the next save on the right base', async 
   const tab = await documentTab(server, route, { docs: [{ id: 'd', title: 'Plan', body: [] }] })
   tab.edit('d', { body: ['one'], touched: 1 })
   await settled(tab.client)
-  let open
-  route.gate.hold = new Promise(resolve => { open = resolve })
+  let open!: () => void
+  route.gate.hold = new Promise<void>(resolve => { open = resolve })
   const first = tab.saver.save('d')
   await tick()
   tab.edit('d', { body: ['one', 'two'], touched: 2 })
   await settled(tab.client)
   route.gate.hold = null
   open()
-  assert.equal((await first).status, 'saved')
-  assert.equal((await tab.saver.save('d')).status, 'saved')
+  assert.equal((await first)!.status, 'saved')
+  assert.equal((await tab.saver.save('d'))!.status, 'saved')
   await settled(tab.client)
   assert.deepEqual(realConflicts(route), [])
   assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two'])
@@ -873,7 +966,7 @@ test('leaving while a change to that document is still unanswered keeps the text
   const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: [] }] })
   const fetch = server.fetch
   let lost = null
-  server.fetch = async (url, init) => {
+  server.fetch = async (url: string, init?: Init) => {
     if (url.endsWith('/sync/mutations')) return new Promise(() => { lost = init })
     return fetch(url, init)
   }
@@ -892,7 +985,7 @@ test('leaving while a change to that document is still unanswered keeps the text
   const restored = await next.saver.restore()
   assert.deepEqual(restored, ['d'])
   assert.deepEqual(next.events.map(e => e.status), ['restored'])
-  assert.equal((await next.saver.save('d')).status, 'saved')
+  assert.equal((await next.saver.save('d'))!.status, 'saved')
   assert.deepEqual(server.records.get('documents/d').data.body, ['typed'])
   assert.deepEqual(realConflicts(route), [])
   assert.equal(storage.map.size, 0)
@@ -915,7 +1008,7 @@ test('leaving while offline keeps the text in the browser; the next load drops i
 
   const next = await documentTab(server, route, { storage })
   assert.deepEqual(await next.saver.restore(), ['d'])
-  assert.equal((await next.saver.save('d')).status, 'saved')
+  assert.equal((await next.saver.save('d'))!.status, 'saved')
   next.saver.stop()
   next.client.stop()
 
@@ -936,11 +1029,11 @@ test('a real conflict is still caught: content saved elsewhere never moves the b
   const theirs = await documentTab(server, route, { storage: memoryStorage() })
   mine.edit('d', { body: ['mine'] })
   theirs.edit('d', { body: ['theirs'] })
-  assert.equal((await theirs.saver.save('d')).status, 'saved')
+  assert.equal((await theirs.saver.save('d'))!.status, 'saved')
   await settled(mine.client)
-  assert.equal(mine.client.held('documents', 'd').baseRev, 1, 'the base did not follow their content')
+  assert.equal(mine.client.held('documents', 'd')!.baseRev, 1, 'the base did not follow their content')
   const answer = await mine.saver.save('d')
-  assert.equal(answer.status, 'conflict')
+  assert.equal(answer!.status, 'conflict')
   assert.deepEqual(mine.events.map(e => e.status), ['conflict'], 'the person is told')
   assert.deepEqual(realConflicts(route).map(v => v.content), [['mine']], 'their edit is kept as a conflict version')
   assert.deepEqual(server.records.get('documents/d').data.body, ['theirs'])
@@ -953,7 +1046,7 @@ test('a real conflict is still caught: content saved elsewhere never moves the b
   assert.deepEqual(server.records.get('documents/d').data.body, ['theirs'], 'nothing was put back over newer content')
   assert.equal(next.client.held('documents', 'd'), null)
   assert.deepEqual(next.events.map(e => e.status), ['conflict'])
-  assert.deepEqual(realConflicts(route).at(-1).content, ['left behind'], 'the copy is kept as a conflict version')
+  assert.deepEqual(realConflicts(route).at(-1)!.content, ['left behind'], 'the copy is kept as a conflict version')
   next.saver.stop()
   next.client.stop()
   theirs.saver.stop()
@@ -967,17 +1060,17 @@ test('a save from another tab landing while a burst is still in the editor buffe
   const theirs = await documentTab(server, route, { storage: memoryStorage() })
   mine.client.pin('documents', 'd')
   theirs.edit('d', { body: ['theirs'] })
-  assert.equal((await theirs.saver.save('d')).status, 'saved')
+  assert.equal((await theirs.saver.save('d'))!.status, 'saved')
   await settled(mine.client)
   const flushed = { body: ['v1', 'mine'], touched: 2 }
   mine.client.arm('documents', 'd', flushed)
   mine.edit('d', flushed)
   mine.client.unpin('documents', 'd')
   await settled(mine.client)
-  assert.equal(mine.client.held('documents', 'd').baseRev, 1, 'the base is where the burst started')
-  assert.deepEqual(mine.client.held('documents', 'd').base.body, ['v1'])
+  assert.equal(mine.client.held('documents', 'd')!.baseRev, 1, 'the base is where the burst started')
+  assert.deepEqual(mine.client.held('documents', 'd')!.base['body'], ['v1'])
   const answer = await mine.saver.save('d')
-  assert.equal(answer.status, 'conflict')
+  assert.equal(answer!.status, 'conflict')
   assert.deepEqual(mine.events.map(e => e.status), ['conflict'], 'the person is told')
   assert.deepEqual(realConflicts(route).map(v => v.content), [['v1', 'mine']])
   assert.deepEqual(server.records.get('documents/d').data.body, ['theirs'])
@@ -995,7 +1088,7 @@ test('an agent edit landing while a burst is still in the editor buffer becomes 
   mine.client.arm('documents', 'd', flushed)
   mine.edit('d', flushed)
   mine.client.unpin('documents', 'd')
-  assert.equal((await mine.saver.save('d')).status, 'conflict')
+  assert.equal((await mine.saver.save('d'))!.status, 'conflict')
   assert.deepEqual(server.records.get('documents/d').data.body, ['v1', 'agent section'])
   assert.deepEqual(realConflicts(route).map(v => v.content), [['v1', 'mine']])
   mine.saver.stop()
@@ -1017,7 +1110,7 @@ test('a burst with only its own changes or someone else’s title landing meanwh
   mine.client.arm('documents', 'd', flushed)
   mine.edit('d', flushed)
   mine.client.unpin('documents', 'd')
-  assert.equal((await mine.saver.save('d')).status, 'saved')
+  assert.equal((await mine.saver.save('d'))!.status, 'saved')
   await settled(mine.client)
   assert.deepEqual(realConflicts(route), [])
   assert.deepEqual(server.records.get('documents/d').data.body, ['v1', 'mine'])
@@ -1027,7 +1120,7 @@ test('a burst with only its own changes or someone else’s title landing meanwh
   const more = { body: ['v1', 'mine', 'more'] }
   mine.client.arm('documents', 'd', more)
   mine.edit('d', more)
-  assert.equal((await mine.saver.save('d')).status, 'saved', 'a burst that changed nothing leaves no pin behind')
+  assert.equal((await mine.saver.save('d'))!.status, 'saved', 'a burst that changed nothing leaves no pin behind')
   for (const tab of [mine, theirs]) { tab.saver.stop(); tab.client.stop() }
 })
 
@@ -1059,8 +1152,8 @@ test('leaving while the last save is unanswered keeps newer text in the browser,
   const tab = await documentTab(server, route, { storage, docs: [{ id: 'd', title: 'Plan', body: [] }] })
   tab.edit('d', { body: ['one'] })
   await settled(tab.client)
-  let open
-  route.gate.hold = new Promise(resolve => { open = resolve })
+  let open!: () => void
+  route.gate.hold = new Promise<void>(resolve => { open = resolve })
   const first = tab.saver.save('d')
   await tick()
   tab.edit('d', { body: ['one', 'two'] })
@@ -1075,7 +1168,7 @@ test('leaving while the last save is unanswered keeps newer text in the browser,
 
   const next = await documentTab(server, route, { storage })
   assert.deepEqual(await next.saver.restore(), ['d'])
-  assert.equal((await next.saver.save('d')).status, 'saved')
+  assert.equal((await next.saver.save('d'))!.status, 'saved')
   assert.deepEqual(server.records.get('documents/d').data.body, ['one', 'two'])
   assert.deepEqual(realConflicts(route), [])
   next.saver.stop()
@@ -1093,7 +1186,7 @@ test('a copy kept when the tab was only hidden is cleared by the next save, so i
   route.gate.offline = false
   assert.equal(storage.map.size, 1)
   tab.edit('d', { body: ['one', 'two'] })
-  assert.equal((await tab.saver.save('d')).status, 'saved')
+  assert.equal((await tab.saver.save('d'))!.status, 'saved')
   assert.equal(storage.map.size, 0)
   tab.saver.stop()
   tab.client.stop()
@@ -1115,7 +1208,7 @@ test('a copy left after another tab changed the content comes back as a conflict
   const row = server.records.get('documents/d')
   server.mutate([{ mutationId: 'documents:other', op: 'patch', collection: 'documents', id: 'd', baseRev: row.rev, data: { body: ['theirs'] } }])
   await settled(tab.client)
-  assert.deepEqual(tab.client.held('documents', 'd').base, { body: ['v1'] }, 'the copy remembers the content it started from')
+  assert.deepEqual(tab.client.held('documents', 'd')!.base, { body: ['v1'] }, 'the copy remembers the content it started from')
   route.gate.offline = true
   await tab.saver.hide()
   route.gate.offline = false
@@ -1162,14 +1255,16 @@ test('a snoozed Inbox row leaves the unread count until its wake time, then coun
   client.stop()
 })
 
-function statusesOf(store) {
-  return store.updates.filter(u => 'remote' in u).map(u => u.remote.status)
+function statusesOf(store: Store) {
+  return store.updates.filter(u => 'remote' in u).map(u => u.remote!.status)
 }
 
-function heldReady(server) {
-  const waiting = []
+function heldReady(server: FakeServer) {
+  const waiting: (() => void)[] = []
   class Held extends server.EventSource {
-    emit(type, data, id) {
+    declare static hold: boolean
+    declare static release: () => void
+    override emit(type: string, data: unknown, id?: string) {
       if (type === 'ready' && Held.hold) return void waiting.push(() => super.emit(type, data, id))
       super.emit(type, data, id)
     }
@@ -1184,9 +1279,9 @@ function heldReady(server) {
 
 test('the sync status reaches the store, and data shown from the cache reads as not live until the stream is ready', async () => {
   const server = fakeServer()
-  let release
-  const gate = new Promise(resolve => (release = resolve))
-  const fetch = async (url, init = {}) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => (release = resolve))
+  const fetch = async (url: string, init: Init = {}) => {
     if (url.endsWith('/sync/snapshot')) await gate
     return server.fetch(url, init)
   }
@@ -1199,7 +1294,7 @@ test('the sync status reaches the store, and data shown from the cache reads as 
   await waitFor(() => tab.store.getState().remote.status === 'live')
   assert.deepEqual(statusesOf(tab.store), ['starting', 'connecting', 'live'])
 
-  server.EventSource.opened.at(-1).fail()
+  server.EventSource.opened.at(-1)!.fail()
   await waitFor(() => tab.store.getState().remote.status === 'live')
   assert.deepEqual(statusesOf(tab.store).slice(3), ['connecting', 'live'])
   tab.client.stop()
@@ -1208,8 +1303,8 @@ test('the sync status reaches the store, and data shown from the cache reads as 
 
 test('a resync reads as connecting while the snapshot reloads, not live', async () => {
   const server = fakeServer()
-  let gate = null
-  const fetch = async (url, init = {}) => {
+  let gate: PromiseWithResolvers<void> | null = null
+  const fetch = async (url: string, init: Init = {}) => {
     if (url.endsWith('/sync/snapshot') && gate) await gate.promise
     return server.fetch(url, init)
   }
@@ -1217,8 +1312,8 @@ test('a resync reads as connecting while the snapshot reloads, not live', async 
   await client.start()
   await settled(client)
   assert.equal(store.getState().remote.status, 'live')
-  gate = Promise.withResolvers()
-  server.EventSource.opened.at(-1).emit('resync', {})
+  gate = Promise.withResolvers<void>()
+  server.EventSource.opened.at(-1)!.emit('resync', {})
   await tick()
   assert.equal(store.getState().remote.status, 'connecting')
   gate.resolve()
@@ -1234,7 +1329,7 @@ test('after a failed send, the status returns to live only once a stream has sai
   await settled(client)
   assert.equal(store.getState().remote.status, 'live')
   EventSource.hold = true
-  server.EventSource.opened.at(-1).fail()
+  server.EventSource.opened.at(-1)!.fail()
   await tick()
   server.calls.failNext = 1
   store.update(s => ({ projects: [...s.projects, { id: 'p-new', name: 'New' }] }))
@@ -1249,14 +1344,14 @@ test('after a failed send, the status returns to live only once a stream has sai
 
 function fakeClock() {
   let at = 1_000_000
-  let tick = null
+  let tick: (() => void) | null = null
   let period = 0
-  let wake = null
+  let wake: (() => void) | null = null
   return {
     now: () => at,
-    every: (fn, ms) => ((tick = fn), (period = ms), () => (tick = null)),
-    visible: fn => ((wake = fn), () => (wake = null)),
-    advance(ms) {
+    every: (fn: () => void, ms: number) => ((tick = fn), (period = ms), () => (tick = null)),
+    visible: (fn: () => void) => ((wake = fn), () => (wake = null)),
+    advance(ms: number) {
       const end = at + ms
       while (tick && at + period <= end) {
         at += period
@@ -1264,7 +1359,7 @@ function fakeClock() {
       }
       at = end
     },
-    sleep(ms) {
+    sleep(ms: number) {
       at += ms
     },
     wake: () => wake?.(),
@@ -1277,7 +1372,7 @@ test('a stream that stays open but silent for 45 seconds leaves live and reconne
   const { client, store } = open(server, fakeStore(base()), clock)
   await client.start()
   await settled(client)
-  const first = server.EventSource.opened.at(-1)
+  const first = server.EventSource.opened.at(-1)!
   assert.equal(client.status, 'live')
   clock.advance(40_000)
   assert.equal(client.status, 'live')
@@ -1286,7 +1381,7 @@ test('a stream that stays open but silent for 45 seconds leaves live and reconne
   assert.equal(client.status, 'connecting')
   assert.equal(first.closed, true)
   await waitFor(() => client.status === 'live')
-  const second = server.EventSource.opened.at(-1)
+  const second = server.EventSource.opened.at(-1)!
   assert.notEqual(second, first)
   assert.equal(second.after, client.cursor)
   assert.deepEqual(statusesOf(store).slice(-2), ['connecting', 'live'])
@@ -1299,7 +1394,7 @@ test('a stream that pings every 15 seconds stays live for five minutes on one co
   const { client, store } = open(server, fakeStore(base()), clock)
   await client.start()
   await settled(client)
-  const first = server.EventSource.opened.at(-1)
+  const first = server.EventSource.opened.at(-1)!
   const before = statusesOf(store).length
   for (let i = 0; i < 20; i++) {
     clock.advance(15_000)
@@ -1317,7 +1412,7 @@ test('a tab back from the background checks the stream at once instead of waitin
   const { client } = open(server, fakeStore(base()), clock)
   await client.start()
   await settled(client)
-  const first = server.EventSource.opened.at(-1)
+  const first = server.EventSource.opened.at(-1)!
   clock.wake()
   assert.equal(client.status, 'live')
   clock.sleep(10 * 60_000)
@@ -1331,19 +1426,19 @@ test('a tab back from the background checks the stream at once instead of waitin
 test('an older build with no ping listener drops ping events with no error and no change', async () => {
   const server = fakeServer()
   class Older extends server.EventSource {
-    addEventListener(type, fn) {
+    override addEventListener(type: string, fn: Handler) {
       if (type !== 'ping') super.addEventListener(type, fn)
     }
-    emit(type, data, id) {
+    override emit(type: string, data: unknown, id?: string) {
       if (type === 'message') this.onmessage?.({ data: JSON.stringify(data) })
       super.emit(type, data, id)
     }
   }
-  const logged = []
+  const logged: unknown[][] = []
   const { client, store } = open({ ...server, EventSource: Older }, fakeStore(base()), { log: (...args) => logged.push(args) })
   await client.start()
   await settled(client)
-  const stream = server.EventSource.opened.at(-1)
+  const stream = server.EventSource.opened.at(-1)!
   const before = store.updates.length
   for (let i = 0; i < 3; i++) stream.emit('ping', {})
   await settled(client)
@@ -1363,7 +1458,7 @@ test('the queue says it cannot reach the server only when a send gets no answer,
   } })
   await client.start()
   await settled(client)
-  const seen = []
+  const seen: boolean[] = []
   client.onQueue(() => seen.push(client.unreachable))
 
   server.calls.status = 503
@@ -1383,14 +1478,28 @@ test('the queue says it cannot reach the server only when a send gets no answer,
 })
 
 const deferred = () => {
-  let resolve
-  const promise = new Promise(r => { resolve = r })
+  let resolve!: (value?: unknown) => void
+  const promise = new Promise<unknown>(r => { resolve = r })
   return { promise, resolve }
 }
 
-function slowSync(server) {
-  const gate = { before: null, hold: null, refuse: null, status: null, snapshot: null }
-  const fetch = async (url, init = {}) => {
+type Deferred = ReturnType<typeof deferred>
+
+type SyncGate = {
+  before: ((mutations: SentMutation[]) => unknown) | null
+  hold: Deferred | null
+  refuse: string | null
+  status: number | null
+  snapshot: Deferred | null
+  slowBody?: Deferred | null
+  badBody?: unknown
+  bodyWait?: Deferred | null
+  short?: number | null
+}
+
+function slowSync(server: FakeServer) {
+  const gate: SyncGate = { before: null, hold: null, refuse: null, status: null, snapshot: null }
+  const fetch = async (url: string, init: Init = {}) => {
     if (url.endsWith('/sync/snapshot') && gate.snapshot) {
       const res = await server.fetch(url, init)
       const wait = gate.snapshot
@@ -1399,7 +1508,7 @@ function slowSync(server) {
       return res
     }
     if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
-    const { mutations } = JSON.parse(init.body)
+    const { mutations } = JSON.parse(init.body as string) as MutationsBody
     const before = gate.before
     gate.before = null
     if (before) await before(mutations)
@@ -1426,13 +1535,13 @@ function slowSync(server) {
     const short = gate.short
     gate.short = null
     if (short !== null && short !== undefined) gate.bodyWait = null
-    if (short !== null && short !== undefined) return { status: res.status, ok: res.ok, json: async () => { const body = await res.json(); await bodyWait?.promise; return { ...body, results: body.results.slice(0, short) } } }
+    if (short !== null && short !== undefined) return { status: res.status, ok: res.ok, json: async () => { const body = (await res.json()) as { results: unknown[] }; await bodyWait?.promise; return { ...body, results: body.results.slice(0, short) } } }
     return res
   }
   return { fetch, gate }
 }
 
-function muteStream(server) {
+function muteStream(server: FakeServer) {
   const sources = [...server.sources]
   server.sources.clear()
   let spoken = false
@@ -1451,21 +1560,21 @@ async function ticks(n = 20) {
   for (let i = 0; i < n; i++) await tick()
 }
 
-async function docTab(server, route, fetch, docs) {
+async function docTab(server: FakeServer, route: Route, fetch: Fetch, docs: Row[]) {
   const tab = open(server, undefined, { fetch })
   await tab.client.start()
   tab.store.update(() => ({ documents: docs }))
   await settled(tab.client)
   const saver = createSaver({ client: tab.client, api: route.api, emit: () => {}, setTimer: () => 0, clearTimer: () => {}, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
-  const edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const edit = (id: string, changes: Row) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
   return { ...tab, saver, edit }
 }
 
 const strictDocs = () => fakeServer({ strict: { documents: ['body', 'slides'] } })
-const order = streamFirst => `answer ${streamFirst ? 'after' : 'before'} the stream`
+const order = (streamFirst: boolean) => `answer ${streamFirst ? 'after' : 'before'} the stream`
 
 test('an open document whose body another writer changes while its title save is answered still saves the next edit as a conflict, and the other body stays', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const streamFirst of [false, true]) {
     const server = strictDocs()
     const route = saveRoute(server)
@@ -1487,7 +1596,7 @@ test('an open document whose body another writer changes while its title save is
     await settled(tab.client)
     const answer = await tab.saver.save('d')
     const row = server.records.get('documents/d').data
-    seen[order(streamFirst)] = { save: answer.status, body: row.body, title: row.title }
+    seen[order(streamFirst)] = { save: answer!.status, body: row.body, title: row.title }
     tab.client.stop()
   }
   const kept = { save: 'conflict', body: ['B'], title: 'Plan 2' }
@@ -1495,7 +1604,7 @@ test('an open document whose body another writer changes while its title save is
 })
 
 test('a held body saves with no conflict when another writer changed only other fields while one or two title saves were answered', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const ownWrites of [1, 2]) {
     for (const streamFirst of [false, true]) {
       const server = strictDocs()
@@ -1526,11 +1635,11 @@ test('a held body saves with no conflict when another writer changed only other 
       await settled(tab.client)
       const saved = await tab.saver.save('d')
       const row = server.records.get('documents/d').data
-      seen[`${ownWrites} own, ${order(streamFirst)}`] = { batched, save: saved.status, body: row.body, pinned: row.pinned }
+      seen[`${ownWrites} own, ${order(streamFirst)}`] = { batched, save: saved!.status, body: row.body, pinned: row.pinned }
       tab.client.stop()
     }
   }
-  const done = batched => ({ batched, save: 'saved', body: ['C'], pinned: true })
+  const done = (batched: number) => ({ batched, save: 'saved', body: ['C'], pinned: true })
   assert.deepEqual(seen, {
     [`1 own, ${order(false)}`]: done(1), [`1 own, ${order(true)}`]: done(1),
     [`2 own, ${order(false)}`]: done(2), [`2 own, ${order(true)}`]: done(2),
@@ -1538,7 +1647,7 @@ test('a held body saves with no conflict when another writer changed only other 
 })
 
 test('a held body over a title save the server refuses, alone or with its whole batch, saves as a conflict when another writer changed the body meanwhile', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const refusal of ['one', 'batch']) {
     for (const streamFirst of [false, true]) {
       const server = strictDocs()
@@ -1561,7 +1670,7 @@ test('a held body over a title save the server refuses, alone or with its whole 
       await speak()
       await settled(tab.client)
       const saved = await tab.saver.save('d')
-      seen[`${refusal} refused, ${order(streamFirst)}`] = { save: saved.status, body: server.records.get('documents/d').data.body }
+      seen[`${refusal} refused, ${order(streamFirst)}`] = { save: saved!.status, body: server.records.get('documents/d').data.body }
       tab.client.stop()
     }
   }
@@ -1572,11 +1681,11 @@ test('a held body over a title save the server refuses, alone or with its whole 
   })
 })
 
-const lastBase = route => route.saves.at(-1)?.baseRev
+const lastBase = (route: Route) => route.saves.at(-1)?.baseRev
 
-function slowSaves(route) {
-  const gate = { after: null }
-  const save = async (id, input, options) => {
+function slowSaves(route: Route) {
+  const gate: { after: Deferred | null } = { after: null }
+  const save = async (id: string, input: SaveInput, options?: SaveOptions) => {
     const answer = await route.api.documents.save(id, input, options)
     const after = gate.after
     gate.after = null
@@ -1586,19 +1695,19 @@ function slowSaves(route) {
   return { api: { documents: { save } }, gate }
 }
 
-async function savingTab(server, api, fetch, storage, docs, early) {
+async function savingTab(server: FakeServer, api: Route['api'], fetch: Fetch, storage: MemoryStorage, docs?: Row[] | null, early?: (store: Store) => void) {
   const tab = open(server, undefined, { fetch })
   early?.(tab.store)
   await tab.client.start()
   if (docs) tab.store.update(() => ({ documents: docs }))
   await settled(tab.client)
   const saver = createSaver({ client: tab.client, api, emit: () => {}, setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
-  const edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const edit = (id: string, changes: Row) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
   return { ...tab, saver, edit }
 }
 
 test('two title saves whose answers come back out of order leave a held body on the right base: it saves, and it never replaces a body another writer saved after', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const ending of ['save now', 'other body first']) {
     const server = strictDocs()
     const route = saveRoute(server)
@@ -1625,9 +1734,9 @@ test('two title saves whose answers come back out of order leave a held body on 
       server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { body: ['B'] } }])
       await settled(tab.client)
     }
-    const heldBase = tab.client.held('documents', 'd').baseRev
+    const heldBase = tab.client.held('documents', 'd')!.baseRev
     const saved = await tab.saver.save('d')
-    seen[ending] = { heldBase, sentBase: lastBase(route), save: saved.status, body: server.records.get('documents/d').data.body }
+    seen[ending] = { heldBase, sentBase: lastBase(route), save: saved!.status, body: server.records.get('documents/d').data.body }
     tab.client.stop()
   }
   assert.deepEqual(seen, {
@@ -1637,7 +1746,7 @@ test('two title saves whose answers come back out of order leave a held body on 
 })
 
 test('an own write seen on the stream before another writer changed only other fields leaves a held body on the right base: it saves, and it never replaces a body saved after', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const ending of ['save now', 'other body first']) {
     const server = strictDocs()
     const route = saveRoute(server)
@@ -1657,9 +1766,9 @@ test('an own write seen on the stream before another writer changed only other f
       server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { body: ['B'] } }])
       await settled(tab.client)
     }
-    const heldBase = tab.client.held('documents', 'd').baseRev
+    const heldBase = tab.client.held('documents', 'd')!.baseRev
     const saved = await tab.saver.save('d')
-    seen[ending] = { heldBase, sentBase: lastBase(route), save: saved.status, body: server.records.get('documents/d').data.body }
+    seen[ending] = { heldBase, sentBase: lastBase(route), save: saved!.status, body: server.records.get('documents/d').data.body }
     tab.client.stop()
   }
   assert.deepEqual(seen, {
@@ -1684,7 +1793,7 @@ test('a draft kept on page hide over a title save that is later refused is store
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
   await ticks()
   await one.saver.hide()
-  const kept = JSON.parse(storage.getItem('legan.drafts.documents.acct_1')).d.baseRev
+  const kept = JSON.parse(storage.getItem('legan.drafts.documents.acct_1')!).d.baseRev
   one.client.stop()
   answer.resolve()
   const two = await savingTab(server, route.api, server.fetch, storage)
@@ -1711,7 +1820,7 @@ test('an open document whose body another writer changed before a resync snapsho
   tab.edit('d', flushed)
   await settled(tab.client)
   const saved = await tab.saver.save('d')
-  assert.deepEqual({ sentBase: lastBase(route), save: saved.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
+  assert.deepEqual({ sentBase: lastBase(route), save: saved!.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
   tab.client.stop()
 })
 
@@ -1752,7 +1861,7 @@ test('an edit typed on a body another writer changed while the keystroke was pen
   tab.edit('d', flushed)
   await settled(tab.client)
   const saved = await tab.saver.save('d')
-  assert.deepEqual({ sentBase: lastBase(route), save: saved.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
+  assert.deepEqual({ sentBase: lastBase(route), save: saved!.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
   tab.client.stop()
 })
 
@@ -1769,7 +1878,7 @@ test('a body the server returns with its keys in another order still counts as t
   tab.edit('d', flushed)
   await settled(tab.client)
   const saved = await tab.saver.save('d')
-  assert.deepEqual({ sentBase: lastBase(route), save: saved.status }, { sentBase: 2, save: 'saved' })
+  assert.deepEqual({ sentBase: lastBase(route), save: saved!.status }, { sentBase: 2, save: 'saved' })
   tab.client.stop()
 })
 
@@ -1784,11 +1893,11 @@ test('a document another writer replaced whole while it was open saves the next 
   server.mutate([{ mutationId: 'other-1', op: 'patch', collection: 'documents', id: 'd', data: { pinned: true } }])
   await settled(tab.client)
   const saved = await tab.saver.save('d')
-  assert.deepEqual({ sentBase: lastBase(route), save: saved.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
+  assert.deepEqual({ sentBase: lastBase(route), save: saved!.status, body: server.records.get('documents/d').data.body }, { sentBase: 1, save: 'conflict', body: ['B'] })
   tab.client.stop()
 })
 
-const bodyOf = server => server.records.get('documents/d').data.body
+const bodyOf = (server: FakeServer) => server.records.get('documents/d').data.body
 
 test('undoing to the old text after a save reached the server but before it answered saves the undo, so the old text is what stays', async () => {
   const server = strictDocs()
@@ -1812,9 +1921,9 @@ test('undoing to the old text after a save reached the server but before it answ
   await settled(tab.client)
   const reopened = await savingTab(server, route.api, server.fetch, memoryStorage())
   assert.deepEqual({
-    saves: [first.status, second?.status ?? 'nothing sent'],
+    saves: [first!.status, second?.status ?? 'nothing sent'],
     body: bodyOf(server),
-    reopened: reopened.store.getState().documents.find(d => d.id === 'd').body,
+    reopened: reopened.store.getState().documents.find(d => d.id === 'd')!.body,
     conflicts: realConflicts(route).length,
   }, { saves: ['saved', 'saved'], body: ['A'], reopened: ['A'], conflicts: 0 })
   tab.client.stop()
@@ -1866,11 +1975,11 @@ test('a version saved with nothing typed and answered late leaves an edit typed 
   server.mutate([{ mutationId: 'agent-2', op: 'patch', collection: 'documents', id: 'd', baseRev: typedOn, data: { body: ['E'] } }])
   await settled(tab.client)
   const saved = await tab.saver.save('d')
-  assert.deepEqual({ typedOn, sentBase: lastBase(route), save: saved.status, body: bodyOf(server) }, { typedOn: 3, sentBase: 3, save: 'conflict', body: ['E'] })
+  assert.deepEqual({ typedOn, sentBase: lastBase(route), save: saved!.status, body: bodyOf(server) }, { typedOn: 3, sentBase: 3, save: 'conflict', body: ['E'] })
   tab.client.stop()
 })
 
-async function lateAnswerOverNewHold(typed) {
+async function lateAnswerOverNewHold(typed: unknown[]) {
   const server = strictDocs()
   const route = saveRoute(server)
   const slow = slowSaves(route)
@@ -1889,14 +1998,14 @@ async function lateAnswerOverNewHold(typed) {
   tab.edit('d', { body: typed })
   await settled(tab.client)
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   return { server, route, tab }
 }
 
 test('an old save answered after the text was changed back and typed on again leaves the new edit on the body it was typed over, and it saves', async () => {
   const { server, route, tab } = await lateAnswerOverNewHold(['D'])
-  const base = tab.client.held('documents', 'd')?.base.body
+  const base = tab.client.held('documents', 'd')?.base['body']
   const saved = await tab.saver.save('d')
   assert.deepEqual({ base, sentBase: lastBase(route), save: saved?.status ?? 'nothing sent', body: bodyOf(server) }, { base: ['B'], sentBase: 3, save: 'saved', body: ['D'] })
   tab.client.stop()
@@ -1919,11 +2028,11 @@ test('an old save answered after the text was changed back and the same text typ
 })
 
 function timerQueue() {
-  const queue = new Map()
+  const queue = new Map<unknown, () => void>()
   let next = 0
   return {
-    setTimer: fn => (queue.set(++next, fn), next),
-    clearTimer: id => queue.delete(id),
+    setTimer: (fn: () => void) => (queue.set(++next, fn), next),
+    clearTimer: (id: unknown) => queue.delete(id),
     async run() {
       const all = [...queue.values()]
       queue.clear()
@@ -1933,10 +2042,12 @@ function timerQueue() {
   }
 }
 
-async function heldBack(server) {
+type HeldBack = Awaited<ReturnType<typeof heldBack>>
+
+async function heldBack(server: FakeServer) {
   const route = saveRoute(server)
-  const gate = { before: null }
-  const save = async (id, input, options) => {
+  const gate: { before: Deferred | null } = { before: null }
+  const save = async (id: string, input: SaveInput, options?: SaveOptions) => {
     const before = gate.before
     gate.before = null
     if (before) await before.promise
@@ -1948,12 +2059,12 @@ async function heldBack(server) {
   await settled(tab.client)
   const timers = timerQueue()
   const saver = createSaver({ client: tab.client, api: { documents: { save } }, emit: () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
-  const edit = body => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
+  const edit = (body: unknown[]) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
   const theirs = () => server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
   return { route, gate, tab, timers, saver, edit, theirs }
 }
 
-const savedAfterTimer = async ({ server, route, tab, timers, saver }) => {
+const savedAfterTimer = async ({ server, route, tab, timers, saver }: { server: FakeServer } & Pick<HeldBack, 'route' | 'tab' | 'timers' | 'saver'>) => {
   const waiting = { state: saver.state('d').state, unsaved: saver.unsaved() }
   await timers.run()
   await settled(tab.client)
@@ -1973,7 +2084,7 @@ test('text typed while a version save waits, with the page hidden and shown agai
   await settled(page.tab.client)
   await page.saver.hide()
   sent.resolve()
-  assert.equal((await version).status, 'conflict')
+  assert.equal((await version)!.status, 'conflict')
   await ticks()
   assert.deepEqual(await savedAfterTimer({ server, ...page }), { waiting: { state: 'saving', unsaved: 1 }, sentBase: 2, body: ['B', 'D'], held: null })
   page.tab.client.stop()
@@ -1996,7 +2107,7 @@ test('text typed again after an older save, with the page hidden and shown again
   await settled(page.tab.client)
   await page.saver.hide()
   sent.resolve()
-  assert.equal((await older).status, 'conflict')
+  assert.equal((await older)!.status, 'conflict')
   await ticks()
   assert.deepEqual(await savedAfterTimer({ server, ...page }), { waiting: { state: 'saving', unsaved: 1 }, sentBase: 2, body: ['B', 'D'], held: null })
   page.tab.client.stop()
@@ -2009,7 +2120,7 @@ test('a save that comes back as a conflict for the text it sent keeps that text 
   await settled(page.tab.client)
   page.theirs()
   await settled(page.tab.client)
-  assert.equal((await page.saver.save('d')).status, 'conflict')
+  assert.equal((await page.saver.save('d'))!.status, 'conflict')
   await ticks()
   const after = { state: page.saver.state('d').state, unsaved: page.saver.unsaved() }
   await page.timers.run()
@@ -2026,11 +2137,13 @@ test('a save that comes back as a conflict for the text it sent keeps that text 
 
 const tooLarge = () => Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 })
 
-async function scriptedPage(server, { storage = memoryStorage(), fetch = server.fetch, route = saveRoute(server) } = {}) {
-  const plans = []
-  const calls = []
-  const sent = []
-  const save = async (id, input, options) => {
+type Plan = { wait?: Deferred; refuse?: () => unknown; after?: Deferred }
+
+async function scriptedPage(server: FakeServer, { storage = memoryStorage(), fetch = server.fetch, route = saveRoute(server) }: { storage?: MemoryStorage; fetch?: Fetch; route?: Route } = {}) {
+  const plans: Plan[] = []
+  const calls: { body: unknown; newVersion: boolean }[] = []
+  const sent: (SaveInput & { keepalive: boolean })[] = []
+  const save = async (id: string, input: SaveInput, options?: SaveOptions) => {
     calls.push({ body: input.body, newVersion: !!input.newVersion })
     sent.push({ ...input, keepalive: !!options?.keepalive })
     const plan = plans.shift()
@@ -2046,8 +2159,8 @@ async function scriptedPage(server, { storage = memoryStorage(), fetch = server.
   await settled(tab.client)
   const timers = timerQueue()
   const saver = createSaver({ client: tab.client, api: { documents: { save } }, emit: () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer, storage, account: 'acct_1', now: () => 1 })
-  const edit = body => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
-  const retitle = title => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, title } : d)) }))
+  const edit = (body: unknown[]) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
+  const retitle = (title: string) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, title } : d)) }))
   const theirs = () => server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
   const drain = async () => {
     for (let i = 0; i < 5; i++) {
@@ -2073,14 +2186,14 @@ for (const fallbackFirst of [true, false]) {
     await settled(page.tab.client)
     await page.timers.run()
     version.resolve()
-    assert.equal((await saving).status, 'conflict')
+    assert.equal((await saving)!.status, 'conflict')
     await ticks()
     if (fallbackFirst) await page.timers.run()
     refusal.resolve()
     await page.drain()
     assert.deepEqual({
       sentD: page.calls.filter(c => JSON.stringify(c.body) === '["B","D"]').length,
-      held: page.tab.client.held('documents', 'd')?.fields.body ?? null,
+      held: page.tab.client.held('documents', 'd')?.fields['body'] ?? null,
       state: page.saver.state('d').state,
     }, { sentD: 1, held: ['B', 'D'], state: 'refused' })
     page.tab.client.stop()
@@ -2095,7 +2208,7 @@ test('a version save refused for good while an edit is held sends nothing more b
   page.plans.push({ refuse: tooLarge })
   await assert.rejects(page.saver.save('d', { newVersion: true }), /too large/)
   await page.drain()
-  assert.deepEqual({ calls: page.calls.length, held: page.tab.client.held('documents', 'd')?.fields.body ?? null, state: page.saver.state('d').state, unsaved: page.saver.unsaved() }, { calls: 1, held: ['C'], state: 'refused', unsaved: 1 })
+  assert.deepEqual({ calls: page.calls.length, held: page.tab.client.held('documents', 'd')?.fields['body'] ?? null, state: page.saver.state('d').state, unsaved: page.saver.unsaved() }, { calls: 1, held: ['C'], state: 'refused', unsaved: 1 })
   page.tab.client.stop()
 })
 
@@ -2129,16 +2242,22 @@ test('text typed while a draft left from an earlier visit is sent, with the page
   page.tab.client.stop()
 })
 
-function bodyEditor(tab, id, { unsaved = false } = {}) {
+type Tab = ReturnType<typeof open>
+
+type EditTab = Tab & { edit: (id: string, changes: Row) => void }
+
+type Block = { type?: string; text?: string }
+
+function bodyEditor(tab: EditTab, id: string, { unsaved = false } = {}) {
   const record = () => tab.store.getState().documents.find(d => d.id === id)
   const stored = () => record()?.body
   let made = !unsaved
   let named = record()?.title ?? ''
-  let pending = null
-  let shown = record() ? record().body : null
-  let incoming = null
+  let pending: unknown[] | null = null
+  let shown: unknown[] | null | undefined = record() ? record()!.body : null
+  let incoming: unknown[] | null | undefined = null
   let touches = 0
-  const ensure = (name, body) => {
+  const ensure = (name: string, body: unknown[]) => {
     if (made) return id
     tab.store.update(s => ({ documents: [{ id, title: name.trim() || 'Untitled', body, touched: ++touches }, ...s.documents] }))
     made = true
@@ -2146,12 +2265,12 @@ function bodyEditor(tab, id, { unsaved = false } = {}) {
     return id
   }
   return {
-    type(body) {
+    type(body: unknown[]) {
       if (!pending && made) tab.client.pin('documents', id, shown === null ? undefined : { body: shown })
       pending = body
       shown = body
     },
-    title(name) {
+    title(name: string) {
       named = name
       if (made) tab.edit(id, { title: name.trim() || 'Untitled', touched: ++touches })
       else if (name.trim()) ensure(name, pending || [{ type: 'p', text: '' }])
@@ -2170,7 +2289,7 @@ function bodyEditor(tab, id, { unsaved = false } = {}) {
       if (!pending) return
       const body = pending
       pending = null
-      const empty = body.every(b => b.type === 'p' && !b.text)
+      const empty = body.every(b => (b as Block).type === 'p' && !(b as Block).text)
       if (!made && empty && !named.trim()) return
       const nid = ensure(named, body)
       tab.client.arm('documents', nid, { body })
@@ -2202,7 +2321,7 @@ test('text typed while a save is answered, then flushed after another writer cha
   await settled(tab.client)
   editor.type(['C', 'D'])
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: server.records.get('documents/d').rev, data: { body: ['B'] } }])
   await settled(tab.client)
@@ -2246,7 +2365,7 @@ test('text typed while a save is answered saves with no conflict when the live u
   const server = strictDocs()
   const route = saveRoute(server)
   const slow = slowSaves(route)
-  const tab = open(server, undefined, { fetch: server.fetch })
+  const tab = open(server, undefined, { fetch: server.fetch }) as EditTab
   await tab.client.start()
   tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }] }))
   await settled(tab.client)
@@ -2263,7 +2382,7 @@ test('text typed while a save is answered saves with no conflict when the live u
   await ticks()
   editor.type(['C', 'D'])
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   editor.flush()
   await ticks()
   const saved = await saver.save('d')
@@ -2278,11 +2397,13 @@ test('text typed while a save is answered saves with no conflict when the live u
   tab.client.stop()
 })
 
-async function burstPage(docs) {
+type BurstTab = Awaited<ReturnType<typeof savingTab>> & { before: Set<() => void> }
+
+async function burstPage(docs: Row[]) {
   const server = strictDocs()
   const route = saveRoute(server)
-  const before = new Set()
-  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), docs, store => store.subscribe(() => { for (const fn of [...before]) fn() }))
+  const before = new Set<() => void>()
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), docs, store => store.subscribe(() => { for (const fn of [...before]) fn() })) as BurstTab
   tab.before = before
   const outcome = async () => {
     const saved = await tab.saver.save('d')
@@ -2324,7 +2445,7 @@ test('a project taken off a document after a save was answered, while text typed
   await settled(tab.client)
   editor.type(['C', 'D'])
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   tab.edit('d', { project: undefined })
   await settled(tab.client)
@@ -2434,7 +2555,7 @@ test('a project taken off a document while a save is unanswered and newer text i
   const consumed = !tab.client.held('documents', 'd') ? 'no hold' : 'hold kept'
   await ticks()
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   const rev = server.records.get('documents/d').rev
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: rev, data: { body: ['B'] } }])
@@ -2502,7 +2623,7 @@ test('text flushed while the page’s own save is unanswered saves on top of the
   editor.flush()
   await settled(tab.client)
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   const saved = await tab.saver.save('d')
   assert.deepEqual({ bases: route.saves.map(s => s.baseRev), save: saved?.status ?? 'nothing sent', body: bodyOf(server), conflicts: realConflicts(route).length }, { bases: [1, 2], save: 'saved', body: ['C', 'D'], conflicts: 0 })
@@ -2524,9 +2645,9 @@ test('a burst that ends on the text already held while a save is unanswered keep
   editor.type(['C', 'x'])
   editor.type(['C'])
   editor.flush()
-  const held = tab.client.held('documents', 'd')?.fields.body ?? null
+  const held = tab.client.held('documents', 'd')?.fields['body'] ?? null
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   assert.deepEqual({ held, after: tab.client.held('documents', 'd'), body: bodyOf(server), saves: route.saves.length, conflicts: realConflicts(route).length }, { held: ['C'], after: null, body: ['C'], saves: 1, conflicts: 0 })
   tab.client.stop()
@@ -2538,7 +2659,7 @@ test('a project taken off a document that has unsaved text and no burst in progr
   await settled(tab.client)
   tab.edit('d', { project: undefined })
   await settled(tab.client)
-  const held = tab.client.held('documents', 'd')?.fields.body ?? null
+  const held = tab.client.held('documents', 'd')?.fields['body'] ?? null
   const result = await outcome()
   await settled(tab.client)
   const project = server.records.get('documents/d').data.project ?? null
@@ -2567,7 +2688,7 @@ test('a burst whose flush fails on the page leaves no pin behind, so the next bu
   tab.client.stop()
 })
 
-async function titledFirst(competitor, typedOn) {
+async function titledFirst(competitor: boolean, typedOn: boolean) {
   const { server, route, tab } = await burstPage([])
   const editor = bodyEditor(tab, 'd', { unsaved: true })
   editor.type(['A'])
@@ -2620,9 +2741,9 @@ test('a first keystroke on a document with no body saves with no conflict when n
   tab.client.stop()
 })
 
-const ORDERS = ['before the client', 'after the client']
+const ORDERS = ['before the client', 'after the client'] as const
 
-const duringFlush = (tab, order, write) => {
+const duringFlush = (tab: BurstTab, order: string, write: () => void) => {
   let done = false
   const once = () => {
     if (done) return
@@ -2636,7 +2757,7 @@ const duringFlush = (tab, order, write) => {
   return tab.store.subscribe(once)
 }
 
-async function competedFlush(order, typed, write) {
+async function competedFlush(order: string, typed: unknown[], write: (tab: BurstTab, current: () => unknown[]) => void) {
   const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
   const editor = bodyEditor(tab, 'd')
   editor.type(['A', 'x'])
@@ -2644,7 +2765,7 @@ async function competedFlush(order, typed, write) {
   await settled(tab.client)
   editor.adopt()
   editor.type(typed)
-  const current = () => tab.store.getState().documents.find(d => d.id === 'd').body
+  const current = () => tab.store.getState().documents.find(d => d.id === 'd')!.body!
   const off = duringFlush(tab, order, () => write(tab, current))
   editor.flush()
   off()
@@ -2654,12 +2775,12 @@ async function competedFlush(order, typed, write) {
   return result
 }
 
-async function eachOrder(run) {
-  const seen = {}
+async function eachOrder(run: (order: string) => Promise<unknown>) {
+  const seen: Record<string, unknown> = {}
   for (const order of ORDERS) seen[order] = await run(order)
   return seen
 }
-const sameInEachOrder = expected => Object.fromEntries(ORDERS.map(order => [order, expected]))
+const sameInEachOrder = (expected: unknown) => Object.fromEntries(ORDERS.map(order => [order, expected]))
 
 test('a project taken off the document by another part of the page during the flush leaves the flushed text on the body it was typed over, whichever listener runs first', async () => {
   const seen = await eachOrder(order => competedFlush(order, ['A', 'D'], tab => tab.edit('d', { project: undefined })))
@@ -2696,7 +2817,7 @@ test('a body change made on the page while text is buffered never lends that tex
   await settled(tab.client)
   editor.adopt()
   tab.edit('d', { body: ['B', 'tidied'] })
-  const between = tab.client.held('documents', 'd').baseRev
+  const between = tab.client.held('documents', 'd')!.baseRev
   editor.flush()
   await settled(tab.client)
   assert.deepEqual({ between, ...(await outcome()) }, { between: 2, sentBase: 1, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
@@ -2749,7 +2870,7 @@ test('a project taken off a document after the page’s own save showed on the l
   tab.edit('d', { project: undefined })
   const heldAfterPut = tab.client.held('documents', 'd')
   answer.resolve()
-  assert.equal((await saving).status, 'saved')
+  assert.equal((await saving)!.status, 'saved')
   await settled(tab.client)
   const rev = server.records.get('documents/d').rev
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: rev, data: { body: ['B'] } }])
@@ -2776,7 +2897,7 @@ test('a burst typed back to the saved text while earlier text is held drops the 
   tab.client.stop()
 })
 
-async function restoredDraft(when) {
+async function restoredDraft(when: string) {
   const { server, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'] }])
   const editor = bodyEditor(tab, 'd')
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
@@ -2816,7 +2937,7 @@ test('text typed on a restored draft the editor shows carries on from that draft
   tab.client.stop()
 })
 
-async function typedWithoutShown(docs, changes, other, typed) {
+async function typedWithoutShown(docs: Row[], changes: (tab: BurstTab) => void, other: Data, typed: { shown: Data | undefined; body: unknown[] }) {
   const { server, tab, outcome } = await burstPage(docs)
   changes(tab)
   await settled(tab.client)
@@ -2857,14 +2978,14 @@ test('text typed while a save comes back as a conflict stays on the page and is 
   const server = strictDocs()
   const route = saveRoute(server)
   const slow = slowSaves(route)
-  const tab = open(server, undefined, { fetch: server.fetch })
+  const tab = open(server, undefined, { fetch: server.fetch }) as EditTab
   await tab.client.start()
   tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }] }))
   await settled(tab.client)
   tab.edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
-  const events = []
+  const events: string[] = []
   const saver = createSaver({ client: tab.client, api: slow.api, emit: e => events.push(e.status), setTimer: () => 0, clearTimer: () => {}, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
-  const shown = () => tab.store.getState().documents.find(d => d.id === 'd').body
+  const shown = () => tab.store.getState().documents.find(d => d.id === 'd')!.body
   const editor = bodyEditor(tab, 'd')
   editor.type(['C'])
   editor.flush()
@@ -2880,7 +3001,7 @@ test('text typed while a save comes back as a conflict stays on the page and is 
   answer.resolve()
   const firstStatus = (await first)?.status
   await settled(tab.client)
-  const afterFirst = { shown: shown(), held: tab.client.held('documents', 'd')?.fields.body ?? null }
+  const afterFirst = { shown: shown(), held: tab.client.held('documents', 'd')?.fields['body'] ?? null }
   const second = await saver.save('d')
   await settled(tab.client)
   assert.deepEqual({
@@ -2903,10 +3024,10 @@ test('text typed while a save comes back as a conflict stays on the page and is 
   tab.client.stop()
 })
 
-const projectOf = (store, id) => store.getState().projects.find(p => p.id === id)
+const projectOf = (store: Store, id: string) => store.getState().projects.find(p => p.id === id)
 
 test('the newest value of a field shows after the page’s edit of it is answered, whether another writer changed it before or after that answer', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const otherFirst of [true, false]) {
     const server = fakeServer()
     const sync = slowSync(server)
@@ -2926,7 +3047,7 @@ test('the newest value of a field shows after the page’s edit of it is answere
     await settled(client)
     if (!otherFirst) other()
     await settled(client)
-    seen[otherFirst ? 'other writer before the answer' : 'other writer after the answer'] = { server: server.records.get('projects/p').data.flag, shown: projectOf(store, 'p').flag }
+    seen[otherFirst ? 'other writer before the answer' : 'other writer after the answer'] = { server: server.records.get('projects/p').data.flag, shown: projectOf(store, 'p')!.flag }
     client.stop()
   }
   const same = { server: false, shown: false }
@@ -2934,7 +3055,7 @@ test('the newest value of a field shows after the page’s edit of it is answere
 })
 
 test('an edit answered while a resync snapshot is on its way stays in view, whether the snapshot lands before or after the answer', async () => {
-  const seen = {}
+  const seen: Record<string, unknown> = {}
   for (const snapshotFirst of [false, true]) {
     const server = fakeServer()
     const sync = slowSync(server)
@@ -2960,7 +3081,7 @@ test('an edit answered while a resync snapshot is on its way stays in view, whet
     }
     await ticks()
     await settled(client)
-    seen[snapshotFirst ? 'snapshot before the answer' : 'snapshot after the answer'] = { server: server.records.get('projects/p').data.name, shown: projectOf(store, 'p').name }
+    seen[snapshotFirst ? 'snapshot before the answer' : 'snapshot after the answer'] = { server: server.records.get('projects/p').data.name, shown: projectOf(store, 'p')!.name }
     client.stop()
   }
   const same = { server: 'B', shown: 'B' }
@@ -3016,12 +3137,12 @@ test('hiding the page while a save is unanswered and the title changed sends tha
   const hiding = page.saver.hide()
   await ticks()
   const [first, again] = page.sent
-  const draft = JSON.parse(page.storage.getItem('legan.drafts.documents.acct_1')).d
+  const draft = JSON.parse(page.storage.getItem('legan.drafts.documents.acct_1')!).d
   answer.resolve()
   await hiding
   await page.drain()
-  const pick = s => s && { requestId: s.requestId, baseRev: s.baseRev, title: s.title, keepalive: s.keepalive }
-  assert.deepEqual({ again: pick(again), draftIdIsNew: draft.requestId !== first.requestId, draftTitle: draft.content.title }, { again: { ...pick(first), keepalive: true }, draftIdIsNew: true, draftTitle: 'Plan 2' })
+  const pick = (s: (typeof page.sent)[number] | undefined) => s && { requestId: s.requestId, baseRev: s.baseRev, title: s.title, keepalive: s.keepalive }
+  assert.deepEqual({ again: pick(again), draftIdIsNew: draft.requestId !== first!.requestId, draftTitle: draft.content.title }, { again: { ...pick(first), keepalive: true }, draftIdIsNew: true, draftTitle: 'Plan 2' })
   assert.deepEqual({ body: bodyOf(server), title: server.records.get('documents/d').data.title }, { body: ['C'], title: 'Plan 2' })
   page.tab.client.stop()
 })
@@ -3066,7 +3187,7 @@ test('an edit whose save waits behind another document’s change, sent at once 
   assert.deepEqual({
     hidden,
     sentD: page.calls.filter(c => JSON.stringify(c.body) === '["D"]').length,
-    held: page.tab.client.held('documents', 'd')?.fields.body ?? null,
+    held: page.tab.client.held('documents', 'd')?.fields['body'] ?? null,
     state: page.saver.state('d').state,
   }, { hidden: 'saving', sentD: 1, held: ['D'], state: 'refused' })
   page.tab.client.stop()
@@ -3185,7 +3306,7 @@ test('a title changed while a save was out and the page then closed comes back a
   await settled(page.tab.client)
   const hiding = page.saver.hide()
   await ticks()
-  const draft = JSON.parse(page.storage.getItem('legan.drafts.documents.acct_1')).d
+  const draft = JSON.parse(page.storage.getItem('legan.drafts.documents.acct_1')!).d
   sync.gate.before = () => new Promise(() => {})
   answer.resolve()
   await hiding
@@ -3201,9 +3322,9 @@ test('a title changed while a save was out and the page then closed comes back a
 })
 
 const DRAFTS = 'legan.drafts.documents.acct_1'
-const draftOf = storage => JSON.parse(storage.getItem(DRAFTS) ?? 'null')?.d ?? null
+const draftOf = (storage: MemoryStorage) => JSON.parse(storage.getItem(DRAFTS) ?? 'null')?.d ?? null
 
-async function movedOn(route) {
+async function movedOn(route?: (server: FakeServer) => Route) {
   const server = strictDocs()
   const first = await scriptedPage(server, { route: route?.(server) })
   first.theirs()
@@ -3213,11 +3334,11 @@ async function movedOn(route) {
 }
 
 test('a draft sent as a conflict version while the page closes before the answer, twice, is kept as one conflict version', async () => {
-  let route
+  let route: Route | undefined
   const server = await movedOn(s => (route = saveRoute(s)))
   const storage = memoryStorage()
   storage.setItem(DRAFTS, JSON.stringify({ d: { requestId: 'left-1', baseRev: 1, content: { body: ['C'] }, base: 'old-hash', at: 1 } }))
-  const ids = []
+  const ids: (string | null)[] = []
   for (let i = 0; i < 2; i++) {
     const page = await scriptedPage(server, { storage, route })
     page.plans.push({ after: deferred() })
@@ -3230,7 +3351,7 @@ test('a draft sent as a conflict version while the page closes before the answer
   await last.saver.restore()
   await last.drain()
   ids.push(last.sent[0]?.requestId ?? null)
-  assert.deepEqual({ ids: new Set(ids).size, first: ids[0] !== 'left-1' && ids[0] !== null, kept: realConflicts(route).map(v => v.content), body: bodyOf(server), left: storage.getItem(DRAFTS) }, { ids: 1, first: true, kept: [['C']], body: ['B'], left: null })
+  assert.deepEqual({ ids: new Set(ids).size, first: ids[0] !== 'left-1' && ids[0] !== null, kept: realConflicts(route!).map(v => v.content), body: bodyOf(server), left: storage.getItem(DRAFTS) }, { ids: 1, first: true, kept: [['C']], body: ['B'], left: null })
   last.tab.client.stop()
 })
 
@@ -3246,7 +3367,7 @@ test('a draft that must go as a conflict version is not sent when the device can
   await page.saver.restore()
   await page.drain()
   const { state, error } = page.saver.state('d')
-  assert.deepEqual({ sent: page.sent.length, left: storage.getItem(DRAFTS), state, code: error?.code ?? null, unsaved: page.saver.unsaved() }, { sent: 0, left: stored, state: 'refused', code: 'draft_not_kept', unsaved: 1 })
+  assert.deepEqual({ sent: page.sent.length, left: storage.getItem(DRAFTS), state, code: (error as { code?: string } | null)?.code ?? null, unsaved: page.saver.unsaved() }, { sent: 0, left: stored, state: 'refused', code: 'draft_not_kept', unsaved: 1 })
   page.tab.client.stop()
 })
 
@@ -3265,7 +3386,7 @@ test('a save queued while the same text is refused for good does not send that t
   refusal.resolve()
   await ticks()
   await page.drain()
-  assert.deepEqual({ sent: page.calls.map(c => c.body), held: page.tab.client.held('documents', 'd')?.fields.body ?? null, state: page.saver.state('d').state }, { sent: [['C']], held: ['C'], state: 'refused' })
+  assert.deepEqual({ sent: page.calls.map(c => c.body), held: page.tab.client.held('documents', 'd')?.fields['body'] ?? null, state: page.saver.state('d').state }, { sent: [['C']], held: ['C'], state: 'refused' })
   page.tab.client.stop()
 })
 
@@ -3507,11 +3628,11 @@ test('a draft sent as a conflict version and refused for good, with no edit held
   await page.saver.restore()
   await page.drain()
   const { state, error } = page.saver.state('d')
-  assert.deepEqual({ state, code: error?.code ?? null, unsaved: page.saver.unsaved(), left: draftOf(storage)?.content.body ?? null }, { state: 'refused', code: 'too_large', unsaved: 1, left: ['C'] })
+  assert.deepEqual({ state, code: (error as { code?: string } | null)?.code ?? null, unsaved: page.saver.unsaved(), left: draftOf(storage)?.content.body ?? null }, { state: 'refused', code: 'too_large', unsaved: 1, left: ['C'] })
   page.tab.client.stop()
 })
 
-async function legacyBeside(typed) {
+async function legacyBeside(typed: unknown[]) {
   const server = strictDocs()
   const storage = memoryStorage()
   storage.setItem(DRAFTS, JSON.stringify({ d: { requestId: 'left-1', baseRev: 1, content: { body: ['C'] }, base: 'old-hash', at: 1 } }))
@@ -3541,7 +3662,7 @@ test('a draft sent as a conflict version and refused for good while other text i
   await settled(page.tab.client)
   await page.drain()
   const { state, error } = page.saver.state('d')
-  assert.deepEqual({ state, code: error?.code ?? null, unsaved: page.saver.unsaved() }, { state: 'refused', code: 'too_large', unsaved: 1 })
+  assert.deepEqual({ state, code: (error as { code?: string } | null)?.code ?? null, unsaved: page.saver.unsaved() }, { state: 'refused', code: 'too_large', unsaved: 1 })
   page.tab.client.stop()
 })
 
@@ -3693,7 +3814,7 @@ test('typing an edit refused for good again, with no save waiting, tells a liste
   await settled(page.tab.client)
   await page.drain()
   const before = page.saver.state('d').state
-  const heard = []
+  const heard: unknown[] = []
   page.saver.onChange(() => heard.push(page.saver.state('d').state))
   page.edit(['C'])
   await settled(page.tab.client)
@@ -3702,7 +3823,7 @@ test('typing an edit refused for good again, with no save waiting, tells a liste
   page.tab.client.stop()
 })
 
-async function refusedThenVersionHidden(server) {
+async function refusedThenVersionHidden(server: FakeServer) {
   const page = await scriptedPage(server)
   page.plans.push({ refuse: tooLarge })
   page.edit(['C'])
@@ -3771,7 +3892,7 @@ test('an edit refused for good, undone and typed again, is kept on the device wh
   page.tab.client.stop()
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
-  assert.deepEqual({ sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd')?.fields.body ?? null }, { sends: 1, kept: ['C'], held: ['C'] })
+  assert.deepEqual({ sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd')?.fields['body'] ?? null }, { sends: 1, kept: ['C'], held: ['C'] })
   again.tab.client.stop()
 })
 
@@ -3785,7 +3906,7 @@ test('typing an edit refused for good again reads refused at once and tells a li
   page.edit(['A'])
   await settled(page.tab.client)
   await page.drain()
-  const heard = []
+  const heard: unknown[] = []
   page.saver.onChange(() => heard.push(page.saver.state('d').state))
   page.edit(['C'])
   await settled(page.tab.client)
@@ -3831,7 +3952,7 @@ test('taking a document out of its project while another writer saves its body a
   const route = saveRoute(server)
   const sync = slowSync(server)
   const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async mutations => {
     sent.push(...mutations.map(m => m.baseRev))
     server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'], title: 'Their plan' } }])
@@ -3848,7 +3969,7 @@ test('taking a document out of its project while another writer saves its body a
     body: record.data.body,
     title: record.data.title,
     project: record.data.project ?? null,
-    shown: [shown.body, shown.title, shown.project ?? null],
+    shown: [shown!.body, shown!.title, shown!.project ?? null],
   }, { sent: [1, 2], body: ['B'], title: 'Their plan', project: null, shown: [['B'], 'Their plan', null] })
   tab.client.stop()
 })
@@ -3885,7 +4006,7 @@ test('taking a document out of its project while its create is refused sends not
   await ticks()
   tab.edit('d', { project: undefined })
   await ticks()
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.map(m => [m.op, m.baseRev ?? null])) }
   answer.resolve()
   await settled(tab.client)
@@ -3895,8 +4016,8 @@ test('taking a document out of its project while its create is refused sends not
 })
 
 const twoDocs = [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }, { id: 'e', title: 'Other', body: [] }]
-const shownDoc = tab => tab.store.getState().documents.find(d => d.id === 'd') ?? null
-const reportedFor = tab => tab.client.unresolvedConflicts().filter(c => c.id === 'd').map(c => [c.mine.op, c.server ? { deleted: !!c.server.deleted, project: c.server.data?.project ?? null } : null])
+const shownDoc = (tab: Tab) => tab.store.getState().documents.find(d => d.id === 'd') ?? null
+const reportedFor = (tab: Tab) => tab.client.unresolvedConflicts().filter(c => c.id === 'd').map(c => [c.mine.op, c.server ? { deleted: !!c.server.deleted, project: c.server.data?.['project'] ?? null } : null])
 
 test('taking a document out of its project after another writer renamed and pinned it, before the page redrew, keeps their name and pin', async () => {
   const server = strictDocs()
@@ -3904,7 +4025,7 @@ test('taking a document out of its project after another writer renamed and pinn
   const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Their plan', pinned: true } }])
   await Promise.resolve()
-  const before = { copy: tab.client.current('documents', 'd').rev, shown: shownDoc(tab).title }
+  const before = { copy: tab.client.current('documents', 'd').rev, shown: shownDoc(tab)!.title }
   tab.edit('d', { project: undefined })
   await settled(tab.client)
   const record = server.records.get('documents/d').data
@@ -3925,11 +4046,11 @@ test('taking a document out of its project while another writer moves it to anot
   await ticks()
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
   await ticks()
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
   busy.resolve()
   await settled(tab.client)
-  assert.deepEqual({ sent, project: server.records.get('documents/d').data.project, shown: shownDoc(tab).project ?? null, reported: reportedFor(tab) }, { sent: [], project: 'q', shown: 'q', reported: [['put', { deleted: false, project: 'q' }]] })
+  assert.deepEqual({ sent, project: server.records.get('documents/d').data.project, shown: shownDoc(tab)!.project ?? null, reported: reportedFor(tab) }, { sent: [], project: 'q', shown: 'q', reported: [['put', { deleted: false, project: 'q' }]] })
   tab.client.stop()
 })
 
@@ -3947,9 +4068,9 @@ for (const ahead of [0, 98, 99]) {
     tab.edit('d', { project: undefined })
     tab.edit('d', { project: 'q' })
     await ticks()
-    const sent = []
+    const sent: unknown[] = []
     let competed = false
-    const watch = async ms => {
+    const watch = async (ms: SentMutation[]) => {
       sent.push(ms.filter(m => m.id === 'd').map(m => m.op))
       if (!competed && ms.some(m => m.id === 'd' && m.op === 'put')) {
         competed = true
@@ -3961,7 +4082,7 @@ for (const ahead of [0, 98, 99]) {
     busy.resolve()
     await settled(tab.client)
     const record = server.records.get('documents/d').data
-    assert.deepEqual({ project: record.project ?? null, title: record.title, order: sent.flat(), shown: shownDoc(tab).project ?? null }, { project: 'q', title: 'Their plan', order: ['put', 'put', 'patch'], shown: 'q' })
+    assert.deepEqual({ project: record.project ?? null, title: record.title, order: sent.flat(), shown: shownDoc(tab)!.project ?? null }, { project: 'q', title: 'Their plan', order: ['put', 'put', 'patch'], shown: 'q' })
     tab.client.stop()
   })
 }
@@ -3979,7 +4100,7 @@ test('a document another writer deletes while it waits to be taken out of its pr
   await ticks()
   server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
   await ticks()
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
   busy.resolve()
   await settled(tab.client)
@@ -3993,7 +4114,7 @@ test('a document another writer deletes just before it is taken out of its proje
   const route = saveRoute(server)
   const sync = slowSync(server)
   const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
   server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
   await Promise.resolve()
@@ -4019,7 +4140,7 @@ test('a document whose create is refused, taken out of its project while another
   await ticks()
   muteStream(server)
   server.mutate([{ mutationId: 'agent-1', op: 'put', collection: 'documents', id: 'd', baseRev: 0, data: { id: 'd', title: 'Their plan', body: ['B'], project: 'p' } }])
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
   answer.resolve()
   await settled(tab.client)
@@ -4045,7 +4166,7 @@ test('a document deleted by another writer and seen only through a fresh snapsho
   server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
   for (const source of sources) source.emit('resync', {})
   await ticks()
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
   answer.resolve()
   await settled(tab.client)
@@ -4074,7 +4195,7 @@ for (const other of ['moves it to another project', 'deletes it', 'deletes it an
     else server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
     if (sources) for (const source of sources) source.emit('resync', {})
     await ticks()
-    const sent = []
+    const sent: unknown[] = []
     sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
     busy.resolve()
     await settled(tab.client)
@@ -4083,7 +4204,7 @@ for (const other of ['moves it to another project', 'deletes it', 'deletes it an
     const expected = other.includes('moves')
       ? { sent: [], deleted: false, project: 'q', shown: 'q', reported: 1 }
       : { sent: [], deleted: true, project: null, shown: null, reported: 1 }
-    assert.deepEqual({ sent, deleted: !!record.deleted, project: record.data?.project ?? null, shown: shownDoc(tab) ? shownDoc(tab).project ?? null : null, reported: reportedFor(tab).length }, expected)
+    assert.deepEqual({ sent, deleted: !!record.deleted, project: record.data?.project ?? null, shown: shownDoc(tab) ? shownDoc(tab)!.project ?? null : null, reported: reportedFor(tab).length }, expected)
     tab.client.stop()
   })
 }
@@ -4096,7 +4217,7 @@ test('taking a document out of its project just after a fresh snapshot dropped i
   const sources = [...server.sources]
   server.sources.clear()
   server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
-  const sent = []
+  const sent: unknown[] = []
   sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => [m.op, m.baseRev ?? null])) }
   let edited = null
   let checks = 0
@@ -4131,12 +4252,12 @@ test('a document taken out of its project after another writer renamed it, while
   await ticks()
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Their plan' } }])
   await ticks()
-  const between = shownDoc(tab).title
+  const between = shownDoc(tab)!.title
   busy.resolve()
   await settled(tab.client)
   await ticks()
   const record = server.records.get('documents/d')
-  assert.deepEqual({ between, server: [record.rev, record.data.title, record.data.project ?? null], shown: [shownDoc(tab).title, shownDoc(tab).project ?? null] }, { between: 'Plan', server: [3, 'Their plan', null], shown: ['Their plan', null] })
+  assert.deepEqual({ between, server: [record.rev, record.data.title, record.data.project ?? null], shown: [shownDoc(tab)!.title, shownDoc(tab)!.project ?? null] }, { between: 'Plan', server: [3, 'Their plan', null], shown: ['Their plan', null] })
   tab.client.stop()
 })
 
@@ -4154,7 +4275,7 @@ test('a title changed while text is held, then another writer’s newer title, t
   const saved = await tab.saver.save('d')
   await settled(tab.client)
   const record = server.records.get('documents/d').data
-  assert.deepEqual({ save: saved.status, sentTitle: route.saves.at(-1).title, title: record.title, body: record.body, project: record.project ?? null }, { save: 'saved', sentTitle: 'Mine', title: 'Mine', body: ['C'], project: null })
+  assert.deepEqual({ save: saved!.status, sentTitle: route.saves.at(-1)!.title, title: record.title, body: record.body, project: record.project ?? null }, { save: 'saved', sentTitle: 'Mine', title: 'Mine', body: ['C'], project: null })
   tab.client.stop()
 })
 
@@ -4172,9 +4293,9 @@ for (const ahead of [0, 99, 100]) {
     tab.edit('d', { project: undefined })
     await ticks()
     const body = deferred()
-    const sent = []
+    const sent: unknown[] = []
     let competed = false
-    const watch = async ms => {
+    const watch = async (ms: SentMutation[]) => {
       sent.push(ms.filter(m => m.id === 'd').map(m => m.op))
       if (!competed && ms.some(m => m.id === 'd' && m.op === 'put')) {
         competed = true
@@ -4213,19 +4334,21 @@ test('a document taken out of its project shows another writer’s later change 
   await ticks()
   server.mutate([{ mutationId: 'agent-2', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { title: 'Their plan 2' } }])
   await ticks()
-  const between = shownDoc(tab).title
+  const between = shownDoc(tab)!.title
   answer.resolve()
   await settled(tab.client)
   await ticks()
   const record = server.records.get('documents/d')
-  assert.deepEqual({ between, server: [record.rev, record.data.title, record.data.project ?? null], shown: [shownDoc(tab).title, shownDoc(tab).project ?? null] }, { between: 'Their plan', server: [4, 'Their plan 2', null], shown: ['Their plan 2', null] })
+  assert.deepEqual({ between, server: [record.rev, record.data.title, record.data.project ?? null], shown: [shownDoc(tab)!.title, shownDoc(tab)!.project ?? null] }, { between: 'Their plan', server: [4, 'Their plan 2', null], shown: ['Their plan 2', null] })
   tab.client.stop()
 })
 
+type LaterTimer = { fn: () => void; at: number; on: boolean }
+
 function fakeLater() {
-  const timers = []
+  const timers: LaterTimer[] = []
   let now = 0
-  const later = (fn, ms) => {
+  const later = (fn: () => void, ms: number) => {
     const timer = { fn, at: now + ms, on: true }
     timers.push(timer)
     return () => {
@@ -4233,39 +4356,47 @@ function fakeLater() {
     }
   }
   const turn = () => tick()
-  const next = until => timers.filter(t => t.on && t.at <= until).sort((a, b) => a.at - b.at)[0]
-  const fire = async timer => {
+  const next = (until: number) => timers.filter(t => t.on && t.at <= until).sort((a, b) => a.at - b.at)[0]
+  const fire = async (timer: LaterTimer) => {
     now = Math.max(now, timer.at)
     timer.on = false
     timer.fn()
     await turn()
   }
-  const elapse = async ms => {
+  const elapse = async (ms: number) => {
     const until = now + ms
     for (let timer = next(until); timer; timer = next(until)) await fire(timer)
     now = until
     await turn()
   }
   const elapseFirst = async () => {
-    await fire(next(Infinity))
+    await fire(next(Infinity)!)
   }
   const live = () => timers.filter(t => t.on).length
   return { later, elapse, elapseFirst, live, now: () => now }
 }
 
-async function unreadTab(docs = twoDocs) {
+type Clock = ReturnType<typeof fakeLater>
+
+type Answered = { results: Data[] }
+
+type Scripted = { init: Init; mutations: SentMutation[]; n: number; real: () => Promise<SyncResponse> }
+
+type Watched = ((mutations: SentMutation[]) => boolean) | null
+
+async function unreadTab(docs: Row[] = twoDocs) {
   const server = strictDocs()
   const sync = slowSync(server)
   const clock = fakeLater()
-  const bodies = []
-  const signals = []
-  const hang = { when: null, until: deferred() }
-  const cut = { when: null, seen: 0 }
-  const mangle = { next: null }
-  const script = { fn: null }
-  const fetch = async (url, init = {}) => {
+  const bodies: unknown[] = []
+  const signals: (AbortSignal | null)[] = []
+  const hang: { when: Watched; until: Deferred } = { when: null, until: deferred() }
+  const cut: { when: Watched; seen: number } = { when: null, seen: 0 }
+  const mangle: { next: ((body: Answered) => unknown) | null } = { next: null }
+  const script: { fn: ((call: Scripted) => Promise<SyncResponse> | SyncResponse | null) | null } = { fn: null }
+  const fetch = async (url: string, init: Init = {}): Promise<SyncResponse> => {
     if (!url.endsWith('/sync/mutations')) return sync.fetch(url, init)
-    const mutations = JSON.parse(init.body).mutations
+    const mutations = (JSON.parse(init.body as string) as MutationsBody).mutations
     bodies.push(init.body)
     signals.push(init.signal ?? null)
     const scripted = script.fn?.({ init, mutations, n: bodies.length, real: () => sync.fetch(url, init) })
@@ -4277,7 +4408,7 @@ async function unreadTab(docs = twoDocs) {
     const res = await sync.fetch(url, init)
     const change = mangle.next
     mangle.next = null
-    if (change) return { status: res.status, ok: res.ok, json: async () => change(await res.json()) }
+    if (change) return { status: res.status, ok: res.ok, json: async () => change((await res.json()) as Answered) }
     if (!hang.when?.(mutations)) return res
     const until = hang.until
     return { status: res.status, ok: res.ok, json: async () => { const body = await res.json(); await until.promise; return body } }
@@ -4288,29 +4419,29 @@ async function unreadTab(docs = twoDocs) {
   await settled(tab.client)
   bodies.length = 0
   signals.length = 0
-  const sent = []
-  const all = []
-  const ids = []
-  const watch = async ms => {
+  const sent: unknown[] = []
+  const all: unknown[][] = []
+  const ids: string[] = []
+  const watch = async (ms: SentMutation[]) => {
     all.push(...ms.filter(m => m.collection === 'documents').map(m => [m.id, m.op, m.op === 'put' ? m.data.project ?? null : m.data.project ?? m.data.title]))
     sent.push(...ms.filter(m => m.id === 'd').map(m => [m.op, m.op === 'put' ? m.data.project ?? null : m.data.project ?? m.data.title]))
     ids.push(...ms.filter(m => m.id === 'd').map(m => m.mutationId))
     sync.gate.before = watch
   }
   sync.gate.before = watch
-  const edit = (id, changes) => tab.store.update(st => ({ documents: st.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const edit = (id: string, changes: Row) => tab.store.update(st => ({ documents: st.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
   const unread = {
     'a body that fails to read': () => (sync.gate.badBody = new SyntaxError('cut off')),
     'a body that never finishes': () => (sync.gate.slowBody = deferred()),
     'a result list that leaves the write out': () => (sync.gate.short = 0),
   }
-  const touches = mutations => mutations.some(m => m.id === 'd')
+  const touches = (mutations: SentMutation[]) => mutations.some(m => m.id === 'd')
   return { server, sync, clock, tab, sent, all, ids, bodies, signals, hang, cut, mangle, script, touches, edit, unread }
 }
 
-const swallowed = async (run, expected = []) => {
+const swallowed = async (run: () => Promise<unknown>, expected: string[] = []) => {
   const runner = process.listeners('unhandledRejection')
-  const seen = []
+  const seen: unknown[] = []
   process.removeAllListeners('unhandledRejection')
   process.on('unhandledRejection', error => seen.push(error))
   try {
@@ -4320,10 +4451,10 @@ const swallowed = async (run, expected = []) => {
     process.removeAllListeners('unhandledRejection')
     for (const fn of runner) process.on('unhandledRejection', fn)
   }
-  assert.deepEqual(seen.map(e => e?.message ?? String(e)), expected)
+  assert.deepEqual(seen.map(e => (e as Error | undefined)?.message ?? String(e)), expected)
 }
 
-const onServer = (server, id = 'd') => server.records.get(`documents/${id}`)?.data.project ?? null
+const onServer = (server: FakeServer, id = 'd') => server.records.get(`documents/${id}`)?.data.project ?? null
 
 test('when every answer takes 21 seconds, the first answer is taken at 21 seconds and settles once, the same request asked again changes nothing, and the page stays out of the project', async () => {
   const { server, clock, tab, ids, bodies, hang, edit } = await unreadTab()
@@ -4340,13 +4471,13 @@ test('when every answer takes 21 seconds, the first answer is taken at 21 second
   await ticks()
   const record = server.records.get('documents/d')
   assert.deepEqual(
-    { before, same: bodies[0] === bodies[1], ids: new Set(ids).size, server: [record.rev, record.data.project ?? null, record.data.body], shown: shownDoc(tab).project ?? null, pending: tab.client.pendingCount(), conflicts: tab.client.unresolvedConflicts().length, status: tab.client.status },
+    { before, same: bodies[0] === bodies[1], ids: new Set(ids).size, server: [record.rev, record.data.project ?? null, record.data.body], shown: shownDoc(tab)!.project ?? null, pending: tab.client.pendingCount(), conflicts: tab.client.unresolvedConflicts().length, status: tab.client.status },
     { before: { rev: 2, pending: 1, status: 'offline' }, same: true, ids: 1, server: [2, null, ['A']], shown: null, pending: 0, conflicts: 0, status: 'live' },
   )
   tab.client.stop()
 })
 
-for (const how of ['a body that never finishes', 'a body that fails to read']) {
+for (const how of ['a body that never finishes', 'a body that fails to read'] as const) {
   test(`a document taken out of its project whose answer comes back as ${how} asks again with the same request after 20 seconds, and a choice of project made meanwhile goes out after it`, async () => {
     const { server, clock, tab, sent, ids, bodies, edit, unread } = await unreadTab()
     unread[how]()
@@ -4355,7 +4486,7 @@ for (const how of ['a body that never finishes', 'a body that fails to read']) {
     await ticks()
     edit('d', { project: 'q' })
     await ticks()
-    const waiting = { sent: sent.length, pending: tab.client.pendingCount(), shown: shownDoc(tab).project ?? null }
+    const waiting = { sent: sent.length, pending: tab.client.pendingCount(), shown: shownDoc(tab)!.project ?? null }
     await clock.elapse(20_000)
     await waitFor(() => onServer(server) === 'q')
     await settled(tab.client)
@@ -4373,7 +4504,7 @@ test('a result list that leaves writes out settles none of them, and the answer 
   tab.store.update(st => ({ documents: st.documents.map(d => (d.id === 'd' ? { ...d, project: undefined } : { ...d, title: 'Other 2' })) }))
   await waitFor(() => bodies.length === 1)
   await ticks()
-  const short = { pending: tab.client.pendingCount(), d: onServer(server), shown: shownDoc(tab).project ?? null }
+  const short = { pending: tab.client.pendingCount(), d: onServer(server), shown: shownDoc(tab)!.project ?? null }
   await clock.elapse(20_000)
   await settled(tab.client)
   assert.deepEqual(
@@ -4393,7 +4524,7 @@ for (const late of [false, true]) {
       ids.push(...ms.filter(m => m.id === 'd' && m.op === 'put').map(m => m.mutationId))
       server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
       sync.gate.slowBody = body
-      const watch = async next => {
+      const watch = async (next: SentMutation[]) => {
         all.push(...next.map(m => [m.id, m.op, m.data.project ?? null]))
         ids.push(...next.filter(m => m.id === 'd' && m.op === 'put').map(m => m.mutationId))
         sync.gate.before = watch
@@ -4416,7 +4547,7 @@ for (const late of [false, true]) {
     await ticks()
     const record = server.records.get('documents/d')
     assert.deepEqual(
-      { waiting, all, removalIds: new Set(ids).size, server: [record.rev, record.data.project ?? null], shown: shownDoc(tab).project ?? null, conflicts: reportedFor(tab), pending: tab.client.pendingCount() },
+      { waiting, all, removalIds: new Set(ids).size, server: [record.rev, record.data.project ?? null], shown: shownDoc(tab)!.project ?? null, conflicts: reportedFor(tab), pending: tab.client.pendingCount() },
       { waiting: 1, all: late ? [['d', 'put', null], ['d', 'put', null], ['d', 'patch', 'p']] : [['d', 'put', null], ['d', 'patch', 'p']], removalIds: 1, server: [3, 'p'], shown: 'p', conflicts: [['put', { deleted: false, project: 'q' }]], pending: 0 },
     )
     tab.client.stop()
@@ -4460,7 +4591,7 @@ test('taking a new document out of its project while the answer to creating it i
   }
   const record = server.records.get('documents/d')
   assert.deepEqual(
-    { sentOps: [...new Set(all.map(a => JSON.stringify(a)))], same: new Set(bodies).size, server: [record.rev, record.data.project ?? null], pending: tab.client.pendingCount(), shown: shownDoc(tab).project ?? null, status: tab.client.status },
+    { sentOps: [...new Set(all.map(a => JSON.stringify(a)))], same: new Set(bodies).size, server: [record.rev, record.data.project ?? null], pending: tab.client.pendingCount(), shown: shownDoc(tab)!.project ?? null, status: tab.client.status },
     { sentOps: [JSON.stringify(['d', 'put', 'p'])], same: 1, server: [1, 'p'], pending: 3, shown: null, status: 'offline' },
   )
   tab.client.stop()
@@ -4525,7 +4656,7 @@ test('a request asked again that answers 401 signs the page out and leaves the r
 
 test('the page shows offline from 20 seconds without an answer until that answer is read, even when another write is answered in between', async () => {
   const { clock, tab, bodies, hang, touches, edit } = await unreadTab()
-  const seen = []
+  const seen: unknown[] = []
   tab.client.onStatus(status => seen.push(status))
   hang.when = touches
   edit('d', { project: undefined })
@@ -4582,7 +4713,7 @@ test('a document renamed and then taken out of its project, when the rename’s 
   tab.client.stop()
 })
 
-const posted = bodies => bodies.length
+const posted = (bodies: unknown[]) => bodies.length
 
 test('a 401 on one request asked again signs the page out for good: a second batch reaching its own 20 seconds later neither reads offline nor posts again', async () => {
   const { server, clock, tab, bodies, hang, edit } = await unreadTab()
@@ -4596,7 +4727,7 @@ test('a 401 on one request asked again signs the page out for good: a second bat
   await clock.elapseFirst()
   await waitFor(() => tab.client.status === 'signed-out')
   const at401 = posted(bodies)
-  const seen = []
+  const seen: unknown[] = []
   tab.client.onStatus(status => seen.push(status))
   for (let i = 0; i < 3; i++) {
     await clock.elapse(60_000)
@@ -4632,7 +4763,7 @@ test('the page reads offline while an answer is overdue even when the stream dro
   await ticks()
   await clock.elapse(20_000)
   await waitFor(() => tab.client.status === 'offline')
-  const seen = []
+  const seen: unknown[] = []
   tab.client.onStatus(status => seen.push(status))
   for (const source of [...server.sources]) source.fail()
   await waitFor(() => server.sources.size > 0)
@@ -4692,7 +4823,7 @@ test('a create that conflicted with a live copy, whose answer is read only from 
   await speak()
   await ticks()
   const conflict = tab.client.unresolvedConflicts().find(c => c.id === 'd')
-  assert.deepEqual({ puts: all.filter(([id]) => id === 'd').length, asks: posted(bodies), deleted: server.records.get('documents/d').deleted, mine: conflict.mine.data.body, conflicts: reportedFor(tab).length }, { puts: 2, asks: 2, deleted: true, mine: ['M'], conflicts: 1 })
+  assert.deepEqual({ puts: all.filter(([id]) => id === 'd').length, asks: posted(bodies), deleted: server.records.get('documents/d').deleted, mine: conflict!.mine.data!['body'], conflicts: reportedFor(tab).length }, { puts: 2, asks: 2, deleted: true, mine: ['M'], conflicts: 1 })
   tab.client.stop()
 })
 
@@ -4710,7 +4841,7 @@ test('a create that conflicts first hand with a deleted copy is still made again
   tab.client.stop()
 })
 
-for (const [how, change] of [['holds a null', body => ({ ...body, results: [null, body.results[1]] })], ['has two ids swapped', body => ({ ...body, results: [body.results[1], body.results[0]] })]]) {
+for (const [how, change] of [['holds a null', (body: Answered) => ({ ...body, results: [null, body.results[1]] })], ['has two ids swapped', (body: Answered) => ({ ...body, results: [body.results[1], body.results[0]] })]] as const) {
   test(`an answer as long as the batch that ${how} settles nothing, and the answer to the same request asked again settles each write once`, async () => {
     const { server, clock, tab, bodies, mangle } = await unreadTab()
     mangle.next = change
@@ -4768,7 +4899,7 @@ test('stopping from a status listener when an overdue answer is read settles not
   })
   hang.until.resolve()
   await ticks()
-  assert.deepEqual({ pending: tab.client.pendingCount(), shown: shownDoc(tab).project ?? null, server: onServer(server) }, { pending: 1, shown: null, server: null })
+  assert.deepEqual({ pending: tab.client.pendingCount(), shown: shownDoc(tab)!.project ?? null, server: onServer(server) }, { pending: 1, shown: null, server: null })
 })
 
 test('a status listener that throws when the page turns offline at 20 seconds does not stop the request from being asked again', async () => {
@@ -4838,14 +4969,14 @@ test('a status listener that throws when the page leaves offline, as an overdue 
   tab.client.stop()
 })
 
-const abortable = signal => new Promise((resolve, reject) => {
+const abortable = (signal: AbortSignal | null | undefined) => new Promise<never>((resolve, reject) => {
   signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
 })
 
-const readAfter = (clock, signal, res, ms) => ({
+const readAfter = (clock: Clock, signal: AbortSignal | null | undefined, res: SyncResponse, ms: number): SyncResponse => ({
   status: res.status,
   ok: res.ok,
-  json: () => Promise.race([new Promise(resolve => clock.later(resolve, ms)).then(() => res.json()), abortable(signal)]),
+  json: () => Promise.race([new Promise<void>(resolve => clock.later(resolve, ms)).then(() => res.json()), abortable(signal)]),
 })
 
 test('when the first answer cannot be read and every answer to the request asked again takes 40 seconds to read, a later ask is given long enough and settles the batch', async () => {
@@ -4859,7 +4990,7 @@ test('when the first answer cannot be read and every answer to the request asked
     await clock.elapse(10_000)
     await ticks()
   }
-  assert.deepEqual({ firstAskAborted: signals[1].aborted, pending: tab.client.pendingCount(), server: onServer(server), asks: posted(bodies), status: tab.client.status, timers: clock.live() }, { firstAskAborted: true, pending: 0, server: null, asks: 4, status: 'live', timers: 0 })
+  assert.deepEqual({ firstAskAborted: signals[1]!.aborted, pending: tab.client.pendingCount(), server: onServer(server), asks: posted(bodies), status: tab.client.status, timers: clock.live() }, { firstAskAborted: true, pending: 0, server: null, asks: 4, status: 'live', timers: 0 })
   tab.client.stop()
 })
 
@@ -4874,7 +5005,7 @@ test('a request asked again whose status never arrives is given up after its win
     await clock.elapse(20_000)
     await ticks()
   }
-  assert.deepEqual({ pending: tab.client.pendingCount(), server: onServer(server), asks: posted(bodies), firstAskAborted: signals[1].aborted, timers: clock.live() }, { pending: 0, server: null, asks: 3, firstAskAborted: true, timers: 0 })
+  assert.deepEqual({ pending: tab.client.pendingCount(), server: onServer(server), asks: posted(bodies), firstAskAborted: signals[1]!.aborted, timers: clock.live() }, { pending: 0, server: null, asks: 3, firstAskAborted: true, timers: 0 })
   tab.client.stop()
 })
 
@@ -4883,7 +5014,7 @@ test('a status listener that throws when the page turns live after a 503 and a r
     const { server, tab, bodies, script, edit } = await unreadTab()
     const retry = deferred()
     script.fn = ({ n, real }) => (n === 1 ? { status: 503, ok: false, json: async () => ({}) } : n === 2 ? retry.promise.then(real) : null)
-    const heard = []
+    const heard: unknown[] = []
     tab.client.onStatus(status => {
       if (status === 'live') throw new Error('listener broke')
     })
@@ -4903,7 +5034,7 @@ test('a status listener that throws when the page turns live after a 503 and a r
 
 test('when the first status listener stops the client on signed-out, the next listener hears signed-out and then stopped, and nothing after', async () => {
   const { server, tab, edit } = await unreadTab()
-  const heard = []
+  const heard: unknown[] = []
   tab.client.onStatus(status => {
     if (status === 'signed-out') tab.client.stop()
   })
@@ -4968,14 +5099,14 @@ test('a conflict handler that stops the client on the first entry of a batch lea
   const speak = muteStream(server)
   server.mutate([{ mutationId: 'agent-1', op: 'put', collection: 'documents', id: 'f', baseRev: 0, data: { id: 'f', title: 'Theirs', body: ['T'] } }])
   tab.client.onConflict('documents', () => tab.client.stop())
-  tab.store.update(st => ({ documents: [st.documents[0], { id: 'f', title: 'Mine', body: ['M'] }, { ...st.documents[1], title: 'Other 2' }] }))
+  tab.store.update(st => ({ documents: [st.documents[0]!, { id: 'f', title: 'Mine', body: ['M'] }, { ...st.documents[1], title: 'Other 2' }] }))
   await waitFor(() => tab.client.status === 'stopped')
   await ticks()
   await speak()
   assert.deepEqual({ order: all.filter(([, op]) => op).map(([id]) => id), pending: tab.client.pendingCount(), f: tab.client.answering('documents', 'f'), e: tab.client.answering('documents', 'e') }, { order: ['f', 'e'], pending: 2, f: false, e: true })
 })
 
-for (const [ms, asks] of [[39_999, 3], [40_001, 4]]) {
+for (const [ms, asks] of [[39_999, 3], [40_001, 4]] as const) {
   test(`when every answer to the request asked again takes ${ms} ms to read, the ask whose window it ${asks === 3 ? 'just fits' : 'just misses'} ${asks === 3 ? 'wins' : 'loses to the next ask'}`, async () => {
     const { server, sync, clock, tab, bodies, signals, script, edit } = await unreadTab()
     sync.gate.badBody = new SyntaxError('cut off')
@@ -4987,7 +5118,7 @@ for (const [ms, asks] of [[39_999, 3], [40_001, 4]]) {
       await clock.elapseFirst()
       await ticks()
     }
-    assert.deepEqual({ asks: posted(bodies) - 1, aborted: signals.slice(1).map(signal => signal.aborted), pending: tab.client.pendingCount(), server: onServer(server), timers: clock.live() }, { asks: asks - 1, aborted: Array.from({ length: asks - 1 }, () => true), pending: 0, server: null, timers: 0 })
+    assert.deepEqual({ asks: posted(bodies) - 1, aborted: signals.slice(1).map(signal => signal!.aborted), pending: tab.client.pendingCount(), server: onServer(server), timers: clock.live() }, { asks: asks! - 1, aborted: Array.from({ length: asks! - 1 }, () => true), pending: 0, server: null, timers: 0 })
     tab.client.stop()
   })
 }
@@ -5010,7 +5141,7 @@ test('when every request asked again takes 21 seconds to get its status, the win
     await clock.elapseFirst()
     await ticks()
   }
-  assert.deepEqual({ firstAskAborted: signals[1].aborted, q: all.filter(([id, op, value]) => id === 'd' && op === 'patch' && value === 'q').length, project: onServer(server), idle, pending: tab.client.pendingCount(), timers: clock.live() }, { firstAskAborted: true, q: 1, project: 'q', idle: true, pending: 0, timers: 0 })
+  assert.deepEqual({ firstAskAborted: signals[1]!.aborted, q: all.filter(([id, op, value]) => id === 'd' && op === 'patch' && value === 'q').length, project: onServer(server), idle, pending: tab.client.pendingCount(), timers: clock.live() }, { firstAskAborted: true, q: 1, project: 'q', idle: true, pending: 0, timers: 0 })
   tab.client.stop()
 })
 
@@ -5024,7 +5155,7 @@ test('a request asked again that gets an error status is aborted before the next
   await clock.elapse(20_000)
   await waitFor(() => posted(bodies) === 2)
   await ticks()
-  const aborted = signals[1].aborted
+  const aborted = signals[1]!.aborted
   for (let i = 0; i < 10 && tab.client.pendingCount() > 0; i++) {
     await clock.elapseFirst()
     await ticks()

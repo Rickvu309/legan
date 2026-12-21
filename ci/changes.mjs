@@ -22,6 +22,7 @@ const ROWS = [
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
+  { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null } },
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },

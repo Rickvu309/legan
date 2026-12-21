@@ -1,8 +1,9 @@
+import type { DataOf } from '../../../../shared/index.ts'
 import type { AccountId, Module, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, inTx } from './mutate.ts'
-import { readChanges, readList, readOne, readSnapshot } from './read.ts'
+import { readChanges, readList, readOne, readSnapshot, readValue } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -15,19 +16,18 @@ type ServerOrigin = `server:${string}`
 
 export type Origin = 'browser' | ServerOrigin
 
-export type Mutation = {
-  mutationId: string
-  collection: string
-  id: string
-  op: 'put' | 'patch' | 'delete'
-  data?: Record<string, unknown>
-  baseRev?: number
-}
+type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number }
 
-export type WorkspaceRecord = {
-  collection: string
+export type Mutation<C extends string = string> = MutationKey<C> & (
+  | { op: 'put'; data?: DataOf<C> }
+  | { op: 'patch'; data?: Partial<DataOf<C>> }
+  | { op: 'delete'; data?: Record<string, unknown> }
+)
+
+export type WorkspaceRecord<C extends string = string> = {
+  collection: C
   id: string
-  data: Record<string, unknown> | null
+  data: DataOf<C> | null
   rev: number
   deleted: boolean
 }
@@ -62,10 +62,10 @@ export type Policy = { owner: string; serverOwned?: boolean; strictFields?: read
 type Options = { tx?: Tx }
 
 export type WorkspaceHandle = {
-  mutate(accountId: AccountId, origin: Origin, mutations: readonly Mutation[], options?: { tx?: Tx }): Promise<MutationResult[]>
+  mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
-  get(accountId: AccountId, collection: string, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord | null>
-  list(accountId: AccountId, collection: string, options?: { tx?: Tx }): Promise<WorkspaceRecord[]>
+  get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Tx }): Promise<WorkspaceRecord<C>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
@@ -121,7 +121,7 @@ export const workspace: Module<WorkspaceHandle> = {
           if (row?.data) return own(accountId, origin, noticeRewritten(write), options)
           if (!noticeAdds(write.notice.outcome)) return null
         }
-        const settings = await readOne(options.tx ?? platform.db, accountId, SETTINGS_RECORD.collection, SETTINGS_RECORD.id)
+        const settings = await readValue(options.tx ?? platform.db, accountId, SETTINGS_RECORD.id)
         if (!noticeWanted(settings?.data ?? null, write.notice.outcome)) return null
         return own(accountId, origin, noticeAdded(write), options)
       },

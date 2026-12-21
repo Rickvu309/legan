@@ -2,9 +2,10 @@ metadata:
   purpose: The browser half of sync. It loads the account's records into the store, sends store changes to the server and applies changes from other tabs.
 layer: platform
 public:
-  runtime: [index.js]
-  auth: [auth.js]
-  testing: [testing/records.js, testing/live.js, testing/liveScript.js, testing/channels.js, testing/saveState.js, testing/sync.js]
+  runtime: [index.ts]
+  auth: [auth.ts]
+  testing: [testing/records.ts, testing/live.ts, testing/liveScript.ts, testing/channels.ts, testing/saveState.ts, testing/sync.ts]
 dependencies:
   - app/src/lib
+  - shared
 max_public_names: 20

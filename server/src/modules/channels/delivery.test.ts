@@ -8,7 +8,7 @@ const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 
 const drain = (s: Setup) => s.platform.outbox.drain()
 const delivered = async (s: Setup, accountId: AccountId) =>
-  (await s.records.list(accountId, 'activity')).filter(r => r.id.startsWith('act-reply-')).map(r => ({ issue: r.data?.['issue'], kind: r.data?.['kind'], text: r.data?.['text'], attach: ((r.data?.['attach'] ?? []) as Array<{ name: string }>).map(a => a.name), delivery: r.data?.['delivery'] }))
+  (await s.records.list<string>(accountId, 'activity')).filter(r => r.id.startsWith('act-reply-')).map(r => ({ issue: r.data?.['issue'], kind: r.data?.['kind'], text: r.data?.['text'], attach: ((r.data?.['attach'] ?? []) as Array<{ name: string }>).map(a => a.name), delivery: r.data?.['delivery'] }))
 
 async function telegramItem(s: Setup) {
   const { accountId } = await signIn(s, 'an@khachhang.vn')

@@ -380,7 +380,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
-          ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
+          ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
           : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
@@ -497,9 +497,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!first) return null
     const versions = await records.list(accountId, VERSIONS_COLLECTION)
     const resultOf = (taken: NonNullable<typeof first>, file: string | null): AgentResult => {
-      const document = taken.data?.['document']
+      const entry: Record<string, unknown> | null = taken.data
+      const document = entry?.['document']
       if (typeof document !== 'string') return { document: null, applied: false, file }
-      const version = taken.data?.['version']
+      const version = entry?.['version']
       return { document, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true), file }
     }
     const results = second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made)] : [resultOf(first, null)]

@@ -11,7 +11,7 @@ const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const drain = (s: Setup) => s.platform.outbox.drain()
 const items = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'issues')).filter(r => !r.deleted).map(r => r.id).toSorted()
 const runCount = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'agentRuns')).length
-const comments = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'activity')).filter(r => r.data?.['kind'] === 'comment').length
+const comments = async (s: Setup, accountId: AccountId) => (await s.records.list<string>(accountId, 'activity')).filter(r => r.data?.['kind'] === 'comment').length
 
 async function signedIn(s: Setup) {
   const { accountId } = await signIn(s, 'an@khachhang.vn')
@@ -191,7 +191,7 @@ test('the same reply to two different tasks reaches each task and starts a run o
   s.platform.clock.advance(2 * 60_000)
   const receipts = await reply(toSecond, 5204)
   assert.ok(!receipts.some(text => text.startsWith('You already sent this')))
-  const said = (await s.records.list(accountId, 'activity')).filter(r => r.data?.['kind'] === 'comment' && r.data['source']).map(r => [r.data?.['issue'], r.data?.['text']]).toSorted()
+  const said = (await s.records.list<string>(accountId, 'activity')).filter(r => r.data?.['kind'] === 'comment' && r.data['source']).map(r => [r.data?.['issue'], r.data?.['text']]).toSorted()
   assert.deepEqual(said, [['ISS-1', 'Yes, go ahead.'], ['ISS-2', 'Yes, go ahead.']])
   const next = await computer.claim()
   const asked = await Promise.all(next.map(async r => s.runs.get(accountId, r.id).then(v => [v?.issueId, v?.message])))

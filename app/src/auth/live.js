@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { safeNext, slugFromName, slugShaped } from '../lib/address.js'
-import { createAuthApi } from '../lib/remote/auth.js'
+import { createAuthApi } from '../lib/remote/auth.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.js'
 
 const SLUG_REFUSALS = ['slug_taken', 'slug_reserved', 'slug_invalid']

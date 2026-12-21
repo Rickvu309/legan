@@ -10,7 +10,7 @@ import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, touch, 
 import { SharePopover } from './DocShare.jsx'
 import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.js'
 import { isDeck } from './deckModel.js'
-import { onDocumentSave } from '../../../lib/remote/index.js'
+import { onDocumentSave } from '../../../lib/remote/index.ts'
 import { refusalText } from './versionHistory.js'
 import { firstRevision, timeNow } from './documentDates.js'
 import { available } from '../../../lib/available.js'

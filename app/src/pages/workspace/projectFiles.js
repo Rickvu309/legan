@@ -2,7 +2,7 @@ import { toast } from '../../design-system'
 import { TODAY } from '../../data/seed.js'
 import { getState, update, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
-import { api, newRequestId } from '../../lib/remote/index.js'
+import { api, newRequestId } from '../../lib/remote/index.ts'
 import { extractText } from './extract.js'
 import { KINDS, fileNote, formatSize, kindOf } from '../../lib/files/files.js'
 

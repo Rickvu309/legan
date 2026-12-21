@@ -4,6 +4,7 @@ dependencies:
   - server/src/platform#testing
   - server/src/modules/identity
   - server/src/modules/workspace
+  - shared
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 13

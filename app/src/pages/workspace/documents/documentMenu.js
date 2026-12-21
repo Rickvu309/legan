@@ -1,7 +1,7 @@
 import { copyWithToast, toast } from '../../../design-system'
 import { getState } from '../../../lib/store.js'
 import { available } from '../../../lib/available.js'
-import { api, flushDocument, remote } from '../../../lib/remote/index.js'
+import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { documentContent } from './documentPages.js'
 import { fileTitle, saveFile } from './saveFile.js'
 import { isDeck } from './deckModel.js'

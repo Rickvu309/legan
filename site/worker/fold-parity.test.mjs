@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { foldRun } from '../../server/src/modules/runs/testing/fold.ts'
-import { foldEvents, liveView } from '../../app/src/lib/remote/testing/live.js'
+import { foldEvents, liveView } from '../../app/src/lib/remote/testing/live.ts'
 
 const RUN = 'run_parity'
 const at = seq => new Date(Date.UTC(2026, 11, 18, 12, 0, seq)).toISOString()

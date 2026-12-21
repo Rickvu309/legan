@@ -20,7 +20,7 @@ import { personOf, requestReview, useRunChangeCount } from '../workspace/documen
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { SentWith } from './SentWith.jsx'
 import { Markdown } from './Markdown.jsx'
-import { useLiveSession } from '../../lib/remote/index.js'
+import { useLiveSession } from '../../lib/remote/index.ts'
 import './icons.js'
 import './session.css'
 import { documentMark } from '../../lib/documentMark.js'

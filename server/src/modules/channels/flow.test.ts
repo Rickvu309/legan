@@ -10,7 +10,7 @@ const AUTO = fixture('3-auto-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 
 const issues = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'issues')).filter(r => !r.deleted)
-const activity = async (s: Setup, accountId: AccountId, issue: string) => (await s.records.list(accountId, 'activity')).filter(r => r.data?.['issue'] === issue)
+const activity = async (s: Setup, accountId: AccountId, issue: string) => (await s.records.list<string>(accountId, 'activity')).filter(r => r.data?.['issue'] === issue)
 const agentRuns = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'agentRuns')).map(r => r.data as Record<string, unknown> & { state: string })
 const drain = (s: Setup) => s.platform.outbox.drain()
 const run = async (s: Setup, accountId: AccountId, id: string) => (await s.runs.get(accountId, id as RunView['id'])) as RunView

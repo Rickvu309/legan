@@ -1,58 +1,73 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createSaver } from './documents.js'
-import { createSaveState, currentSaveState, showSaveState } from './saveState.js'
-import { fakeSaveState } from './testing/saveState.js'
+import type { SaverApi, SaverClient } from './documents.ts'
+import { createSaver } from './documents.ts'
+import type { Data } from './records.ts'
+import type { SaveStateClient } from './saveState.ts'
+import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
+import { fakeSaveState } from './testing/saveState.ts'
 
-function fakeClient() {
-  const held = new Map()
-  const heldFns = new Set()
-  const statusFns = new Set()
-  const queueFns = new Set()
-  const data = { d: { id: 'd', title: 'Doc', body: ['b1'] } }
-  return {
+type FakeClient = SaverClient & SaveStateClient & {
+  setStatus(next: string): void
+  setPending(n: number): void
+  setUnreachable(value: boolean): void
+  edit(id: string, fields: Data): void
+}
+
+type Answer = Error | { status: string; rev: number; version: { n: number } }
+
+const errorOf = (error: unknown) => error as { status?: number; code?: string }
+
+function fakeClient(): FakeClient {
+  const held = new Map<string, { fields: Data; baseRev: number }>()
+  const heldFns = new Set<(collection: string, id: string) => void>()
+  const statusFns = new Set<(status: string) => void>()
+  const queueFns = new Set<() => void>()
+  const data: Record<string, Data> = { d: { id: 'd', title: 'Doc', body: ['b1'] } }
+  const fake = {
     status: 'live',
     pending: 0,
     unreachable: false,
-    setStatus(next) {
+    setStatus(next: string) {
       this.status = next
       for (const fn of statusFns) fn(next)
     },
-    setPending(n) {
+    setPending(n: number) {
       this.pending = n
       for (const fn of queueFns) fn()
     },
-    setUnreachable(value) {
+    setUnreachable(value: boolean) {
       this.unreachable = value
       for (const fn of queueFns) fn()
     },
-    edit(id, fields) {
+    edit(id: string, fields: Data) {
       held.set(id, { fields, baseRev: 7 })
       for (const fn of heldFns) fn('documents', id)
     },
     pendingCount() {
       return this.pending
     },
-    onStatus: fn => (statusFns.add(fn), () => statusFns.delete(fn)),
-    onQueue: fn => (queueFns.add(fn), () => queueFns.delete(fn)),
-    onHeld: fn => (heldFns.add(fn), () => heldFns.delete(fn)),
+    onStatus: (fn: (status: string) => void) => (statusFns.add(fn), () => statusFns.delete(fn)),
+    onQueue: (fn: () => void) => (queueFns.add(fn), () => queueFns.delete(fn)),
+    onHeld: (fn: (collection: string, id: string) => void) => (heldFns.add(fn), () => heldFns.delete(fn)),
     idle: async () => {},
     parked: () => ({}),
     answering: () => false,
-    held: (c, id) => (held.has(id) ? { fields: held.get(id).fields, baseRev: 7, data: { ...data[id], ...held.get(id).fields }, base: {} } : null),
-    current: (c, id) => ({ data: { ...data[id], ...held.get(id)?.fields }, rev: 7 }),
+    held: (c: string, id: string) => (held.has(id) ? { fields: held.get(id)!.fields, baseRev: 7, data: { ...data[id], ...held.get(id)!.fields }, base: {} } : null),
+    current: (c: string, id: string) => ({ data: { ...data[id], ...held.get(id)?.fields }, rev: 7 }),
     reached: async () => {},
-    release: (c, id) => void held.delete(id),
+    release: (c: string, id: string) => void held.delete(id),
   }
+  return fake as unknown as FakeClient
 }
 
 function fakeBrowser(onLine = true) {
-  const fns = new Map()
+  const fns = new Map<string, () => void>()
   return {
     navigator: { onLine },
-    addEventListener: (type, fn) => fns.set(type, fn),
-    removeEventListener: type => fns.delete(type),
-    go(state) {
+    addEventListener: (type: string, fn: () => void) => fns.set(type, fn),
+    removeEventListener: (type: string) => fns.delete(type),
+    go(state: string) {
       this.navigator.onLine = state === 'online'
       fns.get(state)?.()
     },
@@ -61,10 +76,10 @@ function fakeBrowser(onLine = true) {
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function setup(save) {
+function setup(save: SaverApi['documents']['save']) {
   const client = fakeClient()
-  const timers = []
-  const gates = []
+  const timers: (() => void)[] = []
+  const gates: ((value?: unknown) => void)[] = []
   const saver = createSaver({
     client,
     api: { documents: { save } },
@@ -107,7 +122,7 @@ test('a sync queue retrying a server 5xx is not offline', () => {
 })
 
 test('a document reads saving while its edit waits to be sent, waiting while the server refuses for now, and saved once it lands', async () => {
-  let answer = Object.assign(new Error(''), { code: 'http_500', status: 500 })
+  let answer: Answer = Object.assign(new Error(''), { code: 'http_500', status: 500 })
   const { source, client, fire, retry } = setup(async () => {
     if (answer instanceof Error) throw answer
     return answer
@@ -119,7 +134,7 @@ test('a document reads saving while its edit waits to be sent, waiting while the
   fire()
   await tick()
   assert.equal(source.document('d').document, 'waiting')
-  assert.equal(source.document('d').error.status, 500)
+  assert.equal(errorOf(source.document('d').error).status, 500)
   assert.equal(source.app().online, true, 'a server that refuses for now is not the person being offline')
   answer = { status: 'saved', rev: 8, version: { n: 2 } }
   retry()
@@ -129,10 +144,10 @@ test('a document reads saving while its edit waits to be sent, waiting while the
 })
 
 test('a document waiting on a lost connection makes the app offline, and a refusal with a reason reads refused until the next edit', async () => {
-  let answer = Object.assign(new Error('offline'), { code: 'network', status: 0 })
+  let answer: Answer = Object.assign(new Error('offline'), { code: 'network', status: 0 })
   const client = fakeClient()
-  const timers = []
-  let release
+  const timers: (() => void)[] = []
+  let release: (value?: unknown) => void = () => {}
   const saver = createSaver({
     client,
     api: { documents: { save: async () => {
@@ -156,7 +171,7 @@ test('a document waiting on a lost connection makes the app offline, and a refus
   release()
   await tick()
   assert.equal(source.document('d').document, 'refused')
-  assert.equal(source.document('d').error.code, 'too_large')
+  assert.equal(errorOf(source.document('d').error).code, 'too_large')
   assert.equal(source.app().online, true)
   assert.equal(source.app().waiting, 1, 'the refused edit still waits')
 

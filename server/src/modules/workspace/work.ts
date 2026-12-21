@@ -1,18 +1,13 @@
+import type { ActivityFile, DataOf, Delivery, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
 import type { Mutation } from './index.ts'
 import { WorkspaceError } from './mutate.ts'
 
 export const ISSUES_COLLECTION = 'issues'
 export const ACTIVITY_COLLECTION = 'activity'
 export const INBOX_COLLECTION = 'inbox'
-export const SETTINGS_RECORD = { collection: 'storeValues', id: 'settings' }
-
-export type ActivityFile = { fileId: string; name: string; path?: string }
+export const SETTINGS_RECORD = { collection: 'storeValues', id: 'settings' } as const
 
 export const SOURCE_KIND: RegExp = /^[a-z][a-z0-9-]{1,30}$/
-
-export type MessageSource = { kind: string; from: string; name: string | null }
-
-export type Delivery = { channel: string; what: 'result' | 'question' | 'stopped' | 'failed'; outcome: 'sent' | 'not_sent' | 'unknown'; reason: 'not_connected' | 'refused' | 'lost_contact' | null }
 
 function checkSource(source: MessageSource | undefined): void {
   if (source && !SOURCE_KIND.test(source.kind)) throw new WorkspaceError('invalid_source', 'A source kind is a channel id: a lower-case slug of 2 to 31 letters, digits and dashes.')
@@ -57,23 +52,23 @@ export type NewIssue = {
 
 export type Write<T> = { mutationId: string; id: string } & T
 
-export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation => {
+export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation<'activity'> => {
   checkSource(write.entry.source)
   return { mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.entry }
 }
 
-export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation =>
+export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run } })
 
-export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation => {
+export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation<'issues'> => {
   checkSource(write.issue.source)
   return { mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.issue }
 }
 
-export const issueDocumentSet = (write: Write<{ document: string }>): Mutation =>
+export const issueDocumentSet = (write: Write<{ document: string }>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
 
-export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
+export type { RunOutcome }
 
 export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null }
 
@@ -99,7 +94,7 @@ export const noticeAdds = (outcome: RunOutcome): boolean => NOTICES[outcome].add
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
-export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation => {
+export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation<'inbox'> => {
   const rule = NOTICES[write.notice.outcome]
   const unread = rule.rewrites === 'unread'
   return {
@@ -111,12 +106,12 @@ export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation =
   }
 }
 
-export const noticeWanted = (settings: Record<string, unknown> | null, outcome: RunOutcome): boolean => {
+export const noticeWanted = (settings: ValueRecord<'settings'> | null, outcome: RunOutcome): boolean => {
   const setting = NOTICES[outcome].adds
-  return !setting || objectOf(objectOf(settings?.['value'])?.['notifications'])?.[setting] !== false
+  return !setting || objectOf(objectOf(settings?.value)?.['notifications'])?.[setting] !== false
 }
 
-export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation => ({
+export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation<'inbox'> => ({
   mutationId: write.mutationId,
   collection: INBOX_COLLECTION,
   id: write.id,
@@ -150,7 +145,7 @@ export type Issue = {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : null)
 
-export const issueOf = (id: string, data: Record<string, unknown>): Issue => ({
+export const issueOf = (id: string, data: DataOf<'issues'>): Issue => ({
   id,
   title: text(data['title']),
   status: text(data['status']),

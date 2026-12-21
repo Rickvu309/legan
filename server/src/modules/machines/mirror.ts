@@ -1,3 +1,4 @@
+import type { Computer, ComputerAgent } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { isBehind } from './install.ts'
@@ -5,21 +6,13 @@ import { isBehind } from './install.ts'
 export const COLLECTION = 'computers'
 export const SHOWN_FIELDS: readonly string[] = ['name', 'os', 'status', 'lastSeenAt', 'agents', 'runnerVersion', 'updateAvailable']
 
-type Shown = {
-  name: string
-  os: string
-  status: 'online' | 'offline'
-  lastSeenAt: string | null
-  agents: unknown[]
-  runnerVersion: string | null
-  updateAvailable: boolean
-}
+type Shown = Omit<Computer, 'id'>
 
 type Row = {
   account_id: AccountId
   name: string
   os: string
-  agents: unknown[]
+  agents: ComputerAgent[]
   last_seen_at: Date | null
   runner_version: string | null
   revoked_at: Date | null

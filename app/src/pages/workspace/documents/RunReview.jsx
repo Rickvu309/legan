@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Spinner, Tooltip, confirmDialog, reduced, toast, useHotkey } from '../../../design-system'
 import { available } from '../../../lib/available.js'
-import { flushDocument, same, saveDocument } from '../../../lib/remote/index.js'
+import { flushDocument, same, saveDocument } from '../../../lib/remote/index.ts'
 import { getState, update, useStore } from '../../../lib/store.js'
 import { localHeader, saveLocalDocument } from './DeckDoc.jsx'
 import { ChangeSteps, restoreLocalBody } from './DocHistory.jsx'

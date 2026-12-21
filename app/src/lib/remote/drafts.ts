@@ -1,45 +1,78 @@
+import type { Data } from './records.ts'
+import { isData } from './records.ts'
+
+type Slice = 'issueDrafts' | 'composerDrafts'
+
+type Stored = { [S in Slice]?: Data }
+
+type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+export type DraftStore = {
+  getState(): { [S in Slice]?: Data }
+  update(next: { [S in Slice]?: Data }): unknown
+  subscribe(listener: () => void): () => unknown
+}
+
+export type DraftTimers = { set(fn: () => void, ms: number): unknown; clear(id: unknown): void }
+
+export type DraftPage = {
+  document?: { visibilityState: string } | undefined
+  addEventListener?(type: string, listener: () => void): void
+  removeEventListener?(type: string, listener: () => void): void
+}
+
 const PREFIX = 'legan.drafts.'
 const LIMIT = 50
 
-const VALID = {
-  issueDrafts: v => !!v && typeof v === 'object' && typeof v.title === 'string' && typeof v.description === 'string' && Array.isArray(v.links) && Array.isArray(v.subs),
+const VALID: Record<Slice, (v: unknown) => boolean> = {
+  issueDrafts: v => isData(v) && typeof v['title'] === 'string' && typeof v['description'] === 'string' && Array.isArray(v['links']) && Array.isArray(v['subs']),
   composerDrafts: v => typeof v === 'string' && v.trim() !== '',
 }
-const SLICES = Object.keys(VALID)
+const SLICES = Object.keys(VALID) as Slice[]
 
-function read(storage, key) {
-  let saved = null
+function read(storage: DraftStorage, key: string): Stored {
+  let saved: unknown = null
   try {
-    saved = JSON.parse(storage.getItem(key))
+    saved = JSON.parse(String(storage.getItem(key)))
   } catch {
     return {}
   }
   if (!saved || typeof saved !== 'object') return {}
+  const all = saved as Data
   return Object.fromEntries(SLICES.map(slice => {
-    const map = saved[slice] && typeof saved[slice] === 'object' ? saved[slice] : {}
-    return [slice, Object.fromEntries(Object.entries(map).filter(([, v]) => VALID[slice](v)))]
+    const map = all[slice] && typeof all[slice] === 'object' ? all[slice] : {}
+    return [slice, Object.fromEntries(Object.entries(map).filter(([, v]: [string, unknown]) => VALID[slice](v)))]
   }))
 }
 
-function write(storage, key, stored) {
+function write(storage: DraftStorage, key: string, stored: Stored) {
   try {
     if (SLICES.some(slice => Object.keys(stored[slice] ?? {}).length)) storage.setItem(key, JSON.stringify(stored))
     else storage.removeItem(key)
   } catch {}
 }
 
-const keepers = new Set()
-const TIMERS = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) }
+const keepers = new Set<() => void>()
+const TIMERS: DraftTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) }
 
-export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, page = globalThis }) {
+export type KeepDraftsOptions = {
+  store: DraftStore
+  storage: DraftStorage | null | undefined
+  account: string | null | undefined
+  delay?: number
+  timers?: DraftTimers
+  page?: DraftPage
+}
+
+export function keepDrafts({ store, storage, account, delay = 300, timers = TIMERS, page = globalThis }: KeepDraftsOptions): () => void {
   if (!storage || !account) return () => {}
   const key = PREFIX + account
   const saved = read(storage, key)
   const current = store.getState()
   store.update(Object.fromEntries(SLICES.map(slice => [slice, { ...saved[slice], ...current[slice] }])))
-  const last = Object.fromEntries(SLICES.map(slice => [slice, store.getState()[slice] ?? {}]))
-  const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set()]))
-  let timer = null
+  const last = Object.fromEntries(SLICES.map(slice => [slice, store.getState()[slice] ?? {}])) as Record<Slice, Data>
+  const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set<string>()])) as Record<Slice, Set<string>>
+  let timer: unknown = null
   const flush = () => {
     if (timer !== null) timers.clear(timer)
     timer = null
@@ -91,7 +124,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
   return () => { flush(); end() }
 }
 
-export function browserStorage() {
+export function browserStorage(): Storage | null {
   try {
     return globalThis.localStorage ?? null
   } catch {
@@ -99,9 +132,10 @@ export function browserStorage() {
   }
 }
 
-export function forgetDrafts(storage) {
+export function forgetDrafts(storage: Pick<Storage, 'length' | 'key' | 'removeItem'> | null | undefined) {
   for (const end of [...keepers]) end()
   try {
+    if (!storage) return
     for (let i = storage.length - 1; i >= 0; i--) {
       const key = storage.key(i)
       if (key?.startsWith(PREFIX)) storage.removeItem(key)

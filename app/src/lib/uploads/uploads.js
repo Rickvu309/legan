@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { api, newRequestId } from '../remote/index.js'
+import { api, newRequestId } from '../remote/index.ts'
 
 const REFUSED = {
   file_too_large: 'It’s larger than 50 MB.',
