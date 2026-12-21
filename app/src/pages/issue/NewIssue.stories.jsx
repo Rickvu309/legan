@@ -1,7 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState } from '../../lib/store.js'
+import { getState, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 
 export default {
   title: 'Pages/New issue',
@@ -185,3 +185,98 @@ export const NewIssueCodeFooterOneStyle = {
     expect(new Set(chips.map(el => Math.round(el.getBoundingClientRect().height))).size).toBe(1)
   },
 }
+
+const LONG_PERSON = 'Maximiliana Okonkwo-Vandersteen'
+const LONG_PROJECT = 'Regional partner onboarding for the spring trade fair season'
+const LONG_LABEL = 'Needs approval from the partner desk'
+const openLongChips = () => {
+  update(s => ({
+    people: s.people.map(p => p.id === 'ln' ? { ...p, name: LONG_PERSON } : p),
+    projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name: LONG_PROJECT } : p),
+    labels: s.labels.map(l => l.id === 'brief' ? { ...l, name: LONG_LABEL } : l),
+  }))
+  setTimeout(() => actions.newIssue({ team: 'mkt', status: 'in-progress', priority: 'high', assignee: 'ln', project: 'q1-launch', labels: ['brief'], due: '2026-12-24' }), 0)
+}
+
+export const NewIssueLongChips = { ...page('/team/mkt/issues', { setup: openLongChips }), name: 'New issue, long chip values' }
+
+export const NewIssueLongProjectHovered = {
+  ...NewIssueLongChips,
+  name: 'New issue, a long project with the pointer on its chip',
+  play: async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    const chip = await dialog.findByRole('button', { name: new RegExp(LONG_PROJECT) })
+    await userEvent.hover(chip)
+    await new Promise(done => setTimeout(done, 1200))
+    await expect(chip).toBeVisible()
+  },
+}
+
+const lineTops = el => {
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(el)
+  return new Set([...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top))).size
+}
+
+const chipsOneLine = async (doc, { whole = [], someCut = false } = {}) => {
+  const dialog = within(await within(doc.body).findByRole('dialog', { name: 'New issue' }))
+  const more = dialog.getByRole('button', { name: 'More actions' })
+  const row = more.closest('.ni-chips')
+  const height = Math.round(more.getBoundingClientRect().height)
+  const chips = [...row.querySelectorAll('.ni-chip')].filter(chip => chip !== more)
+  await expect(chips).toHaveLength(7)
+  const edge = row.getBoundingClientRect().right
+  const taller = chips.map(chip => [chip.textContent.trim(), Math.round(chip.getBoundingClientRect().height)]).filter(([, h]) => h !== height).map(([said, h]) => said + ' is ' + h + 'px')
+  await expect(taller.join(', '), 'every chip is ' + height + 'px tall, as More actions is').toBe('')
+  const cut = []
+  for (const chip of chips) {
+    const label = chip.querySelector('.ni-chip-label')
+    const said = chip.textContent.trim()
+    await expect(label, said + ' has a label').not.toBeNull()
+    await expect(lineTops(label), said + ' is one line').toBe(1)
+    await expect(chip.getBoundingClientRect().right, said + ' stays in the row').toBeLessThanOrEqual(edge + 0.5)
+    if (label.scrollWidth > label.clientWidth) cut.push(label.textContent)
+  }
+  for (const name of whole) await expect(cut, name + ' shows whole').not.toContain(name)
+  if (someCut) await expect(cut.length, 'a chip wider than its row is cut').toBeGreaterThan(0)
+  const all = [...row.querySelectorAll('.ni-chip')]
+  for (const name of cut) {
+    const chip = chips.find(c => c.textContent.includes(name))
+    const top = Math.round(chip.getBoundingClientRect().top)
+    const end = Math.max(...all.filter(c => Math.round(c.getBoundingClientRect().top) === top).map(c => c.getBoundingClientRect().right))
+    await expect(edge - end, name + ' is cut only when its row is full').toBeLessThanOrEqual(1)
+  }
+  for (const name of cut) {
+    const chip = chips.find(c => c.textContent.includes(name))
+    await expect(chip, name + ' keeps its full accessible name').toHaveAccessibleName(new RegExp(name))
+    await userEvent.hover(chip)
+    await waitFor(() => expect(within(doc.body).getAllByRole('tooltip'), name + ' shows one tooltip').toHaveLength(1), { timeout: 3000 })
+    await expect(within(doc.body).getByRole('tooltip')).toHaveTextContent(name)
+    await userEvent.unhover(chip)
+    await waitFor(() => expect(within(doc.body).queryByRole('tooltip')).toBeNull())
+  }
+  const status = chips.find(c => c.textContent.includes('In Progress'))
+  await userEvent.hover(status)
+  await new Promise(done => setTimeout(done, 900))
+  await expect(within(doc.body).queryByRole('tooltip'), 'a whole chip shows no tooltip').toBeNull()
+  await userEvent.unhover(status)
+}
+
+export const NewIssueChipsOneLine = {
+  ...page('/team/mkt/issues', { setup: openLongChips }),
+  name: 'New issue, every chip is one line as tall as More actions, and a cut one names itself on hover',
+  play: ({ canvasElement }) => chipsOneLine(canvasElement.ownerDocument, { whole: [LONG_PERSON, LONG_PROJECT, LONG_LABEL] }),
+}
+
+const LONG_CHIPS = 'pages--new-issue-long-chips'
+const chipsAt = (width, title, expected) => ({
+  ...inFrame(LONG_CHIPS, width, title),
+  name: 'New issue at ' + width + 'px, every chip is one line and a cut one names itself on hover',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_CHIPS, found => !!found.querySelector('.ni-chips'))
+    await chipsOneLine(doc, expected)
+  },
+})
+
+export const NewIssueChipsOneLineAt390 = chipsAt(390, 'New issue at 390px', { whole: [LONG_PERSON] })
+export const NewIssueChipsOneLineAt320 = chipsAt(320, 'New issue at 320px', { someCut: true })
