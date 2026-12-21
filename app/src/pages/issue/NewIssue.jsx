@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, ProgressRing, STATUSES, PRIORITIES } from '../../design-system'
+import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, ProgressRing, STATUSES, PRIORITIES, useCut } from '../../design-system'
 import { useStore, getState, insert, update, uid } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from '../assist/access.js'
@@ -226,25 +226,22 @@ function IssueFields({ f }) {
       {issueChips.length > 0 && <div className="ni-files">{issueChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
       <div className="ni-foot">
         <div className="ni-chips">
-          <button className="ni-chip on" aria-expanded={pop?.kind === 'team'} onClick={e => open('team', e)}><Icon name={team?.icon || 'isCTeam'} />{team?.key}</button>
-          <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
-          <button className={'ni-chip' + (d.priority === 'none' ? '' : ' on')} onClick={e => open('priority', e)}>
-            {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority !== 'none' && <span className="sr-only">Priority: </span>}<span className="ni-chip-label">{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}</span>
-          </button>
-          <button className={'ni-chip' + (assignee || delegated ? ' on' : '')} onClick={e => open('assignee', e)}>
+          <Chip on text={team?.key} aria-expanded={pop?.kind === 'team'} onClick={e => open('team', e)}><Icon name={team?.icon || 'isCTeam'} /></Chip>
+          <Chip on text={statusName(d.status)} onClick={e => open('status', e)}><StatusIcon status={d.status} /></Chip>
+          <Chip on={d.priority !== 'none'} text={d.priority === 'none' ? 'Priority' : priorityName(d.priority)} onClick={e => open('priority', e)}>
+            {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority !== 'none' && <span className="sr-only">Priority: </span>}
+          </Chip>
+          <Chip on={!!(assignee || delegated)} text={assignee ? assignee.name : delegated ? 'Legan' : 'Assignee'} after={assignee && delegated && <LeganLogo size={14} />} onClick={e => open('assignee', e)}>
             {(assignee || delegated) && <span className="sr-only">Assignee: </span>}
             {assignee ? <span aria-hidden="true"><Avatar person={assignee} size={14} /></span> : delegated ? <LeganLogo size={14} /> : <Icon name="isCAssignee" />}
-            <span className="ni-chip-label">{assignee ? assignee.name : delegated ? 'Legan' : 'Assignee'}</span>
-            {assignee && delegated && <LeganLogo size={14} />}
-          </button>
-          <button className={'ni-chip' + (proj ? ' on' : '')} onClick={e => open('project', e)}><Icon name="isCProject" /><span className="ni-chip-label">{proj ? proj.name : 'Project'}</span></button>
+          </Chip>
+          <Chip on={!!proj} text={proj ? proj.name : 'Project'} onClick={e => open('project', e)}><Icon name="isCProject" /></Chip>
           <span className="ni-chip-tail">
-          <button className={'ni-chip' + (labelObjs.length ? ' on' : '')} onClick={e => open('labels', e)}>
+          <Chip on={labelObjs.length > 0} text={labelObjs.length === 0 ? 'Labels' : labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`} onClick={e => open('labels', e)}>
             {labelObjs.length ? <span className="is-label-dot" style={{ background: labelObjs[0].color }} /> : <Icon name="isCLabels" />}
             {labelObjs.length > 0 && <span className="sr-only">Labels: </span>}
-            <span className="ni-chip-label">{labelObjs.length === 0 ? 'Labels' : labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`}</span>
-          </button>
-          {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
+          </Chip>
+          {dueLabel && <Chip on text={dueLabel} onClick={e => open('due', e)}><Icon name="calendar" /></Chip>}
           <button ref={moreChip} className="ni-chip solo" aria-label="More actions" aria-expanded={pop?.kind === 'more'} onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
           </span>
         </div>
@@ -467,6 +464,15 @@ function FileChip({ c }) {
 function chord(e, mods, code) {
   const has = m => mods.split(' ').includes(m)
   return e.code === code && e.ctrlKey === has('ctrl') && e.shiftKey === has('shift') && e.altKey === has('alt') && e.metaKey === has('meta')
+}
+
+function Chip({ on, text, after, children, ...props }) {
+  const [label, cut] = useCut()
+  return (
+    <Tooltip label={cut ? text : ''}>
+      <button className={'ni-chip' + (on ? ' on' : '')} {...props}>{children}<span ref={label} className="ni-chip-label">{text}</span>{after}</button>
+    </Tooltip>
+  )
 }
 
 const statusName = id => STATUSES.find(s => s.id === id)?.label ?? id

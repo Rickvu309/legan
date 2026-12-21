@@ -2823,3 +2823,53 @@ test('text typed on held body and slides keeps the hold’s base when only the b
   )
   assert.deepEqual(seen, { sentBase: 1, save: 'conflict', body: ['C'], kept: [['C', 'D']] })
 })
+
+test('text typed while a save comes back as a conflict stays on the page and is kept as its own conflict version', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const slow = slowSaves(route)
+  const tab = open(server, undefined, { fetch: server.fetch })
+  await tab.client.start()
+  tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }] }))
+  await settled(tab.client)
+  tab.edit = (id, changes) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const events = []
+  const saver = createSaver({ client: tab.client, api: slow.api, emit: e => events.push(e.status), setTimer: () => 0, clearTimer: () => {}, storage: memoryStorage(), account: 'acct_1', now: () => 1 })
+  const shown = () => tab.store.getState().documents.find(d => d.id === 'd').body
+  const editor = bodyEditor(tab, 'd')
+  editor.type(['C'])
+  editor.flush()
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  const answer = deferred()
+  slow.gate.after = answer
+  const first = saver.save('d')
+  await ticks()
+  editor.type(['C', 'D'])
+  editor.flush()
+  const typed = shown()
+  answer.resolve()
+  const firstStatus = (await first)?.status
+  await settled(tab.client)
+  const afterFirst = { shown: shown(), held: tab.client.held('documents', 'd')?.fields.body ?? null }
+  const second = await saver.save('d')
+  await settled(tab.client)
+  assert.deepEqual({
+    typed,
+    firstStatus,
+    afterFirst,
+    second: second?.status ?? 'nothing sent',
+    kept: realConflicts(route).map(v => v.content),
+    body: bodyOf(server),
+    events,
+  }, {
+    typed: ['C', 'D'],
+    firstStatus: 'conflict',
+    afterFirst: { shown: ['C', 'D'], held: ['C', 'D'] },
+    second: 'conflict',
+    kept: [['C'], ['C', 'D']],
+    body: ['B'],
+    events: ['conflict', 'conflict'],
+  })
+  tab.client.stop()
+})

@@ -20,7 +20,8 @@
 .dr-title { font: var(--type-editor-heading); letter-spacing: var(--tracking-editor-heading); font-feature-settings: var(--features-prose); color: var(--heading); text-wrap: pretty; overflow-wrap: anywhere; }
 
 .dr-text, .dr-bullets, .dr-columns, .dr-table-scroll { margin-top: var(--space-3); }
-.dr-text, .dr-bullets, .dr-table { font: var(--type-reading); letter-spacing: var(--tracking-prose); font-feature-settings: var(--features-prose); color: var(--body); overflow-wrap: anywhere; }
+.dr-text, .dr-bullets, .dr-table { font: var(--type-reading); letter-spacing: var(--tracking-prose); font-feature-settings: var(--features-prose); color: var(--body); }
+.dr-text, .dr-bullets { overflow-wrap: anywhere; }
 p.dr-text { white-space: pre-line; text-wrap: pretty; }
 
 .dr-bullets { list-style: none; padding: 0; }
@@ -34,7 +35,7 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 
 .dr-table-scroll { overflow-x: auto; }
 .dr-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--rule); border-radius: var(--r-card); }
-.dr-table :is(th, td) { min-width: 90px; padding: 7px 11px; text-align: start; vertical-align: top; font-weight: var(--weight-normal); }
+.dr-table :is(th, td) { min-width: 90px; padding: 7px 11px; text-align: start; vertical-align: top; font-weight: var(--weight-normal); overflow-wrap: break-word; }
 .dr-table thead th { background: color-mix(in srgb, var(--heading) 7%, transparent); font-weight: var(--weight-medium); color: var(--heading); }
 .dr-table :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--rule); }
 .dr-table tr + tr :is(th, td), .dr-table thead + tbody tr:first-child :is(th, td) { border-top: 1px solid var(--rule); }
@@ -44,6 +45,10 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-table > tbody > tr:last-child > :last-child { border-end-end-radius: calc(var(--r-card) - 1px); }
 .dr-table textarea { field-sizing: content; }
 .dr-table .num, .dr-table .num :is(input, textarea) { text-align: end; font-variant-numeric: tabular-nums; }
+.dr-table:not(.dr-chart) td.num { white-space: nowrap; }
+.dr-table thead .dr-cell { display: block; width: max-content; max-width: min(24ch, 66cqi); }
+.dr-table thead .num .dr-cell { margin-inline-start: auto; }
+.dr-table thead textarea { width: max-content; min-width: 100%; max-width: min(24ch, 66cqi); }
 .dr-table caption { caption-side: top; padding-bottom: var(--space-1-5); text-align: start; font: var(--type-caption); color: var(--muted); }
 .dr-chart th { color: var(--heading); }
 .dr-chart .num { width: 1%; white-space: nowrap; }
@@ -55,7 +60,7 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
   .dr-chart tr { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); }
   .dr-chart :is(th, td) { min-width: 0; }
   .dr-chart th { overflow-wrap: break-word; }
-  .dr-chart .num { width: auto; white-space: normal; overflow-wrap: normal; border-inline-start: 0; }
+  .dr-chart .num { width: auto; min-width: min-content; white-space: normal; overflow-wrap: normal; border-inline-start: 0; }
   .dr-chart .dr-chart-bar { grid-column: 1 / -1; width: auto; min-width: 0; padding-top: 0; border: 0; }
 }
 
