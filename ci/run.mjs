@@ -23,7 +23,7 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'site', 'image', 'journeys', 'install', 'windows', 'storybook',
+  'server', 'site', 'image', 'journeys', 'install', 'windows', 'storybook', 'nx-audit',
 ]
 const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
@@ -31,7 +31,7 @@ const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<ui test name pattern>] [--no-build] [--full] [--install] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<journey>|<ui test name pattern>] [--no-build] [--full] [--install] [--fresh] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -45,6 +45,7 @@ try {
       'no-build': { type: 'boolean' },
       full: { type: 'boolean' },
       install: { type: 'boolean' },
+      fresh: { type: 'boolean' },
     },
     allowPositionals: true,
   })
@@ -52,7 +53,7 @@ try {
   usage()
 }
 
-const { values: { json, shard, only, 'no-build': noBuild, full, install }, positionals: [mode, ...extra] } = args
+const { values: { json, shard, only, 'no-build': noBuild, full, install, fresh }, positionals: [mode, ...extra] } = args
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
@@ -226,6 +227,7 @@ if (preflight) {
     lanes.includes('journeys') && 'journeys',
     lanes.includes('install') && 'install',
     lanes.includes('windows') && 'windows',
+    lanes.includes('nx-audit') && 'nx-audit',
   ].filter(Boolean)
 } else if (mode === 'cli:stories') {
   order = ['cli:stories']
@@ -234,7 +236,7 @@ if (preflight) {
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
   order = [
     'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site',
-    'image', 'journeys', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
+    'image', 'journeys', 'install', 'windows', 'nx-audit', 'storybook', 'stories', 'a11y', 'parity',
   ].filter(name => runs.has(name))
 }
 
@@ -258,10 +260,10 @@ const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
-  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys')) && 'server',
+  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('nx-audit')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
-  order.includes('image') && '.railway',
+  (order.includes('image') || order.includes('nx-audit')) && '.railway',
 ].filter(Boolean))
 if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
   console.log('No Storybook build at app/storybook-static. Run node ci/run.mjs storybook first.')
@@ -273,16 +275,22 @@ if (order.some(name => !LIGHT_LANES.has(name))) await heavySlot(`node ci/run.mjs
 const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
 const testsIn = (dir, step) => ({ ...step, tests: dir })
+const cached = (id, step) => ({ ...step, nx: id })
+const serverStatic = [
+  cached('server:typecheck', atRoot('server:typecheck', 'bun --cwd server run --silent typecheck')),
+  cached('server:lint', atRoot('server:lint', 'bun --cwd server run --silent lint')),
+  cached('ci:boundaries', atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries')),
+]
 const STEPS = {
   comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
   static: [
-    inApp('check:tokens', 'bun run --silent check:tokens'),
-    inApp('check:icons', 'bun run --silent check:icons'),
-    inApp('check:harness', 'bun run --silent check:harness'),
-    atRoot('ds:audit', 'node cli/legan-ds.js audit app/src/pages --quiet'),
-    inApp('check:boundaries', 'bun run --silent check:boundaries'),
-    inApp('lint', 'bun run --silent lint'),
-    inApp('typecheck', 'bun run --silent typecheck'),
+    cached('app:tokens', inApp('check:tokens', 'bun run --silent check:tokens')),
+    cached('app:icons', inApp('check:icons', 'bun run --silent check:icons')),
+    cached('app:harness', inApp('check:harness', 'bun run --silent check:harness')),
+    cached('app:ds-audit', atRoot('ds:audit', 'node cli/legan-ds.js audit app/src/pages --quiet')),
+    cached('ci:boundaries', inApp('check:boundaries', 'bun run --silent check:boundaries')),
+    cached('app:lint', inApp('lint', 'bun run --silent lint')),
+    cached('app:typecheck', inApp('typecheck', 'bun run --silent typecheck')),
     inApp('test:contracts', 'bun run --silent test:contracts'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
@@ -295,18 +303,13 @@ const STEPS = {
     testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test')),
     testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories')),
   ],
-  'server:static': [
-    atRoot('server:typecheck', 'bun --cwd server run --silent typecheck'),
-    atRoot('server:lint', 'bun --cwd server run --silent lint'),
-    atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries'),
-  ],
+  'server:static': serverStatic,
   server: serverTests.length ? [
-    atRoot('server:typecheck', 'bun --cwd server run --silent typecheck'),
-    atRoot('server:lint', 'bun --cwd server run --silent lint'),
-    atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries'),
+    ...serverStatic,
     testsIn('server', atRoot('server:test', `bun --cwd server run test -- ${serverTests.join(' ')}`)),
   ] : [
-    testsIn('server', atRoot('server:check', 'bun --cwd server run --silent check')),
+    ...serverStatic,
+    testsIn('server', atRoot('server:test', 'bun --cwd server run test')),
     ...(hasRunner ? [atRoot('runner:test', 'bun --cwd runner run test')] : []),
   ],
   site: [
@@ -316,7 +319,7 @@ const STEPS = {
     testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
   ],
   image: [
-    atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck'),
+    cached('railway:typecheck', atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
@@ -329,6 +332,7 @@ const STEPS = {
   stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('check:a11y', `bun run --silent check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
   parity: [inApp('check:parity', `bun run --silent check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
+  'nx-audit': [atRoot('nx:audit', 'node ci/nx.mjs audit')],
 }
 const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
 const env = {
@@ -380,15 +384,44 @@ async function runTests(lane, step) {
   return { ...second, ms }
 }
 
+const viaNx = existsSync(join(root, 'nx.json'))
+const nxClaims = new Map()
+let nx
+
+async function runCached(steps) {
+  const claimed = steps.filter(step => !['pending', 'passed'].includes(nxClaims.get(step.nx)))
+  if (!claimed.length) return []
+  for (const step of claimed) nxClaims.set(step.nx, 'pending')
+  const start = performance.now()
+  let tasks = []
+  let error = null
+  try {
+    nx ??= await import('./nx.mjs')
+    tasks = await nx.runNxBatch(root, claimed.map(step => step.nx), { fresh: Boolean(fresh), env })
+  } catch (e) {
+    error = e
+  }
+  const ms = performance.now() - start
+  return claimed.map(step => {
+    const task = tasks.find(t => t.id === step.nx)
+    nxClaims.set(step.nx, task?.ok ? 'passed' : 'failed')
+    if (!task) return { name: step.name, cmd: step.cmd, ok: false, ms, output: `Nx could not run ${step.nx}: ${error?.message ?? 'no result'}` }
+    return { name: step.name, cmd: step.cmd, ok: task.ok, cache: task.cacheHit, ms: task.ms, output: task.output || `exited with ${task.code}` }
+  })
+}
+
 async function runSteps(lane, steps) {
+  const batched = viaNx ? steps.filter(step => step.nx) : []
   if (PARALLEL_LANES.has(lane)) {
-    return Promise.all(steps.map(step => runTests(lane, step)))
+    return (await Promise.all([runCached(batched), ...steps.filter(step => !batched.includes(step)).map(step => runTests(lane, step).then(result => [result]))])).flat()
   }
   const results = []
-  for (const step of steps) {
-    const result = await runTests(lane, step)
-    results.push(result)
-    if (!result.ok) break
+  for (let i = 0; i < steps.length;) {
+    const group = []
+    while (i < steps.length && batched.includes(steps[i])) group.push(steps[i++])
+    const done = group.length ? await runCached(group) : [await runTests(lane, steps[i++])]
+    results.push(...done)
+    if (done.some(result => !result.ok)) break
   }
   return results
 }
@@ -433,7 +466,7 @@ for (const name of order) {
   for (const r of results) recorded.push({ lane: name, ...r })
   const failures = results.filter(r => !r.ok)
   const breakdown = results.length > 1
-    ? `  (${[...results].sort((a, b) => b.ms - a.ms).map(r => `${r.name} ${formatSecs(r.ms)}`).join(', ')})`
+    ? `  (${[...results].sort((a, b) => b.ms - a.ms).map(r => `${r.name} ${formatSecs(r.ms)}${r.cache ? ' cache' : ''}`).join(', ')})`
     : ''
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
@@ -461,10 +494,12 @@ if (process.env.GITHUB_STEP_SUMMARY && shaky.length) {
 if (process.env.GITHUB_STEP_SUMMARY && recorded.length) {
   const rows = [...recorded]
     .sort((a, b) => b.ms - a.ms)
-    .map(r => `| \`${r.lane === r.name ? r.name : `${r.lane} / ${r.name}`}\` | ${r.ok ? 'pass' : 'fail'} | ${formatSecs(r.ms)} |`)
+    .map(r => `| \`${r.lane === r.name ? r.name : `${r.lane} / ${r.name}`}\` | ${r.ok ? 'pass' : 'fail'}${r.cache ? ', cache hit' : ''} | ${formatSecs(r.ms)} |`)
+  const hits = recorded.filter(r => r.cache).length
+  const viaCache = recorded.filter(r => 'cache' in r).length
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
-    `\n### Step timings\n\n| Step | Status | Duration |\n| --- | --- | --- |\n${rows.join('\n')}\n`,
+    `\n### Step timings\n\n| Step | Status | Duration |\n| --- | --- | --- |\n${rows.join('\n')}\n${viaCache ? `\nNx cache: ${hits} of ${viaCache} cached step${viaCache === 1 ? '' : 's'} replayed${fresh ? ', --fresh ran every one live' : ''}.\n` : ''}`,
   )
 }
 

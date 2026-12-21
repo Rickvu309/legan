@@ -122,7 +122,7 @@ if (args[0] === 'install') fs.mkdirSync(path.join(process.cwd(), args[args.index
 
   const first = run('--install')
   assert.equal(first.status, 0, first.stdout)
-  assert.deepEqual(calls(), ['install --frozen-lockfile --cwd server', '--cwd server run --silent check'])
+  assert.deepEqual(calls(), ['install --frozen-lockfile --cwd server', '--cwd server run --silent typecheck', '--cwd server run --silent lint', '--cwd server run --silent check:boundaries', '--cwd server run test'], 'a checkout with no nx.json runs each server step itself')
   assert.match(first.stdout, /^inst {2}server/m)
 
   const again = run('--install')

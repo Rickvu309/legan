@@ -369,6 +369,21 @@ jobs:
       - run: bun install --frozen-lockfile --cwd .railway
       - run: node ci/run.mjs image
 
+  nx-audit:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'nx-audit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: sudo apt-get update -q && sudo apt-get install -y -q strace
+      - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: app-server
+      - run: bun install --frozen-lockfile --cwd server
+      - run: bun install --frozen-lockfile --cwd .railway
+      - run: node ci/run.mjs nx-audit
+
   install:
     name: install (${{ matrix.os }})
     needs: changes
@@ -460,7 +475,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, nx-audit, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -500,6 +515,7 @@ jobs:
           RESULT_SITE: ${{ needs.site.result }}
           RESULT_IMAGE: ${{ needs.image.result }}
           RESULT_JOURNEYS: ${{ needs.journeys.result }}
+          RESULT_NX_AUDIT: ${{ needs.nx-audit.result }}
           RESULT_INSTALL: ${{ needs.install.result }}
           RESULT_WINDOWS: ${{ needs.windows.result }}
         run: node ci/verdict.mjs
