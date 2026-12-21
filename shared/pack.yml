@@ -1,0 +1,6 @@
+metadata:
+  purpose: The shape of every kind of synced data, written once as types that the app and the server both import. It holds types only and depends on nothing.
+layer: shared
+public: [index.ts]
+dependencies: []
+enforce_public_types: true

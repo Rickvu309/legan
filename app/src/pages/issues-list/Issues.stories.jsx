@@ -8,7 +8,7 @@ import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { listedView, setFilters } from './model.js'
-import { assemble } from '../../lib/remote/testing/records.js'
+import { assemble } from '../../lib/remote/testing/records.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.js'
 import { narrowToolbar } from '../../design-system/testing/toolbar.js'
 

@@ -52,7 +52,7 @@ async function setup() {
   const sync = async (browser: TestSignIn, mutations: unknown[]) =>
     (await ok<{ results: MutationResult[] }>(browser, 'POST', '/api/sync/mutations', { mutations })).results
   const doc = async (accountId: AccountId, id: string) => {
-    const record = await handles.records.get(accountId, 'documents', id)
+    const record = await handles.records.get<string>(accountId, 'documents', id)
     return { rev: record?.rev ?? 0, data: record?.data ?? {} }
   }
   const versions = async (browser: TestSignIn, id: string) => (await ok<{ versions: VersionSummary[] }>(browser, 'GET', `/api/documents/${id}/versions`)).versions
@@ -62,7 +62,7 @@ async function setup() {
     const [result] = await sync(browser, [{ mutationId: `m-${id}`, collection: 'documents', id, op: 'put', data }])
     assert.equal(result?.status, 'applied')
   }
-  const activity = async (accountId: AccountId) => (await handles.records.list(accountId, 'activity')).map(r => r.data ?? {})
+  const activity = async (accountId: AccountId) => (await handles.records.list<string>(accountId, 'activity')).map(r => r.data ?? {})
 
   const pair = async (accountId: AccountId) => {
     const { code } = await handles.machines.createPairingCode(accountId)
@@ -172,7 +172,7 @@ test('two tabs save from the same base: the first wins, the second is kept as a 
   assert.equal((await s.doc(browser.accountId, 'doc-1')).rev, 2)
   const mirrored = (await s.records.list(browser.accountId, 'documentVersions')).map(r => r.data?.['n']).toSorted()
   assert.deepEqual(mirrored, [1, 2, 3])
-  assert.equal((await s.records.list(browser.accountId, 'documentVersions'))[0]?.data?.['body'], undefined)
+  assert.equal((await s.records.list<string>(browser.accountId, 'documentVersions'))[0]?.data?.['body'], undefined)
 
   const bad = await s.call(browser, 'POST', '/api/documents/doc-1/save', { requestId: 'tab-a-bad', baseRev: 2, body: [{ type: 'p', id: 'x' }] })
   assert.equal(bad.status, 400)
@@ -734,7 +734,7 @@ test('a run on a templated document is told the template, each field with its va
 
 const startWork = (s: Awaited<ReturnType<typeof setup>>, browser: TestSignIn, body: Record<string, unknown>) =>
   s.ok<{ run: RunView }>(browser, 'POST', '/api/runs', { requestId: `work-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', issueId: null, documentId: null, ...body }).then(r => r.run)
-const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get(accountId, 'agentSessions', id))?.data ?? {}
+const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get<string>(accountId, 'agentSessions', id))?.data ?? {}
 const liveDocuments = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId) => (await s.records.list(accountId, 'documents')).filter(r => !r.deleted).map(r => r.id).toSorted()
 
 const shape = (inputs: ReadonlyArray<{ path: string; document?: string }>) => inputs.map(i => ({ path: i.path, document: i.document }))
@@ -764,7 +764,7 @@ test('each input that copies a document names that document on the run view and 
   assert.equal(run.documentId, null)
   assert.deepEqual(shape(run.inputs), expected)
   assert.ok(!('document' in (run.inputs.find(i => i.path === 'inputs/ghi chú.txt') ?? {})))
-  const synced = (await s.records.get(browser.accountId, 'agentRuns', follow.id))?.data ?? {}
+  const synced = (await s.records.get<string>(browser.accountId, 'agentRuns', follow.id))?.data ?? {}
   assert.deepEqual(shape(synced['inputs'] as Array<{ path: string; document?: string }>), expected)
   assert.deepEqual(synced['inputs'], run.inputs)
 })
@@ -1069,8 +1069,8 @@ test('on a work item, an edit by the person during the run keeps Legan’s repor
   assert.deepEqual([(await sessionOf(s, browser.accountId, 'ses-90'))['document'], (await sessionOf(s, browser.accountId, 'ses-90'))['documents']], [deck, ['doc-90', deck]])
   const said = (await s.activity(browser.accountId)).filter(a => a['run'] === run.id && a['document'])
   assert.deepEqual(said.map(a => a['document']).toSorted(), [deck, 'doc-90'].toSorted())
-  assert.ok((await s.records.get(browser.accountId, 'activity', `act-${run.id}-document`))?.data?.['text']?.toString().includes('was edited while Legan worked'))
-  assert.equal((await s.records.get(browser.accountId, 'activity', `act-${run.id}-document-new`))?.data?.['text'], 'Legan made the deck “Thị trường quý 1” for this work item.')
+  assert.ok((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document`))?.data?.['text']?.toString().includes('was edited while Legan worked'))
+  assert.equal((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document-new`))?.data?.['text'], 'Legan made the deck “Thị trường quý 1” for this work item.')
   assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', applied: false, file: 'report.md' }, { document: deck, applied: true, file: 'deck.json' }] })
 
   const before = await s.records.changesSince(browser.accountId, 0)
@@ -1124,7 +1124,7 @@ test('a finished run says it is still saving its results until its document is m
   const runner = s.runner(await s.pair(browser.accountId))
   const run = await startWork(s, browser, { sessionId: 'ses-saving', title: 'Báo cáo', message: 'Viết báo cáo' })
   const summary = async () => ((await sessionOf(s, browser.accountId, 'ses-saving'))['runs'] as Array<Record<string, unknown>>).find(r => r['id'] === run.id)
-  const record = async () => (await s.records.get(browser.accountId, 'agentRuns', run.id))?.data ?? {}
+  const record = async () => (await s.records.get<string>(browser.accountId, 'agentRuns', run.id))?.data ?? {}
   await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo\n\nNội dung.\n' }, false)
   assert.deepEqual([(await record())['state'], (await record())['saving'], (await summary())?.['saving']], ['done', true, true])
   assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, true)

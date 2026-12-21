@@ -1,14 +1,31 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError, FILE_REFUSALS, createApi, fileNameOf, newRequestId } from './api.ts'
-import { followRun } from './follow.js'
+import type { WithRequestId } from './api.ts'
+import { followRun } from './follow.ts'
+import type { FollowApi, RunEvent } from './follow.ts'
 
-const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => (body === undefined ? Promise.reject(new SyntaxError('empty')) : body) })
+type Fields = Record<string, unknown>
 
-function recorder(answer) {
-  const calls = []
-  const fetch = async (url, init = {}) => {
-    calls.push({ url, method: init.method, body: init.body === undefined ? undefined : JSON.parse(init.body), headers: init.headers, credentials: init.credentials })
+interface Recorded {
+  url: string
+  method: string | undefined
+  body: Fields | undefined
+  headers: Record<string, string>
+  credentials: RequestCredentials | undefined
+}
+
+const fake = (response: object) => response as unknown as Response
+const withoutId = (input: object) => input as WithRequestId
+const caught = async (promise: Promise<unknown>) => (await promise.catch((e: unknown) => e)) as ApiError
+const read = (value: unknown, ...path: (string | number)[]): unknown => path.reduce<unknown>((at, key) => (at as Record<string | number, unknown>)[key], value)
+
+const json = (status: number, body?: unknown) => fake({ status, ok: status >= 200 && status < 300, json: async () => (body === undefined ? Promise.reject(new SyntaxError('empty')) : body) })
+
+function recorder(answer: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  const calls: Recorded[] = []
+  const fetch = async (url: string, init: RequestInit = {}) => {
+    calls.push({ url, method: init.method, body: init.body === undefined ? undefined : JSON.parse(String(init.body)), headers: init.headers as Record<string, string>, credentials: init.credentials })
     return answer(url, init)
   }
   return { calls, fetch }
@@ -39,7 +56,7 @@ test('every route goes to its path with its method and body, and unwraps its ans
   const requestId = newRequestId()
 
   assert.deepEqual(await api.machines.list(), [{ id: 'mach_1' }])
-  assert.equal((await api.machines.pairingCode()).code, 'ABCD-1234')
+  assert.equal((await api.machines.pairingCode())['code'], 'ABCD-1234')
   assert.equal(await api.machines.remove('mach_1'), undefined)
   assert.equal(await api.runs.start({ requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' }), run)
   assert.equal(await api.runs.get('run_1'), run)
@@ -47,23 +64,23 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.equal(await api.runs.stop('run_1'), run)
   assert.equal(await api.runs.answer('run_1', { requestId, text: 'Yes' }), run)
   assert.equal(await api.runs.rerun('run_1', { requestId, agent: 'codex' }), run)
-  assert.equal((await api.documents.save('doc 1', { requestId, baseRev: 1, body: [] })).status, 'saved')
+  assert.equal((await api.documents.save('doc 1', { requestId, baseRev: 1, body: [] }))['status'], 'saved')
   assert.deepEqual(await api.documents.versions('doc 1'), [{ n: 1 }])
-  assert.equal((await api.documents.version('doc 1', 1)).n, 1)
-  assert.equal((await api.documents.restore('doc 1', 1, { requestId })).status, 'restored')
+  assert.equal((await api.documents.version('doc 1', 1))['n'], 1)
+  assert.equal((await api.documents.restore('doc 1', 1, { requestId }))['status'], 'restored')
   assert.equal(await api.documents.ask('doc 1', { requestId, sessionId: 's1', message: 'Tighten it', agent: 'claude' }), run)
   assert.equal(api.documents.exportUrl('doc 1'), '/api/documents/doc%201/export')
-  assert.equal((await api.channels.state()).email.available, false)
-  assert.equal((await api.channels.addSender('a@b.co')).status, 'pending')
-  assert.equal((await api.channels.held())[0].id, 'held_1')
-  assert.equal((await api.channels.allowHeld('held 1')).address, 'x@y.co')
+  assert.equal(read(await api.channels.state(), 'email', 'available'), false)
+  assert.equal((await api.channels.addSender('a@b.co'))['status'], 'pending')
+  assert.equal((await api.channels.held())[0]?.['id'], 'held_1')
+  assert.equal((await api.channels.allowHeld('held 1'))['address'], 'x@y.co')
   assert.equal(await api.channels.removeSender('a+x@b.co'), undefined)
-  assert.equal((await api.channels.connectTelegram('123:abc')).startUrl, 'https://t.me/MyBot?start=x')
+  assert.equal((await api.channels.connectTelegram('123:abc'))['startUrl'], 'https://t.me/MyBot?start=x')
   assert.equal(await api.channels.disconnectTelegram(), undefined)
   assert.equal(api.files.downloadUrl('file_1'), '/api/files/file_1')
-  assert.equal((await api.files.text('file_1')).lines[0].text, 'hi')
+  assert.equal(read(await api.files.text('file_1'), 'lines', 0, 'text'), 'hi')
 
-  const route = c => `${c.method} ${c.url}`
+  const route = (c: Recorded) => `${c.method} ${c.url}`
   assert.deepEqual(calls.map(route), [
     'GET /api/machines', 'POST /api/machines/pairing', 'DELETE /api/machines/mach_1',
     'POST /api/runs', 'GET /api/runs/run_1', 'GET /api/runs/run_1/events?after=4', 'POST /api/runs/run_1/stop',
@@ -74,20 +91,20 @@ test('every route goes to its path with its method and body, and unwraps its ans
     'POST /api/channels/telegram/bot', 'DELETE /api/channels/telegram/bot', 'GET /api/files/file_1/text',
   ])
   assert.ok(calls.every(c => c.credentials === 'same-origin'))
-  assert.deepEqual(calls[3].body, { requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' })
-  assert.deepEqual(calls[9].body, { requestId, baseRev: 1, body: [] })
-  assert.deepEqual(calls.find(c => c.url === '/api/channels/telegram/bot' && c.method === 'POST').body, { token: '123:abc' })
+  assert.deepEqual(calls[3]?.body, { requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' })
+  assert.deepEqual(calls[9]?.body, { requestId, baseRev: 1, body: [] })
+  assert.deepEqual(calls.find(c => c.url === '/api/channels/telegram/bot' && c.method === 'POST')?.body, { token: '123:abc' })
   assert.ok(calls.filter(c => c.method !== 'GET').every(c => c.headers['content-type'] === 'application/json' && c.body !== undefined), 'the server refuses a POST or DELETE without a JSON body')
 })
 
 test('a mutating call refuses to run without a requestId, so a retry can never make a second run', async () => {
   const api = createApi({ fetch: async () => assert.fail('nothing is sent') })
-  await assert.rejects(api.runs.start({ sessionId: 's1', agent: 'claude' }), TypeError)
-  await assert.rejects(api.runs.answer('run_1', { text: 'x' }), TypeError)
-  await assert.rejects(api.runs.rerun('run_1', {}), TypeError)
-  await assert.rejects(api.documents.save('d', { baseRev: 0, body: [] }), TypeError)
-  await assert.rejects(api.documents.restore('d', 1, {}), TypeError)
-  await assert.rejects(api.documents.ask('d', { sessionId: 's', message: 'm', agent: 'claude' }), TypeError)
+  await assert.rejects(api.runs.start(withoutId({ sessionId: 's1', agent: 'claude' })), TypeError)
+  await assert.rejects(api.runs.answer('run_1', withoutId({ text: 'x' })), TypeError)
+  await assert.rejects(api.runs.rerun('run_1', withoutId({})), TypeError)
+  await assert.rejects(api.documents.save('d', withoutId({ baseRev: 0, body: [] })), TypeError)
+  await assert.rejects(api.documents.restore('d', 1, withoutId({})), TypeError)
+  await assert.rejects(api.documents.ask('d', withoutId({ sessionId: 's', message: 'm', agent: 'claude' })), TypeError)
   assert.notEqual(newRequestId(), newRequestId())
   assert.match(newRequestId(), /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
 })
@@ -97,21 +114,21 @@ test('a retry of the same action sends the same requestId', async () => {
   const { calls, fetch } = recorder(() => (n++ === 0 ? Promise.reject(new TypeError('Failed to fetch')) : json(200, { run: { id: 'run_1' } })))
   const api = createApi({ fetch })
   const action = { requestId: newRequestId(), sessionId: 's1', agent: 'claude' }
-  await assert.rejects(api.runs.start(action), e => e.code === 'network')
+  await assert.rejects(api.runs.start(action), (e: ApiError) => e.code === 'network')
   await api.runs.start(action)
-  assert.equal(calls[0].body.requestId, calls[1].body.requestId)
+  assert.equal(calls[0]?.body?.['requestId'], calls[1]?.body?.['requestId'])
 })
 
 test('the server refusal becomes one typed error with code, message and status', async () => {
   const api = createApi({ fetch: async () => json(409, { error: { code: 'session_busy', message: 'Legan is still working on this.' } }) })
-  const error = await api.runs.rerun('run_1', { requestId: 'r1' }).catch(e => e)
+  const error = await caught(api.runs.rerun('run_1', { requestId: 'r1' }))
   assert.ok(error instanceof ApiError)
   assert.equal(error.code, 'session_busy')
   assert.equal(error.message, 'Legan is still working on this.')
   assert.equal(error.status, 409)
   assert.equal(error.network, false)
 
-  const opaque = await createApi({ fetch: async () => json(502) }).machines.list().catch(e => e)
+  const opaque = await caught(createApi({ fetch: async () => json(502) }).machines.list())
   assert.equal(opaque.code, 'http_502')
   assert.equal(opaque.status, 502)
 })
@@ -119,7 +136,7 @@ test('the server refusal becomes one typed error with code, message and status',
 test('a network failure is its own named case and never a redirect', async () => {
   let left = 0
   const api = createApi({ fetch: async () => { throw new TypeError('Failed to fetch') }, onSignedOut: () => left++ })
-  const error = await api.channels.state().catch(e => e)
+  const error = await caught(api.channels.state())
   assert.equal(error.code, 'network')
   assert.equal(error.status, 0)
   assert.equal(error.network, true)
@@ -130,28 +147,44 @@ test('a 401 from any route sends the person to sign in once, and still rejects t
   let left = 0
   const api = createApi({ fetch: async () => json(401, { error: { code: 'unauthenticated', message: 'Sign in.' } }), onSignedOut: () => left++ })
   for (const call of [() => api.machines.list(), () => api.documents.versions('d'), () => api.channels.state()]) {
-    const error = await call().catch(e => e)
+    const error = await caught(call())
     assert.equal(error.signedOut, true)
     assert.equal(error.code, 'unauthenticated')
   }
   assert.equal(left, 1)
 })
 
+interface FakeUpload {
+  onprogress: (event: { lengthComputable: boolean, loaded: number, total: number }) => void
+}
+
 class FakeXhr {
-  static last = null
+  static last: FakeXhr | null = null
+  declare static script: (xhr: FakeXhr) => void
+  headers: Record<string, string>
+  upload: FakeUpload
+  declare method: string
+  declare url: string
+  declare form: FormData
+  declare status: number
+  declare responseText: string
+  declare withCredentials: boolean
+  declare onload: () => void
+  declare onerror: () => void
+  declare onabort: (() => void) | undefined
   constructor() {
     this.headers = {}
-    this.upload = {}
+    this.upload = {} as FakeUpload
     FakeXhr.last = this
   }
-  open(method, url) {
+  open(method: string, url: string) {
     this.method = method
     this.url = url
   }
-  setRequestHeader(name, value) {
+  setRequestHeader(name: string, value: string) {
     this.headers[name] = value
   }
-  send(form) {
+  send(form: FormData) {
     this.form = form
     queueMicrotask(() => FakeXhr.script(this))
   }
@@ -168,42 +201,42 @@ test('upload sends one multipart file with its idempotency key, reports progress
     xhr.responseText = JSON.stringify({ id: 'file_1', name: 'brief.txt', kind: 'txt', size: 10, sha256: 'x', text: { status: 'ok', lineCount: 1, truncated: false } })
     xhr.onload()
   }
-  const api = createApi({ XMLHttpRequest: FakeXhr, fetch: async () => assert.fail('uploads use XHR') })
-  const progress = []
-  const ref = await api.files.upload(new Blob(['hello text']), { idempotencyKey: 'upload-key-1', name: 'brief.txt', onProgress: p => progress.push(p.loaded / p.total) })
-  assert.equal(ref.id, 'file_1')
+  const api = createApi({ XMLHttpRequest: FakeXhr as unknown as typeof XMLHttpRequest, fetch: async () => assert.fail('uploads use XHR') })
+  const progress: number[] = []
+  const ref = read(await api.files.upload(new Blob(['hello text']), { idempotencyKey: 'upload-key-1', name: 'brief.txt', onProgress: p => progress.push(p.loaded / p.total) }), 'id')
+  assert.equal(ref, 'file_1')
   assert.deepEqual(progress, [0.5, 1])
-  assert.equal(FakeXhr.last.method, 'POST')
-  assert.equal(FakeXhr.last.url, '/api/files')
-  assert.equal(FakeXhr.last.withCredentials, true)
-  assert.equal(FakeXhr.last.headers['idempotency-key'], 'upload-key-1')
-  assert.equal(FakeXhr.last.form.get('file').name, 'brief.txt')
+  assert.equal(FakeXhr.last?.method, 'POST')
+  assert.equal(FakeXhr.last?.url, '/api/files')
+  assert.equal(FakeXhr.last?.withCredentials, true)
+  assert.equal(FakeXhr.last?.headers['idempotency-key'], 'upload-key-1')
+  assert.equal((FakeXhr.last?.form.get('file') as File | undefined)?.name, 'brief.txt')
 })
 
 test('every named file refusal arrives as its code, a dropped upload is a network error, and a 401 signs out', async () => {
-  const api = createApi({ XMLHttpRequest: FakeXhr, onSignedOut: () => { left++ } })
+  const api = createApi({ XMLHttpRequest: FakeXhr as unknown as typeof XMLHttpRequest, onSignedOut: () => { left++ } })
   let left = 0
-  for (const [status, code] of [[413, 'file_too_large'], [400, 'file_empty'], [415, 'file_type_unsupported'], [400, 'too_many_files']]) {
+  for (const [status, code] of [[413, 'file_too_large'], [400, 'file_empty'], [415, 'file_type_unsupported'], [400, 'too_many_files']] as const) {
     assert.ok(FILE_REFUSALS.includes(code))
     FakeXhr.script = xhr => {
       xhr.status = status
       xhr.responseText = JSON.stringify({ error: { code, message: 'no' } })
       xhr.onload()
     }
-    const error = await api.files.upload(new Blob(['x'])).catch(e => e)
+    const error = await caught(api.files.upload(new Blob(['x'])))
     assert.equal(error.code, code)
     assert.equal(error.status, status)
   }
   FakeXhr.script = xhr => xhr.onerror()
-  assert.equal((await api.files.upload(new Blob(['x'])).catch(e => e)).code, 'network')
+  assert.equal((await caught(api.files.upload(new Blob(['x'])))).code, 'network')
   FakeXhr.script = xhr => {
     xhr.status = 401
     xhr.responseText = ''
     xhr.onload()
   }
-  assert.equal((await api.files.upload(new Blob(['x'])).catch(e => e)).status, 401)
+  assert.equal((await caught(api.files.upload(new Blob(['x'])))).status, 401)
   assert.equal(left, 1)
-  const keys = new Set()
+  const keys = new Set<string | undefined>()
   FakeXhr.script = xhr => {
     keys.add(xhr.headers['idempotency-key'])
     xhr.onerror()
@@ -213,18 +246,18 @@ test('every named file refusal arrives as its code, a dropped upload is a networ
   assert.equal(keys.size, 2, 'each upload without a key gets a new one')
 })
 
-function eventServer(total, { pageSize = 3, failFirst = 0, shuffle = false } = {}) {
-  const asked = []
+function eventServer(total: { value: number }, { pageSize = 3, failFirst = 0, shuffle = false } = {}) {
+  const asked: number[] = []
   let failures = failFirst
   const all = Array.from({ length: total.value }, (_, i) => ({ seq: i + 1, type: 'text', text: `t${i + 1}` }))
   return {
     asked,
-    add(n) {
+    add(n: number) {
       for (let i = 0; i < n; i++) all.push({ seq: all.length + 1, type: 'text', text: `t${all.length + 1}` })
     },
     api: {
       runs: {
-        events: async (runId, after) => {
+        events: async (_runId: string, after: number) => {
           asked.push(after)
           if (failures > 0) {
             failures--
@@ -238,11 +271,11 @@ function eventServer(total, { pageSize = 3, failFirst = 0, shuffle = false } = {
   }
 }
 
-const seqs = list => list.map(e => e.seq)
+const seqs = (list: readonly RunEvent[]) => list.map(e => e.seq)
 
 test('following a run fetches only when its event number moves, pages to the end, and keeps order without gaps or repeats', async () => {
   const server = eventServer({ value: 7 }, { shuffle: true })
-  const seen = []
+  const seen: number[][] = []
   const follower = followRun({ api: server.api, runId: 'run_1', onEvents: list => seen.push(seqs(list)) })
   follower.update({ id: 'run_1', events: 0 })
   await follower.idle()
@@ -269,9 +302,9 @@ test('following a run fetches only when its event number moves, pages to the end
 
 test('a follower retries a failed page from where it stopped', async () => {
   const server = eventServer({ value: 4 }, { failFirst: 2, pageSize: 10 })
-  const waits = []
-  const errors = []
-  const follower = followRun({ api: server.api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, onError: e => errors.push(e.code) })
+  const waits: number[] = []
+  const errors: unknown[] = []
+  const follower = followRun({ api: server.api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, onError: e => errors.push((e as ApiError).code) })
   follower.update({ events: 4 })
   await follower.idle()
   assert.deepEqual(server.asked, [0, 0, 0])
@@ -282,9 +315,9 @@ test('a follower retries a failed page from where it stopped', async () => {
 
 test('an event number that moves during a fetch is caught up in the same pass', async () => {
   const server = eventServer({ value: 2 }, { pageSize: 10 })
-  let release
+  let release: (value?: unknown) => void = () => {}
   const gate = new Promise(resolve => { release = resolve })
-  const slow = { runs: { events: async (id, after) => { if (after === 0) await gate; return server.api.runs.events(id, after) } } }
+  const slow: FollowApi = { runs: { events: async (id, after) => { if (after === 0) await gate; return server.api.runs.events(id, after) } } }
   const follower = followRun({ api: slow, runId: 'run_1' })
   follower.update({ events: 2 })
   server.add(3)
@@ -295,8 +328,8 @@ test('an event number that moves during a fetch is caught up in the same pass', 
 })
 
 test('a save asked to outlive the page goes out with keepalive, and a normal save does not', async () => {
-  const inits = []
-  const api = createApi({ fetch: async (url, init) => (inits.push(init), json(200, { status: 'saved', rev: 2, version: { n: 1 } })) })
+  const inits: RequestInit[] = []
+  const api = createApi({ fetch: async (_url, init) => (inits.push(init), json(200, { status: 'saved', rev: 2, version: { n: 1 } })) })
   await api.documents.save('d', { requestId: newRequestId(), baseRev: 1, body: [] }, { keepalive: true })
   await api.documents.save('d', { requestId: newRequestId(), baseRev: 2, body: [] })
   assert.deepEqual(inits.map(i => i.keepalive === true), [true, false])
@@ -304,7 +337,7 @@ test('a save asked to outlive the page goes out with keepalive, and a normal sav
 
 test('export downloads the document file under the name the server gives it, and a refusal is a typed error', async () => {
   const bytes = new Uint8Array([80, 75, 3, 4])
-  const file = (status, headers, body) => ({ status, ok: status >= 200 && status < 300, headers: new Headers(headers), blob: async () => new Blob([bytes]), json: async () => body })
+  const file = (status: number, headers: Record<string, string>, body?: unknown) => fake({ status, ok: status >= 200 && status < 300, headers: new Headers(headers), blob: async () => new Blob([bytes]), json: async () => body })
   const disposition = `attachment; filename="Bao cao thue van phong.docx"; filename*=UTF-8''B%C3%A1o%20c%C3%A1o%20thu%C3%AA%20v%C4%83n%20ph%C3%B2ng.docx`
   const { calls, fetch } = recorder(url => url === '/api/documents/doc%201/export'
     ? file(200, { 'content-disposition': disposition })
@@ -316,9 +349,9 @@ test('export downloads the document file under the name the server gives it, and
   assert.deepEqual(new Uint8Array(await got.blob.arrayBuffer()), bytes)
   assert.deepEqual(calls.map(c => [c.method, c.url, c.credentials]), [['GET', '/api/documents/doc%201/export', 'same-origin']])
 
-  await assert.rejects(api.documents.export('gone'), e => e instanceof ApiError && e.code === 'not_found' && e.status === 404)
+  await assert.rejects(api.documents.export('gone'), (e: unknown) => e instanceof ApiError && e.code === 'not_found' && e.status === 404)
   const offline = createApi({ fetch: async () => { throw new TypeError('Failed to fetch') } })
-  await assert.rejects(offline.documents.export('doc 1'), e => e instanceof ApiError && e.network)
+  await assert.rejects(offline.documents.export('doc 1'), (e: unknown) => e instanceof ApiError && e.network)
 
   assert.equal(fileNameOf('attachment; filename="Deck.pptx"'), 'Deck.pptx')
   assert.equal(fileNameOf(`attachment; filename="x.docx"; filename*=UTF-8''%E0%A4%A`), 'x.docx')

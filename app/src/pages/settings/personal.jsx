@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { saveWorkspace } from '../../lib/remote/index.js'
+import { saveWorkspace } from '../../lib/remote/index.ts'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
 import { available, hiddenPath } from '../../lib/available.js'

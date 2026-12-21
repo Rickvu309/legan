@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { update } from '../../lib/store.js'
-import { api } from '../../lib/remote/index.js'
+import { api } from '../../lib/remote/index.ts'
 
 export default {
   title: 'Pages/Legan agent',

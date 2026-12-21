@@ -1,3 +1,4 @@
+import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable } from '../../platform/index.ts'
 import type { Change, ChangesSince, Origin, Snapshot, WorkspaceRecord } from './index.ts'
 
@@ -75,20 +76,27 @@ export async function readChanges(db: Db, accountId: AccountId, after: number, l
   return { resync: false, seq: changes.at(-1)?.seq ?? after, changes, more }
 }
 
-const toRecord = (row: RecordRow): WorkspaceRecord => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })
+const toRecord = <C extends string>(row: RecordRow): WorkspaceRecord<C> => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false }) as WorkspaceRecord<C>
 
-export async function readOne(q: Queryable, accountId: AccountId, collection: string, id: string): Promise<WorkspaceRecord | null> {
+export async function readOne<C extends string>(q: Queryable, accountId: AccountId, collection: C, id: string): Promise<WorkspaceRecord<C> | null> {
   const { rows } = await q.query<RecordRow>(
     'select collection, id, data, rev from workspace_records where account_id = $1 and collection = $2 and id = $3 and not deleted',
     [accountId, collection, id],
   )
-  return rows[0] ? toRecord(rows[0]) : null
+  return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
-export async function readList(q: Queryable, accountId: AccountId, collection: string): Promise<WorkspaceRecord[]> {
+export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C): Promise<WorkspaceRecord<C>[]> {
   const { rows } = await q.query<RecordRow>(
     'select collection, id, data, rev from workspace_records where account_id = $1 and collection = $2 and not deleted order by id',
     [accountId, collection],
   )
-  return rows.map(toRecord)
+  return rows.map(row => toRecord<C>(row))
+}
+
+export type ValueRow<K extends keyof SyncedValues> = { id: K; data: ValueRecord<K> | null; rev: number }
+
+export async function readValue<K extends keyof SyncedValues>(q: Queryable, accountId: AccountId, key: K): Promise<ValueRow<K> | null> {
+  const record = await readOne(q, accountId, 'storeValues', key)
+  return record ? { id: key, data: record.data as ValueRecord<K> | null, rev: record.rev } : null
 }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDelayedPending } from './design-system'
-import { useSaveState } from './lib/remote/index.js'
+import { useSaveState } from './lib/remote/index.ts'
 import './OfflineLine.css'
 
 export const OFFLINE_GRACE_MS = 3000

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { createApi, followRun, newRequestId } from '../app/src/lib/remote/index.js'
+import { createApi, followRun, newRequestId } from '../app/src/lib/remote/index.ts'
 import { agentCalls, agentCommand, freePort, mailbox, SECRETS, serverProcess, startPostgres, startTelegram } from './acceptance/local.mjs'
 import { createRecord } from './acceptance/record.mjs'
 import { docxFrom, FACTS, NOTES_MD, SALES_CSV, TARGETS } from './acceptance/samples.mjs'

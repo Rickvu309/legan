@@ -1,64 +1,120 @@
 import { freshState, getState, subscribe, update } from '../store.js'
 import { LOGIN, loginAddress, workspaceAddress } from '../address.js'
-import { createClient } from './client.js'
+import { createClient } from './client.ts'
+import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi } from './api.ts'
-import { createSaver } from './documents.js'
-import { clearSnapshots, lastSeq, snapshotCache } from './cache.js'
-import { browserStorage, forgetDrafts, keepDrafts } from './drafts.js'
-import { createLive, liveSource, useLive } from './live.js'
-import { createSaveState, showSaveState } from './saveState.js'
+import { createSaver } from './documents.ts'
+import type { SaveEvent, Saver } from './documents.ts'
+import { clearSnapshots, lastSeq, snapshotCache } from './cache.ts'
+import { browserStorage, forgetDrafts, keepDrafts } from './drafts.ts'
+import { createLive, liveSource, useLive } from './live.ts'
+import type { LiveSession } from './liveView.ts'
+import { createSaveState, showSaveState } from './saveState.ts'
 
 export { remoteMode } from '../mode.js'
 export { ApiError, createApi, newRequestId } from './api.ts'
-export { followRun } from './follow.js'
-export { same } from './records.js'
-export { currentSaveState, useSaveState } from './saveState.js'
+export { followRun } from './follow.ts'
+export { same } from './records.ts'
+export { currentSaveState, useSaveState } from './saveState.ts'
 
-let client = null
-let saver = null
-const saveListeners = new Set()
+type PageFetch = (url: string, init: RequestInit) => Promise<SyncResponse>
+
+type PageStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
+
+interface Where {
+  pathname: string
+  search: string
+  hash: string
+}
+
+interface Workspace {
+  name: string
+  slug: string
+  initials?: unknown
+  [field: string]: unknown
+}
+
+interface SessionAnswer {
+  account: { id: string, email: string }
+  workspace: { slug: string, name: string } | null
+}
+
+interface RefusalBody {
+  error?: { code?: string, message?: string, suggestion?: string | null }
+}
+
+interface WorkspaceChanges {
+  name?: string
+  slug?: string
+}
+
+type SaveWorkspaceAnswer =
+  | { ok: true, workspace: { slug: string, name: string } }
+  | { ok: false, code: string, message: string, suggestion?: string | null }
+
+type StartAnswer =
+  | { state: 'signed-in', client: Client }
+  | { state: 'signed-out' }
+  | { state: 'unavailable', status: number }
+
+interface StartOptions {
+  fetch?: PageFetch
+  EventSource?: StreamSourceClass
+  base?: string
+  leave?: (path: string) => void
+  here?: () => Where
+  replaceAddress?: (path: string) => void
+  onSignOutFailed?: () => void
+  indexedDB?: IDBFactory | null | undefined
+  storage?: PageStorage | null
+  pause?: (ms: number) => Promise<unknown>
+}
+
+let client: Client | null = null
+let saver: Saver | null = null
+const saveListeners = new Set<(event: SaveEvent) => void>()
 const RESTORE_AFTER_MS = 1000
 const START_RETRIES = [1000, 2500]
-const refusedAtStart = status => status === 0 || status >= 500 || status === 408 || status === 429
-const unheard = []
-const hear = event => {
+const refusedAtStart = (status: number) => status === 0 || status >= 500 || status === 408 || status === 429
+const unheard: SaveEvent[] = []
+const hear = (event: SaveEvent) => {
   if (saveListeners.size) for (const fn of saveListeners) fn(event)
   else if (event.status !== 'saved') unheard.push(event)
 }
-let signOutNow = async () => false
-let workspace = null
-let saveNow = async () => ({ ok: false, code: 'signed_out', message: '' })
+let signOutNow = async (): Promise<boolean> => false
+let workspace: Workspace | null = null
+let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> => ({ ok: false, code: 'signed_out', message: '' })
 
-let pageAccount = null
+let pageAccount: string | null = null
 const PAGE_ACCOUNT = 'x-legan-account'
-const naming = send => (url, init = {}) => {
+const naming = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
   if (!pageAccount) return send(url, init)
   const headers = new Headers(init.headers)
   headers.set(PAGE_ACCOUNT, pageAccount)
   return send(url, { ...init, headers })
 }
-const namingStream = Source =>
+const namingStream = (Source: StreamSourceClass): StreamSourceClass =>
   Source &&
   class extends Source {
-    constructor(url, options) {
+    constructor(url: string, options: { withCredentials: boolean }) {
       super(pageAccount ? `${url}${url.includes('?') ? '&' : '?'}account=${encodeURIComponent(pageAccount)}` : url, options)
     }
   }
-const namingUpload = Request =>
+const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHttpRequest | undefined =>
   Request &&
   class extends Request {
-    open(...args) {
+    override open(...args: [method: string, url: string | URL]) {
       super.open(...args)
       if (pageAccount) this.setRequestHeader(PAGE_ACCOUNT, pageAccount)
     }
   }
 
-function initialsOf(name) {
+function initialsOf(name: string): string {
   const words = name.split(/\s+/).filter(Boolean)
-  return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase() || 'ME'
+  return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1]?.[0] : '')).toUpperCase() || 'ME'
 }
 
-function nameFrom(email) {
+function nameFrom(email: unknown): string {
   const local = String(email || '').split('@')[0] || 'Me'
   return local.charAt(0).toUpperCase() + local.slice(1)
 }
@@ -74,7 +130,7 @@ export async function startRemote({
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
-} = {}) {
+}: StartOptions = {}): Promise<StartAnswer> {
   pageAccount = null
   fetch = naming(fetch)
   EventSource = namingStream(EventSource)
@@ -84,11 +140,11 @@ export async function startRemote({
   }
   const askSession = () => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
-  const askSnapshot = seq => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
+  const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
   const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
-  const snapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
+  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
   snapshot.catch(() => {})
-  let res = null
+  let res: SyncResponse | null = null
   for (let attempt = 0; ; attempt++) {
     try {
       res = await (attempt ? askSession() : asked)
@@ -96,7 +152,7 @@ export async function startRemote({
       res = null
     }
     if (!refusedAtStart(res?.status ?? 0) || attempt >= START_RETRIES.length) break
-    await pause(START_RETRIES[attempt])
+    await pause(START_RETRIES[attempt] ?? 0)
   }
   if (!res) return { state: 'unavailable', status: 0 }
   if (res.status === 401) {
@@ -105,14 +161,14 @@ export async function startRemote({
     return { state: 'signed-out' }
   }
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
-  const answer = await res.json()
+  const answer = (await res.json()) as SessionAnswer
   const { account } = answer
   pageAccount = account.id
   if (!answer.workspace) {
     leave(loginAddress(here()))
     return { state: 'signed-out' }
   }
-  const moveTo = slug => {
+  const moveTo = (slug: string) => {
     const where = here()
     const target = workspaceAddress(slug, where)
     if (target !== where.pathname + where.search + where.hash) replaceAddress(target)
@@ -126,8 +182,8 @@ export async function startRemote({
   keepDrafts({ store: { getState, update, subscribe }, storage, account: account.id })
   subscribe(() => {
     const shown = getState().workspace
-    if (!shown || (shown.name === workspace.name && shown.slug === workspace.slug)) return
-    update(s => ({ workspace: { ...s.workspace, name: workspace.name, slug: workspace.slug, initials: workspace.initials } }))
+    if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug)) return
+    update((s: { workspace: Workspace }) => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }))
   })
   saveNow = async changes => {
     let out
@@ -144,13 +200,13 @@ export async function startRemote({
     const body = await out.json().catch(() => null)
     if (!out.ok) {
       if (out.status === 401) leave(loginAddress(here()))
-      const error = body?.error ?? {}
+      const error = (body as RefusalBody | null)?.error ?? {}
       return { ok: false, code: error.code ?? `http_${out.status}`, message: error.message ?? '', suggestion: error.suggestion ?? null }
     }
-    const next = body.workspace
-    const initials = next.name === workspace.name ? workspace.initials : initialsOf(next.name)
-    workspace = { ...workspace, name: next.name, slug: next.slug, initials }
-    update(s => ({ workspace: { ...s.workspace, name: workspace.name, slug: workspace.slug, initials } }))
+    const next = (body as { workspace: { slug: string, name: string } }).workspace
+    const initials = next.name === workspace!.name ? workspace!.initials : initialsOf(next.name)
+    workspace = { ...workspace!, name: next.name, slug: next.slug, initials }
+    update((s: { workspace: Workspace }) => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials } }))
     moveTo(next.slug)
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
@@ -197,7 +253,7 @@ export async function startRemote({
   }
   subscribe(() => {
     if (getState().session.signedIn) return
-    update(s => ({ session: { ...s.session, signedIn: true } }))
+    update((s: { session: object }) => ({ session: { ...s.session, signedIn: true } }))
     void signOutNow()
   })
 
@@ -209,9 +265,10 @@ export async function startRemote({
       }
       break
     } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 0
+      const thrown = (error as { status?: unknown } | null | undefined)?.status
+      const status = typeof thrown === 'number' && Number.isInteger(thrown) ? thrown : 0
       if (refusedAtStart(status) && attempt < START_RETRIES.length) {
-        await pause(START_RETRIES[attempt])
+        await pause(START_RETRIES[attempt] ?? 0)
         continue
       }
       started.stop()
@@ -222,10 +279,10 @@ export async function startRemote({
   client = started
   saver = createSaver({ client: started, api: api(), emit: hear, storage, account: account.id })
   showSaveState(createSaveState({ client: started, saver }))
-  const restoreLater = () => setTimeout(() => void saver.restore().catch(() => {}), RESTORE_AFTER_MS)
+  const restoreLater = () => setTimeout(() => void saver!.restore().catch(() => {}), RESTORE_AFTER_MS)
   if (globalThis.document?.readyState === 'complete') restoreLater()
   else globalThis.addEventListener?.('load', restoreLater, { once: true })
-  const hidden = () => void saver.hide()
+  const hidden = () => void saver!.hide()
   globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
   globalThis.addEventListener?.('pagehide', hidden)
   return { state: 'signed-in', client }
@@ -235,30 +292,31 @@ export const signOut = () => signOutNow()
 
 export const currentWorkspace = () => (workspace ? { slug: workspace.slug, name: workspace.name } : null)
 
-export const saveWorkspace = changes => saveNow(changes)
+export const saveWorkspace = (changes: WorkspaceChanges) => saveNow(changes)
 
 export const remote = () => client
 
-let shared = null
+let shared: ReturnType<typeof createApi> | null = null
 export const api = () => (shared ??= createApi({
-  fetch: naming((...args) => globalThis.fetch(...args)),
+  fetch: naming((url, init) => globalThis.fetch(url, init)),
   XMLHttpRequest: namingUpload(globalThis.XMLHttpRequest),
   onSignedOut: () => location.replace(loginAddress(location)),
 }))
 
-export const useLiveSession = session => useLive(liveSource(() => createLive({ api: api() })), session)
+export const useLiveSession = <S extends LiveSession | null | undefined>(session: S) => useLive(liveSource(() => createLive({ api: api() })), session)
 
-export function onConflict(collection, fn) {
+export function onConflict(collection: string, fn: Parameters<Client['onConflict']>[1]) {
   if (!client) return () => {}
   return client.onConflict(collection, fn)
 }
 
-export const saveDocument = (id, options) => (saver ? saver.save(id, options) : Promise.resolve(null))
+export const saveDocument = (id: string, options?: Parameters<Saver['save']>[1]) => (saver ? saver.save(id, options) : Promise.resolve(null))
 
-export const flushDocument = id => (saver ? saver.flush(id) : Promise.resolve(null))
+export const flushDocument = (id: string) => (saver ? saver.flush(id) : Promise.resolve(null))
 
-export function onDocumentSave(fn) {
+export function onDocumentSave(fn: (event: SaveEvent) => void) {
   saveListeners.add(fn)
   for (const event of unheard.splice(0)) fn(event)
   return () => saveListeners.delete(fn)
 }
+

@@ -1,5 +1,5 @@
 import { startStore } from './lib/store.js'
-import { currentWorkspace, remoteMode, startRemote } from './lib/remote/index.js'
+import { currentWorkspace, remoteMode, startRemote } from './lib/remote/index.ts'
 import { routeByPath } from './lib/router.js'
 import { setFeaturePages } from './shell/sidebarItems.js'
 import { toast } from './design-system'

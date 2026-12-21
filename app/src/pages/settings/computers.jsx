@@ -1,5 +1,5 @@
 import { useStore } from '../../lib/store.js'
-import { api } from '../../lib/remote/index.js'
+import { api } from '../../lib/remote/index.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system'
 import { Page, RowMenu, confirmDialog } from './kit.jsx'
 import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, setComputer, setDefaultAgent, setModel } from '../../lib/agent/computer.js'

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { expect, waitFor, within } from 'storybook/test'
 import { EmptyState, Frame, Panel } from './design-system'
-import { fakeSaveState, showSaveState } from './lib/remote/testing/saveState.js'
+import { fakeSaveState, showSaveState } from './lib/remote/testing/saveState.ts'
 import { BACK_ONLINE_TEXT, OFFLINE_TEXT, OfflineLine } from './OfflineLine.jsx'
 
 const navigation = { current: 'home', items: [{ id: 'home', icon: 'railHome', label: 'Home' }, { id: 'inbox', icon: 'railInbox', label: 'Inbox' }] }

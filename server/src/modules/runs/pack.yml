@@ -6,6 +6,7 @@ dependencies:
   - server/src/modules/workspace
   - server/src/modules/files
   - server/src/modules/machines
+  - shared
 public:
   runtime: [index.ts]
   testing: [testing/fold.ts]

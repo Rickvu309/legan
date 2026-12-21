@@ -1,7 +1,7 @@
 import { Button, Textarea, openDialog, toast } from '../../../design-system'
 import { bareEnter, enterAddsNoLine, oneLine } from './oneLineKeys.js'
 import { available } from '../../../lib/available.js'
-import { api, flushDocument, remote } from '../../../lib/remote/index.js'
+import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { getState, patch } from '../../../lib/store.js'
 import { WsDialog } from '../kit/WsDialog.jsx'

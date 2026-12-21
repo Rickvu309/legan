@@ -1,35 +1,40 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createLive } from './live.js'
-import { liveView } from './liveView.js'
+import { createLive } from './live.ts'
+import type { Live, LiveFollower, LivePage, LiveRunRecord } from './live.ts'
+import type { FollowOptions, RunEvent } from './follow.ts'
+import { liveView } from './liveView.ts'
+import type { LiveActivity, LiveSession } from './liveView.ts'
+
+type TestPage = EventTarget & LivePage & { turn(state: DocumentVisibilityState): void }
 
 const RUN = 'run_live'
-const at = seq => new Date(Date.UTC(2026, 11, 18, 12, 0, seq)).toISOString()
+const at = (seq: number) => new Date(Date.UTC(2026, 11, 18, 12, 0, seq)).toISOString()
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)) }
 
 function feed() {
-  const all = []
-  const asked = []
+  const all: RunEvent[] = []
+  const asked: [string, number][] = []
   return {
     asked,
-    add(...events) {
+    add(...events: Record<string, unknown>[]): LiveRunRecord {
       for (const event of events) all.push({ seq: all.length + 1, at: at(all.length + 1), ...event })
       return { id: RUN, state: 'running', events: all.length }
     },
-    api: { runs: { events: async (runId, after) => (asked.push([runId, after]), { events: all.filter(e => e.seq > after).slice(0, 2), lastSeq: all.length }) } },
+    api: { runs: { events: async (runId: string, after: number) => (asked.push([runId, after]), { events: all.filter(e => e.seq > after).slice(0, 2), lastSeq: all.length }) } },
   }
 }
 
-function tab() {
-  const page = new EventTarget()
+function tab(): TestPage {
+  const page = new EventTarget() as TestPage
   page.visibilityState = 'visible'
   page.turn = state => { page.visibilityState = state; page.dispatchEvent(new Event('visibilitychange')) }
   return page
 }
 
-const prompt = { id: 'req_1', requestId: 'req_1', runId: RUN, at: at(0), type: 'prompt', body: 'Sum the budget.' }
-const session = (state = 'running', activities = [prompt]) => ({ id: 'session_1', runs: [{ id: RUN, state, startedAt: at(0), agent: 'claude' }], activities, plan: null })
-const shown = (live, base = session()) => liveView(base, live.snapshot(RUN)).activities.map(a => [a.id, a.type, a.action?.state ?? null])
+const prompt: LiveActivity = { id: 'req_1', requestId: 'req_1', runId: RUN, at: at(0), type: 'prompt', body: 'Sum the budget.' }
+const session = (state = 'running', activities: LiveActivity[] = [prompt]): LiveSession => ({ id: 'session_1', runs: [{ id: RUN, state, startedAt: at(0), agent: 'claude' }], activities, plan: null })
+const shown = (live: Live, base = session()) => liveView(base, live.snapshot(RUN)).activities.map(a => [a.id, a.type, a.action?.state ?? null])
 
 test('a live thread shows each stored step and thought as its page lands, keeping what it already showed', async () => {
   const server = feed()
@@ -44,9 +49,9 @@ test('a live thread shows each stored step and thought as its page lands, keepin
   await flush()
   const second = liveView(session(), live.snapshot(RUN)).activities
   assert.deepEqual(second.map(a => a.type), ['prompt', 'action', 'thought'])
-  assert.equal(second[1].action.state, 'done')
+  assert.equal(second[1]?.action?.state, 'done')
   assert.deepEqual(second.slice(0, 2).map(a => a.id), first.map(a => a.id))
-  assert.equal(second[2].body, 'Reading the brief.')
+  assert.equal(second[2]?.['body'], 'Reading the brief.')
 })
 
 test('only events the server stored are shown, and a thread with none shows the stored session as it is', async () => {
@@ -82,9 +87,9 @@ test('a run that has ended shows the stored session, never the pulled events', a
 
 test('two views of one run share one poller, and it stops when the last one closes', async () => {
   const server = feed()
-  const stopped = []
-  const follow = options => {
-    const follower = { hold() {}, resume() {}, update() {}, stop: () => stopped.push(options.runId) }
+  const stopped: string[] = []
+  const follow = (options: FollowOptions) => {
+    const follower: LiveFollower = { hold() {}, resume() {}, update() {}, stop: () => stopped.push(options.runId) }
     return follower
   }
   const live = createLive({ api: server.api, follow, page: tab() })

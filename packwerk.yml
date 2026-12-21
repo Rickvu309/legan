@@ -2,6 +2,7 @@ include:
   - "app/src/**/*.{ts,tsx,js,jsx,mjs}"
   - "app/src/pages/*/feature.json"
   - "server/src/**/*.{ts,mts,cts,js,mjs,cjs}"
+  - "shared/**/*.ts"
 exclude:
   - "**/*.stories.{ts,tsx,js,jsx}"
   - "app/src/design-system/docs/Guide.jsx"
@@ -22,3 +23,4 @@ layers:
   - server-workspace
   - server-identity
   - server-platform
+  - shared
