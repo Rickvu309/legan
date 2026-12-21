@@ -3,10 +3,11 @@ import { useHotkey } from '../../hooks/useHotkey.js'
 import { useCut } from '../../hooks/useCut.js'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { IssueList } from '../../docs/IssueList.jsx'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { Dialog } from '../Dialog/Dialog.jsx'
 import { Tooltip } from './Tooltip.jsx'
+import { ResourceLink } from '../../components/data-display/ResourceLink/ResourceLink.jsx'
 
 function FilterButton({ keys, ...args }) {
   const [mine, setMine] = useState(false)
@@ -345,5 +346,93 @@ export const CutScrollChild = {
     await pause(150)
     expect(textWidth(box), 'a range over the box sees only the block child').toBeLessThanOrEqual(box.getBoundingClientRect().width + .5)
     await waitFor(() => expect(box, 'the box is cut').toHaveAttribute('data-cut', 'true'))
+  },
+}
+
+const wait = ms => new Promise(done => setTimeout(done, ms))
+const tipGone = () => waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+const noTipAfter = async (ms, why) => {
+  await wait(ms)
+  await expect(screen.queryByRole('tooltip'), why).toBeNull()
+}
+
+function Pressable({ onFilter, onOther }) {
+  return (
+    <Stack gap={4} align="start">
+      <Tooltip label="Filter by assignee">
+        <Button icon="filter" onClick={onFilter}>Assigned to me</Button>
+      </Tooltip>
+      <Button onClick={onOther}>Elsewhere</Button>
+      <div data-testid="scroller" style={{ height: 60, width: 200, overflow: 'auto' }}>
+        <div style={{ height: 240 }}>Scroll me</div>
+      </div>
+    </Stack>
+  )
+}
+
+export const LongPressTouch = {
+  name: 'A long press on a touch screen opens the tip and keeps the tap from clicking',
+  args: { onFilter: fn(), onOther: fn() },
+  render: ({ onFilter, onOther }) => <Pressable onFilter={onFilter} onOther={onOther} />,
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const user = userEvent.setup()
+    const button = c.getByRole('button', { name: 'Assigned to me' })
+    await user.pointer({ keys: '[TouchA>]', target: button })
+    await noTipAfter(300, 'a press shorter than half a second shows no tip yet')
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Filter by assignee'), { timeout: 1000 })
+    await expect(button).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id)
+    await user.pointer({ keys: '[/TouchA]', target: button })
+    button.click()
+    await expect(args.onFilter, 'the long press does not click').not.toHaveBeenCalled()
+    await wait(300)
+    await expect(screen.getByRole('tooltip'), 'the tip stays after the finger lifts').toBeVisible()
+    await user.pointer({ keys: '[TouchA]', target: c.getByRole('button', { name: 'Elsewhere' }) })
+    await tipGone()
+    await expect(args.onOther, 'the next touch still does what it does').toHaveBeenCalledTimes(1)
+    await wait(1100)
+    await user.pointer({ keys: '[TouchA]', target: button })
+    await expect(args.onFilter, 'a short tap clicks').toHaveBeenCalledTimes(1)
+    await noTipAfter(800, 'a short tap shows no tip')
+    await user.pointer([{ keys: '[TouchA>]', target: button, coords: { x: 10, y: 10 } }, { pointerName: 'TouchA', target: button, coords: { x: 40, y: 10 } }])
+    await noTipAfter(800, 'a press that moves is a scroll, not a long press')
+    await user.pointer({ keys: '[/TouchA]', target: button, coords: { x: 40, y: 10 } })
+    await wait(1100)
+    await user.pointer({ keys: '[TouchA>]', target: button })
+    await waitFor(() => expect(screen.getByRole('tooltip')).toBeVisible(), { timeout: 1000 })
+    await user.pointer({ keys: '[/TouchA]', target: button })
+    const scroller = c.getByTestId('scroller')
+    scroller.scrollTop = 40
+    scroller.dispatchEvent(new Event('scroll'))
+    await tipGone()
+    await wait(1100)
+    await userEvent.hover(button)
+    await waitFor(() => expect(screen.getByRole('tooltip'), 'a mouse still opens the tip on hover').toBeVisible(), { timeout: 1500 })
+    await userEvent.unhover(button)
+    await tipGone()
+  },
+}
+
+const CHIP_TITLE = 'Biên bản họp hội đồng quản trị về kế hoạch mở rộng thị trường'
+
+export const LongPressCutChip = {
+  name: 'A long press on a cut chip names it whole, and its remove button still removes',
+  args: { onRemove: fn() },
+  render: ({ onRemove }) => (
+    <div style={{ display: 'flex', width: 220 }}>
+      <ResourceLink title={CHIP_TITLE} icon="docRow" onRemove={onRemove} />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const user = userEvent.setup()
+    const title = c.getByText(CHIP_TITLE)
+    await waitFor(() => expect(title.scrollWidth).toBeGreaterThan(title.clientWidth))
+    await user.pointer({ keys: '[TouchA>]', target: title })
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(CHIP_TITLE), { timeout: 1000 })
+    await user.pointer({ keys: '[/TouchA]', target: title })
+    await user.pointer({ keys: '[TouchA]', target: c.getByRole('button', { name: 'Remove ' + CHIP_TITLE }) })
+    await tipGone()
+    await expect(args.onRemove).toHaveBeenCalledTimes(1)
   },
 }
