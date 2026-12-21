@@ -464,3 +464,203 @@ export const LongNameAndLongTrail = {
     await trailsKeepRoom(menu)
   },
 }
+
+function TeamMenu({ onSelect }) {
+  const p = usePopover()
+  const [team, setTeam] = useState('Design')
+  const [status, setStatus] = useState('todo')
+  return <Stack align="center">
+    <Text role="status">MKT-17 {team} {STATUSES.find(s => s.id === status).label}</Text>
+    <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Actions</Button>
+    {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[
+      { label: 'Archive', disabled: true },
+      { id: 'move', label: 'Move to', icon: 'arrowRight', submenu: [
+        { label: 'Engineering', disabled: true },
+        { label: 'Marketing', onSelect: () => { setTeam('Marketing'); onSelect('Marketing') } },
+        { label: 'Sales', onSelect: () => { setTeam('Sales'); onSelect('Sales') } },
+      ] },
+      { id: 'status', label: 'Status', icon: 'issue', submenu: STATUSES.map(s => ({
+        id: s.id, label: s.label, iconNode: <StatusIcon status={s.id} />, radio: true, checked: s.id === status,
+        onSelect: () => { setStatus(s.id); onSelect(s.id) },
+      })), submenuWidth: 230, submenuProps: { search: true, placeholder: 'Change status…' } },
+      { label: 'Copy', onSelect: () => onSelect('Copy') },
+    ]} />}
+  </Stack>
+}
+
+async function narrow(width, play) {
+  const own = Object.getOwnPropertyDescriptor(window, 'innerWidth')
+  const set = w => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => w })
+    window.dispatchEvent(new Event('resize'))
+  }
+  set(width)
+  try {
+    await play(set)
+  } finally {
+    if (own) Object.defineProperty(window, 'innerWidth', own)
+    else delete window.innerWidth
+    window.dispatchEvent(new Event('resize'))
+  }
+}
+
+const menuNamed = name => screen.queryByRole('menu', { name })
+const backRow = () => screen.queryByRole('menuitem', { name: 'Move to, back to Actions' })
+const within8 = (el, width) => {
+  const box = el.closest('.popover').getBoundingClientRect()
+  return box.left >= 8 && box.right <= width - 8
+}
+
+export const DrillInAt390 = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement, args }) => narrow(390, async resize => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Actions' })
+    await userEvent.click(trigger)
+    await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    const level = await screen.findByRole('menu', { name: 'Move to' })
+    await expect(menuNamed('Actions')).toBeNull()
+    await waitFor(() => expect(backRow()).toBeVisible())
+    await expect(level).toHaveFocus()
+    await expect(level).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Marketing' }).id)
+    await waitFor(() => expect(within8(level, 390)).toBe(true))
+    await expect(screen.getAllByRole('menu')).toHaveLength(1)
+    resize(768)
+    await new Promise(done => requestAnimationFrame(done))
+    await waitFor(() => expect(backRow()).toBeVisible())
+    await expect(menuNamed('Actions')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    await expect(menu).toHaveFocus()
+    await expect(menu).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: /^Move to/ }).id)
+    await userEvent.keyboard('{Escape}')
+    await expect(screen.queryByRole('menu')).toBeNull()
+    await expect(trigger).toHaveFocus()
+    await expect(args.onSelect).not.toHaveBeenCalled()
+  }),
+}
+
+export const DrillInKeysAt320 = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement, args }) => narrow(320, async () => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Actions' })
+    await userEvent.click(trigger)
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(menu).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: /^Move to/ }).id)
+    await userEvent.keyboard('{ArrowRight}')
+    const level = await screen.findByRole('menu', { name: 'Move to' })
+    await expect(level).toHaveFocus()
+    await waitFor(() => expect(backRow()).toBeVisible())
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect(await screen.findByRole('menu', { name: 'Actions' })).toHaveFocus()
+    await expect(backRow()).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    await screen.findByRole('menu', { name: 'Move to' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(screen.getByRole('menu', { name: 'Move to' })).toHaveAttribute('aria-activedescendant', backRow().id)
+    await userEvent.keyboard('{Enter}')
+    await expect(await screen.findByRole('menu', { name: 'Actions' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}{ArrowDown}{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('Sales')
+    await expect(args.onSelect).toHaveBeenCalledTimes(1)
+    await expect(screen.queryByRole('menu')).toBeNull()
+    await expect(trigger).toHaveFocus()
+  }),
+}
+
+export const DrillInSearchAt390 = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement, args }) => narrow(390, async () => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions' }))
+    await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Status/ }))
+    const field = await screen.findByRole('textbox', { name: 'Change status…' })
+    await expect(field).toHaveFocus()
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Status, back to Actions' })).toBeVisible())
+    await userEvent.keyboard('don')
+    const level = screen.getByRole('menu', { name: 'Status' })
+    await expect(within(level).getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Done'])
+    await expect(field).toHaveAttribute('aria-activedescendant', within(level).getByRole('menuitemradio').id)
+    await expect(within(level).getByRole('menuitem', { name: 'Status, back to Actions' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    await expect(menu).toHaveFocus()
+    await expect(menu).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: /^Status/ }).id)
+    await userEvent.keyboard('{Enter}')
+    await expect(await screen.findByRole('textbox', { name: 'Change status…' })).toHaveValue('')
+    await userEvent.keyboard('don{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('done')
+    await expect(screen.queryByRole('menu')).toBeNull()
+  }),
+}
+
+export const DrillInTapsAt390 = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement }) => narrow(390, async () => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Actions' })
+    await userEvent.click(trigger)
+    await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.hover(screen.getByRole('menuitem', { name: /^Move to/ }))
+    await new Promise(done => setTimeout(done, 250))
+    await expect(menuNamed('Move to')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('menu', { name: 'Actions' })).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    await screen.findByRole('menu', { name: 'Move to' })
+    await userEvent.click(backRow())
+    await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    await screen.findByRole('menu', { name: 'Move to' })
+    await userEvent.click(within(canvasElement).getByRole('status'))
+    await expect(screen.queryByRole('menu')).toBeNull()
+  }),
+}
+
+export const FlyoutAt768 = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement }) => narrow(768, async () => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions' }))
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    await waitFor(() => expect(within8(menu, 768)).toBe(true))
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    const flyout = await screen.findByRole('menu', { name: 'Move to' })
+    await waitFor(() => expect(menu).toBeVisible())
+    await expect(backRow()).toBeNull()
+    await waitFor(() => {
+      const parent = menu.closest('.popover').getBoundingClientRect()
+      const child = flyout.closest('.popover').getBoundingClientRect()
+      expect(child.right <= parent.left + 6 || child.left >= parent.right - 6).toBe(true)
+      expect(within8(flyout, 768)).toBe(true)
+    })
+  }),
+}
+
+export const MoveToTapped = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions' }))
+    await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    await screen.findByRole('menu', { name: 'Move to' })
+  },
+}
+
+const framed = width => ({
+  render: () => <iframe title={'Actions menu at ' + width} src="iframe.html?id=overlays-menu--move-to-tapped&viewMode=story"
+    style={{ display: 'block', width, maxWidth: '100%', height: 420, border: 0 }} />,
+  play: async ({ canvasElement }) => {
+    const frame = within(canvasElement).getByTitle('Actions menu at ' + width)
+    await waitFor(() => {
+      const body = frame.contentDocument?.body
+      expect(body?.textContent, 'The menu story inside the frame has not rendered').toContain('MKT-17')
+      const page = within(body)
+      expect(page.queryAllByRole('menu').map(menu => menu.getAttribute('aria-label')), 'Menus open inside the frame').toEqual(['Move to'])
+      const box = page.getByRole('menuitem', { name: 'Move to, back to Actions' }).closest('.popover').getBoundingClientRect()
+      expect([Math.round(box.left), Math.round(box.right)].every(x => x >= 8 && x <= width - 8), `The drilled menu spans ${box.left}–${box.right} in a ${width}px frame`).toBe(true)
+    }, { timeout: 8000 })
+    await waitFor(() => expect(window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0]).toBe('overlays-menu--move-to-tapped'), { timeout: 8000 })
+  },
+})
+
+export const MoveToFramedAt320 = framed(320)
+export const MoveToFramedAt390 = framed(390)
