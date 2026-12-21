@@ -4,10 +4,10 @@ import { join } from 'node:path'
 
 const { parseSync } = createRequire(new URL('../../app/package.json', import.meta.url))('oxc-parser')
 
-export const summary = 'browser STRICT fields in app/src/lib/remote/keys.js match server strictFields policies'
-export const fix = 'keep STRICT in app/src/lib/remote/keys.js identical to the strictFields declared in server/src/modules/*/index.ts policy() calls.'
+export const summary = 'browser STRICT fields in app/src/lib/remote/keys.ts match server strictFields policies'
+export const fix = 'keep STRICT in app/src/lib/remote/keys.ts identical to the strictFields declared in server/src/modules/*/index.ts policy() calls.'
 
-const CLIENT_FILE = 'app/src/lib/remote/keys.js'
+const CLIENT_FILE = 'app/src/lib/remote/keys.ts'
 const SERVER_MODULES = 'server/src/modules'
 
 function walk(node, visit) {
@@ -44,18 +44,24 @@ function stringArray(node) {
   return items.sort()
 }
 
+function unwrap(node) {
+  while (node && (node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression' || node.type === 'ParenthesizedExpression')) node = node.expression
+  return node
+}
+
 export function clientStrict(src) {
-  const { program } = parseSync('keys.js', src)
+  const { program } = parseSync('keys.ts', src)
   const out = {}
   for (const stmt of program.body) {
     const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
     if (decl?.type !== 'VariableDeclaration') continue
     for (const d of decl.declarations) {
-      if (d.id?.type !== 'Identifier' || d.id.name !== 'STRICT' || d.init?.type !== 'ObjectExpression') continue
-      for (const prop of d.init.properties) {
+      const init = unwrap(d.init)
+      if (d.id?.type !== 'Identifier' || d.id.name !== 'STRICT' || init?.type !== 'ObjectExpression') continue
+      for (const prop of init.properties) {
         if (prop.type !== 'Property') continue
         const key = propName(prop)
-        const vals = stringArray(prop.value)
+        const vals = stringArray(unwrap(prop.value))
         if (key && vals) out[key] = vals
       }
     }
