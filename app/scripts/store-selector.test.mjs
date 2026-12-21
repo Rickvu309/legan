@@ -7,7 +7,7 @@ import test from 'node:test'
 
 const APP = resolve(import.meta.dirname, '..')
 
-function runRule(code) {
+function runRule(ruleId, code) {
   const root = mkdtempSync(join(tmpdir(), 'legan-store-selector-'))
   try {
     mkdirSync(join(root, 'scripts'), { recursive: true })
@@ -24,7 +24,7 @@ function runRule(code) {
     writeFileSync(join(root, 'src', 'pages', 'demo', 'Demo.jsx'), code)
     let out
     try {
-      out = execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, '--rule', 'store/no-allocating-selector', '--json'], { encoding: 'utf8' })
+      out = execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, '--rule', ruleId, '--json'], { encoding: 'utf8' })
     } catch (e) {
       out = e.stdout
     }
@@ -35,7 +35,7 @@ function runRule(code) {
 }
 
 test('store/no-allocating-selector rejects allocating useStore selectors and allows raw slices', () => {
-  const bad = runRule(`
+  const bad = runRule('store/no-allocating-selector', `
     export function Bad() {
       const a = useStore(s => s.issues.filter(i => i.open))
       const b = useStore(s => ({ a: s.a, b: s.b }))
@@ -45,11 +45,27 @@ test('store/no-allocating-selector rejects allocating useStore selectors and all
   `)
   assert.equal(bad.errors, 3)
 
-  const good = runRule(`
+  const good = runRule('store/no-allocating-selector', `
     export function Good() {
       const a = useStore(s => s.issues)
       const b = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
       return [a, b]
+    }
+  `)
+  assert.equal(good.errors, 0)
+})
+
+test('ds/select-no-null-value rejects null/undefined Select values and allows string sentinels', () => {
+  const bad = runRule('ds/select-no-null-value', `
+    export function Bad() {
+      return <Select value={null} options={[{ value: 'all', label: 'All' }]} />
+    }
+  `)
+  assert.equal(bad.errors, 1)
+
+  const good = runRule('ds/select-no-null-value', `
+    export function Good() {
+      return <Select value="all" options={[{ value: 'all', label: 'All' }]} />
     }
   `)
   assert.equal(good.errors, 0)

@@ -325,7 +325,8 @@ export const runs: Module<RunsHandle> = {
         })
         app.get('/runs/:id/events', async c => {
           const accountId = await accounts.requireAccount(c)
-          const after = z.coerce.number().int().min(0).catch(0).parse(c.req.query('after') ?? 0)
+          const rawAfter = c.req.query('after')
+          const after = rawAfter && /^\d+$/.test(rawAfter) ? Number(rawAfter) : 0
           const page = await store.eventPage(accountId, runParam(c), after)
           if (!page) throw notFound()
           return c.json(page)

@@ -173,3 +173,10 @@ test('module handle methods take typed ids, never a Hono Context outside auth gu
   })
   assert.deepEqual(found, [], 'Module handles take typed ids and return typed values; only auth guards accept Hono Context.')
 })
+
+test('server modules do not use z.coerce.number() for query or body parsing', () => {
+  const found = sources
+    .filter(file => inside(join(SRC, 'modules'), file) && !/\.test\.[cm]?[jt]s$/.test(file))
+    .flatMap(file => findAll(/\bz\.coerce\.number\s*\(/g, readFileSync(file, 'utf8')).map(({ line }) => `${repo(file)}:${line}`))
+  assert.deepEqual(found, [], 'Do not use z.coerce.number() in server modules; it coerces empty strings to 0 and accepts whitespace or hex/scientific notation. Validate strict decimal strings or JSON numbers explicitly.')
+})

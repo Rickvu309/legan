@@ -521,9 +521,18 @@ rule('routing/no-raw-hash-links', 'error', "Links go through the router so they 
 const ALLOC_SELECTOR = /\buseStore\(\s*\(?[A-Za-z_$][\w$]*\)?\s*=>\s*(?:\(\s*\{|\[\s*|[A-Za-z_$][\w$.?]*\.(?:filter|map|slice|concat)\([^)]*\)\s*\))/g
 rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
   for (const f of productCode) {
-    if (/\.(?:stories|test)\.jsx?$/.test(f)) continue
+    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
     const code = stripJsComments(read(f))
     for (const m of code.matchAll(ALLOC_SELECTOR)) report(f, lineAt(code, m.index), `useStore selector allocates a new reference (${m[0].slice(0, 60)}); select the raw slice and derive with useMemo`)
+  }
+})
+
+const SELECT_NULL_VALUE = /<Select\b[^>]*?\bvalue=\{\s*(?:null|undefined)\s*\}/g
+rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
+  for (const f of productCode) {
+    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(SELECT_NULL_VALUE)) report(f, lineAt(code, m.index), 'Select passed null or undefined value; use an explicit string sentinel value instead')
   }
 })
 
