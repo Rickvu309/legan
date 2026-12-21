@@ -1328,3 +1328,35 @@ export const IssueComposerPlaceholderAt320 = {
     await waitFor(() => expect(box(comment).height).toBeCloseTo(line, 0))
   },
 }
+
+const textBefore = date => {
+  let node = date.previousSibling
+  while (node && !node.textContent.trim()) node = node.previousSibling
+  const range = date.ownerDocument.createRange()
+  range.selectNodeContents(node)
+  const rects = range.getClientRects()
+  return rects[rects.length - 1]
+}
+
+export const IssueLongActivityDateAt390 = {
+  ...inFrame('pages--issue-long-activity', 390, 'Long activity dates at 390px'),
+  name: 'At 390px an activity date follows a real space, starts its own line flush when it wraps, and keeps its gap on a shared line',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const events = [...doc.querySelectorAll('.actfeed-event')]
+    const long = events.find(el => el.textContent.includes(LONG_FILE))
+    const text = long.querySelector('.actfeed-text')
+    expect(text.textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
+    const date = long.querySelector('.actfeed-time')
+    const before = textBefore(date)
+    expect(box(date).top, 'the date wraps onto its own line').toBeGreaterThan(before.top + 4)
+    expect(Math.abs(box(date).left - box(text).left), 'a wrapped date starts at the line\'s left edge').toBeLessThanOrEqual(.5)
+    const shared = events.map(el => el.querySelector('.actfeed-time')).filter(Boolean).filter(d => Math.abs(textBefore(d).top - box(d).top) < 4)
+    expect(shared.length, 'some dates share a line with their text').toBeGreaterThan(0)
+    for (const d of shared) {
+      const gap = box(d).left - textBefore(d).right
+      expect(gap, d.textContent + ' keeps its gap').toBeGreaterThanOrEqual(7)
+      expect(gap, d.textContent + ' keeps its gap').toBeLessThanOrEqual(9)
+    }
+  },
+}
