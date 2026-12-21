@@ -44,3 +44,47 @@ export async function settleVisuals(ceiling = 5000) {
     observer.disconnect()
   }
 }
+
+export function watchChanges() {
+  const describe = node => {
+    if (!node) return 'the document'
+    if (node.nodeType !== 1) return describe(node.parentElement)
+    return node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + [...node.classList].map(name => '.' + name).join('')
+  }
+  const seen = []
+  const note = (node, kind) => { if (seen.length < 50) seen.push(kind + ' in ' + describe(node)) }
+  const finite = (target, match) => (target.getAnimations?.() ?? []).some(animation => match(animation)
+    && animation.timeline === document.timeline
+    && Number.isFinite(animation.effect?.getComputedTiming().endTime))
+  const onAnimation = event => { if (finite(event.target, a => a.animationName === event.animationName)) note(event.target, event.animationName + ' started') }
+  const onTransition = event => { if (finite(event.target, a => a.transitionProperty === event.propertyName)) note(event.target, event.propertyName + ' transition started') }
+  document.addEventListener('animationstart', onAnimation, true)
+  document.addEventListener('transitionstart', onTransition, true)
+  window.__leganTakeChanges = () => {
+    document.removeEventListener('animationstart', onAnimation, true)
+    document.removeEventListener('transitionstart', onTransition, true)
+    return [...new Set(seen)].slice(0, 5).join(', ')
+  }
+}
+
+export function takeChanges() {
+  const take = window.__leganTakeChanges
+  window.__leganTakeChanges = undefined
+  return take ? take() : ''
+}
+
+export async function steadyRead({ read, watch, take, settle, reads = 3 }) {
+  let changed = ''
+  let first = ''
+  for (let n = 1; n <= reads; n++) {
+    await watch()
+    const result = await read()
+    changed = await take()
+    if (!changed) return { result, rereads: n - 1, changed: first }
+    first ||= changed
+    if (n === reads) break
+    const unsettled = await settle()
+    if (unsettled) return { problem: unsettled, rereads: n, changed: first }
+  }
+  return { problem: `The page kept changing through ${reads} reads of the check: ${changed}`, rereads: reads - 1, changed: first }
+}
