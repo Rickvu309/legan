@@ -1,0 +1,66 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { Block, DeckVersion, DocRevision, DocumentVersion, Slide } from '../../../../../shared/index.ts'
+import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
+import { available } from '../../../lib/available.ts'
+import { getState, useStore } from '../../../lib/store.ts'
+import { versionsOf } from './deckSlides.ts'
+import { versionKey, versionsFor } from './versionHistory.ts'
+
+type VersionContent = { n: number; body: Block[]; slides: Slide[] }
+
+type Wanted = Pick<DocumentVersion, 'n' | 'at' | 'rev'>
+
+type Loading =
+  | { status: 'idle' | 'loading'; version: null; error: null }
+  | { status: 'ready'; version: VersionContent; error: null }
+  | { status: 'error'; version: null; error: unknown }
+
+export function useServerVersions(documentId: string | null | undefined): DocumentVersion[] {
+  const records = useStore(s => s.documentVersions)
+  return useMemo(() => versionsFor(records, documentId), [records, documentId])
+}
+
+const cache = new Map<string, Promise<VersionContent>>()
+
+function localVersion(documentId: string | null | undefined, n: number): Promise<VersionContent> {
+  const doc = getState().documents.find(d => d.id === documentId)
+  const kept: readonly (DeckVersion | DocRevision)[] = doc?.kind === 'deck' ? versionsOf(doc) : doc?.revisions ?? []
+  const saved: { body?: Block[]; slides?: Slide[] } | undefined = kept.find(r => r.n === n)
+  if (!saved) return Promise.reject(Object.assign(new Error(`Version ${n} isn’t saved on this device.`), { code: 'missing' }))
+  return Promise.resolve({ n, body: saved.body ?? [], slides: saved.slides ?? [] })
+}
+
+function load(documentId: string | null | undefined, v: Wanted): Promise<VersionContent> {
+  const key = versionKey(documentId, v)
+  if (!cache.has(key)) {
+    const pending = available('localDocuments') ? localVersion(documentId, v.n) : api().documents.version(documentId as string, v.n) as Promise<VersionContent>
+    cache.set(key, pending)
+    pending.catch(() => cache.delete(key))
+  }
+  return cache.get(key)!
+}
+
+export function useVersionContent(documentId: string | null | undefined, v: Wanted | null | undefined): Loading & { retry: () => void } {
+  const key = v ? versionKey(documentId, v) : null
+  const [state, setState] = useState<Loading & { key: string | null }>({ key: null, status: 'idle', version: null, error: null })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!v) return undefined
+    let live = true
+    setState(s => (s.key === key && s.status === 'ready' ? s : { key, status: 'loading', version: null, error: null }))
+    load(documentId, v).then(
+      version => { if (live) setState({ key, status: 'ready', version, error: null }) },
+      (error: unknown) => { if (live) setState({ key, status: 'error', version: null, error }) },
+    )
+    return () => { live = false }
+  }, [key, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!v) return { status: 'idle', version: null, error: null, retry: () => {} }
+  const current: Loading = state.key === key ? state : { status: 'loading', version: null, error: null }
+  return { status: current.status, version: current.version, error: current.error, retry: () => setAttempt(n => n + 1) } as Loading & { retry: () => void }
+}
+
+export async function restoreServerVersion(documentId: string, n: number) {
+  const result = await api().documents.restore(documentId, n, { requestId: newRequestId('restore') })
+  await Promise.race([remote()?.reached('documents', documentId, result['rev'] as number), new Promise(resolve => setTimeout(resolve, 10_000))])
+  return result
+}

@@ -60,7 +60,7 @@ test('a section runs to the next heading of its level, keeps its subsections and
 })
 
 test('a pack is the nearest pack.yml above a path, and its door list folds to one line', () => {
-  assert.equal(packOf(root, 'app/src/pages/workspace/documents/Doc.jsx'), 'app/src/pages/workspace/documents')
+  assert.equal(packOf(root, 'app/src/pages/workspace/documents/Doc.tsx'), 'app/src/pages/workspace/documents')
   assert.equal(packOf(root, 'server/src/modules/runs'), 'server/src/modules/runs')
   assert.equal(packOf(root, 'ci/dev/brief.mjs'), null)
   assert.deepEqual(packText('layer: feature\ndoor:\n  index.js:\n    A.jsx: [A]\n  pages.js:\n    B.jsx: [B]\nmax_public_names: 3\n'), [

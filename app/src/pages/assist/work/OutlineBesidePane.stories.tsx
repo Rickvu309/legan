@@ -4,7 +4,7 @@ import type { Block } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.jsx'
-import { DocPage } from '../../workspace/documents/index.js'
+import { DocPage } from '../../workspace/documents/index.ts'
 import { DocumentPane } from './DocumentPane.tsx'
 
 export default {

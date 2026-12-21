@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store.ts'
 import { hiddenPath } from '../../lib/available.ts'
 import { dueChoices } from '../../lib/issueFields.ts'
 import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.ts'
-import { documentRole } from '../workspace/documents/documentState.js'
+import { documentRole } from '../workspace/documents/documentState.ts'
 import { contextIssue } from './AgentPanel.tsx'
 
 type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]

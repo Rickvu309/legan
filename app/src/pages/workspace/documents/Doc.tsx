@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts'
+import { ActionMenu, copyWithToast, Button, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
+import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
+import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
+import type { AppState } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
+import { availableTeam } from '../../../lib/teamState.ts'
+import { NoAccess } from '../../org/NoAccess.tsx'
+import { newBlock } from './Editor.tsx'
+import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, touch, useDocumentActions } from './DocumentActions.tsx'
+import { SharePopover } from './DocShare.tsx'
+import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.ts'
+import { isDeck } from './deckModel.ts'
+import { onDocumentSave } from '../../../lib/remote/index.ts'
+import { refusalText } from './versionHistory.ts'
+import { firstRevision, timeNow } from './documentDates.ts'
+import { available } from '../../../lib/available.ts'
+import { KeptNote } from './KeptNote.tsx'
+import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.tsx'
+import type { SurfaceHandle } from './DocumentSurface.tsx'
+import { downloadItems } from './documentMenu.ts'
+import { useSurfaceView } from './documentView.ts'
+import { documentMark } from '../../../lib/documentMark.ts'
+
+type ToastOptions = NonNullable<Parameters<typeof toast>[1]>
+
+type AgentContext = NonNullable<AppState['workDraft']>
+
+type Quote = NonNullable<AgentContext['quote']> & { documentId: string }
+
+type Shown = ReturnType<typeof documentPlace> | { kind: 'workspace'; icon?: undefined }
+
+type Crumb = { label: ReactNode; to?: string }
+
+type DocQuery = {
+  view?: string | undefined
+  print?: string | undefined
+  v?: string | undefined
+  scope?: string | undefined
+  team?: string | undefined
+}
+
+type Props = {
+  params: { id?: string | undefined }
+  query: DocQuery
+  documentId: string
+}
+
+onDocumentSave(e => {
+  if (e.newVersion) return
+  const options: ToastOptions = { tone: 'error', replaceKey: 'doc-save-' + e.id }
+  if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
+  else if (e.status === 'conflict') {
+    update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version!.n } }))
+    if (getRoute().path !== '/document/' + e.id) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version!.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version!.n}`) })
+  }
+  else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
+})
+
+subscribe(() => {
+  const state = getState()
+  if (!state.deletedDocuments?.length) return
+  const expired = expiredDeletions(state)
+  if (expired.length) update(s => ({ deletedDocuments: s.deletedDocuments.filter(row => !expired.includes(row)) }))
+})
+
+let cameFrom: string | null = null
+let lastRoute = getRoute().raw
+onRoute(() => {
+  const { raw } = getRoute()
+  if (raw.startsWith('/document/') && !lastRoute.startsWith('/document/')) cameFrom = lastRoute
+  lastRoute = raw
+})
+
+export function DocPage({ params, query, documentId }: Props) {
+  const isNew = !params.id || params.id === 'new'
+  const [newId, setNewId] = useState<string | null>(null)
+  const id = isNew ? newId : params.id
+  const idRef = useRef(id)
+  if (id) idRef.current = id
+  const doc = useStore(s => s.documents.find(d => d.id === id))
+  const parent = useStore(s => (doc?.parent ? s.documents.find(d => d.id === doc.parent) : undefined))
+  const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams).filter(availableTeam)
+  const me = useStore(s => s.session.me)
+  const workspace = useStore(s => s.workspace)
+  const preferences = useStore(s => s.settings.features?.documents)
+  const scope = documentScope(query, teams, preferences?.access)
+  const initialTeam = isNew ? teams.find(t => t.id === scope.team) : null
+  const role = doc && documentRole(doc, me)
+  const surface = useRef<SurfaceHandle>(null)
+  const more = useRef<HTMLElement>(null)
+  const share = usePopover()
+  const [view, chooseView] = useSurfaceView(doc, { linked: query.view })
+
+  useEffect(() => {
+    if (isNew && newId) navigate('/document/' + newId, { replace: true })
+  }, [isNew, newId])
+  useEffect(() => { if (!isNew && role) patch('documents', params.id!, { viewed: Date.now() }) }, [params.id, role]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (query.print !== '1' || !doc) return
+    surface.current?.print()
+    navigate(`/document/${id}?view=layout`, { replace: true })
+  }, [query.print, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const create = (t: string, body: Block[]) => {
+    if (idRef.current) return idRef.current
+    const nid = documentId
+    const history = firstRevision(getState().session.me, cloneBlocks(body), timeNow())
+    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, ...scope, body, ...history, ...touch() }, true)
+    idRef.current = nid
+    setNewId(nid)
+    return nid
+  }
+  const flush = () => surface.current?.flush()
+  const ensure = () => {
+    flush()
+    return idRef.current || create('', [newBlock()])
+  }
+
+  const askLegan = ({ title }: { title?: string | undefined } = {}) => {
+    const prompt = `Draft the body of "${title || doc?.title?.trim() || 'this document'}"`
+    if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current } as AgentContext)
+    else navigate('/workbench')
+  }
+
+  const askAbout = (quote: Quote) => actions.askLegan?.(undefined, { type: 'document', id: quote.documentId, quote })
+
+  const deck = isDeck(doc)
+  const history = preferences?.history !== false && query.v === 'history' && doc
+  const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
+  const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
+  const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
+  const openHistory = () => {
+    flush()
+    settleDocument(id)
+    navigate(`/document/${id}?v=history`, { replace: !deck })
+  }
+  const setHistory = (open: boolean) => navigate(`/document/${id}${open ? '?v=history' : ''}`, { replace: !deck })
+  const setView = (v: string) => {
+    chooseView(v)
+    navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
+  }
+  const [comparing, setComparing] = useState<string | null>(null)
+  const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
+    comparing,
+    flush,
+    place: changes => ensureAndPatch(changes),
+    addPage: () => addDocumentPage(ensure()),
+    rename: () => surface.current?.focusTitle(),
+    useKept: () => surface.current?.useKept(),
+    share: () => share.show(),
+    history: canShowHistory(doc, preferences) ? openHistory : undefined,
+    delete: () => del(),
+    download: doc && downloadItems(doc, { flush, onFill: () => surface.current?.flagMissingFields(), onPrint: () => surface.current?.print() }),
+  })
+  useHotkey('escape', () => navigate(cameFrom || documentsPath), { enabled: !!doc && !history })
+
+  if (!isNew && !doc) {
+    return <Panel title={<Crumbs items={[{ label: 'Documents', to: '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button></EmptyState></Panel>
+  }
+
+  if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
+
+  const readOnly = role === 'Can view'
+  const shownParent = parent && documentRole(parent, me) ? parent : null
+  const docIcon = documentMark(doc)
+  const name = doc?.title?.trim() || 'New document'
+  const place: Shown = doc ? documentPlace(doc, { projects, teams, workspace })
+    : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
+  const placeCrumb = place.kind === 'project' || place.kind === 'team'
+    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
+  const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
+  const crumbs: Crumb[] = [
+    placeCrumb,
+    ...(shownParent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} /><span className="ws-crumb-name">{shownParent.title}</span></span>, to: '/document/' + shownParent.id }] : []),
+    { label: docLabel },
+  ]
+  function del() {
+    flush()
+    deleteDocument(id!)
+    navigate(documentsPath)
+  }
+  function ensureAndPatch(changes: Partial<Doc>) {
+    const nid = ensure()
+    patch('documents', nid, current => documentLocationChange(current, changes, projects))
+  }
+
+  const moreItems = doc ? actionItems.itemsFor(doc) : [
+    { id: 'move', label: 'Move to', icon: 'docMove', submenu: moveItems({ id: null, ...scope, team: initialTeam?.id }, ensureAndPatch), submenuWidth: 264, submenuSearch: true },
+    { separator: true },
+    { id: 'ask', label: 'Ask Legan to draft', icon: 'vessel', onSelect: () => askLegan() },
+  ]
+
+  const outlineItems = () => {
+    const outline = surface.current?.outline()
+    if (!outline) return []
+    const top = Math.min(...outline.headings.map(h => h.level))
+    const submenu = outline.headings.map(h => ({
+      id: h.id, label: h.text, searchText: h.text, onSelect: () => outline.jump(h.id),
+      iconNode: h.level > top ? <span className="dr-outline-step" data-step={Math.min(h.level - top, 2)} aria-hidden="true" /> : undefined,
+    }))
+    return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10 }, { separator: true }]
+  }
+
+  const titleNode = (
+    <Crumbs items={crumbs} after={
+      <span className="ws-crumb-acts">
+        <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id!, { starred: !doc!.starred })} />
+        <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...outlineItems(), ...moreItems]} />
+        {actionItems.reminder}
+      </span>
+    } />
+  )
+  const actionsRight = (
+    <>
+      {doc && !readOnly && <Button ref={share.ref} kind="ghost" icon="building" className="ws-share-btn" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle}>Share</Button>}
+      {share.open && doc && <SharePopover id={id!} anchor={share.anchor} onClose={share.close} />}
+      <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id!), 'Link copied')} />
+      {available('members') && <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
+        onClick={() => { patch('documents', id!, { unsubscribed: !doc!.unsubscribed }); toast(doc!.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />}
+    </>
+  )
+  const newDocument = {
+    create,
+    icon: place.kind === 'team' ? place.icon : scope.visibility === 'Workspace' ? 'building' : 'shield',
+    label: initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft'),
+  }
+
+  const keptNote = doc && !deck && <KeptNote doc={doc} onCompare={n => navigate(`/document/${id}?v=history&n=${n}`)} />
+
+  return (
+    <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
+      onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={navigate} onComparing={setComparing} newDocument={newDocument}>
+      {({ toolbar, body, bodyClassName }) => (
+        <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{keptNote}{body}</Panel>
+      )}
+    </DocumentSurface>
+  )
+}
+
+export function deleteDocument(id: string) {
+  const entry = deleteSnapshot(getState(), id)
+  if (!entry) return
+  update(s => ({
+    deletedDocuments: entry.personal ? [entry, ...s.deletedDocuments.filter(row => row.doc?.id !== id)] : s.deletedDocuments,
+    documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
+    pins: s.pins.filter(x => x !== id),
+    library: s.library.filter(row => row.doc !== id),
+    projects: s.projects.map(p => entry.projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p),
+  }))
+  toast('Document deleted', { replaceKey: entry, action: 'Undo', onAction: () => restoreDocument(entry) })
+}
+
+export function restoreDocument(entry: DeletedDocument) {
+  const changes = restoreSnapshot(getState(), entry)
+  if (!changes) return false
+  update(changes)
+  return true
+}

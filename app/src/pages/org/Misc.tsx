@@ -5,7 +5,7 @@ import { favoriteEntries } from '../../shell/Shell.tsx'
 import { navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
-import { documentRole } from '../workspace/documents/documentState.js'
+import { documentRole } from '../workspace/documents/documentState.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 
 type When = (s: AppState) => boolean

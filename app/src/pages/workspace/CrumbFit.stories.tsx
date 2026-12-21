@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
-import { addServerDocuments } from './documents/storySetups.js'
+import { addServerDocuments } from './documents/storySetups.ts'
 
 const meta = {
   title: 'Pages/Crumb fit',

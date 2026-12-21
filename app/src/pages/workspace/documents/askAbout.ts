@@ -1,0 +1,60 @@
+import type { Block, Slide } from '../../../../../shared/index.ts'
+import { chartValues } from './deckSlides.ts'
+const QUOTE_LIMIT = 1200
+const LABEL_LIMIT = 120
+
+const oneLine = (text: string | null | undefined) => (text || '').replace(/[\u200b\s]+/g, ' ').trim()
+
+export const tidyQuote = (text: string | null | undefined) => {
+  const lines = (text || '').replace(/\u200b/g, '').replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/[ \t]+$/, ''))
+  const joined = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return joined.length > QUOTE_LIMIT ? joined.slice(0, QUOTE_LIMIT - 1).trimEnd() + '…' : joined
+}
+
+export const tidyLabel = (text: string | null | undefined) => {
+  const line = oneLine(text)
+  return line.length > LABEL_LIMIT ? line.slice(0, LABEL_LIMIT - 1).trimEnd() + '…' : line
+}
+
+export function sectionOf(blocks: Block[], blockId: string) {
+  const at = blocks.findIndex(b => b.id === blockId)
+  for (let i = at; i >= 0; i--) {
+    const b = blocks[i]!
+    if (b.type === 'h' && oneLine(b.text)) return oneLine(b.text)
+  }
+  return ''
+}
+
+export function textReference({ blocks, blockId, text, title }: { blocks: Block[]; blockId: string; text: string; title: string }) {
+  const quote = tidyQuote(text)
+  if (!quote) return null
+  const section = sectionOf(blocks, blockId)
+  const label = section.toLowerCase() === oneLine(title).toLowerCase() ? '' : tidyLabel(section)
+  return { label: label || 'Selected text', text: quote }
+}
+
+export function slideText(slide: Slide) {
+  const lines = [slide.title]
+  if (slide.chart?.series?.length) {
+    if (slide.chart.label) lines.push(slide.chart.label)
+    for (const p of slide.chart.series) lines.push(`${p.label}: ${chartValues(slide)(p.value)}`)
+  }
+  if (slide.body) lines.push(slide.body)
+  for (const c of slide.columns || []) lines.push(c.heading, c.text)
+  if (slide.table) {
+    lines.push(slide.table.columns.join(' | '))
+    for (const row of slide.table.rows) lines.push(row.join(' | '))
+  }
+  if (slide.source) lines.push(slide.source)
+  return lines.map(oneLineEach).filter(Boolean).join('\n')
+}
+
+function oneLineEach(text: string) {
+  return (text || '').split('\n').map(oneLine).filter(Boolean).join('\n')
+}
+
+export function slideReference(slides: Slide[], slideId: string) {
+  const index = slides.findIndex(s => s.id === slideId)
+  if (index < 0) return null
+  return { label: `Slide ${index + 1}`, text: tidyQuote(slideText(slides[index]!)) }
+}

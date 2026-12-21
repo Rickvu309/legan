@@ -1,7 +1,7 @@
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
+import { documentRole, documentTeam } from '../workspace/documents/documentState.ts'
 import type { Doc, Issue } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 

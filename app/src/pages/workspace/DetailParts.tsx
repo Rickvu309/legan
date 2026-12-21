@@ -4,7 +4,7 @@ import { Avatar, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } fro
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { Health, PROJECT_COLORS } from './common.tsx'
 import { PickMenu, usePick } from './kit/pick.tsx'
-import { Editor, newBlock } from './documents/index.js'
+import { Editor, newBlock } from './documents/index.ts'
 import { whenText } from '../../lib/when.ts'
 
 type MenuItems = ComponentProps<typeof Menu>['items']

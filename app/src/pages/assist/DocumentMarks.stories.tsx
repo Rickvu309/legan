@@ -3,7 +3,7 @@ import type { AgentChat, AgentSession } from '../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { addServerDocuments } from '../workspace/documents/storySetups.js'
+import { addServerDocuments } from '../workspace/documents/storySetups.ts'
 import { icons } from '../../design-system/index.ts'
 
 export default {
