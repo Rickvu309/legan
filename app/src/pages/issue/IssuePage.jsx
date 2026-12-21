@@ -5,7 +5,7 @@ import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -269,7 +269,7 @@ function IssueView({ issue, headerActions, as }) {
       <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
         {hasPriority ? priorityLabel(issue.priority) : null}
       </PropertyRow>
-      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}
+      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" tip={assignee?.name} aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}
         trailing={issue.delegate === 'legan' && <span className="iss-delegate" title="Delegated to Legan"><LeganLogo size={14} />Legan</span>}>
         {assignee?.name}
       </PropertyRow>
@@ -701,7 +701,7 @@ function Event({ a }) {
   return (
     <ActivityItem actor={gmail || sent || delivery ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
       icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
-      action={<>{a.text}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+      action={<>{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {a.attach?.length > 0 && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 }

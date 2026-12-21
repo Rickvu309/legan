@@ -522,7 +522,7 @@ test('remote --prune is a dry run: it lists what it would delete, reads the runs
   assert.ok(r.lines.includes('keep    remote/none/site: no workflow run was started on it'), r.text)
   assert.match(r.text, /keep    remote\/moved\/site: it points at [0-9a-f]{7}, not at f{7} that its newest run 6 ran, so a run may be about to start/)
   assert.ok(r.lines.includes('keep    remote/waiting/site: run 7 is queued'), r.text)
-  assert.match(r.text, /keep    remote\/unread\/site: its runs could not be read \(gh: Not Found \(HTTP 404\)\)/)
+  assert.ok(r.lines.includes('keep    remote/unread/site: its runs could not be read: gh: Not Found (HTTP 404); nothing was deleted for it. A 404 here most likely means the repo or the gh sign-in is wrong, not the branch: a branch with no runs reads as an empty list.'), r.text)
   assert.ok(!r.text.includes('scratch-kept'))
   assert.equal(r.lines.at(-1), 'Dry run: would delete 1 of 7 scratch branches under remote/ whose runs all ended over a day ago; deleted none. node ci/dev.mjs remote --prune --delete deletes them.')
   const reads = s.ghCalls().filter(c => c[1]?.includes('actions/runs?branch='))
@@ -591,6 +591,35 @@ test('a branch under remote/ with a run of any other workflow, or a run with no 
     for (const ref of refs.slice(0, 3)) assert.notEqual(s.remoteRef(ref), '', `${argv.join(' ')} ${ref}`)
     assert.equal(s.remoteRef('remote/old/site') === '', argv.includes('--delete'))
   }
+})
+
+test('a list of runs that is not JSON keeps its branch, says so, and deletes nothing for it', async () => {
+  const { s } = pruneSetup()
+  s.setRules([
+    RUNS_ON('remote/busy/site', [], { stdout: '<html>busy</html>' }),
+    { args: 'api repos/{owner}/{repo}/actions/runs?branch=', stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }) },
+  ])
+  const r = await s.remote(['--prune', '--delete'], NO_PAUSE)
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.includes('keep    remote/busy/site: its runs could not be read: the answer was not JSON; nothing was deleted for it'), r.text)
+  assert.notEqual(s.remoteRef('remote/busy/site'), '')
+})
+
+test('remote --prune --delete stops when GitHub answers 5xx: it names GitHub as unreachable, exits 3, and keeps what it already deleted deleted', async () => {
+  const { s, head } = pruneSetup()
+  s.setRules([
+    RUNS_ON('remote/busy/site', [runOf(3, head, 'completed', 30)]),
+    RUNS_ON('remote/fresh/site', [], { status: 1, stderr: 'gh: Server Error (HTTP 502)\n' }),
+    RUNS_ON('remote/old/site', [runOf(2, head, 'completed', 30)]),
+  ])
+  const r = await s.remote(['--prune', '--delete'], NO_PAUSE)
+  assert.equal(r.code, UNREACHABLE, r.text)
+  assert.ok(r.lines.includes('deleted remote/busy/site: run 3 success, ended 1d ago'), r.text)
+  assert.equal(r.lines.at(-1), 'GitHub could not be reached: gh: Server Error (HTTP 502)')
+  assert.ok(!r.text.includes('Deleted '), r.text)
+  assert.equal(s.remoteRef('remote/busy/site'), '')
+  assert.notEqual(s.remoteRef('remote/old/site'), '')
+  assert.equal(s.ghCalls().filter(c => c[1]?.includes('actions/runs?branch=')).length, 2)
 })
 
 test('--delete goes only with --prune, and --prune takes no task and no --status', async () => {

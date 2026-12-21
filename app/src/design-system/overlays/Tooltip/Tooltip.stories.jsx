@@ -438,20 +438,22 @@ export const LongPressCutChip = {
   },
 }
 
-function HeldChip({ top }) {
+const WIDE_TITLE = Array.from({ length: 6 }, (_, n) => CHIP_TITLE + ', phần ' + (n + 1)).join('; ')
+
+function HeldChip({ top, title = CHIP_TITLE }) {
   return (
     <div style={{ position: 'fixed', top, left: 16, display: 'flex', width: 220 }}>
-      <ResourceLink title={CHIP_TITLE} icon="docRow" onRemove={() => {}} />
+      <ResourceLink title={title} icon="docRow" onRemove={() => {}} />
     </div>
   )
 }
 
-async function holdChip(canvasElement) {
+async function holdChip(canvasElement, name = CHIP_TITLE) {
   const user = userEvent.setup()
-  const title = within(canvasElement).getByText(CHIP_TITLE)
+  const title = within(canvasElement).getByText(name)
   await waitFor(() => expect(title.scrollWidth).toBeGreaterThan(title.clientWidth))
   await user.pointer({ keys: '[TouchA>]', target: title })
-  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(CHIP_TITLE), { timeout: 1000 })
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name), { timeout: 1000 })
   await user.pointer({ keys: '[/TouchA]', target: title })
   await wait(300)
   const tip = screen.getByRole('tooltip')
@@ -470,11 +472,34 @@ export const LongPressTipAbove = {
 }
 
 export const LongPressTipBelowAtTop = {
-  name: 'A long-pressed chip at the top of the screen shows its tip below, where there is room',
+  name: 'A long-pressed chip at the top of the screen whose tip fits on neither side shows it below',
   parameters: { controls: { disable: true } },
-  render: () => <HeldChip top={8} />,
+  render: () => <HeldChip top={8} title={WIDE_TITLE} />,
   play: async ({ canvasElement }) => {
-    const { tip, chip } = await holdChip(canvasElement)
+    const { tip, chip } = await holdChip(canvasElement, WIDE_TITLE)
     await expect(tip.top, 'the tip falls back below the chip').toBeGreaterThanOrEqual(chip.bottom)
+  },
+}
+
+export const LongPressTipBesideAtTop = {
+  name: 'A long-pressed icon at the top of the screen shows its tip beside it, clear of the finger',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ position: 'fixed', top: 8, left: 16 }}>
+      <Tooltip label="Filter by assignee">
+        <Button icon="filter" aria-label="Filter" />
+      </Tooltip>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup()
+    const button = within(canvasElement).getByRole('button', { name: 'Filter' })
+    await user.pointer({ keys: '[TouchA>]', target: button })
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Filter by assignee'), { timeout: 1000 })
+    await user.pointer({ keys: '[/TouchA]', target: button })
+    const tip = screen.getByRole('tooltip').getBoundingClientRect()
+    const target = button.getBoundingClientRect()
+    await expect(tip.left, 'the tip sits to the right of the icon').toBeGreaterThanOrEqual(target.right)
+    await expect(tip.top < target.bottom && tip.bottom > target.top, 'the tip sits level with the icon, not below it').toBe(true)
   },
 }

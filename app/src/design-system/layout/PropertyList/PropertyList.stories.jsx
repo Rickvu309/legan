@@ -135,3 +135,70 @@ export const Interactive = {
     await waitFor(() => expect(c.queryByText('Set due date')).toBeNull())
   },
 }
+
+const LONG_PROJECT = 'Northwind Industries regional finance close and audit readiness programme'
+const pause = ms => new Promise(done => setTimeout(done, ms))
+
+export const CutValue = {
+  render: () => (
+    <PropertyList>
+      <PropertySection title="Details">
+        <PropertyRow icon="user" label="Creator">Tuấn Đỗ</PropertyRow>
+        <PropertyRow icon="project" label="Project" href="#project">{LONG_PROJECT}</PropertyRow>
+      </PropertySection>
+    </PropertyList>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const short = c.getByText('Tuấn Đỗ')
+    await userEvent.hover(short)
+    await pause(900)
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await userEvent.unhover(short)
+    const link = c.getByRole('link', { name: `Project: ${LONG_PROJECT}` })
+    const value = within(link).getByText(LONG_PROJECT)
+    await expect(value.scrollWidth).toBeGreaterThan(value.clientWidth)
+    await expect(link).not.toHaveAttribute('title')
+    await userEvent.hover(link)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_PROJECT)
+    await expect(link).toHaveAccessibleName(`Project: ${LONG_PROJECT}`)
+    await expect(link).toHaveAccessibleDescription(LONG_PROJECT)
+  },
+}
+
+function MenuRow() {
+  const [project, move] = useState(LONG_PROJECT)
+  return (
+    <PropertyList>
+      <PropertySection title="Project">
+        <Choice icon="project" label="Project" value={project} onChange={move}
+          options={[LONG_PROJECT, 'Q1 launch'].map(label => ({ id: label, label }))}>{project}</Choice>
+      </PropertySection>
+    </PropertyList>
+  )
+}
+
+export const MenuClosesTip = {
+  render: () => <MenuRow />,
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByRole('button', { name: `Project: ${LONG_PROJECT}` })
+    await userEvent.hover(row)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_PROJECT)
+    await userEvent.click(row)
+    await waitFor(() => expect(screen.getByRole('menu', { name: 'Project' })).toBeVisible())
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await userEvent.unhover(row)
+    row.blur()
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.tab()
+    await expect(row).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_PROJECT)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('menu', { name: 'Project' })).toBeVisible())
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  },
+}

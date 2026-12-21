@@ -1443,20 +1443,36 @@ export const ReportTableLongHeadingWide = {
   play: async ({ canvasElement }) => columnsEven(await reportTableFits(canvasElement, { rows: LONG_ROWS, breaks: [LONG_HEAD] })),
 }
 
+async function typingKeepsWidths(canvasElement, typed, value, slack = 0.5) {
+  const table = await tableIn(canvasElement)
+  const before = columnWidths(table)
+  const field = within(table).getByRole('textbox', { name: 'Row 2, column 1' })
+  await userEvent.click(field)
+  await userEvent.keyboard('{End}' + typed)
+  await settle()
+  await expect(field).toHaveValue(value)
+  const after = columnWidths(table)
+  for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]), `column ${i + 1} keeps its width while typing (${Math.round(before[i])} to ${Math.round(width)})`).toBeLessThanOrEqual(slack)
+}
+
 export const ReportTableTypingAt320 = {
   name: 'Report, typing in a cell keeps the column widths at 320px',
   render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
-  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
-    const table = await tableIn(canvasElement)
-    const before = columnWidths(table)
-    const field = within(table).getByRole('textbox', { name: 'Row 2, column 1' })
-    await userEvent.click(field)
-    await userEvent.keyboard('{End} by the riverside market')
-    await settle()
-    await expect(field).toHaveValue('Riverside by the riverside market')
-    const after = columnWidths(table)
-    for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]), `column ${i + 1} keeps its width while typing (${Math.round(before[i])} to ${Math.round(width)})`).toBeLessThanOrEqual(0.5)
-  }),
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => typingKeepsWidths(canvasElement, ' by the riverside market', 'Riverside by the riverside market')),
+}
+
+const LONG_WORD = 'Riversidemarketsupplierconsolidationsummary'
+
+export const ReportTableTypingLongWordAt320 = {
+  name: 'Report, typing one long unbreakable word in a cell keeps the column widths at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => typingKeepsWidths(canvasElement, ' ' + LONG_WORD, 'Riverside ' + LONG_WORD, 1)),
+}
+
+export const ReportTableTypingLongWordWide = {
+  name: 'Report, typing one long unbreakable word in a cell keeps the column widths on a wide page',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => typingKeepsWidths(canvasElement, ' ' + LONG_WORD, 'Riverside ' + LONG_WORD, 1),
 }
 
 export const ReportTableFiveColumnsAt320 = {
@@ -2133,4 +2149,133 @@ export const DeckPageBarOneRowAt320 = {
   beforeEach: forget('deck-page-bar-320'),
   render: () => <OnPage id="deck-page-bar-320" setup={reviewedDeckPage('deck-page-bar-320')} />,
   play: ({ canvasElement }) => pageBarOneRow(canvasElement, 320),
+}
+
+const cueBox = (canvasElement, selector) => waitFor(() => {
+  const found = canvasElement.querySelector(selector)
+  if (!found) throw new Error('a table box')
+  return found
+})
+
+async function cueWhileMore(box) {
+  await expect(box.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(box.clientWidth + 1)
+  box.scrollIntoView({ block: 'center' })
+  box.scrollLeft = 0
+  await settle()
+  await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+  await expect(getComputedStyle(box).maskImage, 'the right edge fades').not.toBe('none')
+  const table = box.firstElementChild
+  const cell = table.querySelector('tbody td, tr:last-child td')
+  const at = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) }
+  const shown = { table: at(table), cell: at(cell) }
+  box.classList.remove('scrolls')
+  const plain = { table: at(table), cell: at(cell) }
+  box.classList.add('scrolls')
+  await expect(shown, 'the cue moves neither the table nor its cells').toEqual(plain)
+  const edge = box.getBoundingClientRect()
+  const row = cell.getBoundingClientRect()
+  const hit = box.ownerDocument.elementFromPoint(edge.right - 6, row.top + row.height / 2)
+  await expect(!!hit && box.contains(hit), 'a press under the fade still lands in the table').toBe(true)
+  box.scrollLeft = box.scrollWidth
+  await waitFor(() => expect(box, 'at the right end the cue is gone').not.toHaveClass('scrolls'))
+  await expect(getComputedStyle(box).maskImage).toBe('none')
+  box.scrollLeft = 0
+  await waitFor(() => expect(box, 'scrolled back, the cue returns').toHaveClass('scrolls'))
+}
+
+async function noCueWhenFits(box) {
+  await expect(box.scrollWidth, 'the table fits its box').toBeLessThanOrEqual(box.clientWidth + 1)
+  await settle()
+  await expect(box).not.toHaveClass('scrolls')
+  await expect(getComputedStyle(box).maskImage).toBe('none')
+}
+
+export const DeckReadingWideTableCueAt320 = {
+  name: 'Deck reading, a twelve-column table fades its right edge while there is more to see at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
+}
+
+export const DeckReadingWideTableEditingCueAt320 = {
+  name: 'Deck reading, an editor\'s twelve-column table fades its right edge while there is more to see at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
+}
+
+export const DeckReadingTableFitsNoCue = {
+  name: 'Deck reading, a table that fits shows no fade',
+  render: () => <OnPage id={UNIT_DECK} setup={viewUnitDeck} />,
+  play: async ({ canvasElement }) => noCueWhenFits(await cueBox(canvasElement, '.dr-table-scroll')),
+}
+
+export const ReportTableFiveColumnsCueAt320 = {
+  name: 'Report, a five-column table fades its right edge while there is more to see at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.ed-table-scroll'))),
+}
+
+export const ReportTableFitsNoCue = {
+  name: 'Report, a table that fits shows no fade',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => noCueWhenFits(await cueBox(canvasElement, '.ed-table-scroll')),
+}
+
+const fadeOf = box => getComputedStyle(box).maskImage
+
+async function tabOnto(box) {
+  const tabbable = [...box.ownerDocument.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter(el => el.getClientRects().length && !el.closest('[inert]'))
+  tabbable[tabbable.indexOf(box) - 1].focus()
+  for (let i = 0; i < 4 && document.activeElement !== box; i++) await userEvent.tab()
+  await expect(document.activeElement, 'Tab lands on the table').toBe(box)
+}
+
+export const DeckReadingTableFocusShowsRingAt320 = {
+  name: 'Deck reading, a cut table in focus drops its fade so its whole focus ring shows at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const box = await cueBox(canvasElement, '.dr-table-scroll')
+    box.scrollIntoView({ block: 'center' })
+    box.scrollLeft = 0
+    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await expect(box).toHaveAttribute('role', 'region')
+    await tabOnto(box)
+    await settle()
+    const focused = { fade: fadeOf(box), ring: box.matches(':focus-visible') && getComputedStyle(box).outlineStyle }
+    await userEvent.tab()
+    await settle()
+    const away = { inside: box.contains(document.activeElement), cue: box.classList.contains('scrolls'), fade: fadeOf(box) }
+    await userEvent.tab({ shift: true })
+    box.scrollIntoView({ block: 'center' })
+    await settle()
+    const back = { active: document.activeElement === box, fade: fadeOf(box) }
+    await expect(focused.ring, 'the table shows its keyboard ring').toBe('solid')
+    await expect(focused.fade, 'in focus, the table drops its fade so the whole ring shows').toBe('none')
+    await expect(away.inside, 'Tab moves off the table').toBe(false)
+    await expect(away.cue, 'off the table, more to the right still shows the cue').toBe(true)
+    await expect(away.fade, 'off the table, the fade comes back').not.toBe('none')
+    await expect(back, 'Shift+Tab back onto the table drops the fade again').toEqual({ active: true, fade: 'none' })
+  }),
+}
+
+export const ReportTableCellTypingNoFadeAt320 = {
+  name: 'Report, a cell being edited at the right edge drops the table fade at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const box = await cueBox(canvasElement, '.ed-table-scroll')
+    box.scrollIntoView({ block: 'center' })
+    const cell = within(box).getByRole('textbox', { name: 'Row 2, column 3' })
+    cell.focus({ preventScroll: true })
+    box.scrollLeft = 0
+    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await settle()
+    const editing = { active: document.activeElement === cell, fade: fadeOf(box) }
+    cell.blur()
+    box.scrollLeft = 0
+    await waitFor(() => expect(box).toHaveClass('scrolls'))
+    await settle()
+    const left = fadeOf(box)
+    await expect(editing, 'while a cell is edited, the table has no fade').toEqual({ active: true, fade: 'none' })
+    await expect(left, 'once the cell loses focus, the fade comes back').not.toBe('none')
+  }),
 }

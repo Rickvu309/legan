@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, openDialog, copyWithToast, toast } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, openDialog, copyWithToast, toast, breakable } from '../../design-system'
 import { Page, Val, MenuRow, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import {
   CHANNELS, DEMO_CODE, EMAIL, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, heldMail, removeSender,
@@ -120,7 +120,7 @@ function DemoEmail() {
           {ch.allowedSenders.length + (ch.pendingSenders?.length ?? 0) > 0 && (
             <SettingsCard flush>
               {[...ch.allowedSenders, ...(ch.pendingSenders ?? [])].map(a => (
-                <SettingsRow key={a} label={a} description={ch.allowedSenders.includes(a) ? undefined : <ConfirmSentence {...confirmParts(ch.address)} />}>
+                <SettingsRow key={a} label={breakable(a)} description={ch.allowedSenders.includes(a) ? undefined : <ConfirmSentence {...confirmParts(ch.address)} />}>
                   <RowMenu label={`Actions for ${a}`} items={[
                     { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => { removeSender(a); toast(`${a} removed`) } },
                   ]} />
