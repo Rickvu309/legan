@@ -8,4 +8,5 @@
   .ch-add .pinput { width: 100%; }
 }
 .ch-held-empty { padding-inline: var(--space-4); }
+.ch-held-part { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .ch-muted { color: var(--muted); }

@@ -215,6 +215,10 @@ export function RemoteEmail() {
   )
 }
 
+export function HeldNote({ row, when }) {
+  return <><span className="ch-held-part">{row.sender}</span><MetaGap /><span className="ch-held-part">{when(row.at)}</span><MetaGap /><span className="ch-held-part">{row.reason}</span></>
+}
+
 function HeldMail({ senders }) {
   const d = useDates()
   const [held, setHeld] = useState(null)
@@ -242,7 +246,7 @@ function HeldMail({ senders }) {
         : (
           <SettingsCard flush>
             {rows.map(row => (
-              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
+              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<HeldNote row={row} when={d.when} />}>
                 {row.canAllow && <Button size="sm" loading={busy === row.id} disabled={busy !== null} onClick={() => void allow(row)}>Allow this sender</Button>}
                 {row.senderStatus && <Val>{row.senderStatus}</Val>}
               </SettingsRow>
