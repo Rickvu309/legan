@@ -1,4 +1,4 @@
-import { expect, within } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { ModelLogo } from './ModelLogo.jsx'
 import { Inline, Stack } from '../../primitives/Stack/Stack.jsx'
 
@@ -31,7 +31,7 @@ export const Makers = {
     </Stack>
   ),
   play: async ({ canvasElement }) => {
-    const makers = within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))
+    const makers = (await within(canvasElement).findAllByRole('img')).map(el => el.getAttribute('aria-label'))
     await expect(makers).toEqual(['Claude', 'OpenAI', 'Gemini', 'Gemma', 'Meta', 'Mistral', 'DeepSeek', 'Grok', 'Qwen', 'Kimi', 'GLM', 'Cohere', 'Microsoft', 'Perplexity', 'MiniMax', 'NVIDIA'])
   },
 }
@@ -39,6 +39,6 @@ export const Makers = {
 export const FromAgent = {
   render: () => <Inline gap={3}><ModelLogo agent="claude" size={24} named /><ModelLogo agent="codex" size={24} named /></Inline>,
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))).toEqual(['Claude', 'OpenAI'])
+    await waitFor(() => expect(within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))).toEqual(['Claude', 'OpenAI']))
   },
 }

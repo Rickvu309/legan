@@ -169,6 +169,7 @@ export const BuildModelPicker = {
     const chip = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
     expect(chip).toHaveAttribute('aria-haspopup', 'menu')
     expect(chip).toHaveTextContent('Opus')
+    await waitFor(() => expect(chip.getElementsByTagName('svg').length).toBeGreaterThan(1))
     const claudeMark = drawing(chip)
     expect(claudeMark).not.toBe(registered('asModel'))
     const models = await openMenuOf('Build model: Claude Opus')
