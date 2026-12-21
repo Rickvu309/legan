@@ -6,6 +6,7 @@ import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { ChartData } from './ChartData.jsx'
 import { TableData } from './TableData.jsx'
+import { rowsOff, splitTableSlide } from './tableEdits.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
@@ -203,6 +204,12 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     target?.focus({ preventScroll: true })
   }, [narrow, rootNode])
   const [below, setBelow] = useState(null)
+  const focusFirst = useRef(null)
+  useLayoutEffect(() => {
+    if (!slide || focusFirst.current !== slide.id) return
+    focusFirst.current = null
+    document.querySelector(`.dk-canvas [data-table="${slide.id}"] [data-cell="0,0"]`)?.focus({ preventScroll: true })
+  }, [slide?.id])
   useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = next => setSlides(doc.id, next)
@@ -231,6 +238,18 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     write(before.filter(s => s.id !== id))
     onSelect(before[i + 1]?.id || before[i - 1]?.id)
     toast(`Deleted slide ${i + 1}`, { replaceKey: 'dk-delete', action: 'Undo', onAction: () => { write(before); onSelect(id) } })
+  }
+  const moveOver = id => {
+    const before = slides
+    const i = before.findIndex(s => s.id === id)
+    const n = over.id === id ? over.n : 0
+    if (i < 0 || !n) return
+    const [kept, rest] = splitTableSlide(before[i], before[i].table.rows.length - n)
+    const created = makeSlide(rest)
+    focusFirst.current = created.id
+    write([...before.slice(0, i), kept, created, ...before.slice(i + 1)])
+    onSelect(created.id)
+    toast(`Moved ${rowsOff(n)} to slide ${i + 2}`, { replaceKey: 'dk-move-rows', action: 'Undo', onAction: () => { write(before); onSelect(id) } })
   }
   const setLayout = (id, kind) => write(slides.map(s => s.id === id ? changeLayout(s, kind) : s))
 
@@ -290,7 +309,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
           <div className="dk-below" ref={setBelow} />
         </div>
         {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
-        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} />}
+        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} onMove={() => moveOver(slide.id)} />}
         <div className="dk-notes">
           <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
           <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
