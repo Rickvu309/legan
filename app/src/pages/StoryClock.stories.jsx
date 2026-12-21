@@ -1,6 +1,6 @@
 import { expect } from 'storybook/test'
 import { page, pageParameters } from './StoryPage.jsx'
-import { STORY_NOW, atClock, realClock } from '../design-system/testing/clock.js'
+import { STORY_NOW, atClock, realClock } from '../design-system/testing/clock.ts'
 
 export default {
   title: 'Pages/Story clock',

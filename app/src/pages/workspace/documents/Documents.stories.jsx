@@ -10,7 +10,7 @@ import { LAYOUTS, getDeck, makeSlide, restoreVersion, saveVersion, setSlides } f
 import chartValueVectors from './chartValues.json'
 import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
-import { narrowToolbar } from '../../../design-system/testing/toolbar.js'
+import { narrowToolbar } from '../../../design-system/testing/toolbar.ts'
 
 export default {
   title: 'Pages/Documents',

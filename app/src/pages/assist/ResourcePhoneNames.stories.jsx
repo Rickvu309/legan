@@ -2,7 +2,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { update } from '../../lib/store.js'
 import { transport } from '../../lib/agent/agentTransport.js'
-import { STORY_NOW, atClock } from '../../design-system/testing/clock.js'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 
 export default {
   title: 'Pages/Resource phone names',

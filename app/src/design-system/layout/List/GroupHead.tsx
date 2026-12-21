@@ -1,0 +1,34 @@
+import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
+import { Icon } from '../../icons/Icon.tsx'
+import './List.css'
+
+export interface GroupHeadProps {
+  label?: ReactNode
+  count?: number
+  glyph?: ReactNode
+  tint?: string
+  open?: boolean
+  onToggle?: (event: MouseEvent<HTMLElement>) => void
+  onAdd?: (event: MouseEvent<HTMLButtonElement>) => void
+  actions?: ReactNode
+  addLabel?: string
+  className?: string
+}
+
+type GroupHeadStyle = CSSProperties & { '--group-tint': string }
+
+export function GroupHead({ label, count, glyph, tint, open = true, onToggle, onAdd, actions, addLabel = 'Add…', className = '' }: GroupHeadProps) {
+  const Tag = onToggle ? 'button' : 'div'
+  const tinted: GroupHeadStyle | undefined = tint ? { '--group-tint': tint } : undefined
+  return (
+    <div className={'group-head list-head ' + className} data-tint={tint ? '' : undefined} style={tinted}>
+      <Tag type={onToggle ? 'button' : undefined} className="list-disclosure" aria-expanded={onToggle ? open : undefined} onClick={onToggle}>
+        {onToggle && <span className="list-caret" style={{ transform: open ? undefined : 'rotate(-90deg)' }}><Icon name="caretDown" /></span>}
+        {glyph}<span className="list-label">{label}</span>{count != null && <span className="count">{count}</span>}
+      </Tag>
+      {actions}
+      {onAdd && <span className="list-add"><IconButton tone="inherit" icon="plus" label={addLabel.replace('…', '') + ' to ' + label} tooltip={addLabel} onClick={onAdd} /></span>}
+    </div>
+  )
+}

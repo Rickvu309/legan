@@ -9,8 +9,8 @@ import {
   SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, Spinner, SplitButton, Stack, StatusIcon, Tabs, Text, Textarea, Timeline, TimelineBar, TimelineRow,
   Toggle, Tooltip, VirtualList, WorkSessionItem, WorkSessionTree, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
 } from '../design-system'
-import { COLORS, ColorGroup, ContrastPicker, TypeScale, SpacingScale, SpacingTable, Radii, Shadows, Easings, DurationTokens, IconGrid } from '../design-system/docs/Specimens.jsx'
-import { Composition } from '../design-system/docs/Composition.jsx'
+import { COLORS, ColorGroup, ContrastPicker, TypeScale, SpacingScale, SpacingTable, Radii, Shadows, Easings, DurationTokens, IconGrid } from '../design-system/docs/Specimens.tsx'
+import { Composition } from '../design-system/docs/Composition.tsx'
 import './styleguide.css'
 
 const SECTIONS = [

@@ -4,7 +4,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { startWork } from './sessions.js'
 import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { settled } from '../../design-system/testing/motion.js'
+import { settled } from '../../design-system/testing/motion.ts'
 
 export default {
   title: 'Pages/Work',

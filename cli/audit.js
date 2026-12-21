@@ -330,7 +330,7 @@ export async function audit(app, targets = [], options = {}) {
   const dsTokens = new Set()
   const validIcons = new Set()
 
-  const iconsText = read(join(dsDir, 'icons/icons.js'))
+  const iconsText = read(join(dsDir, 'icons/icons.ts'))
   for (const m of iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)) validIcons.add(m[1])
   for (const f of allSrcFiles) {
     const src = read(f)
@@ -519,12 +519,12 @@ export async function audit(app, targets = [], options = {}) {
       }
 
       const program = parsedAst.program
-      const inputFile = join(dsDir, 'components/forms/Input/Input.jsx')
+      const inputFile = join(dsDir, 'components/forms/Input/Input.tsx')
       const inSrc = under(file, srcDir)
       const checkDeepImport = (spec, line) => {
         if (!inSrc || isDs || !spec) return
         const target = localPath(file, spec, srcDir)
-        if (!target || !under(target, dsDir) || target === join(dsDir, 'index.js') || target === join(dsDir, 'index')) return
+        if (!target || !under(target, dsDir) || target === join(dsDir, 'index.ts') || target === join(dsDir, 'index')) return
         if (under(file, join(srcDir, 'styleguide')) && under(target, join(dsDir, 'docs'))) return
         if (/\.stories\.[jt]sx?$/.test(file) && under(target, join(dsDir, 'testing'))) return
         add(file, line, 'error', 'ds/entry-only-imports', `Deep import '${spec}' bypasses the design system entry.`, `Import from '${relative(dirname(file), dsDir).split(sep).join('/')}'.`)
@@ -542,7 +542,7 @@ export async function audit(app, targets = [], options = {}) {
       for (const node of program.body) {
         if (node.type === 'ImportDeclaration') {
           const spec = node.source.value
-          if (spec.endsWith('/design-system') || spec.endsWith('/design-system/index.js') || spec === '../../design-system') {
+          if (spec.endsWith('/design-system') || spec.endsWith('/design-system/index.ts') || spec === '../../design-system') {
             for (const s of node.specifiers) {
               if (s.type !== 'ImportSpecifier') continue
               const imported = s.imported.name ?? s.imported.value

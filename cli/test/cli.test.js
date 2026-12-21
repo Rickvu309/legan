@@ -44,7 +44,7 @@ test('discovers all 144 public exports, CSS utilities, intents and rich show met
 
   const indexed = new Set(allParts.flatMap(p => p.exports))
   const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))
-  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.js'), 'utf8'))
+  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.ts'), 'utf8'))
   const publicExports = entry.reexports.flatMap(r => r.names)
   for (const name of publicExports) {
     assert.ok(indexed.has(name), `Missing public export ${name} from legan-ds list`)
@@ -148,7 +148,7 @@ test('provides 10 golden recipes using only real design system exports', async (
     assert.ok(names.includes(expected), `Missing recipe ${expected}`)
   }
   const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))
-  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.js'), 'utf8'))
+  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.ts'), 'utf8'))
   const exported = new Set(entry.reexports.flatMap(r => r.names))
   for (const { name } of list) {
     const recipe = json(repo, 'recipe', name)

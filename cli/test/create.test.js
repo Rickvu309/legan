@@ -177,7 +177,7 @@ test('rejects invalid inputs, unsafe directory names and existing routes before 
 
 test('explains broken manifests and missing design system exports before writing', t => {
   const { root, app, pages } = checkout(t)
-  const index = join(app, 'src/design-system/index.js')
+  const index = join(app, 'src/design-system/index.ts')
   const original = readFileSync(index, 'utf8')
   writeFileSync(index, original.replace('export { Collection }', 'export { Collection as NewCollection }'))
   fails(root, /Missing design system export Collection/, 'create', 'qa-collection')

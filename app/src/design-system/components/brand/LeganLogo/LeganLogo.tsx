@@ -1,4 +1,4 @@
-import { vesselRing, vesselBody } from '../../../foundations/brand.js'
+import { vesselRing, vesselBody } from '../../../foundations/brand.ts'
 
 export interface LeganLogoProps {
   size?: number

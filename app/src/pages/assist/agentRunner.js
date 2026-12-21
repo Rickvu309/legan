@@ -1,7 +1,7 @@
 import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from '../../lib/agent/agentSession.js'
 
 export const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
-const showStopFailed = () => import('../../design-system/index.js').then(ds => ds.toast(STOP_FAILED))
+const showStopFailed = () => import('../../design-system/index.ts').then(ds => ds.toast(STOP_FAILED))
 
 export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {}, stopFailed = showStopFailed }) {
   const starting = new Set()

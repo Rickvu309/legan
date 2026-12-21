@@ -12,7 +12,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url))
 const ENTRY = `
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import * as ds from './src/design-system/index.js'
+import * as ds from './src/design-system/index.ts'
 export const render = (name, props = {}, children) => renderToStaticMarkup(h(ds[name], props, children))
 export const routed = (name, props = {}, children) => renderToStaticMarkup(
   h(ds.DesignSystemProvider, { routeHref: to => '/acme' + to }, h(ds[name], props, children)))

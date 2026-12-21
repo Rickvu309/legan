@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { expectRoomyToolbar, narrowToolbar } from '../../design-system/testing/toolbar.js'
+import { expectRoomyToolbar, narrowToolbar } from '../../design-system/testing/toolbar.ts'
 
 export default {
   title: 'Pages/Automations header',

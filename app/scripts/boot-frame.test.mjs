@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { bundleBoot, BOOT_SCRIPT } from './boot-frame.mjs'
-import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../src/design-system/frameSizes.js'
+import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../src/design-system/frameSizes.ts'
 import { HOME_SIDEBAR } from '../src/shell/home.js'
 
 const appDir = fileURLToPath(new URL('..', import.meta.url))

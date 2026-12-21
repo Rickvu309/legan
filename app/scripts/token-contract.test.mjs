@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { colorForeground, contrastRatio, MIN_TEXT_CONTRAST } from '../src/design-system/tokens/contrast.js'
-import { LABEL_COLORS, AVATAR_COLORS } from '../src/design-system/tokens/palette.js'
+import { colorForeground, contrastRatio, MIN_TEXT_CONTRAST } from '../src/design-system/tokens/contrast.ts'
+import { LABEL_COLORS, AVATAR_COLORS } from '../src/design-system/tokens/palette.ts'
 import { checkContrast, checkMotionMirror, checkThemes, inspectTokens, readThemes } from './token-contract.mjs'
 
 const themes = `
@@ -67,7 +67,7 @@ test('avatar initials and checkmarks stay legible on presets and custom grays in
 
 test('the JS motion mirror holds the same durations and curves as tokens.css', async () => {
   const css = readFileSync(new URL('../src/design-system/tokens/tokens.css', import.meta.url), 'utf8')
-  const motion = await import('../src/design-system/foundations/motion.js')
+  const motion = await import('../src/design-system/foundations/motion.ts')
   assert.deepEqual(checkMotionMirror(css, motion), [])
   const tokens = ':root { --duration-shift: 220ms; --ease-list-shift: cubic-bezier(.28, .48, .04, 1); }'
   assert.deepEqual(checkMotionMirror(tokens, { DURATION: { shift: 220 }, EASE: { listShift: 'cubic-bezier(.28, .48, .04, 1)' } }), [])
