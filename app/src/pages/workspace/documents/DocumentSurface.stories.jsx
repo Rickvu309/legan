@@ -1345,6 +1345,90 @@ export const DeckReadingWideTable = {
   play: async ({ canvasElement }) => wideTableFits(canvasElement),
 }
 
+const TEXT_DECK = 'deck-text-table'
+const TEXT_TABLE = {
+  columns: ['Quầy', 'Ghi chú'],
+  rows: [['Riverside', 'Hàng chờ dài nhất lúc 7:40 sáng, nhất là thứ hai'], ['Old Quarter', 'Cần thêm ly nhỏ trước 8 giờ cho khách quen']],
+}
+const textSlides = [{ layout: 'table', title: 'Ghi chú theo quầy', chart: undefined, table: TEXT_TABLE }]
+const addTextDeck = () => addTableDeck(TEXT_DECK, textSlides)
+const viewTextDeck = () => addTableDeck(TEXT_DECK, textSlides, true)
+
+const readingTable = canvasElement => waitFor(() => {
+  const found = canvasElement.querySelector('.dr-table')
+  if (!found) throw new Error('a table')
+  return found
+})
+const contentOf = cell => {
+  const inner = cell.querySelector('.dr-cell, textarea')
+  if (inner) return inner.getBoundingClientRect().width - (textOf(cell) ? parseFloat(getComputedStyle(inner).paddingLeft) + parseFloat(getComputedStyle(inner).paddingRight) : 0)
+  const css = getComputedStyle(cell)
+  return cell.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+}
+
+async function bodyCellsWiden(canvasElement) {
+  const table = await readingTable(canvasElement)
+  const box = table.parentElement
+  await waitFor(() => expect(box.scrollWidth, 'the twelve-column table scrolls in its box').toBeGreaterThan(box.clientWidth))
+  const room = canvasElement.querySelector('.dr').getBoundingClientRect().width
+  const cap = Math.min(measure(table, '0'.repeat(24)), room * 0.66)
+  const texts = [...table.querySelectorAll('tbody td:not(.num)')].filter(cell => valueOf(cell) !== 'Phânphốidượcphẩmtoànquốc2027')
+  await expect(texts.length, 'the table has text cells').toBeGreaterThan(4)
+  await waitFor(async () => {
+    for (const cell of texts) {
+      const text = valueOf(cell)
+      const want = Math.min(measure(table, text), cap)
+      await expect(contentOf(cell), `"${text}" gets its text's width up to ${Math.round(cap)}px, not the column's 90px minimum`).toBeGreaterThanOrEqual(want - 1)
+      await expect(contentOf(cell), `"${text}" is capped like a heading`).toBeLessThanOrEqual(Math.max(cap, cell.clientWidth) + 1)
+      await expect(textRight(cell), `"${text}" ends inside its cell`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+    }
+  })
+  const short = texts.find(cell => valueOf(cell) === 'Hà Nội')
+  if (!textOf(short)) await expect(short.querySelector('.dr-cell').getBoundingClientRect().width, 'a short cell is as wide as its text').toBeLessThanOrEqual(measure(table, 'Hà Nội') + 1)
+  for (const cell of texts.filter(textOf)) await expect(textOf(cell).getBoundingClientRect().width, 'a field fills its cell').toBeGreaterThanOrEqual(cell.clientWidth - 22.5)
+  const t = within(table)
+  for (const value of WIDE_TABLE.rows.flat()) await expect(t.getByRole('cell', { name: value })).toBeInTheDocument()
+}
+
+async function textTableFits(canvasElement) {
+  const table = await readingTable(canvasElement)
+  const box = table.parentElement
+  await settle()
+  await expect(box.scrollWidth, 'a text table that fits by wrapping still fits').toBeLessThanOrEqual(box.clientWidth)
+  await expect(box, 'a fitting table is not a region').not.toHaveAttribute('role')
+  for (const cell of table.querySelectorAll('tbody td')) await expect(textRight(cell), `"${valueOf(cell)}" ends inside its cell`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+}
+
+export const DeckReadingWideTableBodyAt320 = {
+  name: 'Deck reading, body text in a scrolling table takes its width up to 24ch at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => bodyCellsWiden(canvasElement)),
+}
+
+export const DeckReadingWideTableBodyEditingAt320 = {
+  name: 'Deck reading, an editor\'s body fields in a scrolling table take their width up to 24ch at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => bodyCellsWiden(canvasElement)),
+}
+
+export const DeckReadingWideTableBody = {
+  name: 'Deck reading, body text in a scrolling table takes its width up to 24ch on a wide page',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => bodyCellsWiden(canvasElement),
+}
+
+export const DeckReadingTextTableFitsAt320 = {
+  name: 'Deck reading, a text table that fits by wrapping does not start scrolling at 320px',
+  render: () => <OnPage id={TEXT_DECK} setup={viewTextDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => textTableFits(canvasElement)),
+}
+
+export const DeckReadingTextTableFitsEditingAt320 = {
+  name: 'Deck reading, an editor\'s text table that fits by wrapping does not start scrolling at 320px',
+  render: () => <OnPage id={TEXT_DECK} setup={addTextDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => textTableFits(canvasElement)),
+}
+
 const REPORT_TABLE = 'report-table'
 const REPORT_ROWS = [['Kiosk', 'Cups a day', 'Revenue (million VND)'], ['Riverside', '1,240', '128.05'], ['Old Quarter', '980', '96.4']]
 const LONG_HEAD = 'Doanhthutheonhàphânphối2027'
