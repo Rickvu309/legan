@@ -216,7 +216,7 @@ export function RemoteEmail() {
 }
 
 export function HeldNote({ row, when }) {
-  return <><span className="ch-held-part">{row.sender}</span><MetaGap /><span className="ch-held-part">{when(row.at)}</span><MetaGap /><span className="ch-held-part">{row.reason}</span></>
+  return <><span className="ch-held-part">{breakable(row.sender)}</span><MetaGap /><span className="ch-held-part">{when(row.at)}</span><MetaGap /><span className="ch-held-part">{row.reason}</span></>
 }
 
 function HeldMail({ senders }) {

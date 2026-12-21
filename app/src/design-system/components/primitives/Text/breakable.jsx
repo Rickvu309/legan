@@ -1,17 +1,8 @@
-const SOFT = /(?<=[+\-_.@/])(?=\S)/
-const LONG = 16
+import { breakParts } from '../../../foundations/breakPoints.js'
 
-export function breakable(text, long = LONG) {
+export function breakable(text, long) {
   if (typeof text !== 'string') return text
-  const words = text.split(/(\s+)/)
-  if (!words.some(word => word.length >= long && SOFT.test(word))) return text
-  const out = []
-  words.forEach((word, w) => {
-    if (word.length < long) { out.push(word); return }
-    word.split(SOFT).forEach((piece, p) => {
-      if (p) out.push(<wbr key={w + '.' + p} />)
-      out.push(piece)
-    })
-  })
-  return out
+  const parts = breakParts(text, long)
+  if (parts.every(part => typeof part === 'string')) return text
+  return <span>{parts.map((part, i) => (part.wbr ? <wbr key={i} /> : part.glue ? <span key={i} className="txt-glue">{part.glue}</span> : part))}</span>
 }

@@ -428,6 +428,57 @@ export const SettingsEmailHeldMetaAt320 = heldMetaWhole(320, false)
 export const SettingsEmailHeldMetaAt390 = heldMetaWhole(390, false)
 export const SettingsEmailHeldMetaAt1440 = heldMetaWhole(1440, true)
 
+const LONG_HELD = 'delivered+northwind-accept1219b@mail.example.dev'
+const HELD_LONG_ID = 'pages--settings-email-held-long-sender'
+export const SettingsEmailHeldLongSender = {
+  ...page('/settings/connections/email', {
+    setup: () => {
+      update(s => ({ channelMessages: [{ id: 'held-long', channel: 'email', from: LONG_HELD, fromName: null, subject: 'Quarterly delivery report', text: '', attachments: [], receivedAt: '2026-12-16T07:30:00+07:00', routing: 'held', match: 'unknown_sender', issue: null }, ...s.channelMessages] }))
+    },
+  }),
+  name: 'Email, a held mail row from a long sender address',
+  play: async ({ canvasElement }) => {
+    const held = await within(canvasElement).findByRole('region', { name: 'Held mail' })
+    held.scrollIntoView({ block: 'center' })
+  },
+}
+const linesOf = (doc, el) => {
+  const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const chars = []
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      const rect = range.getClientRects()[0]
+      chars.push({ ch: node.data[i], top: rect?.top ?? null, left: rect?.left ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push({ before: chars.slice(0, i).map(x => x.ch).join(''), next: c.ch, left: c.left })
+    last = c.top
+  })
+  return breaks
+}
+export const SettingsEmailHeldLongSenderAt320 = {
+  ...inFrame(HELD_LONG_ID, 320, 'Email settings at 320, a long held sender'),
+  name: 'Email at 320, a long held sender breaks only before + - _ . or after its @, and keeps its domain whole',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, HELD_LONG_ID, d => [...(sectionIn(d, 'Held mail')?.querySelectorAll('.ch-held-part') ?? [])].some(el => el.textContent === LONG_HELD))
+    const part = [...sectionIn(doc, 'Held mail').querySelectorAll('.ch-held-part')].find(el => el.textContent === LONG_HELD)
+    const breaks = linesOf(doc, part)
+    await expect(breaks.length, 'the held sender wraps at 320').toBeGreaterThan(0)
+    for (const { before, next, left } of breaks) {
+      await expect(before.endsWith('@') || '+-_./'.includes(next), `the held sender breaks after its @ or before a mark, not between "${before.slice(-12)}" and "${next}"`).toBe(true)
+      await expect(before.length, 'the domain after the @ stays whole').toBeLessThanOrEqual(LONG_HELD.indexOf('@') + 1)
+      await expect(Math.abs(left - part.getBoundingClientRect().left), `the line after "${before.slice(-12)}" starts at the sender's left edge`).toBeLessThanOrEqual(1)
+    }
+  },
+}
+
 export const SettingsEmailSharedAddress = {
   ...page('/settings/connections/email', { fresh: true }),
   name: 'Email connects to the shared address',
