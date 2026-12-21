@@ -4,6 +4,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { startWork } from './sessions.js'
 import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { settled } from '../../design-system/testing/motion.js'
 
 export default {
   title: 'Pages/Work',
@@ -397,15 +398,14 @@ export const WorkOpenGroupNoDoubleShift = {
     const head = within(group).getByRole('button', { name: /^Q1 launch/ })
     await userEvent.click(head)
     await waitFor(() => expect(head).toHaveAttribute('aria-expanded', 'false'))
-    const settle = () => Promise.all(canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))
-    await settle()
+    await settled(canvasElement.ownerDocument)
     const calls = []
     const animate = Element.prototype.animate
     Element.prototype.animate = function (frames, options) { calls.push({ el: this, frames }); return animate.call(this, frames, options) }
     try {
       await userEvent.click(head)
       await waitFor(() => expect(head).toHaveAttribute('aria-expanded', 'true'))
-      await settle()
+      await settled(canvasElement.ownerDocument)
     } finally {
       Element.prototype.animate = animate
     }
