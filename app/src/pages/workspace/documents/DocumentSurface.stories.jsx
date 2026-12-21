@@ -3,7 +3,7 @@ import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.js'
 import { Button, OverlayHost } from '../../../design-system'
 import { actions } from '../../../shell/actions.js'
-import { pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { DocPage, DocumentSurface } from './index.js'
 import { withVersion } from './deckSlides.js'
 import { addDeck } from './storySetups.js'
@@ -2363,3 +2363,200 @@ export const ReportTableCellTypingNoFadeAt320 = {
     await expect(left, 'once the cell loses focus, the fade comes back').not.toBe('none')
   }),
 }
+
+const TYPING = 'pages-document-surface--typing-page'
+const LAST = 'Price the small cup and test it on Tuesdays and Thursdays only.'
+
+export const TypingPage = { ...page('/document/field-notes', { setup: () => { addFieldNotes() } }), name: 'Typing page, field notes' }
+
+const blockState = (doc, id) => {
+  const el = doc.querySelector('[data-block="' + id + '"]')
+  if (!el) return { kind: 'gone' }
+  const text = el.textContent.replaceAll('\u200b', '')
+  const h = [...el.classList].find(c => /^wx-h\d$/.test(c))
+  const row = el.closest('.ws-li-row')
+  const kind = h ? 'h' + h.slice(4) : row ? (row.classList.contains('ol') ? 'ol' : 'li') : el.closest('.ws-check') ? 'check' : el.classList.contains('wx-quote') ? 'quote' : 'p'
+  return { kind, text }
+}
+
+const caretOf = (doc, id) => {
+  const el = doc.querySelector('[data-block="' + id + '"]')
+  const sel = doc.getSelection()
+  if (!el || !sel.rangeCount || !el.contains(sel.anchorNode)) return null
+  const range = doc.createRange()
+  range.selectNodeContents(el)
+  range.setEnd(sel.anchorNode, sel.anchorOffset)
+  return range.toString().replaceAll('\u200b', '').length
+}
+
+const lastLine = doc => within(doc.body).queryAllByRole('textbox', { name: 'Text' }).find(el => el.textContent === LAST)
+
+const caretIn = (doc, el, end) => {
+  const sel = doc.getSelection()
+  sel.selectAllChildren(el)
+  if (end) sel.collapseToEnd()
+  else sel.collapseToStart()
+}
+
+const typeKeys = async (doc, text) => {
+  for (const ch of text) {
+    doc.execCommand('insertText', false, ch)
+    await settle()
+  }
+}
+
+async function freshLine({ doc, user, last }) {
+  await user.click(last)
+  caretIn(doc, last, true)
+  await user.keyboard('{Enter}')
+  const line = await waitFor(() => {
+    const el = doc.activeElement
+    expect(el?.dataset?.block, 'a new line has focus').toBeTruthy()
+    expect(el).not.toBe(last)
+    return el
+  })
+  return line.dataset.block
+}
+
+async function atLineStart({ doc, user, last }) {
+  await user.click(last)
+  caretIn(doc, last, false)
+  return last.dataset.block
+}
+
+const typing = (width, name, play) => ({
+  ...inFrame(TYPING, width, 'Field notes at ' + width + 'px'),
+  name: 'Typing at ' + width + 'px, ' + name,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, TYPING, found => !!lastLine(found))
+    const user = userEvent.setup({ document: doc })
+    await play({ doc, user, last: lastLine(doc) })
+  },
+})
+
+const marker = (text, kind) => async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, text + 'Morning sales')
+  await waitFor(() => expect(blockState(p.doc, id), JSON.stringify(text) + ' typed key by key').toEqual({ kind, text: 'Morning sales' }))
+}
+
+const undo = user => user.keyboard('{Control>}z{/Control}')
+
+export const TypedHeading1At390 = typing(390, '"# " turns the line into a heading 1', marker('# ', 'h1'))
+export const TypedHeading1At1440 = typing(1440, '"# " turns the line into a heading 1', marker('# ', 'h1'))
+export const TypedHeading2At390 = typing(390, '"## " turns the line into a heading 2', marker('## ', 'h2'))
+export const TypedHeading2At1440 = typing(1440, '"## " turns the line into a heading 2', marker('## ', 'h2'))
+export const TypedHeading3At390 = typing(390, '"### " turns the line into a heading 3', marker('### ', 'h3'))
+export const TypedHeading3At1440 = typing(1440, '"### " turns the line into a heading 3', marker('### ', 'h3'))
+export const TypedBulletAt390 = typing(390, '"- " turns the line into a bulleted list', marker('- ', 'li'))
+export const TypedBulletAt1440 = typing(1440, '"- " turns the line into a bulleted list', marker('- ', 'li'))
+export const TypedNumberAt390 = typing(390, '"1. " turns the line into a numbered list', marker('1. ', 'ol'))
+export const TypedNumberAt1440 = typing(1440, '"1. " turns the line into a numbered list', marker('1. ', 'ol'))
+export const TypedChecklistAt390 = typing(390, '"[ ] " turns the line into a checklist', marker('[ ] ', 'check'))
+export const TypedChecklistAt1440 = typing(1440, '"[ ] " turns the line into a checklist', marker('[ ] ', 'check'))
+export const TypedQuoteAt390 = typing(390, '"> " turns the line into a quote', marker('> ', 'quote'))
+export const TypedQuoteAt1440 = typing(1440, '"> " turns the line into a quote', marker('> ', 'quote'))
+
+const inOneGo = async p => {
+  const id = await freshLine(p)
+  p.doc.execCommand('insertText', false, '## Morning sales')
+  await settle()
+  await expect(blockState(p.doc, id), 'the line arrived in one insert, so its marker stays text').toEqual({ kind: 'p', text: '## Morning sales' })
+}
+
+export const TypedLineInOneGoAt390 = typing(390, 'a line pasted in one go keeps its marker as text', inOneGo)
+export const TypedLineInOneGoAt1440 = typing(1440, 'a line pasted in one go keeps its marker as text', inOneGo)
+
+const undoMarker = async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, '## ')
+  await waitFor(() => expect(blockState(p.doc, id)).toEqual({ kind: 'h2', text: '' }))
+  await undo(p.user)
+  await waitFor(() => expect(blockState(p.doc, id), 'Mod+Z gives the marker back as text').toEqual({ kind: 'p', text: '## ' }))
+  await expect(caretOf(p.doc, id), 'the caret sits after the marker').toBe(3)
+  await typeKeys(p.doc, 'Morning sales')
+  await expect(blockState(p.doc, id), 'typing on keeps the marker as text').toEqual({ kind: 'p', text: '## Morning sales' })
+}
+
+const undoBeforeWords = async p => {
+  const id = await atLineStart(p)
+  await typeKeys(p.doc, '## ')
+  await waitFor(() => expect(blockState(p.doc, id)).toEqual({ kind: 'h2', text: LAST }))
+  await undo(p.user)
+  await waitFor(() => expect(blockState(p.doc, id), 'Mod+Z gives back the marker and the words').toEqual({ kind: 'p', text: '## ' + LAST }))
+  await expect(caretOf(p.doc, id), 'the caret sits after the marker').toBe(3)
+}
+
+const backspaceMarker = async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, '- ')
+  await waitFor(() => expect(blockState(p.doc, id)).toEqual({ kind: 'li', text: '' }))
+  await p.user.keyboard('{Backspace}')
+  await waitFor(() => expect(blockState(p.doc, id), 'Backspace gives the marker back as text').toEqual({ kind: 'p', text: '- ' }))
+  await expect(caretOf(p.doc, id), 'the caret sits after the marker').toBe(2)
+}
+
+const laterBackspace = async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, '## Morning sales')
+  await waitFor(() => expect(blockState(p.doc, id)).toEqual({ kind: 'h2', text: 'Morning sales' }))
+  caretIn(p.doc, p.doc.querySelector('[data-block="' + id + '"]'), false)
+  await p.user.keyboard('{Backspace}')
+  await waitFor(() => expect(blockState(p.doc, id), 'after more typing, Backspace only turns the heading back into a paragraph').toEqual({ kind: 'p', text: 'Morning sales' }))
+}
+
+const nativeUndo = async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, 'Morning sales')
+  let prevented = null
+  const see = e => { prevented = e.defaultPrevented }
+  p.doc.defaultView.addEventListener('keydown', see)
+  await undo(p.user)
+  p.doc.defaultView.removeEventListener('keydown', see)
+  await expect(prevented, 'with no conversion to undo, Mod+Z is left to the browser').toBe(false)
+  await expect(blockState(p.doc, id)).toEqual({ kind: 'p', text: 'Morning sales' })
+}
+
+const inlineUndo = async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, 'Sales went *up*')
+  await waitFor(() => expect(p.doc.querySelector('[data-block="' + id + '"] i'), 'the stars turn into italics').toBeTruthy())
+  await undo(p.user)
+  await waitFor(() => expect(blockState(p.doc, id), 'Mod+Z gives the stars back as text').toEqual({ kind: 'p', text: 'Sales went *up*' }))
+  await expect(p.doc.querySelector('[data-block="' + id + '"] i')).toBeNull()
+}
+
+export const TypedMarkerUndoAt390 = typing(390, 'Mod+Z right after "## " gives the marker back as text', undoMarker)
+export const TypedMarkerUndoAt1440 = typing(1440, 'Mod+Z right after "## " gives the marker back as text', undoMarker)
+export const TypedMarkerUndoBeforeWordsAt390 = typing(390, 'Mod+Z right after "## " before words gives back the marker and the words', undoBeforeWords)
+export const TypedMarkerUndoBeforeWordsAt1440 = typing(1440, 'Mod+Z right after "## " before words gives back the marker and the words', undoBeforeWords)
+export const TypedMarkerBackspaceAt390 = typing(390, 'Backspace right after "- " gives the marker back as text', backspaceMarker)
+export const TypedMarkerBackspaceAt1440 = typing(1440, 'Backspace right after "- " gives the marker back as text', backspaceMarker)
+export const TypedMarkerLaterBackspaceAt390 = typing(390, 'Backspace after more typing only turns the heading back into a paragraph', laterBackspace)
+export const TypedMarkerLaterBackspaceAt1440 = typing(1440, 'Backspace after more typing only turns the heading back into a paragraph', laterBackspace)
+export const TypedPlainUndoAt1440 = typing(1440, 'Mod+Z with no conversion to undo is left to the browser', nativeUndo)
+export const TypedInlineUndoAt1440 = typing(1440, 'Mod+Z right after *up* gives the stars back as text', inlineUndo)
+
+const headingsInOutline = async p => {
+  const id = await freshLine(p)
+  await typeKeys(p.doc, '## Morning sales')
+  await waitFor(() => expect(blockState(p.doc, id)).toEqual({ kind: 'h2', text: 'Morning sales' }))
+  await p.user.keyboard('{Enter}')
+  await typeKeys(p.doc, '## Afternoon sales')
+  const page = within(p.doc.body)
+  await waitFor(() => expect(page.getAllByRole('textbox', { name: 'Heading' }).map(h => h.textContent).slice(-2)).toEqual(['Morning sales', 'Afternoon sales']))
+  const listed = async () => {
+    await p.user.click(page.getByRole('button', { name: 'Document options' }))
+    const options = await page.findByRole('menu', { name: 'Document options' })
+    await p.user.click(within(options).getByRole('menuitem', { name: 'Outline' }))
+    const outline = await page.findByRole('menu', { name: 'Outline' })
+    const items = within(outline).getAllByRole('menuitem', { name: name => !/, back to /.test(name) }).map(item => item.textContent.trim())
+    await p.user.keyboard('{Escape}')
+    await p.user.keyboard('{Escape}')
+    await waitFor(() => expect(page.queryByRole('menu')).toBeNull())
+    return items
+  }
+  await waitFor(async () => expect(await listed(), 'Outline lists the typed headings once the body saves').toEqual([...NOTES.map(([heading]) => heading), 'Morning sales', 'Afternoon sales']), { timeout: 4000 })
+}
+
+export const TypedHeadingsInOutlineAt390 = typing(390, 'two typed headings show in Outline under Document options', headingsInOutline)
