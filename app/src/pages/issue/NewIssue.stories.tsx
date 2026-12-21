@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = {
   title: 'Pages/New issue',

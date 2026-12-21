@@ -4,7 +4,7 @@ import type { Block, BlockType, ChartPoint, Slide } from '../../../../../shared/
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
-import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { DeckSaveControl } from './DeckDoc.tsx'
 import { DeckReading } from './DeckReading.tsx'
 import { SlideView } from './SlideView.tsx'
@@ -592,28 +592,28 @@ const chartDataAt = (width: number): Story => ({
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, LONG_LABEL_CHART, (found: Document) => !!found.querySelector('.dk-data .dk-rows-row'))
     await waitFor(() => {
-      const data = doc.querySelector('.dk-data')
+      const data = doc.querySelector('.dk-data')!
       const labels = [...data.querySelectorAll('.dk-rows-row [data-field="label"]')]
       expect(labels).toHaveLength(3)
       for (const label of labels) expect(label.getBoundingClientRect().width, label.getAttribute('aria-label') + ' width').toBeGreaterThanOrEqual(96)
       for (const value of data.querySelectorAll('.dk-rows-row [data-field="value"]')) expect(value.getBoundingClientRect().width, 'value width').toBeGreaterThanOrEqual(56)
       const fields = [...data.querySelectorAll('.dk-data-field')]
-      for (const field of fields) expect(field.querySelector('input').getBoundingClientRect().width, field.firstElementChild.textContent + ' field width').toBeGreaterThanOrEqual(96)
-      const [label, unit] = fields.map(f => f.firstElementChild.getBoundingClientRect())
+      for (const field of fields) expect(field.querySelector('input')!.getBoundingClientRect().width, field.firstElementChild!.textContent + ' field width').toBeGreaterThanOrEqual(96)
+      const [label, unit] = fields.map(f => f.firstElementChild!.getBoundingClientRect()) as [DOMRect, DOMRect]
       expect(overlaps(label, unit), 'the Chart label and Unit headings overlap').toBe(false)
       for (const row of data.querySelectorAll('.dk-rows-row')) expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(data.getBoundingClientRect().right + 1)
       const near = (a: number, b: number, what: string) => expect(Math.abs(a - b), what).toBeLessThanOrEqual(1)
       const mid = (r: DOMRect) => r.top + r.height / 2
       for (const row of data.querySelectorAll('.dk-rows-row')) {
-        const [n, label, value, menu] = ['.dk-rows-n', '[data-field="label"]', '[data-field="value"]', '.dk-rows-menu'].map(q => row.querySelector(q).getBoundingClientRect())
-        const name = row.querySelector('[data-field="label"]').getAttribute('aria-label')
+        const [n, label, value, menu] = ['.dk-rows-n', '[data-field="label"]', '[data-field="value"]', '.dk-rows-menu'].map(q => row.querySelector(q)!.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect]
+        const name = row.querySelector('[data-field="label"]')!.getAttribute('aria-label')
         near(n.top, label.top, name + ': the number starts on the label line')
         near(n.height, label.height, name + ': the number is as tall as the label line')
         near(label.left, value.left, name + ': label and value share a left edge')
         near(mid(menu), mid(value), name + ': the menu sits on the value line')
         expect(menu.left, name + ': the menu sits after the value').toBeGreaterThanOrEqual(value.right)
       }
-      const [, labelHead, valueHead] = [...data.querySelector('.dk-rows-head').children].map(c => c.getBoundingClientRect())
+      const [, labelHead, valueHead] = [...data.querySelector('.dk-rows-head')!.children].map(c => c.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
       near(labelHead.left, valueHead.left, 'the Label and Value headings share a left edge')
     })
   },
@@ -679,7 +679,7 @@ export const DeckTableLongCellAt390: Story = {
   name: 'Deck, a long table cell wraps whole in a 390px window',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--deck-table-long-cell', (found: Document) => found.querySelector<HTMLTextAreaElement>('.dk-canvas [data-cell="0,0"]')?.value === LONG_CELL)
-    await waitFor(() => shownWhole(doc.querySelector('.dk-canvas [data-cell="0,0"]'), 'Row 1, Item'))
+    await waitFor(() => shownWhole(doc.querySelector<HTMLElement>('.dk-canvas [data-cell="0,0"]')!, 'Row 1, Item'))
   },
 }
 export const DeckReadingLongCell: Story = {
@@ -1185,8 +1185,8 @@ const phoneStripAt = (width: number): Story => ({
       expect(canvas.width, `the slide at ${width}px`).toBeGreaterThanOrEqual(220)
       expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(doc.documentElement.clientWidth)
       currentInView(doc, `${width}px, slide 9`)
-      const wrap = doc.querySelector('.dk-canvas-wrap')
-      const gap = canvas.top - doc.querySelector('.dk-strip').getBoundingClientRect().bottom
+      const wrap = doc.querySelector('.dk-canvas-wrap')!
+      const gap = canvas.top - doc.querySelector('.dk-strip')!.getBoundingClientRect().bottom
       expect(doc.querySelector('.dk-data'), 'slide 9 has no data panel').toBeNull()
       expect(gap, `${width}px: the slide starts right under the slides`).toBeLessThanOrEqual(parseFloat(getComputedStyle(wrap).paddingTop) + 1)
     })
@@ -1227,14 +1227,14 @@ export const DeckStripFocusAcross560: Story = {
   play: async ({ canvasElement }) => {
     const { frame, doc } = await phoneDeck(canvasElement)
     const user = userEvent.setup({ document: doc })
-    const third = () => doc.querySelectorAll('.dk-strip [role=option]')[2]
-    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('vertical'))
+    const third = () => doc.querySelectorAll('.dk-strip [role=option]')[2]!
+    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]')!.getAttribute('aria-orientation')).toBe('vertical'))
     await user.click(third())
     await waitFor(() => expect(doc.activeElement).toBe(third()))
     for (const [width, orientation] of [[390, 'horizontal'], [1000, 'vertical'], [390, 'horizontal']]) {
       frame.style.width = width + 'px'
       await waitFor(() => {
-        expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation'), `${width}px`).toBe(orientation)
+        expect(doc.querySelector('.dk-strip [role=listbox]')!.getAttribute('aria-orientation'), `${width}px`).toBe(orientation)
         expect(doc.activeElement, `${width}px: focus stays on slide 3`).toBe(third())
       }, { timeout: 3000 })
     }
@@ -1246,10 +1246,10 @@ export const DeckActionsFocusAcross560: Story = {
   play: async ({ canvasElement }) => {
     const { frame, doc } = await phoneDeck(canvasElement)
     await waitFor(() => expect(doc.querySelector('.dk-slidebar [aria-label="Duplicate slide"]')).not.toBeNull())
-    doc.querySelector('.dk-slidebar [aria-label="Duplicate slide"]').focus()
+    doc.querySelector<HTMLElement>('.dk-slidebar [aria-label="Duplicate slide"]')!.focus()
     for (const [width, label] of [[390, /^Slide \d+ actions$/], [1000, /^Duplicate slide$/]] as const) {
       frame.style.width = width + 'px'
-      await waitFor(() => expect(doc.activeElement.getAttribute('aria-label') || '', `${width}px`).toMatch(label), { timeout: 3000 })
+      await waitFor(() => expect(doc.activeElement!.getAttribute('aria-label') || '', `${width}px`).toMatch(label), { timeout: 3000 })
     }
   },
 }
@@ -1262,12 +1262,12 @@ export const DeckActionsMenuFocusAcross560: Story = {
     const menu = await waitFor(() => {
       const found = doc.querySelector('.dk-slidebar [aria-haspopup=menu][aria-label$=" actions"]')
       expect(found, 'the slide menu shows at 390px').not.toBeNull()
-      return found
+      return found!
     }, { timeout: 3000 })
     await user.click(menu)
-    await waitFor(() => expect(doc.activeElement.closest('[role=menu]'), 'focus is in the open menu').not.toBeNull())
+    await waitFor(() => expect(doc.activeElement!.closest('[role=menu]'), 'focus is in the open menu').not.toBeNull())
     frame.style.width = '1000px'
-    await waitFor(() => expect(doc.activeElement.getAttribute('aria-label') || doc.activeElement.tagName, '1000px').toBe('Duplicate slide'), { timeout: 3000 })
+    await waitFor(() => expect(doc.activeElement!.getAttribute('aria-label') || doc.activeElement!.tagName, '1000px').toBe('Duplicate slide'), { timeout: 3000 })
   },
 }
 const CHART_DECK = 'pages--deck-stored-chart-keeps-numbers'
@@ -1277,12 +1277,12 @@ const reorderStill = (width: number, row: boolean): Story => ({
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, CHART_DECK, (found: Document) => !!found.querySelector(`.dk-strip${row ? '.is-row' : ''} [role=option][aria-selected=true]`) && !!found.querySelector('.dk-data'))
     const user = userEvent.setup({ document: doc })
-    const list = doc.querySelector('.dk-strip [role=listbox]')
-    const selected = () => doc.querySelector('.dk-strip [role=option][aria-selected=true]')
+    const list = doc.querySelector<HTMLElement>('.dk-strip [role=listbox]')!
+    const selected = () => doc.querySelector<HTMLElement>('.dk-strip [role=option][aria-selected=true]')!
     const options = () => [...doc.querySelectorAll('.dk-strip [role=option]')]
     const from = options().indexOf(selected())
     selected().focus({ preventScroll: true })
-    doc.querySelector('.dk-data').scrollIntoView({ block: 'start' })
+    doc.querySelector('.dk-data')!.scrollIntoView({ block: 'start' })
     const scrollers = []
     for (let at = list.parentElement; at; at = at.parentElement) if (at.scrollHeight > at.clientHeight) scrollers.push(at)
     const before = scrollers.map(at => at.scrollTop)
@@ -1302,9 +1302,9 @@ export const DeckStripReorderKeepsPageStillWide: Story = {
   play: async ({ canvasElement }) => {
     const { doc } = await phoneDeck(canvasElement)
     const user = userEvent.setup({ document: doc })
-    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('vertical'))
-    const list = doc.querySelector('.dk-strip [role=listbox]')
-    const selected = () => doc.querySelector('.dk-strip [role=option][aria-selected=true]')
+    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]')!.getAttribute('aria-orientation')).toBe('vertical'))
+    const list = doc.querySelector<HTMLElement>('.dk-strip [role=listbox]')!
+    const selected = () => doc.querySelector<HTMLElement>('.dk-strip [role=option][aria-selected=true]')!
     const options = () => [...doc.querySelectorAll('.dk-strip [role=option]')]
     selected().focus({ preventScroll: true })
     list.scrollTop = 0
@@ -1327,14 +1327,14 @@ const askAt = (width: number, tip: boolean): Story => ({
   play: async ({ canvasElement }) => {
     const { doc } = await phoneDeck(canvasElement)
     const user = userEvent.setup({ document: doc })
-    const ask = doc.querySelector('.dk-slidebar [aria-label^="Ask Legan about slide"]')
-    await expect(doc.querySelector('.dk-slidebar-ask').getClientRects().length === 0, 'the label is hidden').toBe(tip)
+    const ask = doc.querySelector('.dk-slidebar [aria-label^="Ask Legan about slide"]')!
+    await expect(doc.querySelector('.dk-slidebar-ask')!.getClientRects().length === 0, 'the label is hidden').toBe(tip)
     await user.hover(ask)
     if (tip) {
       const shown = await waitFor(() => {
         const found = doc.querySelector('[role=tooltip]')
         expect(found, 'the tooltip shows').not.toBeNull()
-        return found
+        return found!
       }, { timeout: 2000 })
       await expect(shown.textContent).toBe(ask.getAttribute('aria-label'))
       const box = await waitFor(() => {
@@ -1342,7 +1342,7 @@ const askAt = (width: number, tip: boolean): Story => ({
         expect(at.bottom, 'the tooltip opens above Ask Legan').toBeLessThanOrEqual(ask.getBoundingClientRect().top)
         return at
       }, { timeout: 2000 })
-      const thumb = doc.querySelector('.dk-strip [role=option][aria-selected=true]').getBoundingClientRect()
+      const thumb = doc.querySelector('.dk-strip [role=option][aria-selected=true]')!.getBoundingClientRect()
       const overlaps = box.left < thumb.right && box.right > thumb.left && box.top < thumb.bottom && box.bottom > thumb.top
       await expect(overlaps, 'the tooltip leaves the selected slide in view').toBe(false)
     } else {
@@ -1358,13 +1358,13 @@ export const DeckPhoneStripKeysAt320: Story = {
   name: 'Deck in a 320px window moves, reorders and edits slides by keyboard',
   play: async ({ canvasElement }) => {
     const { doc } = await phoneDeck(canvasElement)
-    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]').getAttribute('aria-orientation')).toBe('horizontal'))
+    await waitFor(() => expect(doc.querySelector('.dk-strip [role=listbox]')!.getAttribute('aria-orientation')).toBe('horizontal'))
     const user = userEvent.setup({ document: doc })
-    const options = () => [...doc.querySelectorAll('.dk-strip [role=option]')]
+    const options = () => [...doc.querySelectorAll<HTMLElement>('.dk-strip [role=option]')]
     const current = () => options().findIndex(o => o.getAttribute('aria-selected') === 'true')
-    const titles = () => options().map(o => o.querySelector('.sr-only').textContent.replace(/^[^:]*: /, ''))
-    const count = () => doc.querySelector('.dk-slidebar-n').textContent
-    options()[current()].focus()
+    const titles = () => options().map(o => o.querySelector('.sr-only')!.textContent.replace(/^[^:]*: /, ''))
+    const count = () => doc.querySelector('.dk-slidebar-n')!.textContent
+    options()[current()]!.focus()
     await user.keyboard('{Home}')
     await waitFor(() => expect(current()).toBe(0))
     await user.keyboard('{ArrowRight}')
@@ -1381,7 +1381,7 @@ export const DeckPhoneStripKeysAt320: Story = {
     const actions = () => [...doc.querySelectorAll('.dk-slidebar button')].find(b => / actions$/.test(b.getAttribute('aria-label') || ''))
     const choose = async (name: string) => {
       if (doc.activeElement !== actions()) {
-        doc.querySelector('.dk-slidebar-layout').focus()
+        doc.querySelector<HTMLElement>('.dk-slidebar-layout')!.focus()
         for (let i = 0; i < 6 && doc.activeElement !== actions(); i++) await user.tab()
       }
       await expect(doc.activeElement, 'Tab reaches the slide actions').toBe(actions())
@@ -2469,11 +2469,11 @@ const emptyLineAt = (width: number): Story => ({
   play: async ({ canvasElement }) => {
     const { doc, win } = await frameReady(canvasElement, 'pages--document-empty-line-hint', (found: Document) => !!found.querySelector('.ws-editor [data-block]'), 20000)
     await waitFor(() => expect(win.__emptyLineHint, 'every check inside the frame passed').toBe('done'), { timeout: 20000 })
-    const line = doc.activeElement
+    const line = doc.activeElement!
     const blocks = [...doc.querySelectorAll('.ws-editor [data-block]')]
     const at = blocks.indexOf(line)
-    expect(blocks[at - 1].textContent).toBe(HINT_ABOVE)
-    expect(blocks[at + 1].textContent).toBe(HINT_BELOW)
+    expect(blocks[at - 1]!.textContent).toBe(HINT_ABOVE)
+    expect(blocks[at + 1]!.textContent).toBe(HINT_BELOW)
     expect(hinted(doc, win), 'the hint shows on the empty line only').toEqual([line])
     const lineBox = line.getBoundingClientRect()
     expect(lineBox.height, 'the hint keeps the line one line tall').toBeLessThan(parseFloat(win.getComputedStyle(line).lineHeight) * 1.5)

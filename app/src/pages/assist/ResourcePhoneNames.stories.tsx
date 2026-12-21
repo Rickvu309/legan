@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AgentSession, IssueFile } from '../../../../shared/index.ts'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'

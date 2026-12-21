@@ -4,7 +4,7 @@ import { expect, userEvent, waitFor } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { remote, startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
-import { pageParameters } from '../../StoryPage.jsx'
+import { pageParameters } from '../../StoryPage.tsx'
 import { DocPage } from './index.ts'
 import type { Block } from '../../../../../shared/index.ts'
 

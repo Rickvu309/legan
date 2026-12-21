@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 import { expectRoomyToolbar, narrowToolbar } from '../../design-system/testing/toolbar.ts'
 
 const meta = {

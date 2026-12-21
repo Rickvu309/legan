@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
 const meta = {
@@ -47,18 +47,18 @@ const wrapAt = (width: number): Story => ({
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, BASE, (found: Document) => !!titleOf(found, UNBROKEN))
     const frame = within(doc.body)
-    const list = doc.querySelector('.ws-resdocs')
+    const list = doc.querySelector('.ws-resdocs')!
     const cut = [LONG_DOC, UNBROKEN].map(text => titleOf(doc, text)!).filter(title => !(textWidth(title) <= title.clientWidth + 1 / 64 && title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1))
     await expect(cut.map(title => title.textContent + ' (' + textWidth(title).toFixed(1) + 'px of text in ' + title.clientWidth + 'px)'), 'every long title shows its whole text').toEqual([])
     for (const text of [LONG_DOC, UNBROKEN]) {
       const title = titleOf(doc, text)!
-      const line = parseFloat(doc.defaultView.getComputedStyle(title).lineHeight)
+      const line = parseFloat(doc.defaultView!.getComputedStyle(title).lineHeight)
       const row = title.closest('.reslink')!
       await expect(box(row).width, text + ': its row is narrow').toBeLessThan(360)
       await expect(textWidth(title) <= title.clientWidth + 1 / 64 && title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1,
         text + ' shows its whole text: ' + textWidth(title).toFixed(1) + 'px of text in ' + title.clientWidth + 'px').toBe(true)
       await expect(box(title).height, text + ' takes more than one line').toBeGreaterThan(line * 1.5)
-      const size = parseFloat(doc.defaultView.getComputedStyle(title).fontSize)
+      const size = parseFloat(doc.defaultView!.getComputedStyle(title).fontSize)
       await expect(linePitch(title) / size, text + ': its lines are ' + linePitch(title).toFixed(1) + 'px apart at ' + size + 'px text').toBeGreaterThanOrEqual(1.4)
       await expect(box(row).right, text + ' ends inside the list').toBeLessThanOrEqual(box(list).right + 0.5)
       const sub = row.querySelector('.reslink-sub')
@@ -73,7 +73,7 @@ const wrapAt = (width: number): Story => ({
       await expect(frame.queryByRole('tooltip'), text + ' is whole, so it shows no tooltip').toBeNull()
       await userEvent.unhover(main)
     }
-    const body = doc.querySelector('.panel-body')
+    const body = doc.querySelector('.panel-body')!
     await expect(body.scrollWidth - body.clientWidth, 'the panel does not scroll sideways').toBe(0)
   },
 })

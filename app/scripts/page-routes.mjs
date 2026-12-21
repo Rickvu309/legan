@@ -8,7 +8,7 @@ const RESOLVED = '\0' + ROUTES_MODULE
 const META = ['path', 'area', 'layout']
 
 const keyName = property => property.key?.name ?? property.key?.value
-const ENTRIES = ['index.tsx', 'index.jsx']
+const ENTRIES = ['index.tsx']
 export const pageEntry = (pages, pack) => ENTRIES.map(name => join(pages, pack, name)).find(file => existsSync(file))
 const TYPED = new Set(['TSSatisfiesExpression', 'TSAsExpression', 'ParenthesizedExpression'])
 const untyped = node => TYPED.has(node?.type) ? untyped(node.expression) : node

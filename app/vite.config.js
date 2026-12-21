@@ -23,7 +23,7 @@ const appDir = fileURLToPath(new URL('.', import.meta.url))
 
 const product = {
   plugins: [react(), withoutInlineScripts, bootFrame(appDir, { product: true }), pageRoutes(appDir)],
-  resolve: { alias: [{ find: /^\.\/pagePacks\.js$/, replacement: fileURLToPath(new URL('src/pagePacks.lazy.js', import.meta.url)) }] },
+  resolve: { alias: [{ find: /^\.\/pagePacks\.ts$/, replacement: fileURLToPath(new URL('src/pagePacks.lazy.ts', import.meta.url)) }] },
   base: '/assets/app/',
   define: { 'import.meta.env.VITE_LEGAN_REMOTE': JSON.stringify('1') },
   build: {

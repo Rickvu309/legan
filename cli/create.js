@@ -12,7 +12,7 @@ const templates = {
 }
 
 const pack = `layer: feature
-public: [data.js, feature.json, index.jsx]
+public: [data.ts, feature.json, index.tsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime
@@ -85,12 +85,12 @@ export async function planFeature(app, slug, options = {}) {
     'pack.yml': pack,
   }
   const { inspectModule } = await load(app, 'scripts/atomic-design.mjs')
-  const entry = inspectModule(read(join(app, 'src/design-system/index.ts')))
+  const entry = inspectModule(read(join(app, 'src/design-system/index.ts')), 'index.ts')
   const exported = new Set(entry.reexports.flatMap(dep => dep.names))
-  for (const file of ['data.js', 'index.jsx', 'Feature.stories.jsx']) {
+  for (const file of ['data.ts', 'index.tsx', 'Feature.stories.tsx']) {
     const code = render(template, file, feature)
-    for (const { path, name } of inspectModule(code).bindings) {
-      if (path === '../../design-system' && !exported.has(name)) throw new Error(`Missing design system export ${name}.`)
+    for (const { path, name } of inspectModule(code, file).bindings) {
+      if (path === '../../design-system/index.ts' && !exported.has(name)) throw new Error(`Missing design system export ${name}.`)
     }
     sources[file] = code
   }

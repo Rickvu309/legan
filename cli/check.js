@@ -89,7 +89,7 @@ export async function check(app, slugs, progress, options = {}) {
           const id = 'pages-feature-' + slug + '--' + state
           if (!entries[id]) throw new Error(`Missing Storybook entry ${id}.`)
           if (entries[id].title !== 'Pages/Features/' + feature.label) {
-            throw new Error(`Use "Pages/Features/${feature.label}" as the title in ${slug}/Feature.stories.jsx.`)
+            throw new Error(`Use "Pages/Features/${feature.label}" as the title in ${slug}/Feature.stories.tsx.`)
           }
         }
         const prefix = 'pages-feature-' + slug + '--'

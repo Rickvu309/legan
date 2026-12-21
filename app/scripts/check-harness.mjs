@@ -94,7 +94,7 @@ rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan'
     const text = read(f)
     for (const m of text.matchAll(LINEAR_BLUE)) {
       const line = text.split('\n')[lineAt(text, m.index) - 1]
-      if (f.endsWith('Styleguide.jsx') && /type:\s*'remove'/.test(line)) continue
+      if (f.endsWith('Styleguide.tsx') && /type:\s*'remove'/.test(line)) continue
       report(f, lineAt(text, m.index), `${m[0]} is Linear blue; use var(--accent)`)
     }
   }
@@ -147,7 +147,7 @@ rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through
       if (!target || !under(target, DS) || target === join(DS, 'index.ts') || target === join(DS, 'index')) continue
       if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
       if (target === join(DS, 'signin.ts') && under(f, join(SRC, 'auth'))) continue
-      if (target === join(DS, 'frameSizes.ts') && f === join(SRC, 'boot.js')) continue
+      if (target === join(DS, 'frameSizes.ts') && f === join(SRC, 'boot.ts')) continue
       if (/\.stories\.[jt]sx?$/.test(f) && under(target, join(DS, 'testing'))) continue
       report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)
     }
@@ -195,7 +195,7 @@ const dsClasses = new Set(dsCss.flatMap(f => [...classesIn(read(f))]))
 rule('ds/complete-part-trio', 'error', 'A part is Name.tsx + Name.css + Name.stories.tsx in one folder (README "Adding a part"), so it is styled, documented and tested.', report => {
   for (const d of partDirs) {
     const name = basename(d), files = readdirSync(d)
-    const jsx = files.find(n => n === `${name}.tsx` || n === `${name}.jsx`) || files.find(n => /\.[jt]sx$/.test(n) && !/\.stories\.[jt]sx?$/.test(n))
+    const jsx = files.find(n => n === `${name}.tsx`) || files.find(n => /\.[jt]sx$/.test(n) && !/\.stories\.[jt]sx?$/.test(n))
     const css = files.find(n => n === `${name}.css`) || files.find(n => n.endsWith('.css'))
     if (!jsx && !css) { report(d, 0, `part folder ${name}/ has neither ${name}.tsx nor ${name}.css`); continue }
     if (!files.some(n => /\.stories\.[jt]sx?$/.test(n))) report(d, 0, `${name}/ has no stories; add ${name}.stories.tsx with a Playground`)

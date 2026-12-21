@@ -30,8 +30,8 @@ test('all 6 generated templates pass strict checks, audit with score 100 and pac
 
   fails(root, /No Storybook build/, 'check', 'qa-collection', '--no-build')
   fails(root, /No feature metadata/, 'check', 'missing')
-  const path = join(pages, 'qa-issues', 'index.jsx')
-  writeFileSync(path, "import { Button } from '../../design-system/components/actions/Button/Button.jsx'\n")
+  const path = join(pages, 'qa-issues', 'index.tsx')
+  writeFileSync(path, "import { Button } from '../../design-system/components/actions/Button/Button.tsx'\n")
   fails(root, /Missing route/, 'check', 'qa-issues')
   fails(root, /deep import/, 'check')
 

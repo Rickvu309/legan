@@ -6,7 +6,7 @@ import type { AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { startWork } from './sessions.ts'
 import { actions } from '../../shell/actions.ts'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 import { settled } from '../../design-system/testing/motion.ts'
 
 export default {

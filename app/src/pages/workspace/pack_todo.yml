@@ -54,4 +54,4 @@ app/src/pages/org:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/index.jsx
+      - app/src/pages/workspace/index.tsx

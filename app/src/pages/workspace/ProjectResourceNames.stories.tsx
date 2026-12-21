@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
 const meta = {
@@ -63,8 +63,8 @@ const namesAt = (width: number, stacked: boolean): Story => ({
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, BASE, (found: Document) => !!found.querySelector('.ws-resdocs .file-row'))
     await waitFor(() => expect(SAMPLES.concat(LONG).every(name => rowOf(doc, name)), 'every sample file has a row').toBe(true))
-    const list = doc.querySelector('.ws-resdocs')
-    const body = doc.querySelector('.panel-body')
+    const list = doc.querySelector('.ws-resdocs')!
+    const body = doc.querySelector('.panel-body')!
     await expect(body.scrollWidth - body.clientWidth, 'the panel does not scroll sideways').toBe(0)
     const files = SAMPLES.concat(LONG).map(name => rowOf(doc, name)!)
     for (const [i, row] of files.entries()) {
@@ -102,7 +102,7 @@ const namesAt = (width: number, stacked: boolean): Story => ({
     for (const step of docSteps) await expect(Math.abs(step - fileSteps[0]!), 'a document row steps ' + step.toFixed(1) + 'px to the first file, two files step ' + fileSteps[0]!.toFixed(1) + 'px').toBeLessThanOrEqual(1)
     for (const [i, row] of files.entries()) {
       const remove = row.querySelector('.reslink-remove')!
-      const firstLine = box(titleOf(row)).top + parseFloat(doc.defaultView.getComputedStyle(titleOf(row)).lineHeight) / 2
+      const firstLine = box(titleOf(row)).top + parseFloat(doc.defaultView!.getComputedStyle(titleOf(row)).lineHeight) / 2
       await expect(Math.abs(middle(remove) - firstLine), SAMPLES.concat(LONG)[i] + ': its × sits on the name\'s first line, ' + (middle(remove) - firstLine).toFixed(1) + 'px off').toBeLessThanOrEqual(1)
     }
   },
