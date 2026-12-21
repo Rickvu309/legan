@@ -37,6 +37,23 @@ test('motion-todo.txt may shrink, never gain lines or duplicates', () => {
   ])
 })
 
+test('a motion-todo line moved from .js or .jsx to .ts or .tsx is carried, once', () => {
+  const before = 'js/motion | src/a.jsx | useExit(150)\njs/motion | src/b.js | x\n'
+  assert.deepEqual(todoGrowth(before, 'js/motion | src/a.tsx | useExit(150)\njs/motion | src/b.ts | x\n'), [])
+  assert.deepEqual(todoGrowth(before, `${before}js/motion | src/a.tsx | useExit(150)\n`), [
+    'app/scripts/motion-todo.txt: added "js/motion | src/a.tsx | useExit(150)"',
+  ])
+  assert.deepEqual(todoGrowth(before, 'js/motion | src/a.tsx | useExit(200)\njs/motion | src/b.js | x\n'), [
+    'app/scripts/motion-todo.txt: added "js/motion | src/a.tsx | useExit(200)"',
+  ])
+  assert.deepEqual(todoGrowth(before, `${before}js/motion | src/c.tsx | useExit(150)\n`), [
+    'app/scripts/motion-todo.txt: added "js/motion | src/c.tsx | useExit(150)"',
+  ])
+  assert.deepEqual(todoGrowth(before, 'js/motion | src/a.tsx | useExit(150)\njs/motion | src/a.tsx | useExit(150)\njs/motion | src/b.js | x\n'), [
+    'app/scripts/motion-todo.txt: "js/motion | src/a.tsx | useExit(150)" count grew from 1 to 2',
+  ])
+})
+
 test('SCALED_ALLOWED may shrink, never gain entries including attribute selectors or non-literals', () => {
   const before = "export const SCALED_ALLOWED = ['.old']\n"
   assert.deepEqual(scaledGrowth(before, 'export const SCALED_ALLOWED = []\n'), [])

@@ -6,7 +6,7 @@ import { useTime } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { toast } from '../../design-system/index.ts'
-import { receiveMessage } from '../issues-list/triageActions.js'
+import { receiveMessage } from '../issues-list/triageActions.ts'
 import { HELD_REASON, heldRows } from './remoteChannels.ts'
 
 const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })

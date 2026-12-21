@@ -6,19 +6,19 @@ app/src/pages/assist:
     files:
       - app/src/pages/org/Automations.tsx
 app/src/pages/issues-list:
-  app/src/pages/issues-list/IssuesPage.jsx:
+  app/src/pages/issues-list/IssuesPage.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/org/Views.tsx
-  app/src/pages/issues-list/ViewDialog.jsx:
+  app/src/pages/issues-list/ViewDialog.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/org/Views.tsx
-  app/src/pages/issues-list/model.js:
+  app/src/pages/issues-list/model.ts:
     violations:
       - dependency
       - privacy

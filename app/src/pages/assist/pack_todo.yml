@@ -1,11 +1,11 @@
 app/src/pages/issue:
-  app/src/pages/issue/IssuePage.jsx:
+  app/src/pages/issue/IssuePage.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/assist/Inbox.tsx
-  app/src/pages/issue/lib.js:
+  app/src/pages/issue/lib.ts:
     violations:
       - dependency
       - privacy

@@ -52,12 +52,26 @@ function lineCounts(text) {
   return counts
 }
 
+function renamedLines(before, after) {
+  const spare = new Map()
+  return line => {
+    const typed = /^(.+? \| .*)\.(ts|tsx)( \| .*)$/.exec(line)
+    if (!typed) return 0
+    const old = [`${typed[1]}.js${typed[3]}`, `${typed[1]}.jsx${typed[3]}`].find(name => before.has(name) && !after.has(name) && (spare.get(name) ?? before.get(name)) > 0)
+    if (old === undefined) return 0
+    spare.set(old, (spare.get(old) ?? before.get(old)) - 1)
+    return 1
+  }
+}
+
 export function todoGrowth(beforeText, afterText) {
   const before = lineCounts(beforeText)
   const after = lineCounts(afterText)
+  const carry = renamedLines(before, after)
   const problems = []
   for (const [line, count] of after) {
-    const prev = before.get(line) ?? 0
+    let prev = before.get(line) ?? 0
+    while (count > prev && carry(line)) prev++
     if (count > prev) {
       problems.push(prev === 0
         ? `${FILES.motion}: added "${line}"`

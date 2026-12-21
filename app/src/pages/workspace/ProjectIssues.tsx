@@ -1,18 +1,18 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react'
-import type { Issue, IssueListPrefs, Person, Project } from '../../../../shared/index.ts'
+import type { Issue, IssueFilter, Person, Project } from '../../../../shared/index.ts'
 import { Avatar, Button, Collapse, EmptyChord, EmptyState, FilterBar, FilterMenu, GroupHead, Icon, IconButton, toast, useHotkey, type Popover } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
-import { PROP_MENUS } from '../issue/menus.jsx'
-import { DisplayMenu } from '../issues-list/DisplayMenu.jsx'
-import { Board } from '../issues-list/Board.jsx'
-import { IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.jsx'
-import '../issues-list/icons.js'
+import { PROP_MENUS } from '../issue/menus.tsx'
+import { DisplayMenu } from '../issues-list/DisplayMenu.tsx'
+import { Board } from '../issues-list/Board.tsx'
+import { IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
+import '../issues-list/icons.ts'
 import '../issues-list/issues-list.css'
-import { applyFilters, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, sortIssues, isClosed, valueLabel, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.js'
+import { applyFilters, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, sortIssues, isClosed, valueLabel, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.ts'
 
 const EMPTY: never[] = []
 
@@ -20,10 +20,10 @@ type Anchor = ComponentProps<typeof Popover>['anchor']
 type IssueGroup = { key: string; label: string | null; count: number; items: Issue[]; person?: string; dot?: string; icon?: string }
 type ListRow = { issue: Issue; depth: number; last: boolean }
 type IssueMenu = { kind: string; anchor: Anchor; ids: string[]; issueId?: string | undefined }
-type ListFilter = { field: string; values: (string | number)[]; not?: boolean | undefined }
+type ListFilter = IssueFilter
 type FilterOption = { value: string; label: string; icon?: string; iconNode?: ReactNode }
 type Columns = { show: string[]; hide: string[] }
-type PrefsChange = Partial<IssueListPrefs> | ((cur: IssueListPrefs) => Partial<IssueListPrefs>)
+type PrefsChange = Parameters<typeof setPrefs>[1]
 
 type IssueBoardProps = {
   groups: IssueGroup[]
@@ -162,7 +162,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   useHotkey('alt+f', () => { const id = focusId ?? hoverRef.current; if (id) toggleFav(selIds.length ? selIds : [id]) }, { enabled: live })
   useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) }, { enabled: live && (sel.size > 0 || !!focusId) })
 
-  const toggleFilter = (field: string, value: string | number) => setFilters(scope, (cur: ListFilter[]) => {
+  const toggleFilter = (field: string, value: string) => setFilters(scope, (cur: ListFilter[]) => {
     const f = cur.find(x => x.field === field)
     if (!f) return [...cur, { field, values: [value] }]
     const values = f.values.includes(value) ? f.values.filter(v => v !== value) : [...f.values, value]
@@ -190,7 +190,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   })
 
   const newIssue = (extra?: object) => actions.newIssue?.({ project: p.id, team: p.team, ...extra })
-  const collapse = (key: string) => setPrefs(scope, (cur: IssueListPrefs) => ({ collapsed: { ...cur.collapsed, [key]: !cur.collapsed[key] } }))
+  const collapse = (key: string) => setPrefs(scope, cur => ({ collapsed: { ...cur.collapsed, [key]: !cur.collapsed[key] } }))
   const setPrefsHere = (changes: PrefsChange) => setPrefs(scope, changes)
 
   const tools = (
@@ -201,7 +201,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   )
   const strip = filters.length > 0 && (
     <div className="ws-fstrip">
-      <FilterBar filters={barFilters} availableFilters={fields} onClear={() => setFilters(scope, [])} onAdd={(_, f, o) => toggleFilter(f.id, o!.value)}
+      <FilterBar filters={barFilters} availableFilters={fields} onClear={() => setFilters(scope, [])} onAdd={(_, f, o) => toggleFilter(f.id, o!.value as string)}
         onRemove={field => setFilters(scope, (cur: ListFilter[]) => cur.filter(f => f.field !== field))}
         onToggleOperator={(field, op) => setFilters(scope, (cur: ListFilter[]) => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
     </div>
@@ -256,7 +256,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const overlays = active && (
     <>
       {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={207}
-        placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={(_, f, o) => toggleFilter(f.id, o!.value)}
+        placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={(_, f, o) => toggleFilter(f.id, o!.value as string)}
         actions={available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter the issues in ' + p.name, { kind: 'filter' }) }] : []} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={prefs} set={setPrefsHere}
         defaults={{ ...defaultPrefs(scope), completed: true }} />}

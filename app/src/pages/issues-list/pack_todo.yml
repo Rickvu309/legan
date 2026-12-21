@@ -3,59 +3,59 @@ app/src/pages/assist:
     violations:
       - dependency
     files:
-      - app/src/pages/issues-list/triageActions.js
+      - app/src/pages/issues-list/triageActions.ts
 app/src/pages/issue:
-  app/src/pages/issue/IssuePage.jsx:
+  app/src/pages/issue/IssuePage.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/Triage.jsx
-  app/src/pages/issue/TriageActions.jsx:
+      - app/src/pages/issues-list/Triage.tsx
+  app/src/pages/issue/TriageActions.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/Triage.jsx
-  app/src/pages/issue/issueNav.js:
+      - app/src/pages/issues-list/Triage.tsx
+  app/src/pages/issue/issueNav.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.jsx
-      - app/src/pages/issues-list/Triage.jsx
-  app/src/pages/issue/lib.js:
+      - app/src/pages/issues-list/IssuesPage.tsx
+      - app/src/pages/issues-list/Triage.tsx
+  app/src/pages/issue/lib.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.jsx
-      - app/src/pages/issues-list/model.js
-      - app/src/pages/issues-list/triageActions.js
-  app/src/pages/issue/lifecycle.js:
+      - app/src/pages/issues-list/IssuesPage.tsx
+      - app/src/pages/issues-list/model.ts
+      - app/src/pages/issues-list/triageActions.ts
+  app/src/pages/issue/lifecycle.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.jsx
-  app/src/pages/issue/menus.jsx:
+      - app/src/pages/issues-list/IssuesPage.tsx
+  app/src/pages/issue/menus.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.jsx
-      - app/src/pages/issues-list/Parts.jsx
+      - app/src/pages/issues-list/IssuesPage.tsx
+      - app/src/pages/issues-list/Parts.tsx
 app/src/pages/settings:
   app/src/pages/settings/channels.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/Triage.jsx
+      - app/src/pages/issues-list/Triage.tsx
 app/src/pages/workspace:
   app/src/pages/workspace/common.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/filterFields.jsx
+      - app/src/pages/issues-list/filterFields.tsx
