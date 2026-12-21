@@ -21,6 +21,7 @@ function inspectTree(changes = {}) {
     [template + '/Frame.stories.jsx']: "export default { title: 'Templates/Frame' }",
     ...changes,
   }
+  for (const [file, source] of Object.entries(tree)) if (source === undefined) delete tree[file]
   const issues = []
   const parts = checkLayers({ ds, files: Object.keys(tree), parts: [atom, peer, molecule, template], read: f => tree[f], report: (file, line, message) => issues.push(message) })
   return { issues, parts }
@@ -106,4 +107,21 @@ test('every part has one example that can be copied from its public API', () => 
   assert.throws(() => check([entry, ['Other.jsx', source]]), /Unmatched examples/)
   assert.throws(() => check([['Input.jsx', source.replace('Textarea', 'Button')]]), /must import a public part/)
   assert.throws(() => check([['Input.jsx', "import { fn } from 'storybook/test'; " + source]]), /usable from a page/)
+})
+
+test('a TypeScript part and its story are read like JavaScript ones', () => {
+  const typed = "import type { Meta } from '@storybook/react-vite'\nimport { Input } from './Input.tsx'\nconst meta = { title: 'Atoms/Forms/Input', id: 'input', component: Input } satisfies Meta<typeof Input>\nexport default meta"
+  assert.equal(inspectModule(typed, 'Input.stories.tsx').storyTitle, 'Atoms/Forms/Input')
+  assert.equal(inspectModule(typed, 'Input.stories.tsx').storyId, 'input')
+  assert.equal(inspectModule("export default { title: 'Atoms/Forms/Input' } as const", 'Input.stories.ts').storyTitle, 'Atoms/Forms/Input')
+  const { issues, parts } = inspectTree({
+    [atom + '/Input.jsx']: undefined,
+    [atom + '/Input.stories.jsx']: undefined,
+    [atom + '/Input.tsx']: 'export const Input = ({ size }: { size: number }) => <input size={size} />',
+    [atom + '/Input.stories.tsx']: typed,
+    [molecule + '/Field.jsx']: "import { Input } from '../Input/Input.tsx'",
+    [peer + '/Toggle.jsx']: "import { Input } from '../Input/Input.tsx'",
+  })
+  assert.deepEqual(issues, [])
+  assert.deepEqual(parts['Atoms/Forms/Input'].usedBy, ['Atoms/Forms/Toggle', 'Molecules/Forms/Field'])
 })

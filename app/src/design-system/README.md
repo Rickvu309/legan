@@ -59,7 +59,7 @@ Other variants include `editor-heading`, `section`, `caption` and `card-id`. For
 ## Add a part
 
 1. Look for a matching control or slot first. Use shared Input and Textarea even inside custom editors. Their `bare` option lets the parent draw the surrounding field.
-2. Keep the implementation, CSS and `Name.stories.jsx` together under `components/<group>/<Name>`, `layout/<Name>`, `overlays/<Name>` or `templates/<Name>`. Import the CSS from the component. Scope class names to the part.
+2. Keep the implementation `Name.tsx`, its CSS and `Name.stories.tsx` together under `components/<group>/<Name>`, `layout/<Name>`, `overlays/<Name>` or `templates/<Name>`. Import the CSS from the component. Scope class names to the part.
 3. Use semantic tokens for color, type, spacing and motion. Add color roles to both themes. Document a new role in [Specimens](docs/Specimens.jsx), which reads computed values in the current theme. For regular text, add the intended backgrounds to [textSurfaces](tokens/contrast.js). Foundations → Color → Contrast and the token check use those pairs.
 4. Export the part in [index.js](index.js) and show it in the [local styleguide](../styleguide/Styleguide.jsx). Add an Overview preview under its first export in [OverviewSamples.jsx](docs/OverviewSamples.jsx).
 5. Give the story a literal title such as `Molecules/Layout/Row`. Keep the existing `id` when reorganizing an established story. The title declares the layer and the ID keeps links stable.

@@ -10,7 +10,7 @@ export function inspectTokens(file, source) {
   const defined = []
   if (css) {
     for (const m of text.matchAll(declarations)) defined.push(m[1])
-  } else if (file.endsWith('.js') || file.endsWith('.jsx')) {
+  } else if (/\.[jt]sx?$/.test(file)) {
     for (const m of text.matchAll(/['"](--[a-z0-9-]+)['"]\s*:|\.setProperty\(\s*['"](--[a-z0-9-]+)['"]\s*,/gi)) defined.push(m[1] || m[2])
   }
   const used = []

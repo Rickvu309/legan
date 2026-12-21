@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -159,4 +159,17 @@ test('provides 10 golden recipes using only real design system exports', async (
     assert.doesNotMatch(recipe.code, /[\u2014\u00b7]/u)
   }
   fails(repo, /Unknown recipe/, 'recipe', 'does-not-exist')
+})
+
+test('reads TypeScript parts and page entries: declared prop types, typed story meta and index.tsx routes', t => {
+  const { root, app, pages } = checkout(t)
+  const logo = join(app, 'src/design-system/components/brand/LeganLogo/LeganLogo.tsx')
+  writeFileSync(logo, readFileSync(logo, 'utf8').replace('  color?: string\n', '  color?: string\n  label: \'mark\' | \'word\'\n').replace('{ size = 18, color = \'var(--ink)\' }', '{ size = 18, color = \'var(--ink)\', label }'))
+  const shown = json(root, 'show', 'LeganLogo', '--props')
+  assert.equal(shown.title, 'Atoms/Brand/Legan logo')
+  assert.deepEqual(shown.props.map(p => [p.name, p.type, p.required]), [['size', 'number', false], ['color', 'string', false], ['label', "'mark' | 'word'", true]])
+  const entry = join(pages, 'workspace', 'index.jsx')
+  renameSync(entry, join(pages, 'workspace', 'index.tsx'))
+  const route = json(root, 'routes').find(r => r.area === 'workspace')
+  assert.equal(route.entry, 'index.tsx')
 })

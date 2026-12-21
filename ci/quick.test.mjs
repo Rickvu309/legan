@@ -37,6 +37,14 @@ test('a change in one module runs its tests and those of the modules that depend
   assert.ok(result.skipped.includes('server tests of files, identity, machines, workspace: they do not depend on what changed'))
 })
 
+test('an app source change typechecks the app and lints its .ts and .tsx files; a server change leaves the app typecheck out', () => {
+  const result = plan(['app/src/lib/remote/api.ts', 'app/src/design-system/components/brand/LeganLogo/LeganLogo.tsx'])
+  assert.equal(step(result, 'app tsc').cmd, 'npm run -s typecheck')
+  assert.equal(step(result, 'app lint').cmd, 'oxlint src/lib/remote/api.ts src/design-system/components/brand/LeganLogo/LeganLogo.tsx')
+  assert.equal(step(result, 'app tests').cmd, 'node --test src/lib/remote/api.test.js')
+  assert.equal(step(plan(['server/src/modules/runs/index.ts']), 'app tsc'), undefined)
+})
+
 test('a migration counts as a change to its module', () => {
   const result = plan(['server/src/modules/channels/migrations/009_x.sql'])
   assert.match(step(result, 'server tests').cmd, /src\/modules\/channels\//)

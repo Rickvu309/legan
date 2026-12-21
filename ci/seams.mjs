@@ -14,7 +14,7 @@ export const REACHES = {
 }
 const SOURCE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/
 const COPIED = ['cli/templates/']
-const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.ts', '/index.js', '/index.jsx', '/index.ts']
+const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.ts', '.tsx', '/index.js', '/index.jsx', '/index.ts', '/index.tsx']
 const CALLERS = ['app/src/lib/remote/', 'app/src/lib/agent/agentTransport.js']
 const SERVER_CALL = /['"`]\/api(?=[/'"`?])|\bfetch\(/g
 const MODE_CALL = /\bremoteMode\(/g

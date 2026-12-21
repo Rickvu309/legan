@@ -1,0 +1,263 @@
+export const FILE_REFUSALS = [
+  'file_too_large',
+  'file_empty',
+  'file_missing',
+  'too_many_files',
+  'multipart_invalid',
+  'multipart_required',
+  'idempotency_key_invalid',
+  'file_type_unsupported',
+  'file_not_found',
+] as const
+
+const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
+
+export interface ApiErrorFields {
+  code: string
+  message?: string
+  status: number
+}
+
+export class ApiError extends Error {
+  code: string
+  status: number
+
+  constructor({ code, message, status }: ApiErrorFields) {
+    super(message || code)
+    this.name = 'ApiError'
+    this.code = code
+    this.status = status
+  }
+
+  get network(): boolean {
+    return this.code === 'network'
+  }
+
+  get signedOut(): boolean {
+    return this.status === 401
+  }
+}
+
+interface MaybeRefusal {
+  code?: unknown
+  status?: unknown
+}
+
+export const refusedForNow = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') return false
+  const { code, status } = error as MaybeRefusal
+  return code === 'network' || (typeof status === 'number' && (status >= 500 || status === 408 || status === 429))
+}
+
+const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
+export const newRequestId = (prefix = 'req'): string => `${prefix}-${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint8Array(16)), b => ALPHABET[b % 36]).join('')}`
+
+export interface WithRequestId {
+  requestId: string
+  [field: string]: unknown
+}
+
+function needsRequestId<T extends WithRequestId>(input: T): T {
+  if (!input || typeof input.requestId !== 'string' || !input.requestId) {
+    throw new TypeError('Make a requestId with newRequestId() once per user action and pass the same one on a retry.')
+  }
+  return input
+}
+
+const segment = (value: string | number): string => encodeURIComponent(String(value))
+
+export function fileNameOf(disposition: string | null | undefined): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1]
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim())
+    } catch {}
+  }
+  return /filename="([^"]*)"/i.exec(disposition ?? '')?.[1] || null
+}
+
+type Fetch = (input: string, init: RequestInit) => Promise<Response>
+
+export interface ApiOptions {
+  fetch?: Fetch
+  XMLHttpRequest?: typeof globalThis.XMLHttpRequest | undefined
+  base?: string
+  onSignedOut?: () => void
+}
+
+export interface RequestOptions {
+  json?: unknown
+  signal?: AbortSignal | undefined
+  keepalive?: boolean | undefined
+}
+
+export interface ReadOptions {
+  signal?: AbortSignal | undefined
+}
+
+export interface UploadOptions {
+  idempotencyKey?: string
+  onProgress?: (progress: { loaded: number, total: number }) => void
+  signal?: AbortSignal
+  name?: string
+}
+
+export interface Download {
+  blob: Blob
+  name: string | null
+}
+
+type Fields = { [field: string]: unknown }
+
+const errorOf = (body: unknown): { code?: unknown, message?: unknown } | null => {
+  if (!body || typeof body !== 'object' || !('error' in body)) return null
+  const error = body.error
+  return error && typeof error === 'object' ? error : null
+}
+
+export function createApi({
+  fetch = (input, init) => globalThis.fetch(input, init),
+  XMLHttpRequest = globalThis.XMLHttpRequest,
+  base = '/api',
+  onSignedOut = () => location.replace('/login'),
+}: ApiOptions = {}) {
+  let signedOut = false
+
+  function refuse(status: number, body: unknown): ApiError {
+    if (status === 401 && !signedOut) {
+      signedOut = true
+      onSignedOut()
+    }
+    const error = errorOf(body)
+    return new ApiError({
+      code: typeof error?.code === 'string' ? error.code : status === 401 ? 'unauthenticated' : `http_${status}`,
+      message: typeof error?.message === 'string' ? error.message : '',
+      status,
+    })
+  }
+
+  const unreachable = () => new ApiError({ code: 'network', message: UNREACHABLE, status: 0 })
+  const aborted = (error: unknown) => !!error && typeof error === 'object' && 'name' in error && error.name === 'AbortError'
+
+  async function request<T = unknown>(method: string, path: string, { json = method === 'GET' ? undefined : {}, signal, keepalive }: RequestOptions = {}): Promise<T> {
+    const headers: { [name: string]: string } = { accept: 'application/json' }
+    const init: RequestInit = { method, credentials: 'same-origin', cache: 'no-store', headers, signal }
+    if (keepalive) init.keepalive = true
+    if (json !== undefined) {
+      headers['content-type'] = 'application/json'
+      init.body = JSON.stringify(json)
+    }
+    let res: Response
+    try {
+      res = await fetch(base + path, init)
+    } catch (error) {
+      if (aborted(error)) throw error
+      throw unreachable()
+    }
+    const body: unknown = res.status === 204 ? null : await res.json().catch(() => null)
+    if (!res.ok) throw refuse(res.status, body)
+    return body as T
+  }
+
+  async function download(path: string, { signal }: ReadOptions = {}): Promise<Download> {
+    let res: Response
+    try {
+      res = await fetch(base + path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal })
+    } catch (error) {
+      if (aborted(error)) throw error
+      throw unreachable()
+    }
+    if (!res.ok) throw refuse(res.status, await res.json().catch(() => null))
+    return { blob: await res.blob(), name: fileNameOf(res.headers.get('content-disposition')) }
+  }
+
+  function upload(file: Blob, { idempotencyKey = newRequestId('upload'), onProgress, signal, name }: UploadOptions = {}): Promise<unknown> {
+    if (!XMLHttpRequest) throw new TypeError('Uploading needs XMLHttpRequest for progress.')
+    const Request = XMLHttpRequest
+    return new Promise((resolve, reject) => {
+      const xhr = new Request()
+      xhr.open('POST', `${base}/files`)
+      xhr.withCredentials = true
+      xhr.responseType = 'text'
+      xhr.setRequestHeader('accept', 'application/json')
+      xhr.setRequestHeader('idempotency-key', idempotencyKey)
+      if (onProgress) {
+        xhr.upload.onprogress = event => {
+          if (event.lengthComputable) onProgress({ loaded: event.loaded, total: event.total })
+        }
+      }
+      const abort = () => xhr.abort()
+      signal?.addEventListener('abort', abort, { once: true })
+      const done = () => signal?.removeEventListener('abort', abort)
+      xhr.onerror = () => {
+        done()
+        reject(unreachable())
+      }
+      xhr.onabort = () => {
+        done()
+        reject(new DOMException('The upload was stopped.', 'AbortError'))
+      }
+      xhr.onload = () => {
+        done()
+        let body: unknown = null
+        try {
+          body = xhr.responseText ? JSON.parse(xhr.responseText) : null
+        } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body)
+        else reject(refuse(xhr.status, body))
+      }
+      const form = new FormData()
+      if (name === undefined) form.append('file', file)
+      else form.append('file', file, name)
+      xhr.send(form)
+    })
+  }
+
+  return {
+    request,
+    files: {
+      upload,
+      downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
+      text: (fileId: string, options?: ReadOptions) => request<Fields>('GET', `/files/${segment(fileId)}/text`, options),
+    },
+    machines: {
+      pairingCode: () => request<Fields>('POST', '/machines/pairing'),
+      list: async (options?: ReadOptions) => (await request<{ computers: Fields[] }>('GET', '/machines', options)).computers,
+      remove: async (machineId: string) => {
+        await request('DELETE', `/machines/${segment(machineId)}`)
+      },
+    },
+    runs: {
+      start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
+      get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
+      events: (runId: string, after = 0, options?: ReadOptions) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}`, options),
+      stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
+      answer: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
+      rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
+    },
+    documents: {
+      save: async (documentId: string, input: WithRequestId, options: { keepalive?: boolean } = {}) => request<Fields>('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),
+      versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
+      version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
+      restore: async (documentId: string, n: number, input: WithRequestId) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
+      exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
+      export: (documentId: string, options?: ReadOptions) => download(`/documents/${segment(documentId)}/export`, options),
+    },
+    channels: {
+      state: (options?: ReadOptions) => request<Fields>('GET', '/channels', options),
+      addSender: async (address: string) => (await request<{ sender: Fields }>('POST', '/channels/email/senders', { json: { address } })).sender,
+      held: async (options?: ReadOptions) => (await request<{ held: Fields[] }>('GET', '/channels/email/held', options)).held,
+      allowHeld: async (id: string) => (await request<{ sender: Fields }>('POST', `/channels/email/held/${segment(id)}/allow`)).sender,
+      removeSender: async (address: string) => {
+        await request('DELETE', `/channels/email/senders/${segment(address)}`)
+      },
+      connectTelegram: async (token: string) => (await request<{ bot: Fields }>('POST', '/channels/telegram/bot', { json: { token } })).bot,
+      disconnectTelegram: async () => {
+        await request('DELETE', '/channels/telegram/bot')
+      },
+    },
+  }
+}
+
+export type Api = ReturnType<typeof createApi>

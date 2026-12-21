@@ -85,6 +85,22 @@ test('a page change follows import.meta.glob and import() into the page stories 
   assert.deepEqual(deleted.files, ['./src/pages/Page.stories.jsx'])
 })
 
+test('a TypeScript part, its .tsx story and a .ts module it imports are followed like JavaScript ones', () => {
+  const typed = {
+    'app/src/design-system/more.js': "export { Chip } from './Chip.jsx'\nexport { Tag } from './Tag.tsx'",
+    'app/src/design-system/Tag.tsx': "import type { ReactNode } from 'react'\nimport { tone } from './tone.ts'\nexport function Tag({ children }: { children: ReactNode }) { return tone }",
+    'app/src/design-system/tone.ts': "export const tone: string = 'muted'",
+    'app/src/design-system/Tag.stories.tsx': "import type { Meta } from '@storybook/react-vite'\nimport { Tag } from './index.js'\nconst meta = { title: 'Atoms/Tag' } satisfies Meta\nexport default meta\nexport const Default = {}",
+    'app/src/design-system/Tag.test.ts': '',
+  }
+  for (const path of ['app/src/design-system/Tag.tsx', 'app/src/design-system/tone.ts']) {
+    const got = pick([path], typed)
+    assert.deepEqual([got.all, got.files], [false, ['./src/design-system/Tag.stories.tsx']], path)
+  }
+  assert.deepEqual(pick(['app/src/design-system/Tag.stories.tsx'], typed).files, ['./src/design-system/Tag.stories.tsx'])
+  assert.deepEqual(pick(['app/src/design-system/Tag.test.ts'], typed).files, [])
+})
+
 test('a story file change runs that file and every docs page, since docs link to story ids', () => {
   const got = pick(['app/src/design-system/Chip.stories.jsx'])
   assert.deepEqual([got.files, got.docs], [['./src/design-system/Chip.stories.jsx'], true])

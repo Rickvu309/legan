@@ -5,7 +5,7 @@ import { checkContrast, checkThemes, inspectTokens } from './token-contract.mjs'
 
 const root = fileURLToPath(new URL('../src', import.meta.url))
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)])
-const files = walk(root).filter(f => /\.(css|jsx?|mdx)$/.test(f))
+const files = walk(root).filter(f => /\.(css|[jt]sx?|mdx)$/.test(f))
 
 const defined = new Set()
 const designTokens = new Set()
