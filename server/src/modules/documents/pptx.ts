@@ -40,6 +40,7 @@ const LINE = 1.2
 const BODY_PT = pt(1.75)
 const TABLE_PT = pt(1.6)
 const TABLE_HEAD_PT = pt(1.3)
+const TABLE_FLOOR_PT = 9.3
 const CELL_PAD = { y: cq(1.25), x: cq(1.2) }
 const BULLET_INDENT = cq(2.4)
 const CONTINUED = ' (continued)'
@@ -103,7 +104,7 @@ type LayoutSpec = {
   decor: Decor
   title: TitleStyle
   footer: boolean
-  pages?: (slide: Slide) => Slide[]
+  pages?: (slide: Slide, slides: Slide[]) => Slide[]
   draw: (s: PSlide, slide: Slide, ctx: Ctx, pptx: Pptx) => void
 }
 
@@ -121,25 +122,61 @@ const rule = (color: string, width: number) => ({ type: 'solid' as const, pt: wi
 const numeric = (columns: string[], rows: string[][]) =>
   columns.map((_, c) => rows.some(r => r[c]) && rows.every(r => !r[c] || /^[\d.,%\s-]+$/.test(r[c] ?? '')))
 
-function rowHeight(cells: string[], size: number, columns: number): number {
-  const width = INNER_W / Math.max(columns, 1) - 2 * CELL_PAD.x
+function rowHeight(cells: string[], size: number, columns: number, scale = 1): number {
+  const width = INNER_W / Math.max(columns, 1) - 2 * CELL_PAD.x * scale
   const tallest = Math.max(1, ...cells.map(c => clean(c).split('\n').reduce((n, l) => n + lineCount(l, size, width), 0)))
-  return (tallest * size * LINE) / 72 + 2 * CELL_PAD.y
+  return (tallest * size * LINE) / 72 + 2 * CELL_PAD.y * scale
 }
 
-function tablePages(slide: Slide): Slide[] {
+const tableSize = (scale: number) => Math.round(TABLE_PT * scale * 10) / 10
+const tableScales = new WeakMap<Slide, number>()
+
+function tableRoom(columns: string[], scale: number): number {
+  return BODY_BOTTOM - BODY_TOP - rowHeight(columns, TABLE_HEAD_PT * scale, columns.length, scale)
+}
+
+function ownScale(table: NonNullable<Slide['table']>): number {
+  for (let size = TABLE_PT; size > TABLE_FLOOR_PT; size = Math.round((size - 0.1) * 10) / 10) {
+    const scale = size / TABLE_PT
+    const used = table.rows.reduce((h, row) => h + rowHeight(row, size, table.columns.length, scale), 0)
+    if (used <= tableRoom(table.columns, scale)) return scale
+  }
+  return TABLE_FLOOR_PT / TABLE_PT
+}
+
+const stem = (title: string) => (title.endsWith(CONTINUED) ? title.slice(0, -CONTINUED.length) : title)
+const sameColumns = (a: Slide | undefined, b: Slide | undefined) => a?.layout === 'table' && b?.layout === 'table' && !!a.table && !!b.table
+  && JSON.stringify(a.table.columns) === JSON.stringify(b.table.columns)
+const continues = (prev: Slide | undefined, next: Slide | undefined) => !!next && sameColumns(prev, next) && clean(next.title) === clean(stem(prev?.title ?? '')) + CONTINUED
+
+function chainOf(slides: Slide[], slide: Slide): Slide[] {
+  let start = slides.indexOf(slide)
+  if (start < 0) return [slide]
+  let end = start
+  while (start > 0 && continues(slides[start - 1], slides[start])) start -= 1
+  while (end + 1 < slides.length && continues(slides[end], slides[end + 1])) end += 1
+  return slides.slice(start, end + 1)
+}
+
+function tablePages(slide: Slide, slides: Slide[]): Slide[] {
   const table = slide.table
   if (!table?.columns.length) return [slide]
-  const room = BODY_BOTTOM - BODY_TOP - rowHeight(table.columns, TABLE_HEAD_PT, table.columns.length)
+  const scale = Math.min(...chainOf(slides, slide).map(s => (s.table ? ownScale(s.table) : 1)))
+  const size = tableSize(scale)
+  const room = tableRoom(table.columns, scale)
   const pages: string[][][] = [[]]
   let used = 0
   for (const row of table.rows) {
-    const h = rowHeight(row, TABLE_PT, table.columns.length)
+    const h = rowHeight(row, size, table.columns.length, scale)
     const page = pages[pages.length - 1] as string[][]
     if (page.length && used + h > room) { pages.push([row]); used = h }
     else { page.push(row); used += h }
   }
-  return pages.map((rows, i) => ({ ...slide, title: i ? clean(slide.title) + CONTINUED : slide.title, notes: i ? '' : slide.notes, table: { columns: table.columns, rows } }))
+  return pages.map((rows, i) => {
+    const page = { ...slide, title: i ? clean(stem(slide.title)) + CONTINUED : slide.title, notes: i ? '' : slide.notes, table: { columns: table.columns, rows } }
+    tableScales.set(page, scale)
+    return page
+  })
 }
 
 const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
@@ -259,20 +296,22 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
     draw(s, slide, ctx) {
       if (!slide.table?.columns.length) return
       const { columns, rows } = slide.table
+      const scale = tableScales.get(slide) ?? 1
+      const size = tableSize(scale)
       const right = numeric(columns, rows)
       const none = { type: 'none' as const }
       const head: TableCell[] = columns.map((h, c) => ({
         text: clean(h),
-        options: { lang: LANG, bold: true, fontSize: TABLE_HEAD_PT, color: C.caption, align: right[c] ? 'right' : 'left', border: [none, none, rule(C.ink, 1.1), none] },
+        options: { lang: LANG, bold: true, fontSize: Math.round(TABLE_HEAD_PT * scale * 10) / 10, color: C.caption, align: right[c] ? 'right' : 'left', border: [none, none, rule(C.ink, 1.1), none] },
       }))
       const body: TableCell[][] = rows.map((row, r) => row.map((v, c) => ({
         text: clean(v),
         options: { lang: LANG, bold: c === 0, align: right[c] ? 'right' : 'left', border: [none, none, r === rows.length - 1 ? none : rule(C.rule, 0.75), none] },
       })))
       s.addTable([head, ...body], {
-        x: PAD.x, y: ctx.top, w: INNER_W, fontFace: FONT, fontSize: TABLE_PT, color: C.ink,
-        rowH: [rowHeight(columns, TABLE_HEAD_PT, columns.length), ...rows.map(row => rowHeight(row, TABLE_PT, columns.length))],
-        margin: [CELL_PAD.y * 72, CELL_PAD.x * 72, CELL_PAD.y * 72, CELL_PAD.x * 72], autoPage: false,
+        x: PAD.x, y: ctx.top, w: INNER_W, fontFace: FONT, fontSize: size, color: C.ink,
+        rowH: [rowHeight(columns, TABLE_HEAD_PT * scale, columns.length, scale), ...rows.map(row => rowHeight(row, size, columns.length, scale))],
+        margin: [CELL_PAD.y * 72 * scale, CELL_PAD.x * 72 * scale, CELL_PAD.y * 72 * scale, CELL_PAD.x * 72 * scale], autoPage: false,
       })
     },
   },
@@ -300,7 +339,7 @@ function build(deck: ExportableDeck): { pptx: Pptx; labels: string[][] } {
   for (const slide of deck.slides) {
     const spec = LAYOUTS[slide.layout]
     if (slide.layout === 'section') section += 1
-    for (const page of spec.pages?.(slide) ?? [slide]) {
+    for (const page of spec.pages?.(slide, deck.slides) ?? [slide]) {
       number += 1
       const s = pptx.addSlide({ masterName: spec.name })
       s.addText(clean(page.title) || ' ', { ...titleText(spec.title), placeholder: 'title', fit: 'shrink' })
