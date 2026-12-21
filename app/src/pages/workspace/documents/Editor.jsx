@@ -7,6 +7,7 @@ import {
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.js'
 import { openLink } from './links.js'
+import { useScrollCue } from './tableScroll.js'
 import { AskSelection } from './AskSelection.jsx'
 import './editorIcons.js'
 import './Editor.css'
@@ -183,9 +184,10 @@ function CodeBlock({ b, reg, readOnly, on, changed, onRemove }) {
 
 function TableBlock({ b, onChange, onRemove, readOnly, changed }) {
   const set = (r, c, v) => onChange({ ...b, rows: b.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
+  const [cue, more] = useScrollCue()
   return (
     <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
-      <div className="ed-table-scroll">
+      <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
         <table className="ed-table">
           <tbody>
             {b.rows.map((row, r) => (
