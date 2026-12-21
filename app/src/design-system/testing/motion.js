@@ -54,6 +54,8 @@ function oneShotStyles(root) {
   return found
 }
 
+export const settled = (el, options) => Promise.all(el.getAnimations(options).filter(finite).map(a => a.finished.catch(() => null)))
+
 export async function expectNoEntranceOnLoad(canvas) {
   const running = canvas.getAnimations({ subtree: true })
     .filter(a => finite(a) && a.playState !== 'finished')
