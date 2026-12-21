@@ -24,7 +24,7 @@ We measured row text with a DOM Range. For the editable issue title, we measured
 
 ## Use the same type in a control and its reading view
 
-The [type styles](../app/src/design-system/foundations/typography.css) serve the [Text atom](../app/src/design-system/components/primitives/Text/Text.jsx), native editing controls and rich text. Apply a named variant to Text, or the corresponding class to an editable element. A CSS `font` shorthand resets the feature and variation settings, so keep both in the shared style.
+The [type styles](../app/src/design-system/foundations/typography.css) serve the [Text atom](../app/src/design-system/components/primitives/Text/Text.tsx), native editing controls and rich text. Apply a named variant to Text, or the corresponding class to an editable element. A CSS `font` shorthand resets the feature and variation settings, so keep both in the shared style.
 
 | Role | Size / line height | Weight | Letter spacing | OpenType settings |
 | --- | --- | ---: | --- | --- |

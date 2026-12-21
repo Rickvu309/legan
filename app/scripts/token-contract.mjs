@@ -1,4 +1,4 @@
-import { contrastRatio, MIN_TEXT_CONTRAST, textSurfaces } from '../src/design-system/tokens/contrast.js'
+import { contrastRatio, MIN_TEXT_CONTRAST, textSurfaces } from '../src/design-system/tokens/contrast.ts'
 
 const names = /var\(\s*(--[a-z0-9-]+)\s*(?=[,)])/gi
 const declarations = /(--[a-z0-9-]+)\s*:\s*([^;}]+)/gi

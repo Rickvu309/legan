@@ -1,0 +1,135 @@
+import { isSurfaceClick } from '../../foundations/interaction.ts'
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { Icon } from '../../icons/Icon.tsx'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
+import { Avatar } from '../../components/data-display/Avatar/Avatar.tsx'
+import { StatusIcon, type StatusId } from '../../components/data-display/Status/Status.tsx'
+import { Text } from '../../components/primitives/Text/Text.tsx'
+import './Board.css'
+
+export interface BoardProps {
+  children?: ReactNode
+  className?: string
+  style?: CSSProperties
+}
+
+export interface BoardColumnProps {
+  title: string
+  count?: number | null
+  glyph?: ReactNode
+  onMore?: (event: MouseEvent<HTMLButtonElement>) => void
+  menuOpen?: boolean
+  onAdd?: (event: MouseEvent<HTMLButtonElement>) => void
+  addLabel?: string
+  empty?: ReactNode
+  width?: number | string
+  children?: ReactNode
+  className?: string
+}
+
+export interface BoardCardProps {
+  id?: string
+  parent?: ReactNode
+  assignee?: string
+  status?: StatusId | (string & {})
+  glyph?: ReactNode
+  title: ReactNode
+  chips?: ReactNode
+  footer?: ReactNode
+  selected?: boolean
+  dragging?: boolean
+  onClick?: (event: MouseEvent<HTMLElement>) => void
+  className?: string
+}
+
+export interface BoardHiddenColumn<Id extends string = string> {
+  id: Id
+  label: ReactNode
+  glyph?: ReactNode
+  count?: number | null
+}
+
+export interface BoardHiddenRailProps<Id extends string = string> {
+  items: BoardHiddenColumn<Id>[]
+  title?: string
+  open?: boolean
+  defaultOpen?: boolean
+  onToggle?: (open: boolean) => void
+  onReveal?: (id: Id) => void
+  className?: string
+}
+
+export function Board({ children, className = '', style }: BoardProps) {
+  return <div className={'board ' + className} style={style}>{children}</div>
+}
+
+export function BoardColumn({ title, count, glyph, onMore, menuOpen, onAdd, addLabel = 'Add issue', empty, width, children, className = '' }: BoardColumnProps) {
+  const hasCards = Array.isArray(children) ? children.some(Boolean) : !!children
+  return (
+    <section className={'board-col ' + className} aria-label={title} style={width ? { width } : undefined}>
+      <header className="board-col-head">
+        {glyph && <span className="board-col-glyph">{glyph}</span>}
+        <span className="board-col-title">{title}</span>
+        {count != null && <span className="board-col-count">{count}</span>}
+        <span className="spacer" />
+        {onMore && <Tooltip label="Column options"><button type="button" className="board-col-btn" aria-label={title + ' column options'} aria-haspopup="menu" aria-expanded={menuOpen ?? undefined} onClick={onMore}><Icon name="more" /></button></Tooltip>}
+        {onAdd && <Tooltip label={addLabel}><button type="button" className="board-col-btn" aria-label={addLabel + ' to ' + title} onClick={onAdd}><Icon name="plus" /></button></Tooltip>}
+      </header>
+      <div className="board-col-cards">
+        {hasCards ? children : empty && <div className="board-col-empty">{empty}</div>}
+      </div>
+    </section>
+  )
+}
+
+export function BoardCard({ id, parent, assignee, status, glyph, title, chips, footer, selected = false, dragging = false, onClick, className = '' }: BoardCardProps) {
+  const interactive = !!onClick
+  const cls = ['board-card', selected && 'selected', dragging && 'dragging', interactive && 'interactive', className].filter(Boolean).join(' ')
+  return (
+    <article className={cls} data-selected={selected || undefined}
+      onClick={interactive ? e => { if (isSurfaceClick(e)) onClick(e) } : undefined}>
+      {(id || parent || assignee) && (
+        <div className="board-card-top">
+          {id && <Text variant="card-id" tone="muted" className="board-card-id">{id}</Text>}
+          {parent && <><Icon name="caretRight" className="board-card-sep" /><span className="board-card-parent">{parent}</span></>}
+          <span className="spacer" />
+          {assignee && <Avatar id={assignee} size={18} />}
+        </div>
+      )}
+      <div className="board-card-title">
+        {glyph ?? (status && <StatusIcon status={status} />)}
+        {interactive
+          ? <button type="button" className="board-card-open" onClick={onClick}
+              aria-label={[id, title].filter(Boolean).join(' ')} aria-description={selected ? 'Selected' : undefined}>{title}</button>
+          : <span>{title}</span>}
+      </div>
+      {chips && <div className="board-card-chips">{chips}</div>}
+      {footer && <div className="board-card-foot">{footer}</div>}
+    </article>
+  )
+}
+
+export function BoardHiddenRail<Id extends string = string>({ items, title = 'Hidden columns', open: openProp, defaultOpen = true, onToggle, onReveal, className = '' }: BoardHiddenRailProps<Id>) {
+  const [own, setOwn] = useState(defaultOpen)
+  const open = openProp ?? own
+  const toggle = () => { setOwn(!open); onToggle?.(!open) }
+  return (
+    <aside className={'board-hidden ' + className} aria-label={title}>
+      <button className="board-hidden-head" aria-expanded={open} onClick={toggle}>
+        <Icon name="caretDown" className="board-hidden-caret" style={{ transform: open ? undefined : 'rotate(-90deg)' }} />
+        <span>{title}</span>
+      </button>
+      {open && (
+        <div className="board-hidden-list">
+          {items.length === 0 && <div className="board-hidden-none">None</div>}
+          {items.map(it => (
+            <button key={it.id} className="board-hidden-chip" onClick={() => onReveal?.(it.id)}>
+              <span className="sr-only">Show column </span>{it.glyph}<span className="board-hidden-label">{it.label}</span>
+              {it.count != null && <span className="board-hidden-count">{it.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </aside>
+  )
+}

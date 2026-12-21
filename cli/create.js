@@ -85,7 +85,7 @@ export async function planFeature(app, slug, options = {}) {
     'pack.yml': pack,
   }
   const { inspectModule } = await load(app, 'scripts/atomic-design.mjs')
-  const entry = inspectModule(read(join(app, 'src/design-system/index.js')))
+  const entry = inspectModule(read(join(app, 'src/design-system/index.ts')))
   const exported = new Set(entry.reexports.flatMap(dep => dep.names))
   for (const file of ['data.js', 'index.jsx', 'Feature.stories.jsx']) {
     const code = render(template, file, feature)

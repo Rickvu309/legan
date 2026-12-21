@@ -8,15 +8,15 @@ Organize source by purpose and declare the layer in the Storybook title. A part 
 
 | Layer | What belongs here | Example |
 | --- | --- | --- |
-| Atoms | One primitive or control | [Checkbox](components/forms/Checkbox/Checkbox.jsx) |
-| Molecules | A small interaction assembled from controls | [Row](layout/Row/Row.jsx) gives selection and opening separate targets |
-| Organisms | A complete section or specialized record | [IssueRow](layout/IssueRow/IssueRow.jsx) adds issue properties |
-| Templates | Structure and slots for an entire view or flow | [Collection](templates/Collection/Collection.jsx), [Frame](templates/Frame/Frame.jsx), [FormDialog](templates/FormDialog/FormDialog.jsx) |
+| Atoms | One primitive or control | [Checkbox](components/forms/Checkbox/Checkbox.tsx) |
+| Molecules | A small interaction assembled from controls | [Row](layout/Row/Row.tsx) gives selection and opening separate targets |
+| Organisms | A complete section or specialized record | [IssueRow](layout/IssueRow/IssueRow.tsx) adds issue properties |
+| Templates | Structure and slots for an entire view or flow | [Collection](templates/Collection/Collection.tsx), [Frame](templates/Frame/Frame.tsx), [FormDialog](templates/FormDialog/FormDialog.tsx) |
 | Pages | Records, navigation, permissions and persistence | [My issues](../pages/issues-list/IssuesPage.jsx) supplies filters, grouping and actions |
 
-Foundations support every layer. [Tokens](tokens/tokens.css) hold shared scales and light and dark roles. [Foundations](foundations) supply base styles, interaction states and motion. [Hooks](hooks) and [overlay helpers](overlays/layers.js) share keyboard and focus behavior.
+Foundations support every layer. [Tokens](tokens/tokens.css) hold shared scales and light and dark roles. [Foundations](foundations) supply base styles, interaction states and motion. [Hooks](hooks) and [overlay helpers](overlays/layers.ts) share keyboard and focus behavior.
 
-For records with shared columns, reuse [DataTable](layout/DataTable/DataTable.jsx). Pass records, column renderers, sort state and row actions from the page. Switch on `stackOnNarrow` to keep text labels and values together on small screens. Use a Row for a single title with optional metadata.
+For records with shared columns, reuse [DataTable](layout/DataTable/DataTable.tsx). Pass records, column renderers, sort state and row actions from the page. Switch on `stackOnNarrow` to keep text labels and values together on small screens. Use a Row for a single title with optional metadata.
 
 ## Use a part
 
@@ -40,13 +40,13 @@ function Issues({ issues, open }) {
 }
 ```
 
-Inside the system, import each implementation directly. Supply data as props or use [DesignSystemProvider](provider/DesignSystemProvider.jsx) for people, labels, the agent, theme and `routeHref`, which turns a route such as `/issues` into a link. Runtime components have no dependency on the app, story files or documentation.
+Inside the system, import each implementation directly. Supply data as props or use [DesignSystemProvider](provider/DesignSystemProvider.tsx) for people, labels, the agent, theme and `routeHref`, which turns a route such as `/issues` into a link. Runtime components have no dependency on the app, story files or documentation.
 
 Use a slot when a smaller part needs to display a larger one. For example, Collection accepts results as children. The page can render a board or issue rows without introducing a dependency from the template to an individual page.
 
 ## Choose a text style
 
-Use a named [Text](components/primitives/Text/Text.jsx) variant for a known role. The Typography foundation and Text → Workspace story show these styles in context. The HTML element and color remain independent choices.
+Use a named [Text](components/primitives/Text/Text.tsx) variant for a known role. The Typography foundation and Text → Workspace story show these styles in context. The HTML element and color remain independent choices.
 
 ```jsx
 <Text as="h1" variant="title" tone="heading">{title}</Text>
@@ -60,8 +60,8 @@ Other variants include `editor-heading`, `section`, `caption` and `card-id`. For
 
 1. Look for a matching control or slot first. Use shared Input and Textarea even inside custom editors. Their `bare` option lets the parent draw the surrounding field.
 2. Keep the implementation `Name.tsx`, its CSS and `Name.stories.tsx` together under `components/<group>/<Name>`, `layout/<Name>`, `overlays/<Name>` or `templates/<Name>`. Import the CSS from the component. Scope class names to the part.
-3. Use semantic tokens for color, type, spacing and motion. Add color roles to both themes. Document a new role in [Specimens](docs/Specimens.jsx), which reads computed values in the current theme. For regular text, add the intended backgrounds to [textSurfaces](tokens/contrast.js). Foundations → Color → Contrast and the token check use those pairs.
-4. Export the part in [index.js](index.js) and show it in the [local styleguide](../styleguide/Styleguide.jsx). Add an Overview preview under its first export in [OverviewSamples.jsx](docs/OverviewSamples.jsx).
+3. Use semantic tokens for color, type, spacing and motion. Add color roles to both themes. Document a new role in [Specimens](docs/Specimens.tsx), which reads computed values in the current theme. For regular text, add the intended backgrounds to [textSurfaces](tokens/contrast.ts). Foundations → Color → Contrast and the token check use those pairs.
+4. Export the part in [index.ts](index.ts) and show it in the [local styleguide](../styleguide/Styleguide.jsx). Add an Overview preview under its first export in [OverviewSamples.jsx](docs/OverviewSamples.tsx).
 5. Give the story a literal title such as `Molecules/Layout/Row`. Keep the existing `id` when reorganizing an established story. The title declares the layer and the ID keeps links stable.
 6. Add one [live example](../../.storybook/examples) named for a public export. Import from `../../src/design-system` and React. The Code tab displays that file with the import path adjusted for a page.
 7. Include a CSF3 `Playground`, named states and `argTypes` for props that cannot be inferred. Put story-only controls in the `Example` table category. Mount stateful demos as child components and test keyboard interactions in `play`.

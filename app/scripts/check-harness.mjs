@@ -138,14 +138,14 @@ const inspect = f => {
   return moduleCache.get(f)
 }
 
-rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens may use the smaller signin.js entry, the boot script may use the frameSizes.js entry, only the local styleguide may also show documentation specimens, and stories may use the design system\'s testing helpers.', report => {
+rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens may use the smaller signin.ts entry, the boot script may use the frameSizes.ts entry, only the local styleguide may also show documentation specimens, and stories may use the design system\'s testing helpers.', report => {
   for (const f of appCode) {
     for (const dep of inspect(f).imports) {
       const target = localPath(f, dep.path, SRC)
-      if (!target || !under(target, DS) || target === join(DS, 'index.js') || target === join(DS, 'index')) continue
+      if (!target || !under(target, DS) || target === join(DS, 'index.ts') || target === join(DS, 'index')) continue
       if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
-      if (target === join(DS, 'signin.js') && under(f, join(SRC, 'auth'))) continue
-      if (target === join(DS, 'frameSizes.js') && f === join(SRC, 'boot.js')) continue
+      if (target === join(DS, 'signin.ts') && under(f, join(SRC, 'auth'))) continue
+      if (target === join(DS, 'frameSizes.ts') && f === join(SRC, 'boot.js')) continue
       if (/\.stories\.[jt]sx?$/.test(f) && under(target, join(DS, 'testing'))) continue
       report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)
     }
@@ -162,7 +162,7 @@ rule('ds/no-app-imports', 'error', 'The design system receives workspace data th
 })
 
 rule('ds/reuse-controls', 'error', 'Use shared text controls and do not recreate a component by copying its CSS class onto a native element.', report => {
-  const input = join(DS, 'components', 'forms', 'Input', 'Input.jsx')
+  const input = join(DS, 'components', 'forms', 'Input', 'Input.tsx')
   for (const f of [...appCode, ...dsCode]) {
     if (f === input) continue
     for (const { line, tag, name, component } of inspect(f).controls) {
@@ -211,15 +211,15 @@ rule('ds/complete-part-trio', 'error', 'A part is Name.tsx + Name.css + Name.sto
 })
 
 rule('ds/exported-from-index', 'error', 'A part the entry does not export cannot be used by pages and drifts out of Storybook and the styleguide.', report => {
-  const index = stripJsComments(read(join(DS, 'index.js')))
+  const index = stripJsComments(read(join(DS, 'index.ts')))
   const referenced = new Set([...index.matchAll(/['"](\.\/[^'"]+)['"]/g)].map(m => join(DS, m[1])))
   for (const d of partDirs) {
     const files = readdirSync(d)
     const modules = files.filter(n => /\.[jt]sx?$/.test(n) && !/\.stories\.[jt]sx?$/.test(n))
     if (modules.length) {
-      for (const n of modules) if (!referenced.has(join(d, n))) report(join(d, n), 0, `${rel(join(d, n))} is not exported from src/design-system/index.js`)
+      for (const n of modules) if (!referenced.has(join(d, n))) report(join(d, n), 0, `${rel(join(d, n))} is not exported from src/design-system/index.ts`)
     } else {
-      for (const n of files.filter(n => n.endsWith('.css'))) if (!referenced.has(join(d, n))) report(join(d, n), 0, `CSS-only part ${n} is not imported by src/design-system/index.js`)
+      for (const n of files.filter(n => n.endsWith('.css'))) if (!referenced.has(join(d, n))) report(join(d, n), 0, `CSS-only part ${n} is not imported by src/design-system/index.ts`)
     }
   }
 })
@@ -308,7 +308,7 @@ for (const f of allCss) for (const r of cssRules(read(f))) {
 const shown = selector => selector.replace(/\s+/g, ' ')
 const OVERLAYS = ['popover', 'hcard', 'dialog', 'ap', 'side-peek', 'cmdm', 'selbar']
 const ENTRANCES = new Set(['as-enter', 'enter', 'rise', 'pop', 'fade'])
-const motionCode = [...dsCode, ...productCode].filter(f => !/\.(?:stories|test)\.[jt]sx?$/.test(f) && f !== join(DS, 'foundations', 'motion.js') && f !== join(DS, 'foundations', 'MotionLab.jsx') && !under(f, join(DS, 'docs')))
+const motionCode = [...dsCode, ...productCode].filter(f => !/\.(?:stories|test)\.[jt]sx?$/.test(f) && f !== join(DS, 'foundations', 'motion.ts') && f !== join(DS, 'foundations', 'MotionLab.tsx') && !under(f, join(DS, 'docs')))
 const lineText = (code, index) => code.slice(code.lastIndexOf('\n', index) + 1, (code.indexOf('\n', index) + 1 || code.length + 1) - 1).trim()
 const callArgs = (code, open) => { let depth = 0; for (let j = open; j < code.length; j++) { if (code[j] === '(') depth++; else if (code[j] === ')' && !--depth) return code.slice(open + 1, j) } return code.slice(open + 1) }
 
@@ -357,7 +357,7 @@ const motionFindings = (() => {
         for (const o of OVERLAYS) {
           if (!splitTop(r.selector).some(s => new RegExp(`^\\.${o}(?:\\[[^\\]]*\\]|:{1,2}[\\w-]+)*$`).test(s))) continue
           const jsx = readdirSync(dirname(f)).filter(n => /\.[jt]sx?$/.test(n) && !/\.(?:stories|test)\.[jt]sx?$/.test(n)).map(n => join(dirname(f), n))
-          if (!jsx.some(j => /\b(?:useExit|exitGhost)\(/.test(stripJsComments(read(j))))) add('css/enter-needs-exit', f, r.line, `.${o} { animation }`, `.${o} animates in, but no part beside it calls useExit, so it vanishes in one frame; call useExit in its component`)
+          if (!jsx.some(j => /\b(?:useExit|exitGhost)(?:<[^<>()]*>)?\(/.test(stripJsComments(read(j))))) add('css/enter-needs-exit', f, r.line, `.${o} { animation }`, `.${o} animates in, but no part beside it calls useExit, so it vanishes in one frame; call useExit in its component`)
         }
       }
     }
@@ -387,17 +387,18 @@ const motionFindings = (() => {
     const SCROLL_OWNED = ['pages/assist/chat.jsx', 'pages/assist/SessionView.jsx', 'pages/assist/AgentPanel.jsx', 'pages/assist/work/SessionPage.jsx', 'pages/assist/work/ChatPage.jsx'].map(p => join(SRC, ...p.split('/')))
     for (const f of motionCode) {
       const code = stripJsComments(read(f))
-      for (const m of code.matchAll(/(?:\.animate|\buseExit|\bexitGhost|\buseFlip)\(/g)) {
+      for (const found of code.matchAll(/(?:\.animate|\buseExit|\bexitGhost|\buseFlip)(?:<[^<>()]*>)?\(/g)) {
+        const m = Object.assign([found[0].replace(/<[^<>()]*>/, '')], { index: found.index })
         if (/function\s*$/.test(code.slice(Math.max(0, m.index - 12), m.index))) continue
-        const args = callArgs(code, m.index + m[0].length - 1)
+        const args = callArgs(code, found.index + found[0].length - 1)
         const named = [...args.matchAll(/\b(duration|delay)\s*:\s*\d/g)].map(x => x[1])
         const positional = /^(?:\.animate)/.test(m[0]) ? [] : splitTop(args).slice(1).filter(a => /^\d+(?:\.\d+)?$/.test(a))
-        if (named.length || positional.length) add('js/motion-token-only', f, lineAt(code, m.index), `${m[0]}${[...args.matchAll(/\b(?:duration|delay)\s*:\s*[\d.]+/g)].map(x => x[0]).concat(positional).join(', ')})`, `${m[0].replace('(', '')} is given ${[...named.map(n => `${n}: <number>`), ...positional].join(' and ')}; read the duration from the motion tokens in design-system/foundations/motion.js`)
+        if (named.length || positional.length) add('js/motion-token-only', f, lineAt(code, m.index), `${m[0]}${[...args.matchAll(/\b(?:duration|delay)\s*:\s*[\d.]+/g)].map(x => x[0]).concat(positional).join(', ')})`, `${m[0].replace('(', '')} is given ${[...named.map(n => `${n}: <number>`), ...positional].join(' and ')}; read the duration from the motion tokens in design-system/foundations/motion.ts`)
       }
-      for (const m of code.matchAll(/function\s+(?:useExit|exitGhost|useFlip)\s*\(([^)]*)\)/g)) {
+      for (const m of code.matchAll(/function\s+(?:useExit|exitGhost|useFlip)\s*(?:<[^()]*?>)?\s*\(([^)]*)\)/g)) {
         if (/\b(?:duration|delay)\s*=\s*\d/.test(m[1])) add('js/motion-token-only', f, lineAt(code, m.index), `${m[0].replace(/\(.*$/s, '')}(${m[1].match(/\b(?:duration|delay)\s*=\s*[\d.]+/g).join(', ')})`, `${lineText(code, m.index).slice(0, 80)} defaults a duration to a number; default it to a motion token`)
       }
-      for (const m of code.matchAll(/cubic-bezier\([^)]*\)/g)) add('js/motion-token-only', f, lineAt(code, m.index), m[0], 'writes a cubic-bezier curve in JS; read the easing from design-system/foundations/motion.js')
+      for (const m of code.matchAll(/cubic-bezier\([^)]*\)/g)) add('js/motion-token-only', f, lineAt(code, m.index), m[0], 'writes a cubic-bezier curve in JS; read the easing from design-system/foundations/motion.ts')
       if (SCROLL_OWNED.includes(f)) {
         const own = code.search(/\b(?:function\s+useFollow|const\s+useFollow\s*=)/)
         const ownBody = own < 0 ? '' : objectAt(code, own)
@@ -435,7 +436,7 @@ const MOTION_RULES = {
   'css/reduced-motion-opacity-only': 'Under prefers-reduced-motion: reduce, only opacity, color and background-color may change over time.',
   'css/entrance-on-arrival': 'In pages, an entrance animation (as-enter, enter, rise, pop, fade) sits under .arrived or an overlay class, so a reload or a thread switch does not replay it.',
   'css/shimmer-owner': 'A text shimmer (background-clip: text with an animation) is drawn only by the shimmer class in design-system/foundations.',
-  'js/motion-token-only': 'JS motion (.animate, useExit, exitGhost, useFlip) takes its durations and curves from design-system/foundations/motion.js, never a number literal or a cubic-bezier string.',
+  'js/motion-token-only': 'JS motion (.animate, useExit, exitGhost, useFlip) takes its durations and curves from design-system/foundations/motion.ts, never a number literal or a cubic-bezier string.',
   'js/thread-scroll-owner': 'In the thread files, only useFollow scrolls: no scrollIntoView( and no scrollTop = elsewhere.',
   'js/keys-use-mod': 'A keys prop never spells Ctrl; it writes Mod, which shows ⌘ on a Mac and Ctrl elsewhere.',
   'js/status-stable-key': 'In pages/assist, a role="status" element has no key, so it stays one live region whose text changes.',
@@ -487,7 +488,7 @@ rule('css/edge-fade-owner', 'error', 'A fade of the surface color over content i
 })
 
 rule('icons/valid-icon-references', 'error', 'An icon name nothing defines renders an empty box. Design-system parts use only the shared icons in icons.js; pages and shell may also use the icons they register.', report => {
-  const iconsText = read(join(DS, 'icons', 'icons.js'))
+  const iconsText = read(join(DS, 'icons', 'icons.ts'))
   const shared = new Set([...iconsText.matchAll(/^\s*["']?([A-Za-z_][\w]*)["']?\s*:\s*['"`]<svg/gm)].map(m => m[1]))
   const registered = files => {
     const names = new Set(shared)
@@ -504,7 +505,7 @@ rule('icons/valid-icon-references', 'error', 'An icon name nothing defines rende
       ...[...code.matchAll(/\bicon=(?:"([^"]+)"|'([^']+)'|\{\s*['"]([^'"]+)['"]\s*\})/g)].map(m => ({ name: m[1] || m[2] || m[3], index: m.index })),
       ...[...code.matchAll(/\b(?:icon|fieldIcon)\s*:\s*['"]([A-Za-z_]\w*)['"]/g)].map(m => ({ name: m[1], index: m.index })),
     ]
-    for (const r of refs) if (!defined.has(r.name)) report(f, lineAt(code, r.index), `icon "${r.name}" is not in src/design-system/icons/icons.js${under(f, DS) ? '' : ' or registered with registerIcons'}`)
+    for (const r of refs) if (!defined.has(r.name)) report(f, lineAt(code, r.index), `icon "${r.name}" is not in src/design-system/icons/icons.ts${under(f, DS) ? '' : ' or registered with registerIcons'}`)
   }
 })
 

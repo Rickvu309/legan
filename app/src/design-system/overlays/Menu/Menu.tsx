@@ -1,0 +1,305 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Input } from '../../components/forms/Input/Input.tsx'
+import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.tsx'
+import { Icon } from '../../icons/Icon.tsx'
+import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
+import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
+import './Menu.css'
+
+export type MenuShortcut = string | string[]
+
+export interface MenuItem {
+  id?: string | null
+  label?: ReactNode
+  ariaLabel?: string
+  searchText?: string
+  icon?: string
+  iconNode?: ReactNode
+  trail?: ReactNode
+  shortcut?: MenuShortcut
+  checked?: boolean
+  radio?: boolean
+  switch?: boolean
+  danger?: boolean
+  disabled?: boolean
+  keepOpen?: boolean
+  back?: boolean
+  separator?: boolean
+  header?: ReactNode
+  onSelect?: () => void
+  submenu?: MenuItems
+  submenuWidth?: number
+  submenuSearch?: boolean
+  submenuProps?: Partial<MenuProps>
+}
+
+export type MenuItems = MenuItem[] | ((query: string) => MenuItem[])
+
+export interface MenuCreate {
+  label: string
+  onCreate: (text: string) => void
+  placeholder?: string
+  header?: ReactNode
+  keepOpen?: boolean
+}
+
+export interface MenuBack {
+  label?: ReactNode
+  menu: string
+}
+
+export interface MenuProps {
+  anchor?: PopoverAnchor | null
+  onClose?: () => void
+  items?: MenuItems
+  create?: MenuCreate
+  search?: boolean
+  placeholder?: string
+  align?: 'start' | 'center' | 'end'
+  side?: 'top' | 'bottom' | 'left' | 'right'
+  gap?: number
+  width?: number | null
+  room?: string
+  footer?: ReactNode
+  className?: string
+  label?: ReactNode
+  parent?: boolean
+  onComplete?: () => void
+  searchShortcut?: MenuShortcut
+  emptyItem?: (query: string) => MenuItem
+  inline?: boolean
+  autoHighlight?: boolean
+  checkboxes?: boolean
+  onEnter?: () => void
+  back?: MenuBack
+}
+
+interface OpenSub {
+  i: number
+  el: HTMLElement
+}
+
+const KEYS: Record<string, string> = { '⌫': 'Backspace', '↵': 'Enter' }
+function matchesShortcut(shortcut: MenuShortcut, e: KeyboardEvent): boolean {
+  const steps = shortcutSteps(shortcut)
+  if (steps.length !== 1) return false
+  const parts = [...steps[0]!]
+  const key = parts.pop()!
+  if (e.shiftKey !== parts.includes('⇧') || e.altKey !== parts.includes('⌥')) return false
+  if (parts.includes('⌘') || parts.includes('Mod') ? !(e.metaKey || e.ctrlKey) : e.metaKey || e.ctrlKey !== parts.includes('⌃')) return false
+  if (KEYS[key]) return e.key === KEYS[key]
+  return key.length === 1 && (e.code === 'Key' + key.toUpperCase() || e.code === 'Digit' + key || e.key.toLowerCase() === key.toLowerCase())
+}
+
+const fit = (width: number | null | undefined, room: string, opened?: number | null) => ({
+  width: opened ? opened + 'px' : 'fit-content',
+  minWidth: `min(${Math.max(width ?? 0, 229)}px, ${room})`,
+  maxWidth: `min(${Math.max(width ?? 0, 400)}px, ${room})`,
+})
+
+function titleOf(item: MenuItem): string {
+  return String(item.searchText ?? item.label ?? '').toLowerCase()
+}
+
+export function Menu({
+  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', footer, className,
+  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter, back,
+}: MenuProps) {
+  const id = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const typed = useRef({ text: '', time: 0 })
+  const [q, setQ] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [index, setIndex] = useState<number | null | undefined>(null)
+  const [sub, setSub] = useState<OpenSub | null>(null)
+  const [drill, setDrill] = useState<number | null>(null)
+  const [offset, setOffset] = useState<number>()
+  const intent = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(intent.current), [])
+  const query = q.trim().toLowerCase()
+  const fromQuery = typeof items === 'function'
+  const shown = fromQuery ? items(q.trim()) : items
+  const matches = query && !fromQuery ? shown.filter(i => !i.separator && !i.header && titleOf(i).includes(query)) : shown
+  const exact = query && matches.some(item => titleOf(item) === query)
+  const list: MenuItem[] = creating && !exact ? [] : [...matches]
+  const prompt = creating ? create?.placeholder || placeholder : placeholder
+  if (search && create && !exact) {
+    if (create.header) list.push({ header: create.header })
+    list.push({
+      id: id + '-create', icon: 'plusSmall',
+      label: query ? `${create.label.replace(/…$/, '')} “${q.trim()}”` : create.label,
+      disabled: creating && !query,
+      keepOpen: !query || create.keepOpen,
+      onSelect: () => {
+        if (query) create.onCreate(q.trim())
+        setCreating(!query)
+        setQ('')
+        setIndex(null)
+        field.current?.focus()
+      },
+    })
+  }
+  if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
+  if (back) list.unshift({ id: id + '-back', back: true, icon: 'back', label: back.label, ariaLabel: `${back.label}, back to ${back.menu}`, onSelect: onClose, keepOpen: true })
+  const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
+  const highlightFirst = parent || back || (search && (autoHighlight || !!query))
+  const current = query ? undefined : enabled.find(i => list[i]!.checked)
+  const active = index != null && enabled.includes(index) ? index : highlightFirst ? current ?? enabled.find(i => !list[i]!.back) ?? enabled[0] : undefined
+  const activeId = active != null ? id + '-' + active : undefined
+  const name = String(label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions')
+  const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
+  useLayoutEffect(() => { if (!inline && drill == null) focus() }, [search, inline, drill])
+  const [opened, setOpened] = useState<number | null>(null)
+  useLayoutEffect(() => { if (!inline) setOpened(box.current?.closest<HTMLElement>('.popover')?.offsetWidth || null) }, [inline])
+  useLayoutEffect(() => {
+    if (activeId && !inline) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
+  }, [activeId, q, inline])
+  useLayoutEffect(() => {
+    if (!parent || inline) return
+    const first = enabled.length ? document.getElementById(id + '-' + enabled[0]) : null
+    if (first) setOffset(first.offsetTop)
+  }, [parent, inline])
+
+  const waiting = useRef(0)
+  useEffect(() => () => { waiting.current++ }, [])
+  const move = (i: number | undefined, pointer = false) => {
+    waiting.current++
+    setSub(null)
+    setIndex(i)
+    if (!pointer || !inline) focus()
+  }
+  const openSub = (i: number, hover = false): void => {
+    const el = document.getElementById(id + '-' + i)
+    if (!el || !list[i]?.submenu || list[i].disabled) return
+    const ticket = ++waiting.current
+    const moving = el.closest('.popover')?.getAnimations?.().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity) ?? []
+    if (moving.length) {
+      Promise.all(moving.map(a => a.finished.catch(() => {}))).then(() => {
+        if (waiting.current === ticket && el.isConnected) openSub(i, hover)
+      })
+      return
+    }
+    const row = el.getBoundingClientRect()
+    const need = Math.max(list[i].submenuWidth || 184, 229) + 6
+    if (inline || row.right + need <= innerWidth - 8 || row.left - need >= 8) return setSub({ i, el })
+    if (hover) return
+    setSub(null)
+    setDrill(i)
+  }
+  const choose = (i: number | undefined) => {
+    if (i == null || !enabled.includes(i)) return
+    const item = list[i]!
+    if (item.submenu) return openSub(i)
+    item.onSelect?.()
+    if (!item.keepOpen) onComplete?.()
+  }
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return
+    const at = active == null ? -1 : enabled.indexOf(active)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!enabled.length) return
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      const next = at < 0 && step === -1 ? enabled.length - 1 : (at + step + enabled.length) % enabled.length
+      move(enabled[next])
+    } else if ((e.key === 'Home' || e.key === 'End') && !q) {
+      e.preventDefault()
+      move(e.key === 'Home' ? enabled[0] : enabled.at(-1))
+    } else if (e.key === 'Enter' || (!search && e.key === ' ')) {
+      e.preventDefault()
+      choose(active)
+    } else if (e.key === 'ArrowRight' && active != null && list[active]?.submenu) {
+      e.preventDefault()
+      openSub(active)
+    } else if ((e.key === 'ArrowLeft' && (parent || back) && !q) || (e.key === 'Escape' && back)) {
+      e.preventDefault()
+      onClose!()
+    } else {
+      const hit = q ? undefined : enabled.find(i => list[i]!.shortcut && matchesShortcut(list[i]!.shortcut!, e))
+      if (hit != null) {
+        e.preventDefault()
+        choose(hit)
+      } else if (!search && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        const time = Date.now()
+        const text = (time - typed.current.time < 600 ? typed.current.text : '') + e.key.toLowerCase()
+        typed.current = { time, text }
+        const next = enabled.find(i => titleOf(list[i]!).startsWith(text))
+        if (next != null) move(next)
+      }
+    }
+  }
+  const content = (
+    <div onKeyDown={onKey} onMouseEnter={onEnter}
+      onBlur={event => {
+        if (inline && !sub && !event.currentTarget.contains(event.relatedTarget)) setIndex(null)
+      }}
+      onMouseLeave={() => {
+        if (inline && !sub && !box.current?.contains(document.activeElement) && field.current !== document.activeElement) setIndex(null)
+      }}>
+      {search && (
+        <div className="menu-search">
+          <Input bare ref={field} aria-label={prompt} aria-controls={id} aria-activedescendant={activeId}
+            placeholder={prompt} value={q} autoComplete="off"
+            onChange={e => { setQ(e.target.value); setIndex(null); setSub(null) }} />
+          {searchShortcut && <Keys keys={searchShortcut} kind="plain" />}
+        </div>
+      )}
+      <div id={id} ref={box} role="menu" aria-label={name} tabIndex={search ? undefined : inline ? 0 : -1}
+        aria-activedescendant={search ? undefined : activeId} className="menu-list">
+        {list.map((it, i) => it.separator ? <div key={'s' + i} className="menu-sep" role="separator" /> :
+          it.header ? <div key={'h' + i} className="menu-label" role="presentation">{it.header}</div> :
+          <div key={it.id ?? i} id={id + '-' + i}
+            className={'menu-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '') + (it.back ? ' menu-back' : '')}
+            role={it.checked == null ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'} aria-label={it.ariaLabel}
+            aria-checked={it.checked} aria-disabled={it.disabled || undefined}
+            aria-haspopup={it.submenu ? 'menu' : undefined} aria-expanded={it.submenu ? sub?.i === i : undefined}
+            onMouseEnter={() => {
+              clearTimeout(intent.current)
+              const enter = () => {
+                if (it.disabled) { setSub(null); return }
+                move(i, true)
+                if (it.submenu && !inline) openSub(i, true)
+              }
+              if (sub?.i === i) return
+              if (sub && !inline) intent.current = setTimeout(enter, 150)
+              else enter()
+            }}
+            onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
+            {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
+            {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
+            <span className="menu-item-label">{it.label}</span>
+            <span className="trail">
+              {it.trail}
+              {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
+              {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
+              {it.submenu && <Icon name="caretRight" />}
+            </span>
+          </div>)}
+      </div>
+      {search && list.length === 0 && <div className="menu-label" role="status">No results</div>}
+      {footer}
+      {sub && list[sub.i]?.submenu && (
+        <Menu key={sub.i} parent anchor={sub.el} side="right" gap={6} label={list[sub.i]!.label} onComplete={inline ? () => { setSub(null); focus(); onComplete?.() } : onComplete}
+          onClose={() => { setSub(null); focus() }} items={list[sub.i]!.submenu} onEnter={() => clearTimeout(intent.current)}
+          width={list[sub.i]!.submenuWidth || 184} search={list[sub.i]!.submenuSearch} {...list[sub.i]!.submenuProps} />
+      )}
+    </div>
+  )
+  if (inline) return <div className={'menu-inline ' + (className || '')} style={fit(width, '100%')}>{content}</div>
+  const level = drill != null && list[drill]?.submenu ? list[drill] : null
+  const shownLevel = level ? (
+    <Menu key={'level-' + drill} back={{ label: level.label, menu: name }} label={level.label} onComplete={onComplete}
+      onClose={() => { setDrill(null); setIndex(drill) }} items={level.submenu}
+      width={level.submenuWidth || 184} search={level.submenuSearch} {...level.submenuProps} />
+  ) : content
+  if (back) return shownLevel
+  return (
+    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset}
+      style={fit(level ? Math.max(width ?? 0, level.submenuWidth || 184) : width, room, opened)}
+      className={'menu-popup' + (parent ? ' menu-flyout' : '') + (className ? ' ' + className : '')} role="presentation">
+      {shownLevel}
+    </Popover>
+  )
+}

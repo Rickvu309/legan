@@ -5,8 +5,8 @@ include:
   - "shared/**/*.ts"
 exclude:
   - "**/*.stories.{ts,tsx,js,jsx}"
-  - "app/src/design-system/docs/Guide.jsx"
-  - "app/src/design-system/docs/withTestClipboard.js"
+  - "app/src/design-system/docs/Guide.tsx"
+  - "app/src/design-system/docs/withTestClipboard.ts"
 tests: true
 import_extension: ts
 layers:

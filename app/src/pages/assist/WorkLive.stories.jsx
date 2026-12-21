@@ -2,7 +2,7 @@ import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.js'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
 import { foldEvents } from '../../lib/remote/testing/live.ts'
-import { expectNoReplay } from '../../design-system/testing/motion.js'
+import { expectNoReplay } from '../../design-system/testing/motion.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {

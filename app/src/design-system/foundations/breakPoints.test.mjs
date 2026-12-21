@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { breakParts, breakPieces } from './breakPoints.js'
+import { breakParts, breakPieces } from './breakPoints.ts'
 
 test('breakable: an address breaks before + - _ . and after its @, and keeps its domain whole', () => {
   assert.deepEqual(breakPieces('delivered+northwind-accept1219b@mail.example.dev'), ['delivered', '+northwind', '-accept1219b@', 'mail.example.dev'])

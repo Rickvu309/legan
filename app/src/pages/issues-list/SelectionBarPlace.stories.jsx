@@ -2,7 +2,7 @@ import { expect, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { getState } from '../../lib/store.js'
 import { receiveMessage } from './triageActions.js'
-import { settled } from '../../design-system/testing/motion.js'
+import { settled } from '../../design-system/testing/motion.ts'
 
 export default {
   title: 'Pages/Selection bar place',

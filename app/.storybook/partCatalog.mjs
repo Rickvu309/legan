@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { toId } from 'storybook/internal/csf'
 import { getStorySortParameter, loadCsf } from 'storybook/internal/csf-tools'
 import { attachExamples, checkLayers, CODE, partDirectories, STORY } from '../scripts/atomic-design.mjs'
-import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.js'
+import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.ts'
 import { readThemes } from '../scripts/token-contract.mjs'
 
 const id = 'virtual:legan-parts'

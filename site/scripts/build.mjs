@@ -4,8 +4,8 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { icons } from '../../app/src/design-system/icons/icons.js'
-import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.js'
+import { icons } from '../../app/src/design-system/icons/icons.ts'
+import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.ts'
 import { buildInstall } from '../../runner/install/build.mjs'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')

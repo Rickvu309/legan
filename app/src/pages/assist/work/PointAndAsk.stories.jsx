@@ -6,7 +6,7 @@ import { navigate } from '../../../lib/router.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.js'
 import { scriptRuns } from '../replies.js'
-import { settled } from '../../../design-system/testing/motion.js'
+import { settled } from '../../../design-system/testing/motion.ts'
 
 export default {
   title: 'Pages/Point and ask',

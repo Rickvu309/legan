@@ -6,49 +6,49 @@ const read = path => readFileSync(path, 'utf8')
 const normalize = value => String(value ?? '').toLowerCase().replace(/[\s_.-]/g, '')
 
 const EXTRA_CATALOG = {
-  'provider/DesignSystemProvider.jsx': {
+  'provider/DesignSystemProvider.tsx': {
     title: 'Utilities/Provider',
     layer: 'Utilities',
     description: 'Configure theme, router links, people and workspace defaults for design system parts.',
     example: `import { DesignSystemProvider, useDesignSystem } from '../../design-system'\n\nexport default function Example({ children }) {\n  return <DesignSystemProvider theme="light">{children}</DesignSystemProvider>\n}`,
   },
-  'foundations/clipboard.js': {
+  'foundations/clipboard.ts': {
     title: 'Utilities/Clipboard',
     layer: 'Utilities',
     description: 'Write plain text to the clipboard with a fallback for non-secure contexts.',
     example: `import { Button, copyText } from '../../design-system'\n\nexport default function Example() {\n  return <Button onClick={() => copyText('LEG-42')}>Copy ID</Button>\n}`,
   },
-  'tokens/palette.js': {
+  'tokens/palette.ts': {
     title: 'Utilities/Palette',
     layer: 'Utilities',
     description: 'Shared label and avatar color palettes and hex color validation.',
     example: `import { LABEL_COLORS, AVATAR_COLORS, isHexColor } from '../../design-system'\n\nconst swatch = isHexColor(LABEL_COLORS[0]) ? LABEL_COLORS[0] : AVATAR_COLORS[0]`,
   },
-  'overlays/exit.js': {
+  'overlays/exit.ts': {
     title: 'Hooks/Exit animation',
     layer: 'Hooks',
     description: 'Keep exiting overlays and ghost elements mounted until their CSS exit transition completes.',
     example: `import { useExit } from '../../design-system'\n\nexport default function Example({ open }) {\n  const { mounted, exiting } = useExit(open)\n  return mounted ? <div data-exiting={exiting || undefined} /> : null\n}`,
   },
-  'overlays/layers.js': {
+  'overlays/layers.ts': {
     title: 'Hooks/Layers',
     layer: 'Hooks',
     description: 'Register an overlay in the Escape and outside-click stack so only the top layer dismisses.',
     example: `import { useLayer } from '../../design-system'\n\nexport default function Example({ open, onClose }) {\n  useLayer(open, onClose)\n  return null\n}`,
   },
-  'hooks/useHotkey.js': {
+  'hooks/useHotkey.ts': {
     title: 'Hooks/Hotkey',
     layer: 'Hooks',
     description: 'Bind single keys, modifier combos or chords while ignoring active text inputs.',
     example: `import { useHotkey } from '../../design-system'\n\nexport default function Example({ onCreate }) {\n  useHotkey('c', onCreate)\n  return null\n}`,
   },
-  'hooks/useFlip.js': {
+  'hooks/useFlip.ts': {
     title: 'Hooks/Flip',
     layer: 'Hooks',
     description: 'Animate list and layout reorders smoothly using FLIP measurements.',
     example: `import { useRef } from 'react'\nimport { useFlip } from '../../design-system'\n\nexport default function Example({ items }) {\n  const ref = useRef(null)\n  useFlip(ref, items.map(item => item.id).join(','))\n  return <div ref={ref} />\n}`,
   },
-  'hooks/useDelayedPending.js': {
+  'hooks/useDelayedPending.ts': {
     title: 'Hooks/Delayed pending',
     layer: 'Hooks',
     description: 'Delay loading indicators briefly so fast actions do not flash a spinner.',
@@ -372,6 +372,13 @@ function declaredMembers(annotation, program) {
 }
 
 function extractObjectPatternProps(pattern, source, program) {
+  if (pattern?.type === 'Identifier' && program) return [...declaredMembers(pattern.typeAnnotation, program)].map(([name, member]) => ({
+    name,
+    type: source.slice(member.typeAnnotation.typeAnnotation.start, member.typeAnnotation.typeAnnotation.end),
+    default: undefined,
+    required: !member.optional,
+    description: '',
+  }))
   if (!pattern || pattern.type !== 'ObjectPattern') return []
   const declared = program ? declaredMembers(pattern.typeAnnotation, program) : new Map()
   const props = []
@@ -400,7 +407,7 @@ function unwrapComponentFn(expr) {
   if (expr.type === 'CallExpression') {
     const calleeName = expr.callee.type === 'Identifier' ? expr.callee.name
       : expr.callee.type === 'MemberExpression' ? expr.callee.property?.name : null
-    if (calleeName === 'forwardRef' || calleeName === 'memo') {
+    if (calleeName === 'forwardRef' || calleeName === 'memo' || calleeName === 'assign') {
       return unwrapComponentFn(expr.arguments[0])
     }
   }
@@ -530,7 +537,7 @@ function parseCssClasses(ds) {
 
 function mapExportLocations(app, parse) {
   const ds = join(app, 'src/design-system')
-  const entry = join(ds, 'index.js')
+  const entry = join(ds, 'index.ts')
   const program = parse(read(entry), entry)
   const byExport = new Map()
   const byFile = new Map()
@@ -650,7 +657,7 @@ export function findProductUsages(app, targetExports, parse, limit = 3) {
     for (const node of program.body) {
       if (node.type !== 'ImportDeclaration') continue
       const spec = node.source.value
-      if (!spec.endsWith('/design-system') && !spec.endsWith('/design-system/index.js')) continue
+      if (!spec.endsWith('/design-system') && !spec.endsWith('/design-system/index.ts')) continue
       const imported = node.specifiers
         .filter(s => s.type === 'ImportSpecifier')
         .map(s => s.imported.name ?? s.imported.value)
@@ -783,8 +790,8 @@ export function introspectPart(app, part, requestedName) {
 function readSpecimenRoles(app, parse) {
   const roles = new Map()
   const categories = new Map()
-  const specimensPath = join(app, 'src/design-system/docs/Specimens.jsx')
-  const tokenValuesPath = join(app, 'src/design-system/docs/tokenValues.js')
+  const specimensPath = join(app, 'src/design-system/docs/Specimens.tsx')
+  const tokenValuesPath = join(app, 'src/design-system/docs/tokenValues.ts')
 
   const groupToCategory = {
     'Surfaces': 'surface',

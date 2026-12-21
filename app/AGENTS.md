@@ -25,7 +25,7 @@ Run `node ci/dev.mjs brief <path>` before you change a page or a part. It prints
 Start every search with `node ci/dev.mjs find "<words on screen, name, route, story id, .class, --token or 13px>"`. One call prints where it is defined, the owner pack, the code there, its stories, style file, tests, journey lines and usages, and the tokens and parity roles for a class or value. Reach for `grep` or `sed` only for what its answer leaves out.
 
 - `src/design-system/`: the Legan design system. Import UI only from the entry: `import { Button, Menu, toast } from '../../design-system'`.
-  Read `src/design-system/README.md` for the folder layout and how to add a part (one folder per part: `Name.tsx`, `Name.css`, `Name.stories.tsx`, exported from `index.js`).
+  Read `src/design-system/README.md` for the folder layout and how to add a part (one folder per part: `Name.tsx`, `Name.css`, `Name.stories.tsx`, exported from `index.ts`).
   Do not work from a remembered list of parts. Ask the `legan-ds` CLI (`node cli <command>` from the repository root), which reads the live entry:
   - `node cli list --for <intent>` finds parts for a UI job (`--for kanban`, `--for modal`, `--for bulk`); `list [query]` searches by name and `--layer templates` lists one layer.
   - `node cli show <Part> --props` prints the props table; `show <Part>` also gives the import, stories, product usages and example, and `--code` prints only code you can paste.

@@ -1,11 +1,11 @@
 metadata:
-  purpose: The Legan design system. The app imports parts only from its entry; the sign-in page imports the few parts it draws from signin.js; the styleguide also shows its specimens.
+  purpose: The Legan design system. The app imports parts only from its entry; the sign-in page imports the few parts it draws from signin.ts; the styleguide also shows its specimens.
 layer: design
 public:
-  runtime: [index.js]
-  signin: [signin.js]
-  boot: [frameSizes.js]
-  docs: [docs/Composition.jsx, docs/Guide.jsx, docs/Specimens.jsx]
-  tooling: [foundations/brand.js, foundations/motion.js, icons/icons.js, tokens/contrast.js, tokens/palette.js]
-  testing: [testing/clock.js, testing/motion.js, testing/toolbar.js]
+  runtime: [index.ts]
+  signin: [signin.ts]
+  boot: [frameSizes.ts]
+  docs: [docs/Composition.tsx, docs/Guide.tsx, docs/Specimens.tsx]
+  tooling: [foundations/brand.ts, foundations/motion.ts, icons/icons.ts, tokens/contrast.ts, tokens/palette.ts]
+  testing: [testing/clock.ts, testing/motion.ts, testing/toolbar.ts]
 dependencies: []
