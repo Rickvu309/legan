@@ -128,6 +128,7 @@ export const SentWithChipRoomAt320 = {
     await expect(name.scrollWidth, 'Summary is not cut').toBeLessThanOrEqual(name.clientWidth)
     await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
     await fits(row)
+    await noLonelyChip(row)
   },
 }
 
@@ -142,6 +143,7 @@ export const SentWithChipRoomLongAt320 = {
     await expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
     await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
     await fits(row)
+    await noLonelyChip(row)
   },
 }
 
@@ -183,6 +185,7 @@ const showCard = async ({ canvasElement }) => {
 }
 
 export const SentWithRunCard = { ...page('/issue/HAR-2', { setup: runCard('Summary') }), name: 'Sent with on an issue run card, HAR-2, a short document and three files', play: showCard }
+export const SentWithRunCardLong = { ...page('/issue/HAR-2', { setup: runCard(LONG_NAME) }), name: 'Sent with on an issue run card, HAR-2, a long document and three files', play: showCard }
 
 const cardRowAt320 = async (canvasElement, id) => {
   const { doc } = await frameReady(canvasElement, id, found => !!found.querySelector('li.ses-card'))
@@ -207,5 +210,90 @@ export const SentWithRunCardAt320 = {
   play: async ({ canvasElement }) => {
     const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card')
     await headWhole(row)
+  },
+}
+
+const linesOf = row => {
+  const lines = []
+  for (const chip of row.querySelectorAll(':scope > .btn, :scope > * > .btn')) {
+    const rect = chip.getBoundingClientRect()
+    const line = lines.find(l => Math.abs(l.top - rect.top) < 2)
+    if (line) line.chips.push(chip)
+    else lines.push({ top: rect.top, chips: [chip] })
+  }
+  return lines.sort((a, b) => a.top - b.top)
+}
+
+const neededBy = chip => {
+  const width = chip.getBoundingClientRect().width
+  if (!chip.classList.contains('ses-sent-doc')) return width
+  const pen = chip.ownerDocument.createElement('canvas').getContext('2d')
+  pen.font = getComputedStyle(chip).font
+  return Math.min(width, 12 * pen.measureText('0').width)
+}
+
+const noLonelyChip = async row => {
+  const style = getComputedStyle(row)
+  const room = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const gap = parseFloat(style.columnGap) || 0
+  const lines = linesOf(row)
+  for (let i = 1; i < lines.length; i++) {
+    const above = lines[i - 1].chips
+    const free = room - above.reduce((sum, chip) => sum + neededBy(chip), 0) - gap * above.length
+    const first = lines[i].chips[0]
+    await expect(free, `${first.textContent.trim()} starts a new line while the line above has ${Math.round(free)}px free`).toBeLessThan(neededBy(first))
+  }
+}
+
+const fitsCard = async row => {
+  await fits(row)
+  const card = row.closest('li.ses-card').getBoundingClientRect()
+  await expect(row.getBoundingClientRect().right, 'the row stays inside the run card').toBeLessThanOrEqual(card.right + 0.5)
+}
+
+export const SentWithRunCardFootAt320 = {
+  ...inFrame('pages--sent-with-run-card', 320, 'Run card Sent with at 320'),
+  name: 'Run card at 320 shows HAR-2 and Summary whole and 3 files, with no chip alone on a line that had room for it',
+  play: async ({ canvasElement }) => {
+    const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card')
+    const name = row.querySelector('.ses-sent-name')
+    await expect(name.textContent).toBe('Summary')
+    await expect(name.scrollWidth, 'Summary is not cut').toBeLessThanOrEqual(name.clientWidth)
+    await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
+    await fitsCard(row)
+    await noLonelyChip(row)
+  },
+}
+
+const eightShown = async name => {
+  await expect(name.textContent).toBe(LONG_NAME)
+  await expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
+  const pen = name.ownerDocument.createElement('canvas').getContext('2d')
+  pen.font = getComputedStyle(name).font
+  const eight = pen.measureText(LONG_NAME.slice(0, 8) + '…').width
+  await expect(name.clientWidth, `room for "${LONG_NAME.slice(0, 8)}…" (${Math.ceil(eight)}px)`).toBeGreaterThanOrEqual(Math.ceil(eight))
+}
+
+export const SentWithRunCardLongAt320 = {
+  ...inFrame('pages--sent-with-run-card-long', 320, 'Run card with a long name at 320'),
+  name: 'Run card at 320 shows at least 8 characters of a long document name and 3 files, with no chip alone on a line that had room for it',
+  play: async ({ canvasElement }) => {
+    const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card-long')
+    await eightShown(row.querySelector('.ses-sent-name'))
+    await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
+    await fitsCard(row)
+    await noLonelyChip(row)
+  },
+}
+
+export const SentWithRunCardLongAt390 = {
+  ...inFrame('pages--sent-with-run-card-long', 390, 'Run card with a long name at 390'),
+  name: 'Run card at 390 keeps HAR-2, a long document name and 3 files on one row',
+  play: async ({ canvasElement }) => {
+    const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card-long')
+    const lines = linesOf(row)
+    await expect(lines.map(l => l.chips.map(c => c.textContent.trim())), 'one row').toHaveLength(1)
+    await eightShown(row.querySelector('.ses-sent-name'))
+    await fitsCard(row)
   },
 }
