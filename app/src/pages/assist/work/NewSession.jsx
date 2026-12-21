@@ -254,7 +254,7 @@ export function NewSession({ issue: linked = null }) {
   const why = (header, action) => [{ header }, action]
   const minWidth = checkingWidth.current || undefined
   const modelChip = <ModelChip chat={!remote && !code} chatModel={chatModel} existing={existing} issueId={issue?.id} checking={checking} chosen={chosen} agentIds={agentIds}
-    runsWith={runsWith} runs={runs} offered={offered} usual={usual} onPick={runWith} onAdd={addComputer} measureChecking={measureChecking} minWidth={minWidth} />
+    runsWith={runsWith} runs={runs} offered={offered} usual={usual} onPick={runWith} onAdd={addComputer} measureChecking={measureChecking} />
 
   const issueProject = issue && workspace.projects.find(p => p.id === issue.project)
   const chosenProject = projects.find(p => p.id === project)
@@ -293,7 +293,7 @@ export function NewSession({ issue: linked = null }) {
           allowEmpty={startsBare} enterSends submitting={blocked && !reason.action}
           backgroundLabel={busy || reason?.action ? undefined : existing ? 'Continue without opening' : 'Start without opening'}
           submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
-          footerLeft={<>{modelChip}{projectChip}</>}
+          footerLeft={<><span className="as-model-slot" style={{ minWidth }}>{modelChip}</span>{projectChip}</>}
           footerRight={tools} />
       </div>
     </Panel>

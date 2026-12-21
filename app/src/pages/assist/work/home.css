@@ -1,9 +1,5 @@
 .as-hero { display: flex; flex-direction: column; align-items: center; padding: max(var(--space-10), calc(50vh - 185px)) clamp(var(--space-3), 4vw, var(--space-6)) var(--space-10); }
 .as-hero-col { position: relative; flex: none; width: 740px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
-@container work-prompt (max-width: 264px) {
-  .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
-  .as-hero-composer .as-model-caret { margin-left: auto; }
-}
 .as-hero-composer { position: relative; gap: 10px; }
 .as-hero-composer .composer-modes-row { gap: 3px; padding-left: 2px; }
 .as-hero-composer .composer-modes-divider { margin: 0 4px; }
@@ -16,6 +12,7 @@
 [data-input=key] .as-hero-composer .composer-card { transition-duration: 0s; }
 .as-hero-composer .composer-input { min-height: 50px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
 .as-hero-composer .composer-left { margin-left: 0; gap: 2px; }
+.as-hero-composer .composer-left .as-model { margin-block: 2px; }
 .as-hero-composer .composer-right { gap: 6px; }
 
 .as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
@@ -50,8 +47,6 @@
 .as-hero-composer .composer-left { flex: 1 1 0; }
 @container work-prompt (min-width: 520px) {
   .as-hero-composer .composer-left { flex-wrap: nowrap; }
-  .as-hero-composer .composer-left > * { flex: none; }
-  .as-hero-composer .composer-left > .as-model { flex: 0 1 auto; }
 }
 @container work-prompt (max-width: 519px) {
   .as-hero-composer .composer-foot { align-items: flex-end; }

@@ -1,4 +1,4 @@
-import { Button, Icon, Menu, WorkSpinner, usePopover } from '../../../design-system'
+import { Button, Icon, Menu, Tooltip, WorkSpinner, useCut, usePopover } from '../../../design-system'
 import { useMemo } from 'react'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -8,19 +8,22 @@ import { COMPUTER_LINK } from '../sessions.js'
 import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, workTarget } from '../../../lib/agent/computer.js'
 import './ModelChip.css'
 
-export function DockChip({ label, icon, lead, aria, items, width = 240, search, minWidth, chipRef }) {
+export function DockChip({ label, icon, lead, aria, items, width = 240, search, chipRef }) {
   const menu = usePopover()
+  const [nameRef, cut] = useCut()
   const setRef = el => {
     menu.ref.current = el
     if (chipRef) chipRef(el)
   }
   return <>
-    <Button ref={setRef} kind="ghost" size="sm" icon={lead ? undefined : icon} className="as-model" aria-haspopup="menu" aria-expanded={menu.open}
-      aria-label={aria} style={{ minWidth }} onClick={menu.toggle}>
-      {lead}
-      <span className="as-model-name">{label}</span>
-      <Icon name="chevronDown" className="as-model-caret" />
-    </Button>
+    <Tooltip label={cut ? label : ''}>
+      <Button ref={setRef} kind="ghost" size="sm" icon={lead ? undefined : icon} className="as-model" aria-haspopup="menu" aria-expanded={menu.open}
+        aria-label={aria} onClick={menu.toggle}>
+        {lead}
+        <span ref={nameRef} className="as-model-name">{label}</span>
+        <Icon name="chevronDown" className="as-model-caret" />
+      </Button>
+    </Tooltip>
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={width} label={aria.split(':')[0]} search={search}
       placeholder={search ? 'Search projects…' : undefined} items={items} />}
   </>
@@ -28,7 +31,7 @@ export function DockChip({ label, icon, lead, aria, items, width = 240, search, 
 
 const why = (header, action) => [{ header }, action]
 
-export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, offered, usual, onPick, onAdd, measureChecking, minWidth }) {
+export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, offered, usual, onPick, onAdd, measureChecking }) {
   if (chat) return (
     <DockChip icon="asModel" label={modelShortName(chatModel) ?? chatModel} aria={`Model: ${chatModel}`} width={220}
       items={MODELS.map(m => ({ id: m, label: m, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
@@ -42,11 +45,11 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
       items={why(`Checking Claude Code and Codex on “${chosen.name}”…`, { id: 'settings', label: 'Computer settings…', icon: 'computer', onSelect: () => navigate(COMPUTER_LINK) })} />
   )
   if (!chosen) return (
-    <DockChip icon="asModel" label={usual.chip} aria={`Model: ${usual.name}`} minWidth={minWidth}
+    <DockChip icon="asModel" label={usual.chip} aria={`Model: ${usual.name}`}
       items={why('Add a computer to choose a model.', { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd })} />
   )
   if (!agentIds.length) return (
-    <DockChip icon="asModel" label="No agent ready" aria="Model: no agent ready" minWidth={minWidth}
+    <DockChip icon="asModel" label="No agent ready" aria="Model: no agent ready"
       items={why(`No agent is ready on “${chosen.name}”.`, { id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd })} />
   )
   const items = agentIds.flatMap(id => [
@@ -57,7 +60,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
     })),
   ])
   return (
-    <DockChip icon="asModel" label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip} minWidth={minWidth}
+    <DockChip icon="asModel" label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip}
       aria={`Model: ${offered ? runs.label : usual.name}`} items={items} />
   )
 }
