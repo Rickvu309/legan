@@ -1,4 +1,5 @@
-.as-model.btn { min-width: 88px; max-width: 100%; padding: 0 6px; justify-content: flex-start; }
+.as-model.btn { max-width: 100%; padding: 0 6px; justify-content: flex-start; }
+.as-model-slot { display: flex; min-width: 0; max-width: 100%; }
 .as-model-spin { display: inline-flex; flex: none; }
 .as-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
 .as-model-caret { margin-left: -1px; }
