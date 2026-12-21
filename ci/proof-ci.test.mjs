@@ -194,7 +194,7 @@ test('the block shows the marked picture under the pair, and the notes name its 
   assert.ok(block.includes(`![Where it differs: ${small.label}](${url('pr-9-marked-5.png')})`))
   assert.ok(block.indexOf('marked-5') > block.indexOf('after-2'), 'the marked picture comes after the pair')
   assert.ok(block.includes(`- ${small.label}: 0.40% of pixels differ (5 of 10x10), 2 areas differ: 1. x 1 to 2, y 1 to 2; 2. x 7 to 8, y 7 to 8. The marked picture boxes and numbers each area on the after picture.`))
-  assert.deepEqual(faults({ body: `**Now:** x.\n**Proof:** y.\n\n## Before / after\n\n${block}\n`, paths: ['app/src/pages/assist/Inbox.jsx'], repository: REPO }), [])
+  assert.deepEqual(faults({ body: `**Now:** x.\n**Proof:** y.\n\n## Before / after\n\n${block}\n`, paths: ['app/src/pages/assist/Inbox.tsx'], repository: REPO }), [])
 })
 
 test('a story is shot at rest unless the target asks for its played state', () => {

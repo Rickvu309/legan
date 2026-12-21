@@ -1,17 +1,17 @@
 app/src/pages/assist:
-  app/src/pages/assist/Markdown.jsx:
+  app/src/pages/assist/Markdown.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/issue/IssuePage.jsx
-  app/src/pages/assist/SessionView.jsx:
+  app/src/pages/assist/SessionView.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/issue/IssuePage.jsx
-  app/src/pages/assist/access.js:
+  app/src/pages/assist/access.ts:
     violations:
       - dependency
       - privacy
@@ -19,12 +19,12 @@ app/src/pages/assist:
       - app/src/pages/issue/IssuePage.jsx
       - app/src/pages/issue/NewIssue.jsx
       - app/src/pages/issue/menus.jsx
-  app/src/pages/assist/data.js:
+  app/src/pages/assist/data.ts:
     violations:
       - dependency
     files:
       - app/src/pages/issue/lifecycle.js
-  app/src/pages/assist/sessions.js:
+  app/src/pages/assist/sessions.ts:
     violations:
       - dependency
       - privacy

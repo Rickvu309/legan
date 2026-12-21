@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { runDocuments, sessionDocuments, unversionedDocuments } from './sessionDocuments.ts'
+
+type Docs = Parameters<typeof unversionedDocuments>[0]
+type Session = Parameters<typeof unversionedDocuments>[1]
+
+const report = { id: 'doc-a', title: 'Q1 review', kind: 'document' }
+const deck = { id: 'deck-b', title: 'Q1 deck', kind: 'deck' }
+const other = { id: 'doc-c', title: 'Price list' }
+const documents = [deck, other, report]
+
+test('lists the session documents in their order, oldest first', () => {
+  const docs = sessionDocuments({ documents: ['doc-a', 'deck-b'], document: 'deck-b' }, documents)
+  assert.deepEqual(docs.map(d => d.id), ['doc-a', 'deck-b'])
+})
+
+test('reads an older record that only has document', () => {
+  assert.deepEqual(sessionDocuments({ document: 'doc-a' }, documents).map(d => d.id), ['doc-a'])
+  assert.deepEqual(sessionDocuments({ document: 'doc-a', documents: [] }, documents).map(d => d.id), ['doc-a'])
+  assert.deepEqual(sessionDocuments({ document: null }, documents), [])
+})
+
+test('skips a deleted document and a repeated id', () => {
+  const docs = sessionDocuments({ documents: ['doc-gone', 'doc-a', 'doc-a'], document: 'doc-a' }, documents)
+  assert.deepEqual(docs.map(d => d.id), ['doc-a'])
+})
+
+test('places each document in the run that made or changed it', () => {
+  const versions = [
+    { document: 'doc-a', n: 1, run: 'run-1', applied: true },
+    { document: 'doc-a', n: 2, run: null, applied: true },
+    { document: 'doc-a', n: 3, run: 'run-2', applied: true },
+    { document: 'deck-b', n: 1, run: 'run-2', applied: true },
+    { document: 'doc-c', n: 1, run: 'run-2', applied: true },
+  ]
+  const byRun = runDocuments([report, deck], versions)
+  assert.deepEqual(byRun.get('run-1'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 1, created: true, applied: true }])
+  assert.deepEqual(byRun.get('run-2')!.map(x => [x.id, x.kind, x.n, x.created]), [['doc-a', 'document', 3, false], ['deck-b', 'deck', 1, true]])
+})
+
+test('says when Legan kept its result as a separate version', () => {
+  const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-3', applied: false }, { document: 'doc-a', n: 2, run: null }])
+  assert.deepEqual(byRun.get('run-3'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 4, created: false, applied: false }])
+})
+
+test('marks a run version that a later restore of an older version replaced', () => {
+  const versions = [
+    { document: 'doc-a', n: 1, run: null, applied: true, reason: 'edit' },
+    { document: 'doc-a', n: 2, run: 'run-1', applied: true, reason: 'agent' },
+    { document: 'doc-a', n: 3, run: 'run-2', applied: true, reason: 'agent' },
+    { document: 'doc-a', n: 4, run: null, applied: true, reason: 'restore', restoredFrom: 2, by: 'u-mai' },
+  ]
+  const byRun = runDocuments([report], versions)
+  assert.deepEqual(byRun.get('run-2')![0]!.restored, { from: 2, by: 'u-mai' })
+  assert.equal(byRun.get('run-1')![0]!.restored, undefined)
+  const back = runDocuments([report], [...versions, { document: 'doc-a', n: 5, run: null, applied: true, reason: 'restore', restoredFrom: 4, by: 'u-mai' }])
+  assert.equal(back.get('run-2')![0]!.restored, undefined)
+  const unknown = runDocuments([report], [...versions.slice(0, 3), { document: 'doc-a', n: 4, reason: 'restore', restoredFrom: null }])
+  assert.equal(unknown.get('run-2')![0]!.restored, undefined)
+  const kept = runDocuments([report], [{ document: 'doc-a', n: 2, run: 'run-3', applied: false }, { document: 'doc-a', n: 3, reason: 'restore', restoredFrom: 1 }])
+  assert.equal(kept.get('run-3')![0]!.restored, undefined)
+})
+
+test('carries the server’s reason a kept version was not applied, and nothing when it has none', () => {
+  const why = '“Q1 review” was edited while Legan worked, so this version was not applied.'
+  const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-3', applied: false, why }, { document: 'doc-a', n: 3, run: 'run-2', applied: false, why: null }, { document: 'doc-a', n: 2, run: null }])
+  assert.equal(byRun.get('run-3')![0]!.why, why)
+  assert.equal('why' in byRun.get('run-2')![0]!, false)
+})
+
+const runs = [
+  { id: 'run-1', startedAt: '2026-12-16T09:00:00.000Z', endedAt: '2026-12-16T09:10:00.000Z' },
+  { id: 'run-2', startedAt: '2026-12-16T10:00:00.000Z', endedAt: '2026-12-16T10:10:00.000Z' },
+]
+const act = (runId: string, tool: string, label: string, state = 'done') => ({ type: 'action', runId, action: { tool, label, state } })
+const did = (docs: Docs, session: Session) => {
+  const { byRun, loose } = unversionedDocuments(docs, session)
+  return { byRun: Object.fromEntries([...byRun].map(([run, items]) => [run, items.map(x => `${x.id} ${x.did}`)])), loose: loose.map(x => x.id) }
+}
+
+test('a document with no version goes to the run whose steps name it, with what that step did', () => {
+  const session = { runs, activities: [act('run-1', 'Read', 'Read Q1 review'), act('run-2', 'Edit', 'Edit q1 review'), act('run-2', 'Read', 'Read Q1 deck')] }
+  assert.deepEqual(did([report, deck], session), { byRun: { 'run-2': ['doc-a Updated', 'deck-b Read'] }, loose: [] })
+})
+
+test('a failed step or a step of another session does not place a document', () => {
+  const session = { runs, activities: [act('run-2', 'Write', 'Write Q1 review', 'error'), act('run-9', 'Write', 'Write Q1 review'), act('run-1', 'Write', 'Write Q1 review')] }
+  assert.deepEqual(did([report], session).byRun, { 'run-1': ['doc-a Created'] })
+})
+
+test('a document the agent saved during a run goes to that run', () => {
+  const saved = { ...report, createdBy: 'legan', updatedBy: 'legan', updatedAt: '2026-12-16T10:05:00.000Z' }
+  assert.deepEqual(did([saved], { runs, activities: [] }).byRun, { 'run-2': ['doc-a Updated'] })
+  assert.deepEqual(did([{ ...saved, updatedAt: '2026-12-16T09:05:00.000Z' }], { runs, activities: [] }).byRun, { 'run-1': ['doc-a Created'] })
+})
+
+test('a document nothing in the session touched is linked to the first run, and stays loose with no run', () => {
+  const edited = { ...report, updatedBy: 'mv', updatedAt: '2026-12-16T10:05:00.000Z' }
+  assert.deepEqual(did([edited], { runs, activities: [] }), { byRun: { 'run-1': ['doc-a Linked'] }, loose: [] })
+  assert.deepEqual(did([edited], { runs: [], activities: [] }), { byRun: {}, loose: ['doc-a'] })
+})
+
+test('a kept version is marked used once a later restore brings it back', () => {
+  const kept = { document: 'doc-a', n: 2, run: 'run-3', applied: false, why: 'edited' }
+  const used = runDocuments([report], [kept, { document: 'doc-a', n: 3, run: null, applied: true, reason: 'restore', restoredFrom: 2, by: 'u-mai' }])
+  assert.deepEqual(used.get('run-3')![0]!.used, { by: 'u-mai' })
+  const other = runDocuments([report], [kept, { document: 'doc-a', n: 3, run: null, applied: true, reason: 'restore', restoredFrom: 1, by: 'u-mai' }])
+  assert.equal(other.get('run-3')![0]!.used, undefined)
+  const applied = runDocuments([report], [{ ...kept, applied: true }, { document: 'doc-a', n: 3, reason: 'restore', restoredFrom: 2 }])
+  assert.equal(applied.get('run-3')![0]!.used, undefined)
+})

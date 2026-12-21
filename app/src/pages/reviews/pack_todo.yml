@@ -1,12 +1,12 @@
 app/src/pages/assist:
-  app/src/pages/assist/access.js:
+  app/src/pages/assist/access.ts:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/reviews/model.js
       - app/src/pages/reviews/screens.jsx
-  app/src/pages/assist/runs.js:
+  app/src/pages/assist/runs.ts:
     violations:
       - dependency
       - privacy

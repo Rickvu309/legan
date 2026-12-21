@@ -4,30 +4,30 @@ app/src/pages/issue:
       - dependency
       - privacy
     files:
-      - app/src/pages/assist/Inbox.jsx
+      - app/src/pages/assist/Inbox.tsx
   app/src/pages/issue/lib.js:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/assist/CommandMenu.jsx
+      - app/src/pages/assist/CommandMenu.tsx
 app/src/pages/workspace:
   app/src/pages/workspace/projectProgress.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/assist/match.js
+      - app/src/pages/assist/match.ts
 app/src/pages/workspace/documents:
   app/src/pages/workspace/documents/documentBlocks.js:
     violations:
       - privacy
     files:
-      - app/src/pages/assist/sessions.js
+      - app/src/pages/assist/sessions.ts
   app/src/pages/workspace/documents/documentState.js:
     violations:
       - privacy
     files:
-      - app/src/pages/assist/CommandMenu.jsx
-      - app/src/pages/assist/access.js
-      - app/src/pages/assist/match.js
+      - app/src/pages/assist/CommandMenu.tsx
+      - app/src/pages/assist/access.ts
+      - app/src/pages/assist/match.ts

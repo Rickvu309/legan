@@ -1,11 +1,11 @@
-import { canAssign } from '../assist/access.js'
+import { canAssign } from '../assist/access.ts'
 import { sentences } from './revisions.js'
 export { diffBodies } from './revisions.js'
 import { useStore, update, getState, patch, uid } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
 import { toast } from '../../design-system'
 import { CONTACTS, FAILED_AT, pendingCount, recipientStats } from './data.js'
-import { updateInbox } from '../assist/runs.js'
+import { updateInbox } from '../assist/runs.ts'
 
 let minutes = 8 * 60 + 54
 export function stamp() {

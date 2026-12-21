@@ -1,6 +1,6 @@
 import { getState, update, patch } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
-import { unreadCount } from '../assist/data.js'
+import { unreadCount } from '../assist/data.ts'
 import { statusLabel, toast } from '../../design-system'
 import { navigate } from '../../lib/router.ts'
 import { clock, logActivity, me } from '../issue/lib.js'

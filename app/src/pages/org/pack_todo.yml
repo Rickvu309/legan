@@ -1,5 +1,5 @@
 app/src/pages/assist:
-  app/src/pages/assist/access.js:
+  app/src/pages/assist/access.ts:
     violations:
       - dependency
       - privacy

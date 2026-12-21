@@ -129,6 +129,22 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
   assert.deepEqual(fine.findings.filter(f => f.rule.startsWith('craft/hand-rolled')), [])
 })
 
+test('audit counts a token set only from a .tsx or .ts style object as defined', t => {
+  const { root, pages } = checkout(t)
+  const dir = join(pages, 'qa-typed-tokens')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'typed.css'), '.qa-typed { top: var(--qa-typed-top); left: var(--qa-typed-left); right: var(--qa-typed-missing); }\n')
+  writeFileSync(join(dir, 'Typed.tsx'), [
+    "import type { CSSProperties } from 'react'",
+    "const style: CSSProperties & { '--qa-typed-top': string } = { '--qa-typed-top': '4px' }",
+    'export const Typed = () => <div className="qa-typed" style={style} />',
+  ].join('\n') + '\n')
+  writeFileSync(join(dir, 'place.ts'), "export const place = (el: HTMLElement) => el.style.setProperty('--qa-typed-left', '2px')\n")
+  const undefinedTokens = run(root, 'audit', join(dir, 'typed.css'), '--json')
+  const named = JSON.parse(undefinedTokens.stdout).findings.filter(f => f.rule === 'tokens/undefined-token').map(f => f.message)
+  assert.deepEqual(named, ['Undefined CSS token --qa-typed-missing.'])
+})
+
 test('dry run previews the exact output, including safe JSX and a custom route', t => {
   const { root, app, pages } = checkout(t)
   const label = 'Client’s "Q2" notes $& __ID__'
