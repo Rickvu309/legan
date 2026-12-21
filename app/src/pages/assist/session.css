@@ -35,10 +35,13 @@
 .ses-prompt-row.ses-sent .ses-sent-name { max-width: none; }
 .ses-sent-unread { color: var(--error-text); }
 .ses-sent-kind { color: var(--muted); }
-.ses-sent-before { display: flex; align-items: flex-start; gap: var(--space-1); max-width: 100%; min-width: 0; font-size: var(--text-sm); line-height: 20px; }
+.ses-sent-before { container: ses-sent / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-1); width: 100%; max-width: 100%; min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-sent-lead { flex: none; display: flex; align-items: center; min-height: var(--control-sm); color: var(--muted); }
-.ses-sent-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
-.ses-sent-more { display: flex; flex-basis: 100%; }
+.ses-sent-chips { flex: 1 1 0; display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.ses-sent-chips .btn { flex: none; }
+.ses-sent-chips .btn.ses-sent-doc { flex: 0 1 auto; max-width: 100%; }
+.ses-sent-chips .ses-sent-name { max-width: none; }
+@container ses-sent (width < 335px) { .ses-sent-lead { flex-basis: 100%; } }
 .ses-request { flex-direction: column; align-items: flex-end; gap: var(--space-1); }
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }

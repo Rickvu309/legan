@@ -1345,6 +1345,130 @@ export const DeckReadingWideTable = {
   play: async ({ canvasElement }) => wideTableFits(canvasElement),
 }
 
+const REPORT_TABLE = 'report-table'
+const REPORT_ROWS = [['Kiosk', 'Cups a day', 'Revenue (million VND)'], ['Riverside', '1,240', '128.05'], ['Old Quarter', '980', '96.4']]
+const LONG_HEAD = 'Doanhthutheonhàphânphối2027'
+const LONG_ROWS = [['Kiosk', LONG_HEAD, 'Revenue (million VND)'], ['Riverside', '1,240', '128.05'], ['Old Quarter', '980', '96.4']]
+const FIVE_ROWS = [['Kiosk', 'Cups a day', 'Revenue (million VND)', 'Staff', 'Opened'], ['Riverside', '1,240', '128.05', '4', '2024'], ['Old Quarter', '980', '96.4', '3', '2025']]
+
+const inkOf = (field, text) => {
+  const pen = document.createElement('canvas').getContext('2d')
+  const css = getComputedStyle(field)
+  pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
+  pen.letterSpacing = css.letterSpacing
+  return pen.measureText(text).width
+}
+const roomOf = field => {
+  const css = getComputedStyle(field)
+  return field.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+}
+const columnWidths = table => [...table.querySelector('tr').querySelectorAll('textarea')].map(field => field.getBoundingClientRect().width)
+
+const addReportTable = (rows = REPORT_ROWS) => () => {
+  addFieldNotes(REPORT_TABLE)
+  update(s => ({ documents: s.documents.map(d => d.id !== REPORT_TABLE ? d : { ...d, body: [d.body[0], { id: 'notes-table', type: 'table', rows }, ...d.body.slice(1)] }) }))
+}
+
+const tableIn = canvasElement => waitFor(() => {
+  const found = canvasElement.querySelector('.ed-table')
+  if (!found) throw new Error('a table')
+  return found
+})
+
+async function columnsEven(table) {
+  const widths = columnWidths(table)
+  await expect(Math.max(...widths) - Math.min(...widths), `the columns give their fields even widths (${widths.map(Math.round).join(', ')})`).toBeLessThanOrEqual(1)
+}
+
+async function reportTableFits(canvasElement, { rows = REPORT_ROWS, breaks = [] } = {}) {
+  const table = await tableIn(canvasElement)
+  const cells = [...table.querySelectorAll('td')]
+  await expect(cells).toHaveLength(rows.length * rows[0].length)
+  for (const cell of cells) {
+    const field = cell.querySelector('textarea').getBoundingClientRect()
+    const box = cell.getBoundingClientRect()
+    await expect(field.right, `"${cell.querySelector('textarea').value}" stays inside its cell (${Math.round(box.right)}; table ${Math.round(table.getBoundingClientRect().width)} in a ${table.parentElement.clientWidth} box, cell ${Math.round(box.width)}, field ${Math.round(field.width)})`).toBeLessThanOrEqual(box.right + 0.5)
+    await expect(field.left, `"${cell.querySelector('textarea').value}" starts inside its cell`).toBeGreaterThanOrEqual(box.left - 0.5)
+  }
+  for (const cell of cells) {
+    const field = cell.querySelector('textarea')
+    await expect(field.scrollWidth, `"${field.value}" is not cut sideways`).toBeLessThanOrEqual(field.clientWidth)
+    await expect(field.scrollHeight, `"${field.value}" is not cut below`).toBeLessThanOrEqual(field.clientHeight + 1)
+    const words = field.value.split(' ').filter(w => !breaks.includes(w))
+    if (words.length) await expect(roomOf(field), `"${field.value}" wraps only between words`).toBeGreaterThanOrEqual(Math.max(...words.map(w => inkOf(field, w))) - 0.5)
+  }
+  const scroll = table.parentElement
+  let panel = null
+  for (let el = scroll.parentElement; el && el !== canvasElement; el = el.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(el).overflowX + getComputedStyle(el).overflowY)) continue
+    panel ??= el
+    await expect(el.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(el.clientWidth)
+  }
+  await expect(scroll.getBoundingClientRect().right, `the table box ends inside the panel (${Math.round(panel.getBoundingClientRect().right)})`).toBeLessThanOrEqual(panel.getBoundingClientRect().right + 0.5)
+  scroll.scrollLeft = scroll.scrollWidth
+  await settle()
+  try {
+    await expect(cells[rows[0].length - 1].querySelector('textarea').getBoundingClientRect().right, 'the last column can be scrolled into view').toBeLessThanOrEqual(scroll.getBoundingClientRect().right + 0.5)
+  } finally {
+    scroll.scrollLeft = 0
+  }
+  return table
+}
+
+export const ReportTableAt320 = {
+  name: 'Report, a three-column table keeps each field in its cell at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => columnsEven(await reportTableFits(canvasElement))),
+}
+
+export const ReportTableWide = {
+  name: 'Report, a three-column table fits a wide page',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => {
+    await columnsEven(await reportTableFits(canvasElement))
+    const scroll = canvasElement.querySelector('.ed-table-scroll')
+    await expect(scroll.scrollWidth, 'a wide page shows the whole table').toBeLessThanOrEqual(scroll.clientWidth)
+  },
+}
+
+export const ReportTableLongHeadingAt320 = {
+  name: 'Report, a long one-word heading keeps the columns even at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(LONG_ROWS)} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => columnsEven(await reportTableFits(canvasElement, { rows: LONG_ROWS, breaks: [LONG_HEAD] }))),
+}
+
+export const ReportTableLongHeadingWide = {
+  name: 'Report, a long one-word heading keeps the columns even on a wide page',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(LONG_ROWS)} />,
+  play: async ({ canvasElement }) => columnsEven(await reportTableFits(canvasElement, { rows: LONG_ROWS, breaks: [LONG_HEAD] })),
+}
+
+export const ReportTableTypingAt320 = {
+  name: 'Report, typing in a cell keeps the column widths at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const table = await tableIn(canvasElement)
+    const before = columnWidths(table)
+    const field = within(table).getByRole('textbox', { name: 'Row 2, column 1' })
+    await userEvent.click(field)
+    await userEvent.keyboard('{End} by the riverside market')
+    await settle()
+    await expect(field).toHaveValue('Riverside by the riverside market')
+    const after = columnWidths(table)
+    for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]), `column ${i + 1} keeps its width while typing (${Math.round(before[i])} to ${Math.round(width)})`).toBeLessThanOrEqual(0.5)
+  }),
+}
+
+export const ReportTableFiveColumnsAt320 = {
+  name: 'Report, a five-column table scrolls inside its box at 320px',
+  render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
+    const table = await reportTableFits(canvasElement, { rows: FIVE_ROWS })
+    const scroll = table.parentElement
+    await expect(scroll.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(scroll.clientWidth)
+  }),
+}
+
 const DECK_IN_PLACE = 'deck-in-place'
 
 const scrollerOf = root => root.querySelector('.dr').closest('.ds-body')

@@ -560,6 +560,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const onBody = body => { touched(); editing.onBody(body) }
   const first = useRef(null)
   const docRoot = useRef(null)
+  const outlineRail = useRef(null)
   const rowEnd = useRef(null)
   const [rail, setRail] = useState(null)
   const railed = deck && view === 'layout'
@@ -616,6 +617,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     flagMissingFields: () => setFlagged(true),
     print: () => printLayout(),
     useKept: () => review.use?.(),
+    outline: () => outlineRail.current?.outline() ?? null,
   }))
 
   const askLegan = () => onAskLegan?.({ id: idRef.current, title: titleRef.current.trim() })
@@ -740,7 +742,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     bodyClassName: '',
     body: (
       <>
-        {doc && <DocRail key={doc.id} blocks={doc.body || []} root={docRoot} />}
+        {doc && <DocRail key={doc.id} ref={outlineRail} blocks={doc.body || []} root={docRoot} />}
         <div className={'ws-doc' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
           <div className="ws-doc-col" ref={reviewCol}>
             <span className="ws-doc-icon" aria-hidden="true"><Icon name="docRow" size={24} /></span>
