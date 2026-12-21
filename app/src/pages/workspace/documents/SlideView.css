@@ -1,7 +1,7 @@
 .dk-slide { width: 100%; aspect-ratio: 16 / 9; background: var(--paper); color: var(--paper-ink); position: relative; overflow: hidden; font-family: var(--font-sans); font-feature-settings: var(--features-prose); text-rendering: geometricPrecision; }
 .dk-slide-canvas { --accent: var(--paper-accent); --accent-text: var(--paper-accent-text); position: absolute; left: 0; top: 0; width: 1280px; height: 720px; container-type: inline-size; transform: scale(var(--slide-scale, 1)); transform-origin: 0 0; }
 .dk-slide-page { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4.6cqw 5.2cqw 2.6cqw; }
-.dk-slide p, .dk-slide h2, .dk-slide h3, .dk-slide ul, .dk-slide figure { margin: 0; }
+.dk-slide p, .dk-slide h2, .dk-slide h3, .dk-slide div.dk-slide-colhead, .dk-slide ul, .dk-slide figure { margin: 0; }
 .dk-slide textarea, .dk-slide input { display: block; width: 100%; padding: 0; resize: none; overflow: hidden; color: inherit; text-rendering: inherit; border-radius: .3cqw; }
 .dk-slide textarea::placeholder, .dk-slide input::placeholder { color: var(--paper-caption); opacity: .7; }
 .dk-slide :is(textarea, input):hover { box-shadow: 0 0 0 .25cqw color-mix(in srgb, var(--paper-rule) 70%, transparent); }
@@ -49,6 +49,7 @@
 .dk-slide-column { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-height: 0; }
 .dk-slide-colhead { font-size: 1.9cqw; font-weight: var(--weight-semibold); color: var(--accent); padding-bottom: 1cqw; margin-bottom: 1.8cqw; border-bottom: .3cqw solid var(--accent); }
 input.dk-slide-colhead { border-radius: 0; }
+div.dk-slide-colhead { border-bottom-color: transparent; }
 .dk-slide-table { --dk-table-scale: 1; width: 100%; border-collapse: collapse; font-size: calc(1.6cqw * var(--dk-table-scale)); line-height: 1.35; }
 .dk-slide-table th { text-align: left; font-weight: var(--weight-semibold); font-size: calc(1.3cqw * var(--dk-table-scale)); color: var(--paper-caption); padding: 0 calc(1.2cqw * var(--dk-table-scale)) calc(1cqw * var(--dk-table-scale)); border-bottom: max(1px, .15cqw) solid var(--paper-ink); }
 .dk-slide-table :is(th, td) { vertical-align: top; }
