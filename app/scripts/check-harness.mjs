@@ -387,8 +387,8 @@ const motionFindings = (() => {
     const SCROLL_OWNED = ['pages/assist/chat.jsx', 'pages/assist/SessionView.jsx', 'pages/assist/AgentPanel.jsx', 'pages/assist/work/SessionPage.jsx', 'pages/assist/work/ChatPage.jsx'].map(p => join(SRC, ...p.split('/')))
     for (const f of motionCode) {
       const code = stripJsComments(read(f))
-      for (const found of code.matchAll(/(?:\.animate|\buseExit|\bexitGhost|\buseFlip)(?:<[^<>()]*>)?\(/g)) {
-        const m = Object.assign([found[0].replace(/<[^<>()]*>/, '')], { index: found.index })
+      for (const found of code.matchAll(/(\.animate|\buseExit|\bexitGhost|\buseFlip)(?:<[^<>()]*>)?\(/g)) {
+        const m = Object.assign([found[1] + '('], { index: found.index })
         if (/function\s*$/.test(code.slice(Math.max(0, m.index - 12), m.index))) continue
         const args = callArgs(code, found.index + found[0].length - 1)
         const named = [...args.matchAll(/\b(duration|delay)\s*:\s*\d/g)].map(x => x[1])
