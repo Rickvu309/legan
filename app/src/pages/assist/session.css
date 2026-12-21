@@ -1,4 +1,4 @@
-.ses-card .actfeed-card-head { flex-wrap: wrap; row-gap: 0; }
+.ses-card .actfeed-card-head { --actfeed-line: var(--control-sm); flex-wrap: wrap; row-gap: 0; }
 .ses-card .actfeed-action { margin-inline-start: calc(-1 * var(--space-1)); }
 .ses-state { color: var(--muted); white-space: nowrap; }
 .ses-state[data-state=awaitingInput] { color: var(--warning-text); }

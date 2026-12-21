@@ -18,7 +18,7 @@
     "src/design-system/overlays/DatePicker/DatePicker.jsx": 3,
     "src/design-system/overlays/DisplayPopover/DisplayPopover.jsx": 1,
     "src/design-system/overlays/SelectionBar/SelectionBar.jsx": 1,
-    "src/design-system/templates/Collection/Collection.jsx": 2,
+    "src/design-system/templates/Collection/Collection.jsx": 1,
     "src/design-system/templates/FormDialog/FormDialog.jsx": 1
   },
   "outtrue/no-duplicate-primitives": {
