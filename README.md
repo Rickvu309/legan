@@ -2,8 +2,8 @@
 
 Private AI agent for professionals with a Linear-style work app.
 
-- `app/`: React app and Storybook design system (`cd app && npm ci && npm run storybook`)
-- `server/`: Node 24 Hono + Postgres backend (`cd server && npm ci && npm test`)
+- `app/`: React app and Storybook design system (`cd app && bun install --frozen-lockfile && bun run storybook`)
+- `server/`: Node 24 Hono + Postgres backend (`cd server && bun install --frozen-lockfile && bun run test`)
 - `site/`: Cloudflare Worker (`https://legan.app`)
 - `runner/`: Local computer runner
 - `cli/`: `node cli --help`

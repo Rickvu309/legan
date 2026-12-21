@@ -32,7 +32,7 @@ export async function run(argv, io) {
   }
   const missing = missingInstalls()
   if (missing.length) {
-    io.err(`Install first: ${missing.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)
+    io.err(`Install first: ${missing.map(dir => `bun install --frozen-lockfile --cwd ${dir}`).join(' && ')}`)
     return 2
   }
   try {

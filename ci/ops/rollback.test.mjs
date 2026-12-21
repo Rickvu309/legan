@@ -9,7 +9,7 @@ const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
 const MUTATING = c =>
   (c.name === 'railway' && !['whoami', 'deployment', 'api'].includes(c.args[0])) ||
   (c.name === 'railway' && c.args[0] === 'api' && c.args[1].includes('deploymentRollback')) ||
-  c.name === 'npm' ||
+  (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' ||
   (c.name === 'npx' && c.args.at(-1) !== 'whoami')
 const BACKUP = 'legan-20261218T110000Z.dump'
 
@@ -43,10 +43,10 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.match(text, /^Plan: site, then backend \(the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has\)\.$/m)
     assert.match(text, /^ {2}backend {2}railway api deploymentRollback for deployment dep-1, which ran \w{7} \(Railway restores its image and variables\)$/m)
     assert.deepEqual(fakes.calls().filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
-      'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
+      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run build', 'npx --yes wrangler@4.173.1 deploy',
       'railway api mutation($id: String!) { deploymentRollback(id: $id) } --var id=dep-1',
     ])
-    const build = fakes.calls().find(c => c.args.join(' ') === '--prefix site run build')
+    const build = fakes.calls().find(c => c.args.join(' ') === '--cwd site run build')
     assert.match(build.cwd, /legan-rollback-/)
     assert.match(text, /^ok {6}Carried 0 files \(0 KB\) from \w{7}; 0 hashed files in this release$/m)
     assert.match(text, /^All 6 checks passed\.$/m)
@@ -91,7 +91,7 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.match(text, /^ {2}backend {2}Railway no longer keeps the image of deployment dep-1, so redeploy \w{7} as deploy does$/m)
     assert.match(text, /^ {2}site {5}wait until .*\/runner\/manifest\.json answers the version in runner\/package\.json at \w{7}$/m)
     const mutating = fakes.calls().filter(MUTATING)
-    assert.deepEqual(mutating.map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up', 'npm ci', 'npm ci', 'npm --prefix', 'npx --yes'])
+    assert.deepEqual(mutating.map(c => `${c.name} ${c.args[0]}`), ['railway variable', 'railway up', 'bun install', 'bun install', 'bun --cwd', 'npx --yes'])
     assert.ok(mutating.slice(0, 2).every(c => c.args.join(' ').includes('--project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api')))
     assert.match(mutating[1].cwd, /legan-rollback-/)
     assert.equal(mutating[1].args.at(-1), good)
@@ -218,6 +218,25 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.match(text, /^refuse {2}no commit before \w{7} is known for the site: \/version\.json lists no earlier release \(releases before the history was added list none\)\. Use --to <sha>$/m)
     assert.match(text, /^refuse {2}the backend's earlier commits are unknown: railway deployment list exited 1\. Use --to <sha>$/m)
     assert.deepEqual(fakes.calls().filter(MUTATING), [])
+  })
+
+  test('rolling back to a pre-Bun commit without app/bun.lock plans and runs npm commands', async t => {
+    const { platform, repo, fakes, rollback } = await setup(t)
+    repo.git('rm', '-q', 'app/bun.lock', 'site/bun.lock')
+    const preBun = repo.commit({ 'app/package-lock.json': '{}\n', 'site/package-lock.json': '{}\n' }, 'pre-bun')
+    const postBun = repo.commit({ 'app/bun.lock': '{}\n', 'site/bun.lock': '{}\n', 'app/src/App.jsx': 'export const a = 9\n' }, 'post-bun')
+    platform.seed([preBun, postBun])
+    platform.state.site = { commit: postBun, dirty: false }
+    platform.state.siteHistory = [{ commit: preBun, replaced: '2026-12-18T10:00:00.000Z' }]
+    const dry = await rollback('--to', preBun, '--site', '--dry-run')
+    assert.equal(dry.code, 0, dry.text)
+    assert.match(dry.text, /^ {2}site {5}npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree$/m)
+    const before = fakes.calls().length
+    const rolled = await rollback('--to', preBun, '--site')
+    assert.equal(rolled.code, 0, rolled.text)
+    assert.deepEqual(fakes.calls().slice(before).filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
+      'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
+    ])
   })
 
   test('it needs exactly one of --to and --previous', async t => {

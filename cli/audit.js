@@ -446,7 +446,7 @@ export async function audit(app, targets = [], options = {}) {
             for (const p of motion.declarationProblems({ prop: d.prop, value: d.value, body: rule.body, inKeyframes, inReduce, hovered, easings })) {
               const subject = inKeyframes ? `@keyframes ${keyframes} { ${d.prop} }` : `${d.prop}: ${d.value}`
               if (motionListed.has(motion.todoKey({ rule: p.rule, file: relative(app, file).split(sep).join('/'), subject }))) continue
-              add(file, d.line, 'error', p.rule, `${inKeyframes ? `@keyframes ${keyframes}` : shown} ${p.message}`, 'Use the motion tokens: var(--duration-…), var(--speed-highlight-…) and var(--ease-…). Run npm --prefix app run check:harness -- --list to see each rule.')
+              add(file, d.line, 'error', p.rule, `${inKeyframes ? `@keyframes ${keyframes}` : shown} ${p.message}`, 'Use the motion tokens: var(--duration-…), var(--speed-highlight-…) and var(--ease-…). Run bun --cwd app run check:harness -- --list to see each rule.')
             }
           }
         }

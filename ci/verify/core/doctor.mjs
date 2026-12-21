@@ -17,7 +17,7 @@ export function machineChecks() {
   return [
     check(`Node is ${NODE}`, process.versions.node === NODE, `this is ${process.versions.node}`),
     check('the pinned headless Chrome is installed', existsSync(chrome), chrome),
-    ...['app', 'server'].map(dir => check(`${dir}/node_modules exists`, existsSync(join(repo, dir, 'node_modules')), `npm ci --prefix ${dir}`)),
+    ...['app', 'server'].map(dir => check(`${dir}/node_modules exists`, existsSync(join(repo, dir, 'node_modules')), `bun install --frozen-lockfile --cwd ${dir}`)),
   ]
 }
 

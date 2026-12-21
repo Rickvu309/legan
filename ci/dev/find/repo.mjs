@@ -8,7 +8,7 @@ export const CODE = ['*.js', '*.jsx', '*.mjs', '*.cjs', '*.ts', '*.tsx', '*.html
 export const STYLE = ['*.css']
 export const STEPS = ['*.steps']
 export const SOURCE = [...CODE, ...STYLE, ...STEPS, '*.sql', '*.yml']
-const SKIP = [':!*package-lock.json', ':!*.min.js', ':!*/dist/*', ':!*/storybook-static/*']
+const SKIP = [':!*bun.lock', ':!*package-lock.json', ':!*.min.js', ':!*/dist/*', ':!*/storybook-static/*']
 const TOKENS = 'app/src/design-system/tokens/tokens.css'
 
 export const isStory = file => /\.stories\.[cm]?[jt]sx?$/.test(file)

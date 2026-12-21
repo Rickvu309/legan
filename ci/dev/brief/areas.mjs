@@ -77,7 +77,7 @@ export const AREAS = [
     paths: ['runner/'],
     read: ['runner/README.md#Legan runner', 'ci/AGENTS.md#Proving a change'],
     find: [],
-    check: ['npm test (in runner/)', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['bun run test (in runner/)', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
     prove: ['node ci/dev.mjs remote server', 'node ci/dev.mjs remote journey connect-computer'],
   },
   {
@@ -86,7 +86,7 @@ export const AREAS = [
     ui: true,
     read: ['cli/README.md#LeganDsCli'],
     find: UI_FIND,
-    check: ['npm --prefix cli test', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['bun --cwd cli run test', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
     prove: ['node ci/dev.mjs remote cli'],
   },
   {

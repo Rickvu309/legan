@@ -17,7 +17,7 @@ once a person could sign in. Each run takes free ports, so two runs live side by
 untagged one goes to that Claude Code under your own HOME, so it is signed in as you are, and every real start runs
 with --model haiku whatever the app asked for, logged beside the model it asked for; --model sets another. --ref <commit> serves that commit instead of this checkout: it
 unpacks the commit into the run's scratch folder, links each package's node_modules from this checkout when its
-package-lock.json is the same and runs npm ci when it is not, then builds it. The tooling stays this checkout's, so
+bun.lock is the same and runs bun install when it is not, then builds it. The tooling stays this checkout's, so
 any commit works as a base for drive --base. down stops only what that run started and keeps its evidence folder.`
 
 export async function run(argv, io) {
