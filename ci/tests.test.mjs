@@ -10,7 +10,7 @@ const pick = (...paths) => selectTests(root, paths)
 const at = (top, rest) => `${top}/${rest}`
 
 test('an app or server change reaches no ci or skill test unless one imports or names the file', () => {
-  for (const path of [at('app', 'src/pages/settings/data.js'), at('server', 'src/main.ts')]) {
+  for (const path of [at('app', 'src/pages/settings/data.ts'), at('server', 'src/main.ts')]) {
     assert.deepEqual(pick(path), { tests: [], why: [] }, path)
   }
   assert.ok(pick(at('site', 'worker/index.js')).tests.includes('ci/local-site.test.mjs'), 'local-site imports the Worker')

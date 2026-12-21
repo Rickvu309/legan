@@ -34,7 +34,7 @@ test('each pack preloads its own chunk and the chunks it imports, minus what the
     'login.js': chunk('login.js', { isEntry: true, name: 'login', imports: ['react.js'] }),
     'issues.js': chunk('issues.js', { isDynamicEntry: true, facadeModuleId: APP + 'src/pages/issues-list/index.jsx', imports: ['react.js', 'board.js'], viteMetadata: { importedCss: new Set(['issues.css']) } }),
     'board.js': chunk('board.js', { viteMetadata: { importedCss: new Set(['board.css', 'index.css']) } }),
-    'org.js': chunk('org.js', { isDynamicEntry: true, facadeModuleId: APP + 'src/pages/org/index.jsx' }),
+    'org.js': chunk('org.js', { isDynamicEntry: true, facadeModuleId: APP + 'src/pages/org/index.tsx' }),
     'docx.js': chunk('docx.js', { isDynamicEntry: true, facadeModuleId: APP + 'node_modules/docx/index.mjs' }),
   }
   const routes = [{ path: '/team/:id', pack: 'org' }, { path: '/team/:id/issues', pack: 'issues-list' }, { path: '/issues', pack: 'issues-list' }]

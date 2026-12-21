@@ -4,11 +4,11 @@ app/src/pages/assist:
       - dependency
       - privacy
     files:
-      - app/src/pages/reviews/model.js
-      - app/src/pages/reviews/screens.jsx
+      - app/src/pages/reviews/model.ts
+      - app/src/pages/reviews/screens.tsx
   app/src/pages/assist/runs.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/reviews/model.js
+      - app/src/pages/reviews/model.ts

@@ -258,7 +258,7 @@ test('the real tree: every story graph resolves and every file under app/src is 
 })
 
 test('the real tree: a page file selects only page stories and a leaf component stays narrow in the design system', () => {
-  const page = selectStories(['app/src/pages/org/Views.jsx'], repo)
+  const page = selectStories(['app/src/pages/org/Views.tsx'], repo)
   assert.equal(page.all, false)
   assert.ok(page.files.length > 0 && page.files.every(f => /^\.\/(src\/pages|src\/auth|scripts\/flows)\//.test(f)), page.files.join(' '))
   const graph = buildGraph(repo)

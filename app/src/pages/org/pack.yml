@@ -1,7 +1,7 @@
 metadata:
   purpose: Teams, members, views and automations.
 layer: feature
-public: [data.js, index.jsx]
+public: [data.ts, index.tsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime

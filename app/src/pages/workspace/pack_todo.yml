@@ -49,7 +49,7 @@ app/src/pages/issues-list:
     files:
       - app/src/pages/workspace/ProjectIssues.tsx
 app/src/pages/org:
-  app/src/pages/org/TeamHome.jsx:
+  app/src/pages/org/TeamHome.tsx:
     violations:
       - dependency
       - privacy

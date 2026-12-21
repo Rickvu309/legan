@@ -39,7 +39,7 @@ app/src/pages/issues-list:
     files:
       - app/src/pages/issue/TriageActions.jsx
 app/src/pages/reviews:
-  app/src/pages/reviews/data.js:
+  app/src/pages/reviews/data.ts:
     violations:
       - dependency
     files:
