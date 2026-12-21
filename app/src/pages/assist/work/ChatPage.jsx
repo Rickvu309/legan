@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { ActionMenu, Icon, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system'
+import { ActionMenu, Icon, ModelLogo, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, Thread, stampOf, startTask, useConversation, useFollow } from '../chat.jsx'
@@ -75,7 +75,7 @@ export function ChatPage({ run }) {
           <LatestPill follow={follow} />
           <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy}
             sources={run.sources} onSourcesChange={sources => patchRun(run.id, { sources })}
-            model={{ value: run.model || MODELS[0], options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, '') })), onChange: m => patchRun(run.id, { model: m }) }} />
+            model={{ value: run.model || MODELS[0], options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: m => patchRun(run.id, { model: m }) }} />
         </div>
       </Panel>
     </div>

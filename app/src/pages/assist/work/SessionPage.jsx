@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, DURATION, EASE, Icon, IconButton, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system'
+import { ActionMenu, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
@@ -194,7 +194,7 @@ export function SessionPage({ session, back = null }) {
   const model = agentIds.includes(choice.agent) ? {
     value: choice.model,
     placeholder: 'Default',
-    options: options.map(m => ({ value: m.value, label: m.short })),
+    options: options.map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: value => setSessionModel(session.id, value),
   } : undefined
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)

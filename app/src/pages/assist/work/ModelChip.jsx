@@ -1,4 +1,4 @@
-import { Button, Icon, Menu, Tooltip, WorkSpinner, useCut, usePopover } from '../../../design-system'
+import { Button, Icon, Menu, ModelLogo, Tooltip, WorkSpinner, useCut, usePopover } from '../../../design-system'
 import { useMemo } from 'react'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -33,11 +33,11 @@ const why = (header, action) => [{ header }, action]
 
 export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, offered, usual, onPick, onAdd, measureChecking }) {
   if (chat) return (
-    <DockChip icon="asModel" label={modelShortName(chatModel) ?? chatModel} aria={`Model: ${chatModel}`} width={220}
-      items={MODELS.map(m => ({ id: m, label: m, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
+    <DockChip lead={<ModelLogo model={chatModel} />} label={modelShortName(chatModel) ?? chatModel} aria={`Model: ${chatModel}`} width={220}
+      items={MODELS.map(m => ({ id: m, label: m, iconNode: <ModelLogo model={m} />, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
   )
   if (existing) return (
-    <DockChip icon="asModel" label={AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label} aria={`Model: ${AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label}, kept by ${issueId}`}
+    <DockChip lead={<ModelLogo agent={existing.agent ?? runsWith} />} label={AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label} aria={`Model: ${AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label}, kept by ${issueId}`}
       items={why(`${issueId} keeps the model it started with.`, { id: 'open', label: `Open ${issueId}`, icon: 'arrowRight', onSelect: () => navigate('/workbench/' + existing.id) })} />
   )
   if (checking) return (
@@ -45,7 +45,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
       items={why(`Checking Claude Code and Codex on “${chosen.name}”…`, { id: 'settings', label: 'Computer settings…', icon: 'computer', onSelect: () => navigate(COMPUTER_LINK) })} />
   )
   if (!chosen) return (
-    <DockChip icon="asModel" label={usual.chip} aria={`Model: ${usual.name}`}
+    <DockChip lead={<ModelLogo model={usual.name} agent={runsWith} />} label={usual.chip} aria={`Model: ${usual.name}`}
       items={why('Add a computer to choose a model.', { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd })} />
   )
   if (!agentIds.length) return (
@@ -55,12 +55,12 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   const items = agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...AGENTS[id].models.map(m => ({
-      id: `${id}-${m.value}`, label: m.label, radio: true, checked: runsWith === id && runs.value === m.value,
+      id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: runsWith === id && runs.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
   ])
   return (
-    <DockChip icon="asModel" label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip}
+    <DockChip lead={<ModelLogo model={offered ? runs.value : usual.name} agent={runsWith} />} label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip}
       aria={`Model: ${offered ? runs.label : usual.name}`} items={items} />
   )
 }

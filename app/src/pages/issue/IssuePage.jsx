@@ -4,7 +4,7 @@ import { pageLink } from '../../lib/pageLink.js'
 import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
-  SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
+  SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
@@ -518,7 +518,7 @@ function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }) {
   const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
     { header: AGENTS[id].label },
     ...AGENTS[id].models.map(m => ({
-      id: `${id}-${m.value}`, label: m.label, radio: true, checked: offered && agent === id && model.value === m.value,
+      id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: offered && agent === id && model.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
   ]) : [
@@ -528,8 +528,9 @@ function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }) {
   return (
     <>
       <Tooltip label={iconOnly ? `Build model: ${name}` : ''}>
-        <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
+        <Button ref={menu.ref} kind="ghost" size="sm" icon={ready ? undefined : 'asModel'} className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
           aria-label={`Build model: ${name}`} onClick={menu.toggle}>
+          {ready && <ModelLogo model={offered ? model.value : null} agent={agent} />}
           {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>}
           {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
         </Button>

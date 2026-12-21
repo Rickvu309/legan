@@ -63,6 +63,7 @@ export { Banner } from './components/feedback/Banner/Banner.jsx'
 export { Callout } from './components/feedback/Callout/Callout.jsx'
 
 export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.jsx'
+export { ModelLogo } from './components/brand/ModelLogo/ModelLogo.jsx'
 
 export { Frame } from './templates/Frame/Frame.jsx'
 export { Collection } from './templates/Collection/Collection.jsx'
