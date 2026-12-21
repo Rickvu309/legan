@@ -10,6 +10,8 @@ Before you hand over a change a person sees, the API answers or the runner does,
 
 Many agents work on Legan at once on one shared machine. Every change lands through a pull request, and the `ci` check decides when it merges. [COMMANDS.md](../COMMANDS.md) lists every command.
 
+Keep `ci/` stable: do not add landing, proof or retry machinery to cope with micro-PR volume. Solve contention by giving one thread ownership of a surface or shared primitive instead of running parallel patches on the same files.
+
 `main` has no merge queue. One ran for 41 minutes on 2026-12-19 and was switched off: it ran every check a second time, about 4 minutes on each merge, and `main` still went red from shaky tests. `land` still follows a base branch that has a queue. There, `gh pr merge <n> --disable-auto` does not take a queued PR out; `node ci/dev.mjs queue --remove <n>` does.
 
 `land --follow` updates a PR's branch only for a commit on `main` that can interact with it, because each update restarts the PR's whole `ci` run. `ci/dev/land/areas.mjs` holds the rule, and the `update` line names the reason. Two changes are related when:

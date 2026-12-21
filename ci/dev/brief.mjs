@@ -104,6 +104,8 @@ export function brief(root, paths) {
   out.push(`# Brief: ${areas.length ? areas.map(area => area.name).join(', ') : 'no area'}`, '')
   out.push(`For ${paths.length} path${paths.length === 1 ? '' : 's'}: ${paths.slice(0, 8).join(', ')}${paths.length > 8 ? ` and ${paths.length - 8} more` : ''}.`)
   out.push('The root AGENTS.md holds what applies everywhere; this is what applies here. Each part names the file it comes from.')
+  const scope = readSection(root, 'AGENTS.md#How to scope and finish work')
+  if (scope !== null) out.push('', '## How to scope and finish work (AGENTS.md)', '', scope)
 
   const stages = { find: [], check: [], prove: [] }
   for (const area of areas) for (const stage of Object.keys(stages)) for (const line of area[stage]) if (!stages[stage].includes(line)) stages[stage].push(line)
