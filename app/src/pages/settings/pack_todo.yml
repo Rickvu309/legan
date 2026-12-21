@@ -1,5 +1,5 @@
 app/src/pages/issues-list:
-  app/src/pages/issues-list/triageActions.js:
+  app/src/pages/issues-list/triageActions.ts:
     violations:
       - dependency
       - privacy

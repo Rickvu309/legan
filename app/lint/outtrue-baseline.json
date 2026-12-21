@@ -29,16 +29,16 @@
   },
   "outtrue/no-duplicate-primitives": {
     "src/pages/assist/CommandMenu.tsx": 1,
-    "src/pages/issues-list/Board.jsx": 1,
+    "src/pages/issues-list/Board.tsx": 1,
     "src/pages/org/Sidebar.tsx": 1,
     "src/pages/settings/overview.tsx": 1
   },
   "outtrue/no-rebuilt-primitives": {
     "src/pages/assist/chat.tsx": 4,
-    "src/pages/issue/IssuePage.jsx": 7,
-    "src/pages/issue/NewIssue.jsx": 7,
-    "src/pages/issues-list/Board.jsx": 1,
-    "src/pages/issues-list/IssuesPage.jsx": 2,
+    "src/pages/issue/IssuePage.tsx": 7,
+    "src/pages/issue/NewIssue.tsx": 7,
+    "src/pages/issues-list/Board.tsx": 1,
+    "src/pages/issues-list/IssuesPage.tsx": 2,
     "src/pages/org/Automations.tsx": 3,
     "src/pages/org/Members.tsx": 4,
     "src/pages/org/TeamHome.tsx": 1,

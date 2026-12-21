@@ -1,36 +1,36 @@
 app/src/pages/issue:
-  app/src/pages/issue/menus.jsx:
+  app/src/pages/issue/menus.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/workspace/ProjectIssues.tsx
 app/src/pages/issues-list:
-  app/src/pages/issues-list/Board.jsx:
+  app/src/pages/issues-list/Board.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/workspace/ProjectIssues.tsx
-  app/src/pages/issues-list/DisplayMenu.jsx:
+  app/src/pages/issues-list/DisplayMenu.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/workspace/ProjectIssues.tsx
-  app/src/pages/issues-list/Parts.jsx:
+  app/src/pages/issues-list/Parts.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/workspace/ProjectIssues.tsx
-  app/src/pages/issues-list/SidePanels.jsx:
+  app/src/pages/issues-list/SidePanels.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/workspace/ProjectPage.tsx
-  app/src/pages/issues-list/icons.js:
+  app/src/pages/issues-list/icons.ts:
     violations:
       - dependency
       - privacy
@@ -42,7 +42,7 @@ app/src/pages/issues-list:
       - privacy
     files:
       - app/src/pages/workspace/ProjectIssues.tsx
-  app/src/pages/issues-list/model.js:
+  app/src/pages/issues-list/model.ts:
     violations:
       - dependency
       - privacy

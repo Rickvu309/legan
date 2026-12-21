@@ -1,0 +1,750 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useEffect } from 'react'
+import type { ChannelMessage, Issue as IssueRecord, IssueListPrefs, SavedIssueView } from '../../../../shared/index.ts'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { insert, update, type AppState } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
+import { triageTeam } from '../../lib/triage.ts'
+import { page, pageParameters } from '../StoryPage.jsx'
+import { receiveMessage } from './triageActions.ts'
+import { getState } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
+import { listedView, setFilters } from './model.ts'
+import { assemble } from '../../lib/remote/testing/records.ts'
+import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
+import { narrowToolbar } from '../../design-system/testing/toolbar.ts'
+
+const meta = {
+  title: 'Pages/Issues',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+export const IssuesHeaderNarrow: Story = {
+  ...page('/issues'),
+  name: 'My issues, the header holds one row at 320',
+  play: async ({ canvasElement }) => { await narrowToolbar(canvasElement, 320) },
+}
+export const MyIssues: Story = { ...page('/issues'), name: 'My issues' }
+export const MarketingIssues: Story = { ...page('/team/mkt/issues'), name: 'Team issues' }
+export const ChildrenAcrossGroups: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'Team issues, children in other groups',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="MKT-91"]')).not.toBeNull())
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')]
+    const ids = rows.map(row => row.dataset['id'])
+    await expect(ids.length).toBe(new Set(ids).size)
+    const issues = getState().issues
+    const parentOf = (id: string | undefined) => issues.find(i => i.id === issues.find(x => x.id === id)?.parent)
+    for (const list of canvasElement.querySelectorAll('[role="list"]')) {
+      const inList = new Set([...list.querySelectorAll<HTMLElement>('.issue-row[data-id]')].map(row => row.dataset['id']))
+      for (const id of inList) {
+        const parent = parentOf(id)
+        if (!parent || inList.has(parent.id)) continue
+        const prefix = list.querySelector(`.issue-row[data-id="${id}"] .issue-parent`)
+        await expect(prefix).toHaveTextContent(parent.title)
+      }
+    }
+  },
+}
+export const ListHeaderOrder: Story = {
+  ...page('/workspace'),
+  name: 'List headers, one control order',
+  play: async ({ canvasElement }) => {
+    const pages = ['/issues', '/views', '/team/mkt/issues', '/initiatives', '/projects', '/documents']
+    for (const path of pages) {
+      canvasElement.querySelector('.collection-tools')?.setAttribute('data-checked', '')
+      navigate(path)
+      const names = await waitFor(() => {
+        const tools = canvasElement.querySelector('.collection-tools:not([data-checked])')
+        expect(tools).not.toBeNull()
+        const found = [...tools!.querySelectorAll('button')].map(b => b.getAttribute('aria-label') || b.textContent!.trim())
+        expect(found).toContain('Agent')
+        return found
+      })
+      const display = names.findIndex(n => n.startsWith('Display options'))
+      await expect(display, path).toBeGreaterThanOrEqual(0)
+      if (names.includes('Filter')) await expect(names.indexOf('Filter'), path).toBe(display - 1)
+      else await expect(display, path).toBe(0)
+      await expect(names.at(-1), path).toBe('Agent')
+    }
+  },
+}
+export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
+export const BoardCardProperties: Story = {
+  ...page('/team/mkt/issues?view=board'),
+  name: 'Board cards, empty properties hidden',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.il-drag[data-id]')).not.toBeNull())
+    const issues = getState().issues
+    const cards = () => [...canvasElement.querySelectorAll<HTMLElement>('.il-drag[data-id]')]
+    for (const card of cards()) {
+      const issue = issues.find(i => i.id === card.dataset['id'])!
+      const empty = !issue.priority || issue.priority === 'none'
+      await expect(!!card.querySelector('[aria-label="Priority"]'), issue.id).toBe(!empty)
+      await expect(card.textContent, issue.id).not.toMatch(/Created /)
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Display options' }))
+    const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Created' }))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
+  },
+}
+export const NoOneTabBars: Story = {
+  ...page('/workspace'),
+  name: 'List pages, no one-tab tab bars',
+  play: async ({ canvasElement }) => {
+    for (const path of ['/projects', '/issues', '/team/mkt/projects', '/initiatives', '/team/mkt/issues', '/views']) {
+      canvasElement.querySelector('.collection')?.setAttribute('data-checked', '')
+      navigate(path)
+      await waitFor(() => expect(canvasElement.querySelector('.collection:not([data-checked])')).not.toBeNull())
+      for (const bar of canvasElement.querySelectorAll<HTMLElement>('[role="tablist"]')) {
+        await expect(within(bar).getAllByRole('tab').length, path).toBeGreaterThan(1)
+      }
+    }
+  },
+}
+export const InitiativeProjectsProgress: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative projects, progress column',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const table = await c.findByRole('table', { name: 'Projects' })
+    const heads = within(table).getAllByRole('columnheader').map(h => h.textContent!.trim())
+    await expect(heads).toContain('Progress')
+    await expect(heads).not.toContain('Status')
+  },
+}
+export const InitiativeHealthOnce: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative health, said once above the rows',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('table', { name: 'Projects' })
+    await waitFor(() => expect(canvasElement.querySelector('.ws-latest')).not.toBeNull())
+    const health = getState().initiatives.find(i => i.id === 'q1-growth')!.health
+    const outside = c.getAllByText(health).filter(el => !el.closest('table'))
+    await expect(outside).toHaveLength(1)
+    const update = getState().updates.find(u => u.kind === 'project')
+    navigate('/project/' + update!.target)
+    await waitFor(() => expect(canvasElement.querySelector('.ws-latest .wx-hl')).not.toBeNull())
+  },
+}
+export const InsightsPicks: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'Insights, every pick shows its value',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const panel = await c.findByRole('complementary', { name: 'Insights' })
+    const labels = [...panel.querySelectorAll<HTMLElement>('.il-pick .sel-label')]
+    await expect(labels.length).toBe(3)
+    for (const label of labels) {
+      await expect(label.clientWidth).toBeGreaterThan(0)
+      await expect(label.scrollWidth, label.textContent).toBeLessThanOrEqual(label.clientWidth)
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+  },
+}
+export const Issue: Story = { ...page('/issue/MKT-1'), name: 'Issue detail' }
+
+export const IssueReactions: Story = {
+  ...page('/issue/MKT-1'),
+  name: 'Issue reactions and comment options',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [issueReact] = await c.findAllByRole('button', { name: 'Add reaction' })
+    await userEvent.click(issueReact!)
+    await userEvent.click(await screen.findByRole('button', { name: 'React with 🎉' }))
+    const chip = await c.findByRole('button', { name: /^🎉 1/ })
+    await expect(chip).toHaveAttribute('aria-pressed', 'true')
+    const comment = within(c.getByRole('article', { name: 'Comment by Lan Nguyen' }))
+    await userEvent.click(comment.getByRole('button', { name: 'Comment options' }))
+    const fromComment = await screen.findByRole('menuitem', { name: 'New issue from comment…' })
+    await waitFor(() => expect(fromComment).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const IssueFromList: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'Issue opened from a list',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
+    const pager = () => c.getByRole('group', { name: 'Issues in this list' })
+    await waitFor(() => expect(pager()).toHaveTextContent(/^\d+ \/ \d+/))
+    const at = Number(pager().textContent!.split(' / ')[0])
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at + 1} / \\d+`)))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
+  },
+}
+export const EmptyWorkspace: Story = {
+  ...page('/issues', { fresh: true }),
+  name: 'Empty list',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { name: 'Create your first issue' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /Create new issue/ })).toBeVisible()
+  },
+}
+
+const request = (channel: ChannelMessage['channel'], fields: { subject?: string; text: string }) => {
+  const s = getState()
+  const me = s.people.find(p => p.id === s.session.me)
+  const from = channel === 'email' ? s.channels.email.allowedSenders[0]! : '@' + s.channels.telegram.username
+  return receiveMessage({ id: 'msg-story-' + channel, channel, from, fromName: me?.name as string, attachments: [], receivedAt: new Date().toISOString(), ...fields }).issue
+}
+const emailRequest = () => request('email', {
+  subject: 'Soạn thư chào mừng khách hàng mới',
+  text: 'Legan ơi,\n\nSoạn giúp mình một thư ngắn chào mừng khách hàng mới của công ty, khoảng 5 câu, giọng trang trọng. Lưu thành thu-chao-mung.md.',
+})
+const telegramRequest = () => request('telegram', { text: '/new Viết 3 gạch đầu dòng về lợi ích của việc giao việc cho Legan\nLưu thành loi-ich.md' })
+const twoRequests = () => { emailRequest(); telegramRequest() }
+export const TriageView: Story = {
+  ...page('/team/cl/triage', { setup: twoRequests }),
+  name: 'Triage',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('list', { name: 'Triage' })
+    const [first] = await within(list).findAllByRole('listitem')
+    await waitFor(() => expect(first).toHaveAttribute('aria-current', 'true'))
+    await expect(c.getByRole('button', { name: /^Filter/ })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Display options' })).toBeVisible()
+  },
+}
+export const TriageEmpty: Story = {
+  ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0]!.id}/triage` }),
+  name: 'Triage, empty',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { name: 'No requests yet' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Filter/ })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Display options' })).toBeVisible()
+    await expect(await c.findByRole('button', { name: 'Connect Email' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Connect Telegram' })).toBeVisible()
+  },
+}
+export const IssueInTriage: Story = { ...page('/issues', { setup: () => '/issue/' + emailRequest()!.id }), name: 'Issue in Triage' }
+
+const memo = { kind: 'memo', from: 'kim@example.com', name: 'Kim Bell' }
+function memoRequest() {
+  const at = new Date().toISOString()
+  const records = [
+    {
+      collection: 'issues', id: 'CL-90', data: {
+        team: 'cl', title: 'Draft the offsite agenda', description: 'Two days, keep the mornings free.', status: 'triage', priority: 'none', assignee: null, creator: null,
+        labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: at, source: { ...memo, message: 'in_story_memo', at },
+      },
+    },
+    { collection: 'activity', id: 'act-in_story_memo', data: { issue: 'CL-90', kind: 'event', who: null, text: 'created the issue from a Memo message', at, attach: [], source: memo } },
+    { collection: 'activity', id: 'act-in_story_memo_2', data: { issue: 'CL-90', kind: 'comment', who: null, text: 'Add a dinner on day one.', at, replies: [], attach: [], source: memo } },
+  ]
+  const synced = (key: 'issues' | 'activity') => assemble(key, records.filter(r => r.collection === key), undefined)
+  update(s => ({ issues: [...synced('issues') as IssueRecord[], ...s.issues], activity: { ...s.activity, ...synced('activity') as AppState['activity'] } }))
+}
+
+export const TriageUnknownChannel: Story = {
+  ...page('/team/cl/triage', { setup: memoRequest }),
+  name: 'Triage, request from a channel this build does not know',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('list', { name: 'Triage' })
+    const row = within(list).getAllByRole('listitem')[0]!
+    await expect(row).toHaveTextContent('Memo from Kim Bell')
+    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Source' }))
+    const option = await screen.findByRole('menuitemcheckbox', { name: 'Memo' })
+    await waitFor(() => expect(option).toBeVisible())
+    await userEvent.keyboard('{Escape}{Escape}')
+    await userEvent.click(within(row).getByRole('button', { name: /Draft the offsite agenda/ }))
+    await expect(await c.findByRole('group', { name: 'Source' })).toHaveTextContent('Memo from Kim Bell (kim@example.com)')
+    const created = (await c.findByText('created the issue from a Memo message')).closest('li')!
+    await expect(within(created).getByText('Kim Bell')).toBeInTheDocument()
+    const later = c.getByRole('article', { name: 'Comment by Kim Bell' })
+    await expect(within(later).getByText('on Memo')).toBeInTheDocument()
+  },
+}
+
+export const AcceptFromTriage: Story = {
+  ...page('/settings/connections/email', { fresh: true }),
+  name: 'Accept a request from Triage',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Send test message' }))
+    await c.findByText(/^Arrived as/)
+    navigate(`/team/${triageTeam(getState().channels.email, getState().teams)!.id}/triage`)
+    const list = await c.findByRole('list', { name: 'Triage' })
+    const row = within(list).getAllByRole('listitem')[0]!
+    await expect(row).toHaveTextContent('Soạn thư chào mừng khách hàng mới')
+    await expect(row).toHaveTextContent('Email')
+    await userEvent.click(within(row).getByRole('button', { name: /Soạn thư chào mừng/ }))
+    const bar = await c.findByRole('group', { name: 'Triage' })
+    await expect(c.getByLabelText('Source')).toHaveTextContent(/Email from/)
+    await userEvent.click(within(bar).getByRole('button', { name: /Accept/ }))
+    await waitFor(() => expect(c.queryByRole('group', { name: 'Triage' })).toBeNull())
+    await expect(within(list).queryAllByRole('listitem')).toHaveLength(0)
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
+    await c.findByText(/accepted the issue and moved it to Backlog/)
+    await userEvent.click(c.getByRole('link', { name: /.+ Issues$/ }))
+    await c.findByText('Soạn thư chào mừng khách hàng mới')
+  },
+}
+
+export const DeclineFromTriage: Story = {
+  ...page('/team/cl/triage', { setup: twoRequests }),
+  name: 'Decline a request from Triage',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('list', { name: 'Triage' })
+    await expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    await userEvent.keyboard('j2')
+    const dialog = within(await screen.findByRole('dialog'))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Reason' }), 'Not for this team')
+    await userEvent.click(dialog.getByRole('button', { name: 'Decline' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1))
+  },
+}
+
+export const IssueSession: Story = {
+  ...page('/issue/MKT-84', { setup: () => { actions.startWork!({ issue: 'MKT-84' }) } }),
+  name: 'Issue delegated to Legan',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
+    await waitFor(() => expect(card.getByText('finished')).toBeVisible(), { timeout: 15000 })
+    await expect(card.getByRole('region', { name: 'Plan' })).toBeVisible()
+    await expect(c.getAllByText('In Progress').length).toBeGreaterThan(0)
+    await userEvent.click(card.getByRole('button', { name: /^draft\.md/ }))
+    const file = within(await screen.findByRole('dialog', { name: 'draft.md' }))
+    await waitFor(() => expect(file.getByRole('heading', { name: 'Tóm tắt' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(card.getByRole('button', { name: 'Session options' }))
+    const again = await screen.findByRole('menuitem', { name: 'Run again' })
+    await waitFor(() => expect(again).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const IssueMention: Story = {
+  ...page('/issue/MKT-84', {
+    setup: () => {
+      const ask = { id: 'act-ask', kind: 'comment' as const, who: 'mv', text: '@Legan draft five survey questions', time: '9:00 AM', replies: [] }
+      update(s => ({ activity: { ...s.activity, 'MKT-84': [...(s.activity['MKT-84'] || []), ask] } }))
+      actions.startWork!({ issue: 'MKT-84', prompt: 'draft five survey questions' })
+    },
+  }),
+  name: 'Issue asked @Legan in a comment',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const thread = within(await c.findByRole('article', { name: /^Comment by Tuấn/ }))
+    await waitFor(() => expect(thread.getByText('finished')).toBeVisible(), { timeout: 15000 })
+    await expect(c.queryByRole('article', { name: 'Comment by Legan' })).toBeNull()
+    await expect(thread.getAllByText(/draft five survey questions/)).toHaveLength(1)
+    await expect(thread.getByRole('textbox', { name: 'Leave a reply…' })).toBeEnabled()
+  },
+}
+
+export const IssueNoComputer: Story = {
+  ...page('/issue/CL-1', {
+    fresh: true,
+    setup: () => {
+      const team = getState().teams[0]!
+      const id = team.key + '-1'
+      insert('issues', { id, team: team.id, title: 'Viết tóm tắt 5 dòng về Nghị định 13/2023, lưu vào tom-tat.md', description: '', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [], project: null, subscribed: true })
+      actions.startWork!({ issue: id })
+      return '/issue/' + id
+    },
+  }),
+  name: 'Issue delegated without a computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
+    await expect(await card.findByText('needs your input')).toBeVisible()
+    await userEvent.click(card.getByRole('button', { name: 'Connect this computer' }))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/settings/agents/computer'))
+  },
+}
+
+const askedOnSurvey = () => {
+  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60000).toISOString()
+  update(s => ({ agentSessions: [...s.agentSessions, {
+    id: 'survey-ask', issue: 'MKT-84', document: null, project: 'q1-launch', title: 'Prepare the audience survey', creator: 'mv', agent: 'claude', sessionId: null, plan: null, createdAt: at(10),
+    runs: [{ id: 'run-survey', state: 'done', startedAt: at(10), endedAt: at(8), agent: 'claude' }],
+    activities: [
+      { id: 'run-survey-ask', runId: 'run-survey', at: at(10), type: 'prompt', body: 'Draft five survey questions.' },
+      { id: 'run-survey-end', runId: 'run-survey', at: at(8), type: 'elicitation', body: 'Should the survey cover pricing too?' },
+    ],
+  }] }))
+  insert('savedViews', {
+    id: 'todo-work', name: 'Todo work', kind: 'issues', team: 'mkt', tab: 'all', owner: 'mv', shared: 'Only me', favorite: false,
+    filters: ['Status is Todo'], spec: [{ field: 'status', values: ['todo'] }], prefs: { view: 'list' },
+  } as SavedIssueView, true)
+}
+
+export const NeedsInputProjectIssues: Story = { ...page('/project/q1-launch?tab=issues', { setup: askedOnSurvey }), name: 'Needs input on a project issue' }
+export const NeedsInputBoard: Story = { ...page('/team/mkt/issues?view=board', { setup: askedOnSurvey }), name: 'Needs input on a board card' }
+export const NeedsInputEverywhere: Story = {
+  ...page('/inbox', { setup: askedOnSurvey }),
+  name: 'Needs input everywhere',
+  play: async ({ canvasElement }) => {
+    const items = () => [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id], .il-drag[data-id]')]
+    const pages = ['/project/q1-launch?tab=issues', '/team/mkt/issues', '/issues', '/view/todo-work', '/team/mkt/issues?view=board']
+    for (const path of pages) {
+      navigate('/inbox')
+      await waitFor(() => expect(items()).toHaveLength(0))
+      navigate(path)
+      const asked = await waitFor(() => {
+        const found = items().find(el => el.dataset['id'] === 'MKT-84')
+        expect(found, path).toBeTruthy()
+        return found
+      })
+      await expect(await within(asked!).findByText(STATE_LABEL.awaitingInput), path).toBeVisible()
+      await expect(asked!.querySelector('.il-needs-input .wsess-item-lead .wsess-dot.is-input'), path + ' session mark').toBeTruthy()
+      const others = items().filter(el => el.dataset['id'] !== 'MKT-84')
+      await expect(others.length, path).toBeGreaterThan(0)
+      for (const el of others) await expect(within(el).queryByText(STATE_LABEL.awaitingInput), path + ' ' + el.dataset['id']).toBeNull()
+      const owner = (el: HTMLElement) => el.querySelector('.issue-owner')?.getBoundingClientRect().right
+      const column = others.map(owner).find(Boolean)
+      if (owner(asked!) && column) await expect(Math.abs(owner(asked!)! - column), path + ' owner column').toBeLessThanOrEqual(1)
+    }
+  },
+}
+
+const urgentView = () => {
+  insert('savedViews', {
+    id: 'urgent-work', name: 'Urgent work', kind: 'issues', team: 'mkt', tab: 'all', owner: 'mv', shared: 'Only me', favorite: false,
+    filters: ['Priority is Urgent'], spec: [{ field: 'priority', values: ['urgent'] }], prefs: { view: 'list' },
+  } as SavedIssueView, true)
+  return '/view/urgent-work'
+}
+const urgentRecord = () => getState().savedViews.find(v => v.id === 'urgent-work') as SavedIssueView | undefined
+
+export const SavedViewEdited: Story = {
+  ...page('/views', { setup: urgentView }),
+  name: 'Saved view with unsaved changes',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    await userEvent.click(await c.findByRole('button', { name: 'Display options' }))
+    const options = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await userEvent.click(options.getByRole('radio', { name: 'Board' }))
+    await userEvent.keyboard('{Escape}')
+    await expect(await c.findByText('Unsaved changes')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Reset' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument())
+    await expect(c.queryByRole('button', { name: /^Save/ })).toBeNull()
+    await expect(urgentRecord()!.prefs.view).toBe('board')
+    await expect(getState().issuesList.prefs['view:urgent-work']).toBeUndefined()
+  },
+}
+
+export const SavedViewChanged: Story = {
+  ...page('/views', { setup: () => {
+    const path = urgentView()
+    update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList?.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'none'] }] } } }))
+    return path
+  } }),
+  name: 'Saved view with a changed filter',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Save view' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Reset' })).toBeVisible()
+    await expect(c.queryByRole('tablist')).toBeNull()
+    await expect(c.queryByText('No matching issues')).toBeNull()
+  },
+}
+
+export const SavedViewReset: Story = {
+  ...page('/views', { setup: urgentView }),
+  name: 'Saved view reset',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Display options' })
+    update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'high'] }] } } }))
+    await expect(await c.findByText('Unsaved changes')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Reset' }))
+    await waitFor(() => expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument())
+    await expect(urgentRecord()!.spec).toEqual([{ field: 'priority', values: ['urgent'] }])
+  },
+}
+
+
+export const SavedViewFrame: Story = {
+  ...page('/views'),
+  name: 'Saved views use the list frame',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const views = getState().orgViews.filter(v => v.kind === 'issues')
+    await expect(views.length).toBeGreaterThan(0)
+    for (const view of views) {
+      canvasElement.querySelector('.collection-tools')?.setAttribute('data-checked', '')
+      navigate('/view/' + view.id)
+      const tools = await waitFor(() => {
+        const found = canvasElement.querySelector<HTMLElement>('.collection-tools:not([data-checked])')
+        expect(found).not.toBeNull()
+        return within(found!)
+      })
+      await expect(tools.getByRole('button', { name: /^Filter/ })).toBeVisible()
+      await expect(tools.getByRole('button', { name: 'Display options' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Clear filters' })).toBeVisible()
+      await expect(c.queryByRole('button', { name: /^Save/ }), view.id).toBeNull()
+      await expect(c.queryByRole('tablist'), view.id).toBeNull()
+      await expect(c.getByText('Shared with ' + view.shared)).toBeVisible()
+    }
+    const last = views.at(-1)!
+    setFilters('view:' + last.id, cur => [...cur, { field: 'text', values: ['no issue has this'] }])
+    await c.findByText('No matching issues')
+    await expect(c.queryAllByRole('button', { name: /^Clear/ })).toHaveLength(1)
+    const spec = listedView(last, getState().session?.me)!.spec!
+    await expect(spec.length).toBeGreaterThan(0)
+    setFilters('view:' + last.id, spec)
+    await waitFor(() => expect(c.queryByText('No matching issues')).toBeNull())
+    await expect(c.queryByRole('button', { name: /^Save/ })).toBeNull()
+    setFilters('view:' + last.id, spec.slice(1))
+    await expect(await c.findByRole('button', { name: 'Save view' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
+  },
+}
+export const EmptyStatesOneLine: Story = {
+  ...page('/workspace', { fresh: true }),
+  name: 'Empty lists, one line and one action',
+  play: async ({ canvasElement }) => {
+    const team = getState().teams[0]!.id
+    const paths = ['/issues', '/issues?tab=created', '/issues?tab=subscribed', `/team/${team}/issues`, `/team/${team}/issues?tab=active`,
+      `/team/${team}/issues?tab=backlog`, '/initiatives', '/projects', `/team/${team}/projects`, '/views']
+    for (const path of paths) {
+      navigate('/settings/account')
+      await waitFor(() => expect(canvasElement.querySelector('.empty')).toBeNull())
+      navigate(path)
+      const empty = await waitFor(() => {
+        const found = canvasElement.querySelector('.empty')
+        expect(found, path).not.toBeNull()
+        return found
+      })
+      const lines = [...empty!.querySelectorAll('.empty-text, .empty-caption')]
+      await expect(lines.length, path).toBe(1)
+      await expect(lines[0]!.textContent!.length, path).toBeLessThanOrEqual(48)
+      await expect(empty!.querySelectorAll('.empty-acts button').length, path).toBe(1)
+    }
+  },
+}
+export const InitiativeDescriptionFits: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative description, no empty lines below',
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-pdesc2')
+      expect(found?.textContent!.trim()).toBeTruthy()
+      return found
+    })
+    const range = canvasElement.ownerDocument.createRange()
+    range.selectNodeContents(box!)
+    const text = range.getBoundingClientRect()
+    await expect(box!.getBoundingClientRect().bottom - text.bottom).toBeLessThanOrEqual(8)
+    const section = box!.closest('section')!
+    const before = section.getBoundingClientRect().top - canvasElement.querySelector('.ws-pupdate')!.getBoundingClientRect().bottom
+    range.selectNodeContents([...box!.querySelectorAll('.ws-b')].at(-1)!)
+    const after = section.nextElementSibling!.getBoundingClientRect().top - range.getBoundingClientRect().bottom
+    await expect(Math.abs(after - before)).toBeLessThanOrEqual(12)
+  },
+}
+
+const viewDialog = async (open: HTMLElement, { show }: { show: boolean }) => {
+  await userEvent.click(open)
+  const box = await screen.findByRole('dialog', { name: 'New view' })
+  const dialog = within(box)
+  const bar = within(dialog.getByRole('toolbar', { name: 'Filters' }))
+  await waitFor(() => expect(bar.getByRole('button', { name: /^(Add filter|Filter)$/ })).toBeVisible())
+  await expect(box.querySelectorAll('[aria-pressed]')).toHaveLength(0)
+  if (show) await waitFor(() => expect(dialog.getByRole('radiogroup', { name: 'Show' })).toBeVisible())
+  else await expect(dialog.queryByRole('radiogroup')).toBeNull()
+  return { dialog, bar }
+}
+const pickFilter = async (bar: ReturnType<typeof within>, field: string, value: RegExp) => {
+  await userEvent.click(bar.getByRole('button', { name: /^(Add filter|Filter)$/ }))
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), field + '{Enter}')
+  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: value }))
+  await waitFor(() => expect(screen.queryByRole('menuitemcheckbox', { name: value })).toBeNull())
+}
+const savedNamed = (name: string) => getState().savedViews.find(v => v.name === name) as Partial<SavedIssueView> | undefined
+
+export const OneViewDialog: Story = {
+  ...page('/views'),
+  name: 'New view and Save view open one dialog',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const issues = await viewDialog(await c.findByRole('button', { name: 'New view' }), { show: true })
+    await expect(issues.dialog.getByRole('button', { name: 'Save view' })).toBeDisabled()
+    await userEvent.type(issues.dialog.getByRole('textbox', { name: /Name/ }), 'Launch work')
+    await pickFilter(issues.bar, 'Project', /^Q1 launch/)
+    await waitFor(() => expect(issues.dialog.getByRole('group', { name: 'Project filter' })).toBeVisible())
+    await userEvent.click(issues.dialog.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New view' })).toBeNull())
+    await expect(savedNamed('Launch work')).toMatchObject({ kind: 'issues', team: null, spec: [{ field: 'project', values: ['q1-launch'] }] })
+
+    const projects = await viewDialog(c.getByRole('button', { name: 'New view' }), { show: true })
+    await userEvent.click(projects.dialog.getByRole('radio', { name: 'Projects' }))
+    await userEvent.type(projects.dialog.getByRole('textbox', { name: /Name/ }), 'Planned work')
+    await pickFilter(projects.bar, 'Status', /^Planned/)
+    await userEvent.click(projects.dialog.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(savedNamed('Planned work')).toMatchObject({ kind: 'projects', rules: ['status:planned'], filters: ['Status is Planned'] }))
+    await expect(savedNamed('Planned work')!.spec).toBeUndefined()
+    navigate('/view/' + savedNamed('Planned work')!.id)
+    const detail = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.oview-detail')
+      expect(found).not.toBeNull()
+      return within(found!)
+    })
+    await waitFor(() => expect(detail.getByText('Status is Planned')).toBeVisible())
+
+    setFilters('team:mkt', [{ field: 'priority', values: ['urgent'] }])
+    navigate('/team/mkt/issues')
+    const list = await viewDialog(await c.findByRole('button', { name: 'Save view' }), { show: false })
+    await expect(list.dialog.getByRole('textbox', { name: /Name/ })).toHaveValue('Urgent')
+    await waitFor(() => expect(list.dialog.getByRole('group', { name: 'Priority filter' })).toBeVisible())
+    await userEvent.click(list.dialog.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(savedNamed('Urgent')).toMatchObject({ kind: 'issues', team: 'mkt', spec: [{ field: 'priority', values: ['urgent'] }] }))
+  },
+}
+export const InitiativeProjectsNarrow: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative projects, names keep their room when narrow',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const table = await c.findByRole('table', { name: 'Projects' })
+    table.closest('section')!.style.maxWidth = '520px'
+    await waitFor(() => {
+      const names = [...table.querySelectorAll<HTMLElement>('.ws-lname b')]
+      expect(names.length).toBeGreaterThan(0)
+      for (const name of names) expect(name.scrollWidth, name.textContent).toBeLessThanOrEqual(name.clientWidth)
+    })
+    await expect(within(table).getAllByRole('img', { name: 'Health: On track' }).length).toBeGreaterThan(0)
+  },
+}
+export const NewInitiativeNameRequired: Story = {
+  ...page('/initiatives'),
+  name: 'New initiative, name marked required',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New initiative' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New initiative' }))
+    const name = dialog.getByRole('textbox', { name: /Name/ })
+    await expect(name).toBeRequired()
+    await userEvent.click(dialog.getByRole('button', { name: 'Create initiative' }))
+    const alert = await dialog.findByRole('alert')
+    await expect(alert).toHaveTextContent('Enter a name for the initiative.')
+    await expect(name).toHaveAccessibleDescription('Enter a name for the initiative.')
+    await expect(name).toBeInvalid()
+    await waitFor(() => expect(alert).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+function InsightsOpen() {
+  useEffect(() => {
+    const open = setInterval(() => {
+      const button = document.querySelector<HTMLButtonElement>('button[aria-label="Insights"]')
+      if (!button) return
+      clearInterval(open)
+      if (button.getAttribute('aria-pressed') !== 'true') button.click()
+    }, 20)
+    return () => clearInterval(open)
+  }, [])
+  return page('/team/mkt/issues').render()
+}
+
+export const InsightsNarrow: Story = {
+  render: () => <InsightsOpen />,
+  name: 'Insights fits a 320px page',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const page = await waitFor(() => {
+      const el = canvasElement.querySelector<HTMLElement>('.collection')
+      expect(el).toBeTruthy()
+      return el!
+    })
+    page.style.maxWidth = '320px'
+    const side = await c.findByRole('complementary', { name: 'Insights' })
+    await expect(c.getByRole('button', { name: 'Insights' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => {
+      const room = page.getBoundingClientRect()
+      const box = side.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(room.left)
+      expect(box.right).toBeLessThanOrEqual(room.right)
+      expect(side.scrollWidth).toBeLessThanOrEqual(side.clientWidth)
+    })
+    for (const name of ['Measure', 'Slice', 'Segment']) {
+      const pick = within(side).getByRole('button', { name: new RegExp('^' + name + ':') })
+      expect(pick.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+      const value = pick.querySelector('.sel-label')!
+      expect(value.scrollWidth, name).toBeLessThanOrEqual(value.clientWidth)
+    }
+    const more = within(side).getByRole('button', { name: 'More' })
+    expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+    await expect(c.getByText('Review the launch FAQ')).toBeVisible()
+  },
+}
+const hideCompleted = () => update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList?.prefs, 'team:mkt': { ...s.issuesList?.prefs?.['team:mkt'], completed: 'none' } as IssueListPrefs } } }))
+
+export const HiddenCountOnDisplay: Story = {
+  ...page('/team/mkt/issues', { setup: hideCompleted }),
+  name: 'Hidden count on the Display button',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const display = await c.findByRole('button', { name: 'Display options, 2 hidden' })
+    await expect(display.querySelector('.icon-btn-count')).toHaveTextContent('2')
+    await expect(c.queryByText(/hidden by display options/)).toBeNull()
+    await userEvent.hover(display)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('2 issues hidden by display options')
+    await userEvent.unhover(display)
+    update(st => ({ issues: st.issues.map(i => i.id === 'MKT-84' ? { ...i, status: 'done' } : i) }))
+    await c.findByRole('button', { name: 'Display options, 3 hidden' })
+    await userEvent.click(c.getByRole('button', { name: 'Display options, 3 hidden' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Display options' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const HiddenCountOnBoard: Story = {
+  ...page('/team/mkt/issues?view=board', { setup: hideCompleted }),
+  name: 'Hidden count on the Display button, board',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Display options, 2 hidden' })
+    await expect(c.queryByText(/hidden by display options/)).toBeNull()
+  },
+}
+
+const hideTodoColumn = () => {
+  hideCompleted()
+  update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'team:mkt': { ...s.issuesList.prefs['team:mkt'], boardHide: ['status:todo'] } as IssueListPrefs } } }))
+}
+
+export const HiddenCountWithHiddenColumn: Story = {
+  ...page('/team/mkt/issues?view=board', { setup: hideTodoColumn }),
+  name: 'Hidden count includes a hidden board column',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const display = await c.findByRole('button', { name: 'Display options, 5 hidden' })
+    await userEvent.hover(display)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('5 issues hidden by display options')
+    await userEvent.unhover(display)
+  },
+}
