@@ -46,7 +46,7 @@ export function TableData({ slide, onChange, onMove, over = 0 }) {
       </div>
       <div className="dk-data-overrow">
         <p className="dk-data-over" role="status">{over > 0 ? rowsOver(over) : ''}</p>
-        {over > 0 && onMove && <Button kind="secondary" size="sm" onClick={onMove}>{rowsMove(over)}</Button>}
+        {over > 0 && <Button kind="secondary" size="sm" onClick={onMove}>{rowsMove(over)}</Button>}
       </div>
       <p className="dk-data-hint">Tab at the last cell adds a row. Alt and the up or down arrow move a row. Shift and F10 on a cell opens its menu.</p>
     </section>

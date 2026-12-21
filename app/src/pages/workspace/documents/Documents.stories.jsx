@@ -797,7 +797,7 @@ export const DeckTableRowsPastSlide = {
     await c.findByRole('textbox', { name: 'Row 16, Item' })
     await waitFor(() => expect(Math.abs(tableType(canvasElement.querySelector('.dk-canvas')) - FLOOR_TYPE), 'the table type is at the floor').toBeLessThanOrEqual(.1))
     await waitFor(() => expect(canvasElement.querySelector('.dk-data-over')).not.toBeNull())
-    await expect(canvasElement.querySelector('.dk-data-over').textContent).toMatch(/^\d+ rows aren’t on this slide\. Remove some, or move them to a new slide\.$/)
+    await expect(JSON.stringify({ status: canvasElement.querySelector('.dk-data-over').textContent, button: [...canvasElement.querySelectorAll('.dk-data-overrow button')].map(b => b.textContent) }), 'the status names the count and the button carries the action').toBe(JSON.stringify({ status: '6 rows aren’t on this slide.', button: ['Move 6 rows to a new slide'] }))
     await waitFor(() => {
       const n = sameCount(canvasElement, 16, '16 rows')
       expect(moreRows(canvasElement.querySelector('.dk-thumb[aria-selected=true]'), 'the strip thumbnail'), 'the thumbnail leaves out as many rows').toBe(n)
