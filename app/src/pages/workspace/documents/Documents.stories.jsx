@@ -2065,6 +2065,78 @@ export const DeckEmptyTitleNoHeading = {
     await userEvent.keyboard('{Escape}')
   },
 }
+const halfHeadedDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', [{ ...halfHeaded(), id: 'half-headed' }])
+}
+export const DeckEmptyColumnHeadingNoHeading = {
+  ...page('/document/market-entry-deck', { setup: halfHeadedDeck }), name: 'Deck, a read-only column with an empty heading has no heading',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    const thumb = canvasElement.querySelector('.dk-thumb-slide')
+    await expect([...thumb.querySelectorAll('h3')].map(h => h.textContent)).toEqual(['Risks'])
+    await expect(thumb.querySelector('.dk-slide-column .dk-skel')).not.toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    const slide = stage.querySelector('.dk-present-slide')
+    await expect([...slide.querySelectorAll('h3')].map(h => h.textContent)).toEqual(['Risks'])
+    await expect(within(slide).getAllByRole('heading', { level: 3 })).toHaveLength(1)
+    await expect(slide.querySelectorAll('.dk-skel')).toHaveLength(0)
+    const [first] = slide.querySelectorAll('.dk-slide-column')
+    const head = first.querySelector('.dk-slide-colhead'), css = getComputedStyle(head)
+    await expect(head.textContent).toBe('')
+    const gapUnder = col => col.querySelector('ul').getBoundingClientRect().top - col.querySelector('.dk-slide-colhead').getBoundingClientRect().bottom
+    const [, second] = slide.querySelectorAll('.dk-slide-column')
+    await expect(Math.abs(gapUnder(first) - gapUnder(second)), 'the points sit as close under an empty heading as under a heading').toBeLessThan(1)
+    const [thumbFirst, thumbSecond] = thumb.querySelectorAll('.dk-slide-column')
+    await expect(Math.abs(gapUnder(thumbFirst) - gapUnder(thumbSecond)), 'and in the strip').toBeLessThan(1)
+    await expect(head.getBoundingClientRect().top - first.getBoundingClientRect().top, 'the heading space starts at the top of the column').toBeLessThan(1)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+const ruleShown = el => { const css = getComputedStyle(el); return parseFloat(css.borderBottomWidth) > 0 && css.borderBottomStyle !== 'none' && !/rgba\(\d+, \d+, \d+, 0\)|transparent/.test(css.borderBottomColor) }
+const firstPointTops = root => [...root.querySelectorAll('.dk-slide-column')].map(col => col.querySelector('li').getBoundingClientRect().top)
+const halfHeaded = () => slideFrom({
+  layout: 'twoColumn', title: 'What we keep and what we watch',
+  columns: [{ heading: '', text: 'Two kiosks stay open\nThe app keeps its prices' }, { heading: 'Risks', text: 'Rent may rise in May\nOne supplier for cups' }],
+}, 'half-headed-still')
+export const DeckEmptyColumnHeadingStill = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, an empty column heading while editing, presenting and in the strip, still',
+  render: () => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24, padding: 24, alignItems: 'start' }}>
+      <SlideView slide={halfHeaded()} number={1} label="Editing" onChange={() => {}} />
+      <SlideView slide={halfHeaded()} number={1} label="Presenting" />
+      <div style={{ width: 160 }}><SlideView slide={halfHeaded()} number={1} label="Strip" skeleton /></div>
+    </div>
+  ),
+}
+export const DeckEmptyColumnHeadingNoRule = {
+  ...page('/document/market-entry-deck', { setup: halfHeadedDeck }), name: 'Deck, an empty column heading draws its rule only while editing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 1,/ }))
+    const field = c.getByRole('textbox', { name: 'Column 1 heading' })
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('placeholder', 'Heading')
+    await expect(ruleShown(field), 'Layout shows where to type').toBe(true)
+    const thumb = canvasElement.querySelector('.dk-thumb-slide')
+    const [thumbEmpty, thumbRisks] = thumb.querySelectorAll('.dk-slide-colhead')
+    await expect(ruleShown(thumbEmpty), 'the strip draws no rule over nothing').toBe(false)
+    await expect(ruleShown(thumbRisks)).toBe(true)
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.dk-present-slide')).not.toBeNull())
+    const slide = stage.querySelector('.dk-present-slide')
+    const [empty, risks] = slide.querySelectorAll('.dk-slide-colhead')
+    await expect(ruleShown(empty), 'Present draws no rule over nothing').toBe(false)
+    await expect(ruleShown(risks)).toBe(true)
+    const [a, b] = firstPointTops(slide)
+    await expect(Math.abs(a - b), 'the points stay level with the next column').toBeLessThan(1)
+    await userEvent.keyboard('{Escape}')
+  },
+}
 export const DeckReadingNewSlidesReadOnly = {
   ...reading, name: 'Deck, reading, read-only new slides draw none of our words',
   render: () => <div style={column}><DeckReading slides={newSlides()} /></div>,
