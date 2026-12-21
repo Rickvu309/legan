@@ -294,6 +294,25 @@ test('browser POSTs to auth routes need the site Origin and JSON', async t => {
   assert.equal(platform.mail.sent.length, 1)
 })
 
+test('the session answer is 401 to a page that names another account than the browser\'s session, and as before to one naming the same or none', async t => {
+  const { app, platform } = await setup(t)
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const asked = (headers: Record<string, string>) => app.request('/api/auth/session', { headers })
+  const other = await asked({ ...b.headers, 'x-legan-account': a.accountId })
+  assert.equal(other.status, 401)
+  assert.equal(await errorCode(other), 'unauthenticated')
+  const otherByAddress = await app.request(`/api/auth/session?account=${a.accountId}`, { headers: b.headers })
+  assert.equal(otherByAddress.status, 401)
+  const same = await asked({ ...b.headers, 'x-legan-account': b.accountId })
+  assert.equal(same.status, 200)
+  assert.equal(((await same.json()) as { account: { id: string } }).account.id, b.accountId)
+  assert.equal((await asked(b.headers)).status, 200)
+  const written = await post(app, '/api/notes', { text: 'from A' }, { ...b.headers, 'x-legan-account': a.accountId })
+  assert.equal(written.status, 401)
+  assert.deepEqual(await (await app.request('/api/notes', { headers: b.headers })).json(), { notes: [] })
+})
+
 test('nothing secret reaches the logs', async t => {
   const { app, platform } = await setup(t)
   await start(app, 'quiet@example.com')
