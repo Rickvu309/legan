@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { Block } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
-import { pageParameters } from '../../StoryPage.jsx'
+import { pageParameters } from '../../StoryPage.tsx'
 import { DocPage } from '../../workspace/documents/index.ts'
 import { DocumentPane } from './DocumentPane.tsx'
 

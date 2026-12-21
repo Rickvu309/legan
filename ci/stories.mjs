@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, posix } from 'node:path'
 
-export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(js|jsx|ts|tsx)', '../scripts/flows/*.stories.jsx']
+export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)', '../scripts/flows/*.stories.jsx']
 export const MAX_SHARDS = { stories: 6, a11y: 5, parity: 3 }
 export const PER_SHARD = { stories: 125, a11y: 60, parity: 75 }
 export const SHARE_LIMIT = 0.6
@@ -9,7 +9,7 @@ const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']
 const PREVIEW = 'app/.storybook/preview.jsx'
 const DOCS_PAGE = 'app/.storybook/PartDocs.jsx'
 const APP_ENTRIES = ['app/index.html', 'app/login.html']
-export const PRODUCT_ALIASES = { 'app/src/pagePacks.js': 'app/src/pagePacks.lazy.js' }
+export const PRODUCT_ALIASES = { 'app/src/pagePacks.ts': 'app/src/pagePacks.lazy.ts' }
 const CODE = /\.(m?js|jsx|ts|tsx)$/
 const RESOLVE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']
 export const RUNS_EVERY_STORY = [
@@ -19,10 +19,10 @@ export const RUNS_EVERY_STORY = [
   { why: 'it configures the build', match: p => /^app\/(package(-lock)?\.json|vite\.config\.js)$/.test(p) },
   { why: 'it is CI code or configuration', match: p => p.startsWith('ci/') || p.startsWith('.github/') },
 ]
-export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.md$/, /(^|\/)pack(_todo)?\.yml$/]
+export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /(^|\/)pack(_todo)?\.yml$/]
 export const VIRTUAL = {
   'virtual:legan-themes': ['app/src/design-system/tokens/tokens.css'],
-  'virtual:legan-page-routes': ['app/src/pages/*/index.@(jsx|tsx)', 'app/src/pages/*/feature.json'],
+  'virtual:legan-page-routes': ['app/src/pages/*/index.tsx', 'app/src/pages/*/feature.json'],
   'virtual:legan-parts': [
     'app/src/design-system/**/*.@(js|jsx|ts|tsx)', 'app/.storybook/examples/*.@(jsx|tsx)', 'app/.storybook/preview.jsx',
     'app/src/pages/**/*.stories.@(js|jsx|ts|tsx)', 'app/src/pages/**/feature.json', 'app/src/auth/**/*.stories.@(js|jsx|ts|tsx)',
@@ -96,11 +96,11 @@ export function scan(text, kind) {
     if (m[2]) deps.push({ spec: m[2], names: '*' })
     else dynamic.push(m[0])
   }
-  for (const m of text.matchAll(/import\.meta\.glob\(\s*(\[[^\]]*\]|(['"])[^'"\n]+\2)\s*(?:,\s*(\{[^}]*\}))?\s*\)/g)) {
+  for (const m of text.matchAll(/import\.meta\.glob(?:<[\w$]+>)?\(\s*(\[[^\]]*\]|(['"])[^'"\n]+\2)\s*(?:,\s*(\{[^}]*\}))?\s*\)/g)) {
     const patterns = [...m[1].matchAll(/['"]([^'"\n]+)['"]/g)].map(p => p[1])
     deps.push({ glob: patterns, names: '*', leaf: /query:\s*['"]\?raw/.test(m[3] ?? '') })
   }
-  for (const m of text.matchAll(/\bimport\.meta\.glob\(\s*[^'"[\s]/g)) dynamic.push(m[0])
+  for (const m of text.matchAll(/\bimport\.meta\.glob(?:<[\w$]+>)?\(\s*[^'"[\s]/g)) dynamic.push(m[0])
   for (const m of text.matchAll(/new URL\(\s*['"]([^'"\n]+)['"]\s*,\s*import\.meta\.url\s*\)/g)) deps.push({ spec: m[1], names: '*', leaf: true })
   return { deps, reexports, stars, dynamic }
 }

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor, within } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { getState } from '../../lib/store.ts'
 import { receiveMessage } from './triageActions.ts'
 import { settled } from '../../design-system/testing/motion.ts'
@@ -44,7 +44,7 @@ const placeAt = (id: string, width: number, what: string): Story => ({
   play: async ({ canvasElement }) => {
     const { doc, win } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.app .panel .tri-row, .app .panel input[type=checkbox], .app .panel [role=checkbox]'))
     await pickTwo(doc)
-    const bar = await waitFor(() => { const found = doc.querySelector('.selbar'); expect(found, 'the selection bar shows').toBeTruthy(); return found }, { timeout: 4000 })
+    const bar = await waitFor(() => { const found = doc.querySelector<HTMLElement>('.selbar'); expect(found, 'the selection bar shows').toBeTruthy(); return found! }, { timeout: 4000 })
     await settled(bar)
     const r = bar.getBoundingClientRect()
     const holder = bar.offsetParent ? bar.offsetParent.getBoundingClientRect() : { left: 0, right: win.innerWidth, bottom: win.innerHeight }

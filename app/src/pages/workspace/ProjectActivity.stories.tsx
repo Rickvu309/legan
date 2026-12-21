@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
 const meta = {
@@ -52,9 +52,9 @@ const activityAt = (width: number): Story => ({
     await waitFor(() => expect(c.getByRole('radio', { name: 'Update' })).toBeChecked())
     await expect(sideways(doc).past.join(' | '), 'Update').toBe('')
     await expect(sideways(doc).wide, 'Update').toBe(0)
-    const value = doc.querySelector('.ws-since b')
-    await expect(value.getBoundingClientRect().height, 'the progress value stays on one line').toBeLessThanOrEqual(parseFloat(doc.defaultView.getComputedStyle(value).lineHeight) + 1)
-    const foot = within(doc.querySelector('.ws-composer > footer'))
+    const value = doc.querySelector('.ws-since b')!
+    await expect(value.getBoundingClientRect().height, 'the progress value stays on one line').toBeLessThanOrEqual(parseFloat(doc.defaultView!.getComputedStyle(value).lineHeight) + 1)
+    const foot = within(doc.querySelector<HTMLElement>('.ws-composer > footer')!)
     const actions = ['Write with Legan', 'Discard draft', 'Link an issue or document', 'Post update'].map(name => foot.getByRole('button', { name }))
     await expect([...doc.querySelectorAll('.ws-composer > footer button')], 'tab order').toEqual(actions)
     const tops = actions.slice(1).map(b => Math.round(b.getBoundingClientRect().top))
@@ -63,8 +63,8 @@ const activityAt = (width: number): Story => ({
     await c.findByRole('textbox', { name: 'Comment' })
     await expect(sideways(doc).past.join(' | '), 'Comment').toBe('')
     await expect(sideways(doc).wide, 'Comment').toBe(0)
-    const send = within(doc.querySelector('.ws-composer > footer')).getByRole('button', { name: 'Comment' })
-    await expect(Math.round(doc.querySelector('.ws-composer').getBoundingClientRect().right - send.getBoundingClientRect().right), 'Comment sits at the right of the composer').toBeLessThanOrEqual(16)
+    const send = within(doc.querySelector<HTMLElement>('.ws-composer > footer')!).getByRole('button', { name: 'Comment' })
+    await expect(Math.round(doc.querySelector('.ws-composer')!.getBoundingClientRect().right - send.getBoundingClientRect().right), 'Comment sits at the right of the composer').toBeLessThanOrEqual(16)
   },
 })
 export const ProjectActivityAt320 = activityAt(320)

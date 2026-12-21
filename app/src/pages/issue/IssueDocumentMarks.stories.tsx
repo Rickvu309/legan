@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 import { addServerDocuments } from '../workspace/documents/storySetups.ts'
 import { icons } from '../../design-system/index.ts'
 

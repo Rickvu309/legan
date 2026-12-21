@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { addServerDocuments } from './documents/storySetups.ts'
 
 const meta = {
@@ -53,11 +53,11 @@ const fitAt = (id: string, width: number, what: string): Story => ({
   name: 'Crumbs of ' + what + ' in a ' + width + 'px window fit the header, and a cut name ends in an ellipsis',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelector('.panel-head .crumb'))
-    const head = doc.querySelector('.panel-head')
+    const head = doc.querySelector('.panel-head')!
     await waitFor(() => {
       expect(badCuts(head), 'every cut crumb name ends in an ellipsis').toEqual([])
       expect(head.scrollWidth, 'the header does not overflow').toBeLessThanOrEqual(head.clientWidth)
-      const title = box(head.querySelector('.panel-title'))
+      const title = box(head.querySelector('.panel-title')!)
       for (const item of head.querySelectorAll('.crumb-item')) if (box(item).width > 0) expect(box(item).right, 'a crumb stays inside the title').toBeLessThanOrEqual(title.right + .5)
     }, { timeout: 4000 })
   },

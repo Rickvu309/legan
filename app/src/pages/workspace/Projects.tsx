@@ -235,7 +235,7 @@ function ProjectBoard({ groups, onOpen, onContext }: ProjectBoardProps) {
 
 type Filter = { field: string; values: (string | number)[]; not?: boolean }
 type Column = { key: string; label: string; width?: number; render: (p: Row) => ReactNode }
-type ProjectsProps = { team?: Team | undefined }
+type ProjectsProps = { team?: Team | undefined; path?: string; query?: Record<string, string> }
 
 export function Projects({ team }: ProjectsProps) {
   const health = useStore(s => s.settings.features?.['project-statuses']?.health !== false)

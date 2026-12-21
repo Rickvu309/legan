@@ -4,7 +4,7 @@ import type { createApi } from '../../../lib/remote/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
-import { page, pageParameters } from '../../StoryPage.jsx'
+import { page, pageParameters } from '../../StoryPage.tsx'
 import { scriptRuns } from '../replies.ts'
 import { followUp, runAgain, scriptSaves } from '../sessions.ts'
 

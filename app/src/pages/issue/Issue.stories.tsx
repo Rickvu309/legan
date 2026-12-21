@@ -6,7 +6,7 @@ import type { AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { emptyComputer } from '../../lib/agent/computer.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { actions } from '../../shell/actions.ts'
 import { api } from '../../lib/remote/index.ts'
 import { icons, toast } from '../../design-system/index.ts'
@@ -933,9 +933,9 @@ const toolbarAt = (width: number): Story => ({
   name: 'Issue toolbar in a ' + width + 'px window keeps Build whole, Build and Agent labelled, and Copy in Issue options',
   play: async ({ canvasElement }) => {
     const { frame, doc } = await frameReady(canvasElement, TOOLBAR_BASE, (found: Document) => !!found.querySelector('.iss-tools .iss-build'))
-    const tools = doc.querySelector('.iss-tools')
-    const body = tools.closest('.iss-body')
-    const panel = tools.closest('.panel')
+    const tools = doc.querySelector<HTMLElement>('.iss-tools')!
+    const body = tools.closest<HTMLElement>('.iss-body')!
+    const panel = tools.closest('.panel')!
     await waitFor(() => {
       const edge = box(panel)
       const left = edge.left + panel.clientLeft
@@ -949,20 +949,20 @@ const toolbarAt = (width: number): Story => ({
       expect(tools.scrollWidth, 'the toolbar row does not overflow').toBeLessThanOrEqual(tools.clientWidth)
       expect(body.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(body.clientWidth)
     }, { timeout: 3000 })
-    const build = tools.querySelector('.iss-run')
-    const mark = build.querySelector('.ico')
+    const build = tools.querySelector('.iss-run')!
+    const mark = build.querySelector('.ico')!
     expect(box(mark).left, 'the Build mark is whole').toBeGreaterThanOrEqual(box(panel).left + panel.clientLeft - .5)
     expect(build.textContent).toContain('Build')
     expect(shownIn(tools.querySelector('.iss-agent .agent-label')), 'Agent keeps its label').toBe(true)
     expect(shownIn(tools.querySelector('.iss-model')), 'the model picker stays').toBe(true)
-    doc.querySelector('[aria-label="Issue options"]').click()
+    doc.querySelector<HTMLElement>('[aria-label="Issue options"]')!.click()
     const copy = await waitFor(() => {
       const found = [...doc.querySelectorAll('[role=menuitem]')].find(item => /^Copy\b/.test(item.textContent.trim()) && item.getAttribute('aria-haspopup') === 'menu')
       expect(found, 'Issue options still offers Copy').toBeTruthy()
       return found
     })
     expect(copy).toBeTruthy()
-    doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    doc.dispatchEvent(new (frame.contentWindow as Window & typeof globalThis).KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   },
 })
 
@@ -1016,7 +1016,7 @@ export const IssueThreeLabels: Story = { ...page('/issue/MKT-1', { setup: withLa
 
 const labelsIn = async (canvasElement: HTMLElement, id: string) => {
   const { frame, doc } = await frameReady(canvasElement, id, (found: Document) => found.querySelectorAll('.iss-inline .iss-label').length > 0 && !!found.querySelector('.iss-desc'))
-  return { frame, doc, labels: [...doc.querySelectorAll('.iss-inline .iss-label')], add: doc.querySelector('.iss-inline [aria-label="Add label"]') }
+  return { frame, doc, labels: [...doc.querySelectorAll('.iss-inline .iss-label')], add: doc.querySelector<HTMLElement>('.iss-inline [aria-label="Add label"]')! }
 }
 
 const labelsClear = async (canvasElement: HTMLElement, id: string, count: number) => {
@@ -1025,12 +1025,12 @@ const labelsClear = async (canvasElement: HTMLElement, id: string, count: number
   const chips = [...doc.querySelectorAll('.iss-inline :is(.proplist-row, .iss-label)'), add]
   const boxes = chips.map(box)
   const clash: string[] = []
-  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => { if (overlaps(a, b)) clash.push((chips[i].textContent || 'Add label') + ' / ' + (chips[i + 1 + j].textContent || 'Add label')) }))
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, j) => { if (overlaps(a, b)) clash.push((chips[i]!.textContent || 'Add label') + ' / ' + (chips[i + 1 + j]!.textContent || 'Add label')) }))
   expect(clash.join(', '), 'no two chips overlap').toBe('')
   const next = doc.querySelector('.iss-main > .iss-sends') ?? doc.querySelector('.iss-desc')
   const end = Math.max(...boxes.map(r => r.bottom))
-  expect(end, 'the chips end above ' + next.className).toBeLessThanOrEqual(box(next).top + .5)
-  const column = box(doc.querySelector('.iss-main'))
+  expect(end, 'the chips end above ' + next!.className).toBeLessThanOrEqual(box(next!).top + .5)
+  const column = box(doc.querySelector('.iss-main')!)
   for (const r of boxes) expect(r.right, 'every chip ends inside the column').toBeLessThanOrEqual(column.right + .5)
   return { frame, doc, labels, add }
 }
@@ -1045,14 +1045,14 @@ const twelveLabelsAt = (width: number): Story => ({
     const menu = await waitFor(() => {
       const found = doc.querySelector('[role=menu]')
       expect(found, 'the labels menu opens').toBeTruthy()
-      return found
+      return found!
     })
     const at = box(add)
     const shown = box(menu)
     const apart = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, b0 - a1, a0 - b1)
     expect(apart(at.top, at.bottom, shown.top, shown.bottom), 'the menu opens at + top to bottom').toBeLessThanOrEqual(12)
     expect(apart(at.left, at.right, shown.left, shown.right), 'the menu opens at + side to side').toBeLessThanOrEqual(12)
-    doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    doc.dispatchEvent(new (frame.contentWindow as Window & typeof globalThis).KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   },
 })
 
@@ -1099,7 +1099,7 @@ const tabTo = (doc: Document, chip: HTMLElement) => {
 }
 const linkChips = async (canvasElement: HTMLElement) => {
   const { doc } = await frameReady(canvasElement, 'pages--issue-long-links', (found: Document) => found.querySelectorAll('.iss-links .chip').length === 4)
-  return { doc, chips: [...doc.querySelectorAll('.iss-links .chip')] }
+  return { doc, chips: [...doc.querySelectorAll<HTMLElement>('.iss-links .chip')] }
 }
 
 export const IssueLongLinksAt320: Story = {
@@ -1107,21 +1107,21 @@ export const IssueLongLinksAt320: Story = {
   name: 'Linked documents with long names fit a 320px column, end in an ellipsis, and name themselves in a tooltip on hover and on focus',
   play: async ({ canvasElement }) => {
     const { doc, chips } = await linkChips(canvasElement)
-    const column = box(doc.querySelector('.iss-main'))
+    const column = box(doc.querySelector('.iss-main')!)
     for (const chip of chips) expect(box(chip).right, chip.textContent + ' ends inside the column').toBeLessThanOrEqual(column.right + .5)
     for (const name of LONG_LINKS) {
-      const chip = chips.find(el => el.textContent.includes(name))
+      const chip = chips.find(el => el.textContent.includes(name))!
       expect(chip, name + ' is linked').toBeTruthy()
       expect(chip.hasAttribute('title'), 'no native tooltip').toBe(false)
-      const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)
+      const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)!
       expect(text, 'the name sits in its own box').toBeTruthy()
       const style = getComputedStyle(text)
       expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
       expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
     }
-    const short = chips.find(el => el.textContent.includes('Q1 launch brief'))
+    const short = chips.find(el => el.textContent.includes('Q1 launch brief'))!
     expect(short.scrollWidth, 'a short name is whole').toBeLessThanOrEqual(short.clientWidth)
-    const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]))
+    const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]!))!
     hoverChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on hover').toBe(LONG_LINKS[0]), { timeout: 3000 })
     leaveChip(doc, cut)
@@ -1139,7 +1139,7 @@ export const IssueLongLinksWhole: Story = {
   play: async ({ canvasElement }) => {
     const { doc, chips } = await linkChips(canvasElement)
     const nameOf = (chip: Element) => [...chip.children].find(el => !el.classList.contains('ico'))!
-    const whole = chips.find(el => LONG_LINKS.some(name => el.textContent.includes(name)) && nameOf(el).scrollWidth <= nameOf(el).clientWidth)
+    const whole = chips.find(el => LONG_LINKS.some(name => el.textContent.includes(name)) && nameOf(el).scrollWidth <= nameOf(el).clientWidth)!
     expect(whole, 'a long name shows whole at 1440px').toBeTruthy()
     hoverChip(doc, whole)
     await new Promise(done => setTimeout(done, 900))
@@ -1240,17 +1240,17 @@ export const IssueLongActivityAt320: Story = {
   name: 'At 320px an activity line wraps a long file name and keeps its date, and a comment keeps 12 letters of a long name and the full date',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', (found: Document) => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
-    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))
-    const text = event.querySelector('.actfeed-text')
+    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))!
+    const text = event.querySelector('.actfeed-text')!
     const feed = box(event)
     expect(text.scrollWidth, 'the event line is not clipped').toBeLessThanOrEqual(text.clientWidth + 1)
     expect(box(text).right, 'the event line ends inside the feed').toBeLessThanOrEqual(feed.right + .5)
-    const date = event.querySelector('.actfeed-time')
+    const date = event.querySelector('.actfeed-time')!
     expect(date.textContent).toBe('Mar 1, 2024')
     expect(box(date).right, 'the event date shows inside the feed').toBeLessThanOrEqual(feed.right + .5)
     expect(box(date).width).toBeGreaterThan(20)
-    const card = [...doc.querySelectorAll('.actfeed-card')].find(el => el.textContent.includes('Đoạn 99'))
-    const actor = card.querySelector('.actfeed-card-head .actfeed-actor')
+    const card = [...doc.querySelectorAll('.actfeed-card')].find(el => el.textContent.includes('Đoạn 99'))!
+    const actor = card.querySelector('.actfeed-card-head .actfeed-actor')!
     const probe = doc.createElement('span')
     probe.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap'
     probe.textContent = LONG_PERSON.slice(0, 12)
@@ -1258,12 +1258,12 @@ export const IssueLongActivityAt320: Story = {
     const twelve = box(probe).width
     probe.remove()
     expect(box(actor).width, 'the comment keeps at least 12 letters of the name').toBeGreaterThanOrEqual(twelve)
-    const time = card.querySelector('.actfeed-card-head .actfeed-time')
+    const time = card.querySelector('.actfeed-card-head .actfeed-time')!
     expect(time.textContent).toBe('Mar 2, 2024')
     expect(time.scrollWidth, 'the full date shows').toBeLessThanOrEqual(time.clientWidth)
     expect(box(time).right, 'the date ends inside the card').toBeLessThanOrEqual(box(card).right + .5)
     for (const part of card.querySelectorAll('.actfeed-card-head > *')) expect(box(part).right, (part.className || part.tagName) + ' ends inside the card').toBeLessThanOrEqual(box(card).right + .5)
-    const glyph = card.querySelector('.actfeed-card-head .actfeed-glyph')
+    const glyph = card.querySelector('.actfeed-card-head .actfeed-glyph')!
     expect(Math.abs((box(glyph).top + box(glyph).bottom) / 2 - (box(actor).top + box(actor).bottom) / 2), 'the name stays on the avatar\'s row').toBeLessThanOrEqual(2)
   },
 }
@@ -1296,7 +1296,7 @@ const fileBreaks = (width: number): Story => ({
   name: `At ${width}px a long file name in an activity line breaks only before its underscores, never inside a word, and reads the same`,
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', (found: Document) => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
-    const text = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text')
+    const text = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))!.querySelector('.actfeed-text')!
     expect(text.textContent).toContain('đã liên kết tài liệu ' + LONG_FILE)
     const from = text.textContent.indexOf(LONG_FILE)
     const breaks = breaksIn(text)
@@ -1314,12 +1314,12 @@ export const IssueLongActivityGlyphAt320: Story = {
   name: 'At 320px the avatar of a wrapped activity line sits on the line with the name',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', (found: Document) => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
-    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))
-    const text = event.querySelector('.actfeed-text')
+    const event = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE))!
+    const text = event.querySelector('.actfeed-text')!
     const line = parseFloat(getComputedStyle(text).lineHeight)
     expect(box(text).height / line, 'the event wraps onto several lines').toBeGreaterThanOrEqual(3)
-    const first = event.querySelector('.actfeed-actor').getClientRects()[0]
-    const glyph = box(event.querySelector('.actfeed-glyph'))
+    const first = event.querySelector('.actfeed-actor')!.getClientRects()[0]!
+    const glyph = box(event.querySelector('.actfeed-glyph')!)
     expect(Math.abs((glyph.top + glyph.bottom) / 2 - (first.top + first.bottom) / 2), 'the avatar is centred on the first line').toBeLessThanOrEqual(1)
   },
 }
@@ -1350,8 +1350,8 @@ export const IssueComposerPlaceholderAt320: Story = {
   name: 'At 320px the comment and reply boxes drop their avatar, so the whole placeholder fits on one line and the boxes match',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-composer-placeholder', (found: Document) => !!found.querySelector('.composer.comment .composer-input') && !!found.querySelector('.composer.reply .composer-input'))
-    const comment = doc.querySelector('.composer.comment .composer-input')
-    const reply = doc.querySelector('.composer.reply .composer-input')
+    const comment = doc.querySelector<HTMLTextAreaElement>('.composer.comment .composer-input')!
+    const reply = doc.querySelector<HTMLTextAreaElement>('.composer.reply .composer-input')!
     expect(comment.value).toBe('')
     expect(comment.placeholder).toBe('Leave a comment…')
     for (const input of [comment, reply]) {
@@ -1368,17 +1368,17 @@ export const IssueComposerPlaceholderAt320: Story = {
       const text = range.getBoundingClientRect().width
       copy.remove()
       const room = box(input).width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-      const card = input.closest('.composer-card')
+      const card = input.closest('.composer-card')!
       const parts = [...card.children].map(el => (el.className || el.tagName) + ' ' + box(el).width.toFixed(2)).join(', ')
       expect(text, `"${input.placeholder}" is ${text.toFixed(2)}px in ${room.toFixed(2)}px of room; card ${box(card).width.toFixed(2)}px: ${parts}`).toBeLessThanOrEqual(room)
-      expect(getComputedStyle(input.closest('.composer').querySelector('.composer-lead')).display, 'the avatar is hidden at 320px').toBe('none')
+      expect(getComputedStyle(input.closest('.composer')!.querySelector('.composer-lead')!).display, 'the avatar is hidden at 320px').toBe('none')
     }
     const line = parseFloat(getComputedStyle(comment).lineHeight)
     await waitFor(() => expect(box(comment).height, 'the comment box is one line tall').toBeCloseTo(line, 0))
     expect(box(comment).height, 'the comment box matches a reply box').toBeCloseTo(box(reply).height, 0)
-    const composer = comment.closest('.composer')
-    const lead = composer.querySelector('.composer-lead')
-    const view = doc.defaultView
+    const composer = comment.closest<HTMLElement>('.composer')!
+    const lead = composer.querySelector('.composer-lead')!
+    const view = doc.defaultView!
     const setValue = (value: string) => {
       Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, 'value')!.set!.call(comment, value)
       comment.dispatchEvent(new view.Event('input', { bubbles: true }))
@@ -1393,7 +1393,7 @@ export const IssueComposerPlaceholderAt320: Story = {
       expect(doc.activeElement, 'the comment box takes focus').toBe(comment)
       setValue('Đã kiểm tra danh sách người nhận, các liên kết và tiêu đề; bản sửa 2 sẵn sàng để gửi vào ngày 15.')
       await waitFor(() => expect(box(comment).height, 'a long comment wraps').toBeGreaterThan(line * 2))
-      const send = composer.querySelector('.composer-send')
+      const send = composer.querySelector<HTMLButtonElement>('.composer-send')!
       expect(send.disabled || send.getAttribute('aria-disabled') === 'true', 'send is ready').toBe(false)
     } finally {
       composer.style.width = ''
@@ -1419,15 +1419,15 @@ export const IssueLongActivityDateAt390: Story = {
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity-dated', (found: Document) => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(DATED_CODE)))
     const events = [...doc.querySelectorAll('.actfeed-event')]
-    expect(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text').textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
-    const long = events.find(el => el.textContent.includes(DATED_CODE))
-    const text = long.querySelector('.actfeed-text')
-    const date = long.querySelector('.actfeed-time')
+    expect(events.find(el => el.textContent.includes(LONG_FILE))!.querySelector('.actfeed-text')!.textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
+    const long = events.find(el => el.textContent.includes(DATED_CODE))!
+    const text = long.querySelector('.actfeed-text')!
+    const date = long.querySelector('.actfeed-time')!
     const before = textBefore(date)
     expect(box(date).top, 'the date wraps onto its own line').toBeGreaterThan(before.top + 4)
     expect(Math.abs(box(date).left - box(text).left), 'a wrapped date starts at the line\'s left edge').toBeLessThanOrEqual(.5)
-    const shared = events.map(el => el.querySelector('.actfeed-time')).filter(Boolean).filter(d => Math.abs(textBefore(d).top - box(d).top) < 4)
-    expect(shared, 'the file name\'s date fits beside its last line').toContain(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-time'))
+    const shared = events.map(el => el.querySelector('.actfeed-time')!).filter(Boolean).filter(d => Math.abs(textBefore(d).top - box(d).top) < 4)
+    expect(shared, 'the file name\'s date fits beside its last line').toContain(events.find(el => el.textContent.includes(LONG_FILE))!.querySelector('.actfeed-time'))
     for (const d of shared) {
       const gap = box(d).left - textBefore(d).right
       expect(gap, d.textContent + ' keeps its gap').toBeGreaterThanOrEqual(7)
@@ -1458,8 +1458,8 @@ const draftLinkWhole = (width: number, oneLine: boolean | null): Story => ({
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-comment-draft', (found: Document) => found.querySelectorAll('.rp-draft a').length === 2)
     await waitFor(() => {
-      const draft = doc.querySelector('.rp-draft')
-      const [name, compare] = [...draft.querySelectorAll('a')]
+      const draft = doc.querySelector('.rp-draft')!
+      const [name, compare] = [...draft.querySelectorAll('a')] as [HTMLAnchorElement, HTMLAnchorElement]
       expect(name.textContent).toBe('Q1 launch email, revision 2')
       expect(compare.textContent).toBe('Compare edits')
       expect(getComputedStyle(name).textOverflow, 'the name has no ellipsis').not.toBe('ellipsis')
@@ -1479,7 +1479,7 @@ const draftLinkWhole = (width: number, oneLine: boolean | null): Story => ({
         expect(apart, `the stacked links' centres are ${apart}px apart, at least 24px for touch`).toBeGreaterThanOrEqual(24)
       }
       expect(n.lines === 1 || !beside, `the name breaks over ${n.lines} lines with Compare edits beside it`).toBe(true)
-      const icon = box(draft.querySelector('.ico')).top + box(draft.querySelector('.ico')).height / 2
+      const icon = box(draft.querySelector('.ico')!).top + box(draft.querySelector('.ico')!).height / 2
       const line = n.first.top + n.first.height / 2
       expect(Math.abs(icon - line), `the mail icon's middle is ${icon - line}px from the first line's middle`).toBeLessThanOrEqual(1.5)
       if (oneLine === true) expect(beside && n.lines === 1, 'name and Compare edits share one line').toBe(true)
@@ -1521,8 +1521,8 @@ export const IssueLongAssigneeHover: Story = {
 
 const assigneeChip = async (canvasElement: HTMLElement) => {
   const { doc } = await frameReady(canvasElement, 'pages--issue-long-assignee', (found: Document) => [...found.querySelectorAll('.iss-inline .proplist-row')].some(el => el.textContent.includes(LONG_ASSIGNEE)))
-  const chip = [...doc.querySelectorAll('.iss-inline .proplist-row')].find(el => el.textContent.includes(LONG_ASSIGNEE))
-  const name = [...chip.querySelectorAll('.proplist-value, .proplist-value *')].reverse().find(el => el.textContent === LONG_ASSIGNEE)
+  const chip = [...doc.querySelectorAll<HTMLElement>('.iss-inline .proplist-row')].find(el => el.textContent.includes(LONG_ASSIGNEE))!
+  const name = [...chip.querySelectorAll('.proplist-value, .proplist-value *')].reverse().find(el => el.textContent === LONG_ASSIGNEE)!
   return { doc, chip, name }
 }
 
@@ -1531,7 +1531,7 @@ export const IssueLongAssigneeAt320: Story = {
   name: 'At 320px a cut assignee chip names the whole person in a tooltip on hover and on keyboard focus',
   play: async ({ canvasElement }) => {
     const { doc, chip, name } = await assigneeChip(canvasElement)
-    expect(box(chip).right, 'the chip ends inside the column').toBeLessThanOrEqual(box(doc.querySelector('.iss-main')).right + .5)
+    expect(box(chip).right, 'the chip ends inside the column').toBeLessThanOrEqual(box(doc.querySelector('.iss-main')!).right + .5)
     expect(getComputedStyle(name).textOverflow, 'the name ends in an ellipsis').toBe('ellipsis')
     expect(name.scrollWidth, 'the long name is cut short').toBeGreaterThan(name.clientWidth)
     expect(chip.hasAttribute('title'), 'no native tooltip').toBe(false)
@@ -1551,7 +1551,7 @@ export const IssueShortAssigneeNoTip: Story = {
   name: 'At 320px a whole assignee chip has no tooltip',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--issue-toolbar-phone', (found: Document) => !!found.querySelector('.iss-inline .proplist-row'))
-    const chip = [...doc.querySelectorAll('.iss-inline .proplist-row')].find(el => el.textContent.includes('Tuấn Đỗ'))
+    const chip = [...doc.querySelectorAll<HTMLElement>('.iss-inline .proplist-row')].find(el => el.textContent.includes('Tuấn Đỗ'))!
     expect(chip, 'the assignee chip shows').toBeTruthy()
     hoverChip(doc, chip)
     await new Promise(done => setTimeout(done, 900))

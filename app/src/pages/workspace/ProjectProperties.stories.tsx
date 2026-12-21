@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
 const meta = {
@@ -34,25 +34,25 @@ const pillsAt = (width: number): Story => ({
   name: 'Project properties at ' + width + 'px end in an ellipsis inside the column',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, LONG_PAGE, (found: Document) => !!found.querySelector('.ws-pills'))
-    const body = doc.querySelector('.panel-body')
-    await waitFor(() => expect(doc.querySelector('.ws-pills').textContent).toContain(LONG_TEAM))
+    const body = doc.querySelector('.panel-body')!
+    await waitFor(() => expect(doc.querySelector('.ws-pills')!.textContent).toContain(LONG_TEAM))
     await expect(body.scrollWidth - body.clientWidth, 'the panel does not scroll sideways').toBe(0)
-    const edge = doc.querySelector('.ws-pills').getBoundingClientRect().right + 1
+    const edge = doc.querySelector('.ws-pills')!.getBoundingClientRect().right + 1
     const pills = [...doc.querySelectorAll('.ws-pills .ws-pill')]
     const past = pills.filter(p => p.getBoundingClientRect().right > edge).map(p => p.textContent)
     await expect(past, 'every pill ends inside the column').toEqual([])
     for (const name of [LONG_TEAM, LONG_LEAD, LONG_INITIATIVE, LONG_LABEL]) {
-      const pill = pills.find(p => p.textContent.includes(name))
+      const pill = pills.find(p => p.textContent.includes(name))!
       await expect(pill, name).toBeTruthy()
-      const text = pill.querySelector('.ws-pill-text')
+      const text = pill.querySelector('.ws-pill-text')!
       await expect(text, name + ' has a text part that can shrink').toBeTruthy()
-      await expect(doc.defaultView.getComputedStyle(text).textOverflow, name).toBe('ellipsis')
+      await expect(doc.defaultView!.getComputedStyle(text).textOverflow, name).toBe('ellipsis')
     }
     const frame = within(doc.body)
     await expect(pills.filter(p => p.textContent.includes(LONG_LEAD)), 'only the lead pill names the lead').toHaveLength(1)
     await expect(frame.getByRole('button', { name: /^Members / }).querySelector('.ws-pill-text'), 'a lead who is the only member counts as one member').toHaveTextContent(/^1 member$/)
-    const team = pills.find(p => p.textContent.includes(LONG_TEAM))
-    const teamText = team.querySelector('.ws-pill-text')
+    const team = pills.find(p => p.textContent.includes(LONG_TEAM))!
+    const teamText = team.querySelector('.ws-pill-text')!
     const teamCut = teamText.scrollWidth > teamText.clientWidth
     await expect(teamCut, 'the team pill is cut at 320 and whole at 390').toBe(width === 320)
     await userEvent.hover(team)
@@ -63,7 +63,7 @@ const pillsAt = (width: number): Story => ({
     }
     await userEvent.unhover(team)
     await waitFor(() => expect(frame.queryByRole('tooltip')).toBeNull())
-    const whole = pills.find(p => p.textContent.includes('Target date') || p.textContent.includes('Mar 31'))
+    const whole = pills.find(p => p.textContent.includes('Target date') || p.textContent.includes('Mar 31'))!
     const wholeText = whole.querySelector('.ws-pill-text') || whole
     await expect(wholeText.scrollWidth, 'the date pill is whole').toBeLessThanOrEqual(wholeText.clientWidth)
     await userEvent.hover(whole)

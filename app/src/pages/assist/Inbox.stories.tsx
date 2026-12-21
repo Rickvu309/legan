@@ -3,7 +3,7 @@ import type { AppState } from '../../lib/store.ts'
 import { expect, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
   title: 'Pages/Inbox',
@@ -69,7 +69,7 @@ const atPhone = (width: number): Story => ({
       })
       await expect(shown(doc.querySelector(page)), text + ' page').toBe(true)
       await expect(shown(list), text + ' list hidden').toBe(false)
-      await expect(doc.querySelector(page).getBoundingClientRect().width).toBeGreaterThan(width * 0.8)
+      await expect(doc.querySelector(page)!.getBoundingClientRect().width).toBeGreaterThan(width * 0.8)
       back!.click()
       await waitFor(() => expect(shown(list)).toBe(true))
       await waitFor(() => expect(doc.activeElement, text + ' focus').toBe(rowOf(doc, text)))

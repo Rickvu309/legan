@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { newRun, patchRun } from './runs.ts'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 import { Markdown } from './Markdown.tsx'
 import { holdAnswers } from './chat.tsx'
 import './assist.css'

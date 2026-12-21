@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.ts'
-import { page } from '../../src/pages/StoryPage.jsx'
+import { page } from '../../src/pages/StoryPage.tsx'
 import { update } from '../../src/lib/store.ts'
 
 export default { title: 'Checks/Workspace', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }

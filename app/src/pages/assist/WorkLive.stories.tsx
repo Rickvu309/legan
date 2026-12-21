@@ -5,7 +5,7 @@ import { update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
 import { foldEvents } from '../../lib/remote/testing/live.ts'
 import { expectNoReplay } from '../../design-system/testing/motion.ts'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 
 export default {
   title: 'Pages/Work session hosted',

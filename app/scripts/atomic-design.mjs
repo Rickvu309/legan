@@ -100,8 +100,7 @@ export function localPath(file, specifier, src) {
 }
 
 export function checkLayers({ ds, files, parts, read, report, inspect = f => inspectModule(read(f), f) }) {
-  const present = new Set(files)
-  const pick = name => [join(ds, name + '.ts'), join(ds, name + '.js')].find(f => present.has(f)) ?? join(ds, name + '.ts')
+  const pick = name => join(ds, name + '.ts')
   const entry = pick('index')
   const entries = new Set([entry, pick('signin')])
   const layerOf = new Map()

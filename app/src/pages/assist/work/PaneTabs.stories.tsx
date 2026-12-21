@@ -4,7 +4,7 @@ import type { AgentSession, Doc } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
-import { page, pageParameters } from '../../StoryPage.jsx'
+import { page, pageParameters } from '../../StoryPage.tsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
 
 export default {

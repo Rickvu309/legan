@@ -30,15 +30,15 @@ const BASE = {
   'app/src/design-system/Badge.jsx': 'export function Badge() {}',
   'app/src/design-system/more.js': "export { Chip } from './Chip.jsx'",
   'app/src/design-system/Chip.jsx': 'export function Chip() {}',
-  'app/src/design-system/Button.stories.jsx': "import { Button } from './index.js'\nexport default { title: 'Atoms/Button' }\nexport const Playground = {}\nexport const Wide = {}",
-  'app/src/design-system/Badge.stories.jsx': "import { Pill } from './index.js'\nexport default { title: 'Atoms/Badge' }\nexport const Default = {}",
-  'app/src/design-system/Chip.stories.jsx': "import { Chip } from './index.js'\nexport default { title: 'Atoms/Chip' }\nexport const Default = {}",
+  'app/src/design-system/Button.stories.tsx': "import { Button } from './index.js'\nexport default { title: 'Atoms/Button' }\nexport const Playground = {}\nexport const Wide = {}",
+  'app/src/design-system/Badge.stories.tsx': "import { Pill } from './index.js'\nexport default { title: 'Atoms/Badge' }\nexport const Default = {}",
+  'app/src/design-system/Chip.stories.tsx': "import { Chip } from './index.js'\nexport default { title: 'Atoms/Chip' }\nexport const Default = {}",
   'app/src/design-system/Button.test.mjs': '',
   'app/src/design-system/README.md': '',
   'app/src/pages/Page.jsx': "const areas = import.meta.glob('./*/area.js', { eager: true })\nconst lazy = () => import('./Lazy.jsx')\nimport { Button } from '../design-system/index.js'\nexport const Page = () => null",
   'app/src/pages/Lazy.jsx': 'export default () => null',
   'app/src/pages/one/area.js': 'export default 1',
-  'app/src/pages/Page.stories.jsx': "import { Page } from './Page.jsx'\nexport default { title: 'Pages/Workspace' }\nexport const Home = {}\nexport const Inbox = {}",
+  'app/src/pages/Page.stories.tsx': "import { Page } from './Page.jsx'\nexport default { title: 'Pages/Workspace' }\nexport const Home = {}\nexport const Inbox = {}",
   'app/src/Intro.mdx': "import { Meta } from '@storybook/addon-docs/blocks'\n\n<Meta title=\"Introduction/Overview\" />",
   'app/src/main.jsx': "import { Page } from './pages/Page.jsx'\nimport { start } from './start.js'",
   'app/src/start.js': 'export const start = 1',
@@ -68,21 +68,21 @@ const pick = (paths, extra = {}) => withTree(extra, root => selectStories(paths,
 
 test('a component change runs only the stories that import it, through the barrel by name', () => {
   assert.deepEqual(pick(['app/src/design-system/Badge.jsx']), {
-    all: false, files: ['./src/design-system/Badge.stories.jsx'], docs: true, because: ['app/src/design-system/Badge.jsx'], total: 5,
+    all: false, files: ['./src/design-system/Badge.stories.tsx'], docs: true, because: ['app/src/design-system/Badge.jsx'], total: 5,
   })
-  assert.deepEqual(pick(['app/src/design-system/Chip.jsx']).files, ['./src/design-system/Chip.stories.jsx'])
-  assert.deepEqual(pick(['app/src/design-system/Button.jsx']).files, ['./src/design-system/Button.stories.jsx', './src/pages/Page.stories.jsx'])
+  assert.deepEqual(pick(['app/src/design-system/Chip.jsx']).files, ['./src/design-system/Chip.stories.tsx'])
+  assert.deepEqual(pick(['app/src/design-system/Button.jsx']).files, ['./src/design-system/Button.stories.tsx', './src/pages/Page.stories.tsx'])
 })
 
 test('a page change follows import.meta.glob and import() into the page stories only', () => {
   for (const path of ['app/src/pages/Page.jsx', 'app/src/pages/Lazy.jsx', 'app/src/pages/one/area.js']) {
     const got = pick([path])
-    assert.deepEqual([got.all, got.files, got.docs], [false, ['./src/pages/Page.stories.jsx'], false], path)
+    assert.deepEqual([got.all, got.files, got.docs], [false, ['./src/pages/Page.stories.tsx'], false], path)
   }
   const added = pick(['app/src/pages/two/area.js'], { 'app/src/pages/two/area.js': 'export default 2' })
-  assert.deepEqual(added.files, ['./src/pages/Page.stories.jsx'])
+  assert.deepEqual(added.files, ['./src/pages/Page.stories.tsx'])
   const deleted = pick(['app/src/pages/gone/area.js'])
-  assert.deepEqual(deleted.files, ['./src/pages/Page.stories.jsx'])
+  assert.deepEqual(deleted.files, ['./src/pages/Page.stories.tsx'])
 })
 
 test('a TypeScript part, its .tsx story and a .ts module it imports are followed like JavaScript ones', () => {
@@ -102,8 +102,8 @@ test('a TypeScript part, its .tsx story and a .ts module it imports are followed
 })
 
 test('a story file change runs that file and every docs page, since docs link to story ids', () => {
-  const got = pick(['app/src/design-system/Chip.stories.jsx'])
-  assert.deepEqual([got.files, got.docs], [['./src/design-system/Chip.stories.jsx'], true])
+  const got = pick(['app/src/design-system/Chip.stories.tsx'])
+  assert.deepEqual([got.files, got.docs], [['./src/design-system/Chip.stories.tsx'], true])
   assert.deepEqual(pick(['app/src/Intro.mdx']).files, ['./src/Intro.mdx'])
 })
 
@@ -222,18 +222,18 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
   withTree({}, root => {
-    assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.jsx'], false), { stories: 3, a11y: 1, parity: 0 })
-    assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.jsx'], false), { stories: 3, a11y: 2, parity: 2 })
+    assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.tsx'], false), { stories: 3, a11y: 1, parity: 0 })
+    assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.tsx'], false), { stories: 3, a11y: 2, parity: 2 })
     assert.deepEqual(plan({ all: true }, root), MAX_SHARDS)
-    assert.deepEqual(plan({ all: false, files: ['./src/design-system/Chip.stories.jsx'], docs: false }, root), { stories: 1, a11y: 0, parity: 0 })
+    assert.deepEqual(plan({ all: false, files: ['./src/design-system/Chip.stories.tsx'], docs: false }, root), { stories: 1, a11y: 0, parity: 0 })
     assert.deepEqual(plan({ all: false, files: [], docs: false }, root), { stories: 0, a11y: 0, parity: 0 })
     assert.deepEqual(plan({ all: false, files: [], docs: true }, root), { stories: 1, a11y: 1, parity: 0 })
   })
 })
 
 test('an untitled story file counts toward every lane, so a lane is never dropped by a guess', () => {
-  withTree({ 'app/src/design-system/Odd.stories.jsx': "import { Chip } from './index.js'\nexport default {}\nexport { Chip as Default }" }, root => {
-    assert.deepEqual(estimate(root, ['app/src/design-system/Odd.stories.jsx'], false), { stories: 2, a11y: 1, parity: 1 })
+  withTree({ 'app/src/design-system/Odd.stories.tsx': "import { Chip } from './index.js'\nexport default {}\nexport { Chip as Default }" }, root => {
+    assert.deepEqual(estimate(root, ['app/src/design-system/Odd.stories.tsx'], false), { stories: 2, a11y: 1, parity: 1 })
   })
 })
 
@@ -307,7 +307,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     const chip = run()
     assert.deepEqual(chip.lanes, ['static', 'ui', 'stories', 'a11y', 'cli-unit', 'cli', 'site', 'journeys'])
     assert.deepEqual(chip.shards, { stories: [1], a11y: [1], parity: [1] })
-    assert.deepEqual(chip.selection.files, ['./src/design-system/Chip.stories.jsx'])
+    assert.deepEqual(chip.selection.files, ['./src/design-system/Chip.stories.tsx'])
 
     git('checkout', '-q', '--', '.')
     writeFileSync(join(root, 'app/src/design-system/tokens.css'), ':root { --ink: #111 }')
@@ -322,8 +322,8 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
 
 test('the product aliases match app/vite.config.js, and only the app entries follow them', () => {
   const config = readFileSync(join(repo, 'app/vite.config.js'), 'utf8')
-  const aliases = Object.fromEntries([...config.matchAll(/find: \/\^\\\.\\\/([\w.]+?)\\?\.js\$\/, replacement: fileURLToPath\(new URL\('([^']+)'/g)]
-    .map(m => ['app/src/' + m[1] + '.js', 'app/' + m[2]]))
+  const aliases = Object.fromEntries([...config.matchAll(/find: \/\^\\\.\\\/([\w.]+?)\\?\.ts\$\/, replacement: fileURLToPath\(new URL\('([^']+)'/g)]
+    .map(m => ['app/src/' + m[1] + '.ts', 'app/' + m[2]]))
   assert.deepEqual(aliases, PRODUCT_ALIASES)
   const graph = buildGraph(repo)
   for (const target of Object.values(PRODUCT_ALIASES)) {

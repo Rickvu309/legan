@@ -43,7 +43,7 @@ app/src/pages/workspace:
       - privacy
     files:
       - app/src/pages/org/TeamHome.tsx
-  app/src/pages/workspace/home/HomePage.jsx:
+  app/src/pages/workspace/home/HomePage.tsx:
     violations:
       - dependency
       - privacy

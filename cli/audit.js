@@ -717,7 +717,7 @@ export async function audit(app, targets = [], options = {}) {
 
       visit(program, false)
 
-      if (isPage && exportsRoutesOrPage && basename(file) !== 'StoryPage.jsx') {
+      if (isPage && exportsRoutesOrPage && basename(file) !== 'StoryPage.tsx') {
         if (rendersListOrCollection && !importsEmptyState && !usesDataTableEmpty) {
           add(file, 1, 'warning', 'craft/missing-states', 'Page renders a list or collection without an EmptyState.', 'Import EmptyState from ../../design-system and render empty and no-match states.')
         }

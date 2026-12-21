@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { Computer, Doc, IssueFile } from '../../../../shared/index.ts'
 import { expect, waitFor } from 'storybook/test'
 import { update } from '../../lib/store.ts'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
   title: 'Pages/Build sends',

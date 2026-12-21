@@ -18,7 +18,7 @@ export const load = (app, path) => import(pathToFileURL(join(app, path)).href)
 export function findApp(root) {
   for (let dir = resolve(root ?? process.cwd()); ; dir = dirname(dir)) {
     const app = join(dir, 'app')
-    if (existsSync(join(app, 'src/pages/StoryPage.jsx')) && existsSync(join(app, '.storybook/partCatalog.mjs'))) {
+    if (existsSync(join(app, 'src/pages/StoryPage.tsx')) && existsSync(join(app, '.storybook/partCatalog.mjs'))) {
       if (realpathSync(join(app, 'src/pages')) !== join(realpathSync(dir), 'app/src/pages')) {
         throw new Error('Expected app/src/pages to be inside the checkout.')
       }
@@ -49,7 +49,10 @@ function features(app) {
     })
 }
 
-export const pageEntry = (pages, area) => ['index.tsx', 'index.jsx'].map(name => join(pages, area, name)).find(file => existsSync(file))
+export function pageEntry(pages, area) {
+  const file = join(pages, area, 'index.tsx')
+  return existsSync(file) ? file : undefined
+}
 const untypedList = node => ['TSSatisfiesExpression', 'TSAsExpression'].includes(node?.type) ? untypedList(node.expression) : node
 
 export function routes(app, manifests = features(app)) {
