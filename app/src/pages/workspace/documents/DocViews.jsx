@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Input, Icon, IconButton, Menu, useHotkey, usePopover } from '../../../design-system'
-import { useStore } from '../../../lib/store.js'
+import { useStore } from '../../../lib/store.ts'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
 import { toHtml } from './richText.js'
 import { scrollerOf } from './scroller.js'

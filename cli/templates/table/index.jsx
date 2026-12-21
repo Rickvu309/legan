@@ -4,7 +4,7 @@ import {
   Inline, Input, PrefixInput, PriorityIcon, Select, StatusIcon, Text,
   PRIORITIES, STATUSES, priorityLabel, statusLabel, toast, useHotkey,
 } from '../../design-system'
-import { insert, patch, remove, uid, useStore } from '../../lib/store.js'
+import { insert, patch, remove, uid, useStore } from '../../lib/store.ts'
 import { storeKey } from './data.js'
 import feature from './feature.json'
 

@@ -1,4 +1,4 @@
-import { navigate } from '../../../lib/router.js'
+import { navigate } from '../../../lib/router.ts'
 
 const composers = new Set()
 

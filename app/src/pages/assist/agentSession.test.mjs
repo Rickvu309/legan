@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.js'
+import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.ts'
 import { createRunner } from './agentRunner.js'
 import { MARK, workList } from './workList.js'
 import { clearStart, pendingOf, pendingStarts, stopStart, stoppedStart } from './pendingWork.js'

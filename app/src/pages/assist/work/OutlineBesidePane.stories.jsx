@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, reset, update, useStore } from '../../../lib/store.js'
+import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocPage } from '../../workspace/documents/index.js'
 import { DocumentPane } from './DocumentPane.jsx'

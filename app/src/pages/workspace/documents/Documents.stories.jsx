@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, reset, update, useStore } from '../../../lib/store.js'
+import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'

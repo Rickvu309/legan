@@ -1,5 +1,5 @@
 import { Popover, DisplayPopover } from '../../design-system'
-import { available } from '../../lib/available.js'
+import { available } from '../../lib/available.ts'
 import { GROUPINGS, ORDERINGS, PROPS, COMPLETED_WINDOWS, completedWindow } from './model.js'
 
 const opts = list => list.map(o => ({ value: o.id, label: o.label }))

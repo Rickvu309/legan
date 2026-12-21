@@ -1,6 +1,6 @@
 import { copyWithToast, toast } from '../../../design-system'
-import { getState } from '../../../lib/store.js'
-import { available } from '../../../lib/available.js'
+import { getState } from '../../../lib/store.ts'
+import { available } from '../../../lib/available.ts'
 import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { documentContent } from './documentPages.js'
 import { fileTitle, saveFile } from './saveFile.js'

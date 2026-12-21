@@ -1,5 +1,5 @@
-import { AGENT_NAME } from '../../lib/agent/agentSession.js'
-import { computersOf } from '../../lib/agent/computer.js'
+import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
+import { computersOf } from '../../lib/agent/computer.ts'
 
 const LABEL = {
   no_computer: () => 'Waiting for a computer',

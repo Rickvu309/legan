@@ -30,12 +30,27 @@ test('on this checkout the image gets only the code and data the server runs', (
   assert.deepEqual(judgeServerFiles(['app/x.js', 'docs/a.md'], ignore), { runtime: [], other: [] })
 })
 
+const TYPE_ONLY = /^[ \t]*(?:import|export)[ \t]+type[ \t]+(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?|[\w$]+)\s+from\s+'[^']+'/gm
+const runtimeImports = code => [...code.replace(TYPE_ONLY, '').matchAll(/from '(\.{1,2}\/[^']+)'/g)].map(m => m[1])
+
+test('only whole-statement type imports are left out, since a mixed import keeps its values at run time', () => {
+  const code = [
+    "import type { A } from '../../shared/a.ts'",
+    "import type {\n  B,\n  C,\n} from '../../shared/b.ts'",
+    "export type { D } from '../../shared/d.ts'",
+    "import { type E, f } from '../../shared/e.ts'",
+    "import { g } from '../../shared/g.ts'",
+    "export { h } from '../../shared/h.ts'",
+  ].join('\n')
+  assert.deepEqual(runtimeImports(code), ['../../shared/e.ts', '../../shared/g.ts', '../../shared/h.ts'])
+})
+
 test('the image builds only from server/, so no runtime file imports one the image leaves out', () => {
   const files = execFileSync('git', ['ls-files', 'server/src'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
   const { runtime } = judgeServerFiles(files, ignore)
   const left = []
   for (const file of runtime.filter(file => file.endsWith('.ts'))) {
-    for (const [, spec] of readFileSync(join(root, file), 'utf8').matchAll(/from '(\.{1,2}\/[^']+)'/g)) {
+    for (const spec of runtimeImports(readFileSync(join(root, file), 'utf8'))) {
       const target = join(file, '..', spec)
       if (!runtime.includes(target)) left.push(`${file} -> ${target}`)
     }

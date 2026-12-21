@@ -1,5 +1,5 @@
 import type { InboxItem, SyncedKinds, SyncedValues } from '../../../../shared/index.ts'
-import { nextWake, unreadCount } from '../inbox.js'
+import { nextWake, unreadCount } from '../inbox.ts'
 
 export const SYNCED: SyncedKinds = {
   workspace: 'value',

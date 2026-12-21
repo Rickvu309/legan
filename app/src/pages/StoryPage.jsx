@@ -1,10 +1,10 @@
 import '../areas.js'
 import { useLayoutEffect, useState } from 'react'
-import { resetAuth } from '../auth/Auth.jsx'
+import { resetAuth } from '../auth/Auth.tsx'
 import { App } from '../App.jsx'
-import { reset, startFresh, update } from '../lib/store.js'
-import { navigate } from '../lib/router.js'
-import { initialPage } from '../lib/pageLink.js'
+import { reset, startFresh, update } from '../lib/store.ts'
+import { navigate } from '../lib/router.ts'
+import { initialPage } from '../lib/pageLink.ts'
 
 function Page({ path, fresh, signedOut, setup }) {
   useState(() => {

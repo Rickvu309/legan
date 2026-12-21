@@ -1,4 +1,4 @@
-import { available } from '../../../lib/available.js'
+import { available } from '../../../lib/available.ts'
 import { dayOf, dv, longDate, nowTime, TODAY_SHORT } from '../kit/dates.js'
 import { calendarDays, dayGroup, dayText, longDayText, timeText } from './calendar.js'
 

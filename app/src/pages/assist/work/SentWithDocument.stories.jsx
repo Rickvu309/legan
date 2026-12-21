@@ -1,6 +1,6 @@
 import { expect, waitFor, within } from 'storybook/test'
-import { update } from '../../../lib/store.js'
-import { demoComputer } from '../../../lib/agent/computer.js'
+import { update } from '../../../lib/store.ts'
+import { demoComputer } from '../../../lib/agent/computer.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.js'

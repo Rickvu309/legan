@@ -1,10 +1,10 @@
-import { getState, update, patch } from '../../lib/store.js'
-import { logAudit } from '../../lib/audit.js'
+import { getState, update, patch } from '../../lib/store.ts'
+import { logAudit } from '../../lib/audit.ts'
 import { unreadCount } from '../assist/data.js'
 import { statusLabel, toast } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { navigate } from '../../lib/router.ts'
 import { clock, logActivity, me } from '../issue/lib.js'
-import { acceptChanges, declineChanges, intake } from '../../lib/triage.js'
+import { acceptChanges, declineChanges, intake } from '../../lib/triage.ts'
 
 export function receiveMessage(message, { force = false } = {}) {
   const s = getState()

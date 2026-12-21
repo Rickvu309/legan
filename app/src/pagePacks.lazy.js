@@ -1,5 +1,5 @@
 import table from 'virtual:legan-page-routes'
-import { match } from './lib/router.js'
+import { match } from './lib/router.ts'
 
 const packOf = file => file.split('/')[2]
 const loaders = Object.fromEntries(Object.entries(import.meta.glob('./pages/*/index.jsx')).map(([file, load]) => [packOf(file), load]))

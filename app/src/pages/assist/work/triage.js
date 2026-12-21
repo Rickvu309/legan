@@ -1,6 +1,6 @@
 import { toast } from '../../../design-system'
-import { getState, update } from '../../../lib/store.js'
-import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { getState, update } from '../../../lib/store.ts'
+import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { markSeen } from '../sessions.js'
 
 const now = () => new Date().toISOString()

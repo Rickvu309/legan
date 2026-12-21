@@ -1,8 +1,8 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../lib/store.js'
-import { getRoute, navigate } from '../../lib/router.js'
+import { getState, update } from '../../lib/store.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
 import { startWork } from './sessions.js'
-import { actions } from '../../shell/actions.js'
+import { actions } from '../../shell/actions.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { settled } from '../../design-system/testing/motion.ts'
 

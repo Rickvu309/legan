@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
-import { getState, update } from '../../lib/store.js'
-import { saveDraft } from '../../lib/drafts.js'
+import { getState, update } from '../../lib/store.ts'
+import { saveDraft } from '../../lib/drafts.ts'
 import { discardReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.js'
 
 const ID = 'ses_reply'

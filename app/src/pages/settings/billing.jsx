@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useStore, update } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { useStore, update } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
 import { Input, SettingsSection, SettingsCard, SettingsRow, Button, Icon, Dialog, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, Bar, MetaGap, setIn, download, logAudit, me } from './kit.jsx'
 

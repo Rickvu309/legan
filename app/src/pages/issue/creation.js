@@ -1,5 +1,5 @@
-import { slugText } from '../../lib/address.js'
-import { availableTeam } from '../../lib/teamState.js'
+import { slugText } from '../../lib/address.ts'
+import { availableTeam } from '../../lib/teamState.ts'
 
 export function issueDefaults(state, { path, query }, options = {}) {
   const [, section, id, child] = path.split('/')

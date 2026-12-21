@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fileNote, fileSubtitle, formatSize, previewText } from '../../lib/files/files.js'
+import { fileNote, fileSubtitle, formatSize, previewText } from '../../lib/files/files.ts'
 
 const size = 20480
 

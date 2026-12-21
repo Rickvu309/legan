@@ -1,16 +1,16 @@
 import { ActionMenu, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, useHotkey, usePopover } from '../../design-system'
-import { useDisplayPeople, useTime } from '../../lib/presentation.js'
-import { navigate, hrefTo } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
-import { available } from '../../lib/available.js'
-import { actions } from '../../shell/actions.js'
+import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
+import { navigate, hrefTo } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
+import { actions } from '../../shell/actions.ts'
 import { Health, useProjects } from '../workspace/common.jsx'
 import { HomePage } from '../workspace/home/HomePage.jsx'
 import { HomeSection } from '../workspace/home/Section.jsx'
 import { useMe } from './common.jsx'
 import { openInvite } from './Members.jsx'
 import { setMembership } from './Teams.jsx'
-import { availableTeam, canInvite } from '../../lib/teamState.js'
+import { availableTeam, canInvite } from '../../lib/teamState.ts'
 
 function TeamOptions({ team }) {
   const me = useMe()

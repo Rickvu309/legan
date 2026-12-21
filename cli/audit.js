@@ -645,7 +645,7 @@ export async function audit(app, targets = [], options = {}) {
             const expr = hrefAttr.value?.type === 'JSXExpressionContainer' ? hrefAttr.value.expression : hrefAttr.value
             const badHash = startsWithHashRoute(expr)
             if (badHash) {
-              add(file, hrefAttr.loc.start.line, 'error', 'routing/raw-hash-link', `Raw hash link "${badHash}" breaks path-based workspace routing.`, "Use hrefTo('/...') from '../../lib/router.js'.")
+              add(file, hrefAttr.loc.start.line, 'error', 'routing/raw-hash-link', `Raw hash link "${badHash}" breaks path-based workspace routing.`, "Use hrefTo('/...') from '../../lib/router.ts'.")
             }
           }
 

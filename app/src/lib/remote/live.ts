@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
-import { isLive, latestRun } from '../agent/agentSession.js'
-import { remoteMode } from '../mode.js'
-import { useStore } from '../store.js'
+import { isLive, latestRun } from '../agent/agentSession.ts'
+import { remoteMode } from '../mode.ts'
+import { useStore } from '../store.ts'
 import { followRun } from './follow.ts'
 import type { FollowApi, FollowedRun, FollowOptions, Follower, RunEvent } from './follow.ts'
 import { liveView } from './liveView.ts'
@@ -133,15 +133,10 @@ let source: Live | null = null
 export const liveSource = (make: () => Live): Live => (source ??= make())
 export const scriptLive = (options: LiveOptions): void => { source = createLive({ hosted: true, ...options }) }
 
-interface LiveStoreState {
-  agentRuns?: LiveRunRecord[]
-  remote?: { status?: string }
-}
-
 export function useLive<S extends LiveSession | null | undefined>(live: Live, session: S): S {
   const run = session ? latestRun(session) : null
-  const record: LiveRunRecord | null = useStore((s: LiveStoreState) => (live.hosted && isLive(run) ? s.agentRuns?.find(r => r.id === run.id) ?? null : null))
-  const synced: boolean = useStore((s: LiveStoreState) => s.remote?.status === 'live')
+  const record: LiveRunRecord | null = useStore(s => (live.hosted && isLive(run) ? s.agentRuns?.find(r => r.id === run!.id) ?? null : null))
+  const synced: boolean = useStore(s => s.remote?.status === 'live')
   const runId = record && isLive(record) ? record.id : null
   const subscribe = useCallback((fn: () => void) => live.subscribe(runId, fn), [live, runId])
   const snap = useSyncExternalStore(subscribe, () => live.snapshot(runId))

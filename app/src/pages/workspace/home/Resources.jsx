@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ActionMenu, Button, Field, FormDialog, Icon, IconButton, Input, Menu, openDialog, toast, usePopover } from '../../../design-system'
-import { hrefTo } from '../../../lib/router.js'
-import { patch, uid, update } from '../../../lib/store.js'
+import { hrefTo } from '../../../lib/router.ts'
+import { patch, uid, update } from '../../../lib/store.ts'
 import { HomeSection } from './Section.jsx'
 import { addResource, defaultSection, moveSection, visibleResources, webLink } from './resourceState.js'
 

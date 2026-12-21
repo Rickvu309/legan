@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { DOING, STATE_LABEL, addRun, applyEvent, createSession, runSeconds, sessionState, stateLine, statusLine } from '../../lib/agent/agentSession.js'
+import { DOING, STATE_LABEL, addRun, applyEvent, createSession, runSeconds, sessionState, stateLine, statusLine } from '../../lib/agent/agentSession.ts'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -19,7 +19,7 @@ test('the in-flight line is the state word with an ellipsis', () => {
 })
 
 test('the thread, the card and the chat spell no state word of their own', () => {
-  for (const file of ['./SessionView.jsx', './chat.jsx', '../../lib/agent/agentSession.js']) {
+  for (const file of ['./SessionView.jsx', './chat.jsx', '../../lib/agent/agentSession.ts']) {
     const source = read(file)
     for (const word of ['Thinking…', 'Starting…', 'Stopping…', 'Working…', 'Legan is starting', 'Legan is working', '>Waiting<']) {
       assert.ok(!source.includes(word), `${file} spells "${word}"`)

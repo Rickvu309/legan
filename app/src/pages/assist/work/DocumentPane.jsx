@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ActionMenu, Button, DURATION, EASE, IconButton, Panel, Tabs, Tooltip, WorkSpinner, reduced, useCut } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
-import { getState, useStore } from '../../../lib/store.js'
+import { navigate } from '../../../lib/router.ts'
+import { getState, useStore } from '../../../lib/store.ts'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.js'
 import './document-pane.css'
 import { DETAILS } from './paneQuery.js'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 
 function useWidth(ref) {

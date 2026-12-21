@@ -1,5 +1,5 @@
 import { expect, screen, userEvent, waitFor } from 'storybook/test'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { addDeck } from '../workspace/documents/storySetups.js'
 

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { getState, update, useStore } from '../../lib/store.js'
-import { saveDraft } from '../../lib/drafts.js'
+import { getState, update, useStore } from '../../lib/store.ts'
+import { saveDraft } from '../../lib/drafts.ts'
 import { withQuote } from './quote.js'
 import { offline } from './online.js'
 

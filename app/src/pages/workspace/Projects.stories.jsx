@@ -1,7 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.js'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 import { icons } from '../../design-system'
 
 const LONG_NAME = 'Phân tích chiến lược thâm nhập thị trường Đông Nam Á cho giai đoạn 2027 đến 2030, bản sửa đổi lần thứ ba.docx'

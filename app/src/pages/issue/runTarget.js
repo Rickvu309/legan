@@ -1,5 +1,5 @@
-import { useStore } from '../../lib/store.js'
-import { modelOf, workTarget } from '../../lib/agent/computer.js'
+import { useStore } from '../../lib/store.ts'
+import { modelOf, workTarget } from '../../lib/agent/computer.ts'
 
 const NO_COMPUTER = {}
 

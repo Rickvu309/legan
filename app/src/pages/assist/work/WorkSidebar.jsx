@@ -3,11 +3,11 @@ import {
   Button, DisplayPopover, EmptyState, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
   WorkSessionTree, statusLabel, useArrived, useFlip, useHotkey, usePopover,
 } from '../../../design-system'
-import { hrefTo, navigate } from '../../../lib/router.js'
-import { update, useStore } from '../../../lib/store.js'
-import { ago } from '../../../lib/triage.js'
-import { isUnread } from '../../../lib/agent/agentSession.js'
-import { available } from '../../../lib/available.js'
+import { hrefTo, navigate } from '../../../lib/router.ts'
+import { update, useStore } from '../../../lib/store.ts'
+import { ago } from '../../../lib/triage.ts'
+import { isUnread } from '../../../lib/agent/agentSession.ts'
+import { available } from '../../../lib/available.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.js'
 import { openNewChat } from './newChat.js'
 import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'

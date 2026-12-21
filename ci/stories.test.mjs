@@ -252,7 +252,7 @@ test('the real tree: every story graph resolves and every file under app/src is 
   assert.ok(graph.stories.length > 50, `${graph.stories.length} story files`)
   assert.ok(graph.everyStory.has('app/src/design-system/tokens/tokens.css'))
   assert.ok(graph.everyStory.has('app/src/design-system/provider/DesignSystemProvider.tsx'))
-  assert.ok(graph.everyStory.has('app/src/data/seed.js'))
+  assert.ok(graph.everyStory.has('app/src/data/seed.ts'))
   const orphans = graph.files.filter(p => p.startsWith('app/src/') && !graph.reached.has(p) && !INERT.some(r => r.test(p)) && !RUNS_EVERY_STORY.some(r => r.match(p)))
   assert.deepEqual(orphans, [], 'files no story, preview or app entry reaches and not on the inert list')
 })

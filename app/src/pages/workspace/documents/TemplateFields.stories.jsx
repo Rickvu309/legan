@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
-import { getState, update } from '../../../lib/store.js'
+import { getState, update } from '../../../lib/store.ts'
 import { addCongVan } from './storySetups.js'
 import { demoDocs } from './documentTemplates.js'
 

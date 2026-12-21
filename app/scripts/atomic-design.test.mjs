@@ -78,7 +78,7 @@ test('aliases, template literals, require and missing modules are inspected', ()
   ]) assert.match(check({ [ui]: code })[0], /Atoms cannot import Molecules/)
   assert.match(check({ [ui]: 'import(path)' })[0], /literal import/)
   assert.match(check({ [ui]: "import './gone'" })[0], /No module found/)
-  assert.equal(localPath(ui, '@/lib/store.js', '/src'), '/src/lib/store.js')
+  assert.equal(localPath(ui, '@/lib/store.ts', '/src'), '/src/lib/store.ts')
   assert.equal(localPath(ui, 'react', '/src'), undefined)
 })
 

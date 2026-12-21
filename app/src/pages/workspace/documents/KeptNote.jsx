@@ -1,5 +1,5 @@
 import { Banner } from '../../../design-system'
-import { update, useStore } from '../../../lib/store.js'
+import { update, useStore } from '../../../lib/store.ts'
 import { isDeck } from './deckModel.js'
 
 const without = (map, id) => Object.fromEntries(Object.entries(map ?? {}).filter(([key]) => key !== id))

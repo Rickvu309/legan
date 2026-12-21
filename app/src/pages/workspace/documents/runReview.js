@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { useStore } from '../../../lib/store.js'
+import { useStore } from '../../../lib/store.ts'
 import { REVIEWED_PREFIX, markedIds, stepCount, overflowKeys, parseReviewed, reviewedKey, runEntries, runSpan } from './runChanges.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
 import { contentOf } from './versionHistory.js'

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { issueDefaults } from './creation.js'
 import { detachIssue } from './lifecycle.js'
-import { issueIdSource } from '../../lib/issueFields.js'
+import { issueIdSource } from '../../lib/issueFields.ts'
 
 const session = { me: 'me' }
 const teams = [

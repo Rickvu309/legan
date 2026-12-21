@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reviewIndex } from '../../lib/issueFields.js'
+import { reviewIndex } from '../../lib/issueFields.ts'
 import { matchingRows } from './viewRules.js'
 import { automationSources, sample, runAutomation, runStatus } from './automationModel.js'
 

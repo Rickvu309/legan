@@ -1,4 +1,4 @@
-import { triageTeam } from '../../lib/triage.js'
+import { triageTeam } from '../../lib/triage.ts'
 
 export const UNREACHABLE = 'Legan can’t be reached right now. Check your connection and try again.'
 

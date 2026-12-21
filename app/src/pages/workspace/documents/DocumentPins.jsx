@@ -1,8 +1,8 @@
 import { Menu } from '../../../design-system'
-import { patch, update, useStore } from '../../../lib/store.js'
+import { patch, update, useStore } from '../../../lib/store.ts'
 import { dateGroup, dates, recentlyEdited } from './documentDates.js'
 import { canEditDocument, canLinkFromHome, documentRole, documentTeam } from './documentState.js'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 export function toggleDocumentPin(id) {
   patch('documents', id, doc => ({ pinned: !doc.pinned }))

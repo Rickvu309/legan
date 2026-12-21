@@ -1,11 +1,11 @@
-import { useStore } from '../../lib/store.js'
-import { available } from '../../lib/available.js'
-import { navigate, hrefTo } from '../../lib/router.js'
+import { useStore } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
+import { navigate, hrefTo } from '../../lib/router.ts'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.jsx'
 import { PLANS } from './billing.jsx'
 import { APPROVERS } from './features.jsx'
-import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.js'
+import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.ts'
 
 const ASSIGNERS = { 'Team members': 'Only members of teams Legan has joined.', 'Admins only': 'Only workspace admins.', Anyone: 'Any member of the workspace.' }
 

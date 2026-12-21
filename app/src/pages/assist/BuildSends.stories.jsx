@@ -1,5 +1,5 @@
 import { expect, waitFor } from 'storybook/test'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 
 export default {

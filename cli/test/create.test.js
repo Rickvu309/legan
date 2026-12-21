@@ -22,7 +22,7 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
   ].join('\n') + '\n')
   writeFileSync(join(dir, 'index.jsx'), [
     "import { Button, EmptyState, IconButton, PrefixInput, Row, Select } from '../../design-system'",
-    "import { insert } from '../../lib/store.js'",
+    "import { insert } from '../../lib/store.ts'",
     'export const routes = [{ path: "/qa-audit", Component: QaAuditPage }]',
     'export function QaAuditPage({ items }) {',
     '  const add = () => insert("items", { id: "1" })',

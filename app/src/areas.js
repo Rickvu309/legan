@@ -1,7 +1,7 @@
-import { startStore } from './lib/store.js'
+import { startStore } from './lib/store.ts'
 import { currentWorkspace, remoteMode, startRemote } from './lib/remote/index.ts'
-import { routeByPath } from './lib/router.js'
-import { setFeaturePages } from './shell/sidebarItems.js'
+import { routeByPath } from './lib/router.ts'
+import { setFeaturePages } from './shell/sidebarItems.ts'
 import { toast } from './design-system'
 
 setFeaturePages(Object.values(import.meta.glob('./pages/*/feature.json', { eager: true, import: 'default' })))

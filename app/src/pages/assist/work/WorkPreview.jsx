@@ -1,11 +1,11 @@
 import { StatusIcon, WorkSessionPreview } from '../../../design-system'
-import { useStore } from '../../../lib/store.js'
-import { ago } from '../../../lib/triage.js'
-import { firstLine, isLive, latestRun, sessionState, statusLine } from '../../../lib/agent/agentSession.js'
+import { useStore } from '../../../lib/store.ts'
+import { ago } from '../../../lib/triage.ts'
+import { firstLine, isLive, latestRun, sessionState, statusLine } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../waiting.js'
 import { useSessionDocuments } from '../sessionDocuments.js'
 import { itemOf, kindOf } from './triage.js'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 const ENDED = { awaitingInput: 'Needs input', error: 'Failed', stopped: 'Stopped' }
 

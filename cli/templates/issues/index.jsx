@@ -3,9 +3,9 @@ import {
   Button, Collapse, Collection, ContextMenu, EmptyChord, EmptyState, GroupHead,
   IssueRow, PrefixInput, SelectionBar, StatusIcon, STATUSES, copyWithToast, toast, useHotkey,
 } from '../../design-system'
-import { hrefTo, navigate } from '../../lib/router.js'
-import { patch, update, useStore } from '../../lib/store.js'
-import { actions } from '../../shell/actions.js'
+import { hrefTo, navigate } from '../../lib/router.ts'
+import { patch, update, useStore } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
 import { storeKey } from './data.js'
 import feature from './feature.json'
 

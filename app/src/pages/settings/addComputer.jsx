@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button, Dialog, SegmentedControl, Spinner, Stack, Text, openDialog } from '../../design-system'
-import { useStore } from '../../lib/store.js'
-import { setComputer } from '../../lib/agent/computer.js'
+import { useStore } from '../../lib/store.ts'
+import { setComputer } from '../../lib/agent/computer.ts'
 import { api } from '../../lib/remote/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.jsx'
 

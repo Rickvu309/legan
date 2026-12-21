@@ -1,5 +1,5 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
-import { safeNext, slugShaped } from '../../app/src/lib/address.js'
+import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { handleEmail } from './email.js'
 import { APP_HEADERS, LOGIN_HEADERS } from './headers.js'
 

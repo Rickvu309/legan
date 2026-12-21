@@ -1,0 +1,139 @@
+import { useState } from 'react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import type { Step, StepProps } from './live.ts'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { AuthFlow } from './AuthFlow.tsx'
+import { Auth, resetAuth } from './Auth.tsx'
+import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
+import { reset, update } from '../lib/store.ts'
+import { navigate } from '../lib/router.ts'
+
+export default {
+  title: 'Pages/Access/Log in',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } },
+} satisfies Meta
+
+type Story = StoryObj
+
+const noop = () => {}
+const handlers = { onEmailChange: noop, onSubmit: noop, onCodeChange: noop, onResend: noop, onChangeEmail: noop, onNameChange: noop, onSlugChange: noop }
+const defaults: Record<Step, Partial<StepProps[Step]>> = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tran-advisory' }, link: {} }
+const dark = { globals: { theme: 'dark' } }
+const screen = (step: Step, props: Partial<StepProps[Step]>, name: string): Story => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
+
+export const LogInEmail = screen('email', {}, 'Email')
+export const LogInEmailDark = { ...LogInEmail, ...dark, name: 'Email, dark' }
+export const LogInEmailTyped = screen('email', { email: 'linh@tranadvisory.example' }, 'Email typed')
+export const LogInEmailTypedDark = { ...LogInEmailTyped, ...dark, name: 'Email typed, dark' }
+export const LogInEmailMissing = screen('email', { error: COPY.emailMissing }, 'Email missing')
+export const LogInEmailMissingDark = { ...LogInEmailMissing, ...dark, name: 'Email missing, dark' }
+export const LogInEmailInvalid = screen('email', { email: 'linh@tranadvisory', error: COPY.emailInvalid }, 'Email invalid')
+export const LogInEmailInvalidDark = { ...LogInEmailInvalid, ...dark, name: 'Email invalid, dark' }
+export const LogInEmailSending = screen('email', { email: 'linh@tranadvisory.example', busy: true }, 'Email sending')
+export const LogInEmailSendingDark = { ...LogInEmailSending, ...dark, name: 'Email sending, dark' }
+export const LogInEmailRateLimited = screen('email', { email: 'linh@tranadvisory.example', error: startMessage({ code: 'auth_rate_limited', retryAfter: 42 }) }, 'Email rate limited')
+export const LogInEmailRateLimitedDark = { ...LogInEmailRateLimited, ...dark, name: 'Email rate limited, dark' }
+export const LogInEmailMailFailed = screen('email', { email: 'linh@tranadvisory.example', error: startMessage({ code: 'mail_failed' }) }, 'Email mail failed')
+export const LogInEmailMailFailedDark = { ...LogInEmailMailFailed, ...dark, name: 'Email mail failed, dark' }
+export const LogInEmailUnreachable = screen('email', { email: 'linh@tranadvisory.example', error: UNREACHABLE }, 'Email unreachable')
+export const LogInEmailUnreachableDark = { ...LogInEmailUnreachable, ...dark, name: 'Email unreachable, dark' }
+export const LogInEmailLinkUsed = screen('email', { error: COPY.linkUsed }, 'Email link used')
+export const LogInEmailLinkUsedDark = { ...LogInEmailLinkUsed, ...dark, name: 'Email link used, dark' }
+export const LogInEmailSessionExpired = screen('email', { email: 'linh@tranadvisory.example', error: COPY.sessionExpired }, 'Email session expired')
+export const LogInEmailSessionExpiredDark = { ...LogInEmailSessionExpired, ...dark, name: 'Email session expired, dark' }
+export const LogInCode = screen('code', { wait: 60 }, 'Code')
+export const LogInCodeDark = { ...LogInCode, ...dark, name: 'Code, dark' }
+export const LogInCodeTyped = screen('code', { code: '1234', wait: 48 }, 'Code typed')
+export const LogInCodeTypedDark = { ...LogInCodeTyped, ...dark, name: 'Code typed, dark' }
+export const LogInCodeChecking = screen('code', { code: '123456', busy: true, wait: 45 }, 'Code checking')
+export const LogInCodeCheckingDark = { ...LogInCodeChecking, ...dark, name: 'Code checking, dark' }
+export const LogInCodeShort = screen('code', { code: '123', error: COPY.codeShort, wait: 40 }, 'Code short')
+export const LogInCodeShortDark = { ...LogInCodeShort, ...dark, name: 'Code short, dark' }
+export const LogInCodeWrong = screen('code', { code: '111111', error: verifyMessage({ code: 'auth_code_invalid' }), wait: 30 }, 'Code wrong')
+export const LogInCodeWrongDark = { ...LogInCodeWrong, ...dark, name: 'Code wrong, dark' }
+export const LogInCodeTooManyTries = screen('code', { code: '999999', error: verifyMessage({ code: 'auth_too_many_tries' }) }, 'Code too many tries')
+export const LogInCodeTooManyTriesDark = { ...LogInCodeTooManyTries, ...dark, name: 'Code too many tries, dark' }
+export const LogInCodeResendReady = screen('code', {}, 'Code resend ready')
+export const LogInCodeResendReadyDark = { ...LogInCodeResendReady, ...dark, name: 'Code resend ready, dark' }
+export const LogInCodeResending = screen('code', { resending: true }, 'Code resending')
+export const LogInCodeResendingDark = { ...LogInCodeResending, ...dark, name: 'Code resending, dark' }
+export const LogInCodeResent = screen('code', { status: COPY.resent, wait: 60 }, 'Code resent')
+export const LogInCodeResentDark = { ...LogInCodeResent, ...dark, name: 'Code resent, dark' }
+export const LogInCodeResendLimited = screen('code', { error: startMessage({ code: 'auth_rate_limited', retryAfter: 42 }), wait: 42 }, 'Code resend limited')
+export const LogInCodeResendLimitedDark = { ...LogInCodeResendLimited, ...dark, name: 'Code resend limited, dark' }
+export const LogInCodeLongEmail = screen('code', { email: 'nguyen.thi.minh.chau.partner@longfirmname-legal-advisory.com.vn', wait: 60 }, 'Code long email')
+export const LogInCodeLongEmailDark = { ...LogInCodeLongEmail, ...dark, name: 'Code long email, dark' }
+export const LogInWorkspace = screen('workspace', {}, 'Workspace')
+export const LogInWorkspaceDark = { ...LogInWorkspace, ...dark, name: 'Workspace, dark' }
+export const LogInWorkspaceTyped = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory' }, 'Workspace typed')
+export const LogInWorkspaceTypedDark = { ...LogInWorkspaceTyped, ...dark, name: 'Workspace typed, dark' }
+export const LogInWorkspaceMissing = screen('workspace', { nameError: COPY.nameMissing }, 'Workspace missing')
+export const LogInWorkspaceMissingDark = { ...LogInWorkspaceMissing, ...dark, name: 'Workspace missing, dark' }
+export const LogInWorkspaceNameTooLong = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory', nameError: COPY.nameLong }, 'Workspace name too long')
+export const LogInWorkspaceNameTooLongDark = { ...LogInWorkspaceNameTooLong, ...dark, name: 'Workspace name too long, dark' }
+export const LogInWorkspaceCreating = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory', busy: true }, 'Workspace creating')
+export const LogInWorkspaceCreatingDark = { ...LogInWorkspaceCreating, ...dark, name: 'Workspace creating, dark' }
+export const LogInWorkspaceTaken = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co-2', slugError: 'legan.app/kestrel-co is taken.' }, 'Workspace taken')
+export const LogInWorkspaceTakenDark = { ...LogInWorkspaceTaken, ...dark, name: 'Workspace taken, dark' }
+export const LogInWorkspaceReserved = screen('workspace', { name: 'Login', address: 'login', editing: true, slug: 'login-2', slugError: 'legan.app/login is reserved.' }, 'Workspace reserved')
+export const LogInWorkspaceReservedDark = { ...LogInWorkspaceReserved, ...dark, name: 'Workspace reserved, dark' }
+export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: '-kestrel', slugError: COPY.slugShape }, 'Workspace address shape')
+export const LogInWorkspaceAddressShapeDark = { ...LogInWorkspaceAddressShape, ...dark, name: 'Workspace address shape, dark' }
+export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co-hanoi' }, 'Workspace address edited')
+export const LogInWorkspaceAddressEditedDark = { ...LogInWorkspaceAddressEdited, ...dark, name: 'Workspace address edited, dark' }
+export const LogInLink = screen('link', {}, 'Link')
+export const LogInLinkDark = { ...LogInLink, ...dark, name: 'Link, dark' }
+
+function DemoPage({ path }: { path: string }) {
+  useState(() => {
+    reset()
+    resetAuth()
+    update(s => ({ session: { ...s.session, signedIn: false } }))
+    navigate(path, { replace: true })
+  })
+  return <Auth />
+}
+
+export const LogInDemoReturning: Story = {
+  name: 'Demo, returning account by code',
+  render: () => <DemoPage path="/login" />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const email = await c.findByRole('textbox', { name: 'Email address' })
+    await waitFor(() => expect(email).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByText(COPY.emailMissing)).toBeVisible()
+    await expect(email).toHaveAttribute('aria-invalid', 'true')
+    await userEvent.type(email, 'linh@tranadvisory.example{Enter}')
+    const code = await c.findByRole('textbox', { name: 'Sign-in code' }, { timeout: 3000 })
+    await waitFor(() => expect(code).toHaveFocus())
+    await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+    await expect(c.getByRole('button', { name: /Resend code in \d+s/ })).toBeDisabled()
+    await userEvent.keyboard('000000')
+    await expect(await c.findByText(verifyMessage({ code: 'auth_code_invalid' }), {}, { timeout: 3000 })).toBeVisible()
+    await expect(code).toHaveAttribute('aria-invalid', 'true')
+    await userEvent.click(c.getByRole('button', { name: 'Use code' }))
+  },
+}
+
+export const LogInDemoNewAccount: Story = {
+  name: 'Demo, new account with a taken address',
+  render: () => <DemoPage path="/signup" />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'ada@kestrel.example{Enter}')
+    await c.findByRole('textbox', { name: 'Sign-in code' }, { timeout: 3000 })
+    await userEvent.click(c.getByRole('button', { name: 'Use code' }))
+    const name = await c.findByRole('textbox', { name: 'Workspace name' }, { timeout: 3000 })
+    await waitFor(() => expect(name).toHaveFocus())
+    await userEvent.type(name, 'Kestrel Co')
+    await expect(c.getByText('legan.app/kestrel-co')).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    const address = await c.findByRole('textbox', { name: 'Workspace address' }, { timeout: 3000 })
+    await waitFor(() => expect(address).toHaveValue('kestrel-co-2'))
+    await expect(c.getByText('legan.app/kestrel-co is taken.')).toBeVisible()
+    await expect(address).toHaveFocus()
+  },
+}

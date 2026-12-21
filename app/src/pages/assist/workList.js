@@ -1,9 +1,9 @@
-import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.js'
+import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
 import { checkingOn, waitingForComputer, waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 import { withRerun } from './rerun.js'
 import { sessionDocumentIds } from './sessionDocuments.js'
-import { documentMark } from '../../lib/documentMark.js'
+import { documentMark } from '../../lib/documentMark.ts'
 
 export const MARK = SESSION_MARK
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }

@@ -1,4 +1,4 @@
-import { slugText } from '../../lib/address.js'
+import { slugText } from '../../lib/address.ts'
 
 export const newLabelId = (name, labels) => {
   const base = slugText(name) || 'label'

@@ -59,7 +59,7 @@ Start with the [glossary map](GLOSSARY-MAP.md) for product and design terminolog
 
 ### Product areas
 
-Each directory under [app/src/pages](app/src/pages) owns its routes in `index.jsx` and its demo and empty workspace data in `data.js`. The app discovers both files automatically. Keep records that several areas build on in [the shared seed](app/src/data/seed.js).
+Each directory under [app/src/pages](app/src/pages) owns its routes in `index.jsx` and its demo and empty workspace data in `data.js`. The app discovers both files automatically. Keep records that several areas build on in [the shared seed](app/src/data/seed.ts).
 
 | Area | What lives there |
 | --- | --- |
