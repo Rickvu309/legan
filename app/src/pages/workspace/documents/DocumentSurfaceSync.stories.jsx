@@ -18,11 +18,13 @@ const OURS = 'Open at seven.'
 const THEIRS = 'Open at eight.'
 const TYPED = ' Bring cups.'
 let sync = null
+let started = null
 
 const block = text => ({ id: 'plan-1', type: 'p', text })
 const stored = () => getState().documents.find(d => d.id === ID)
 const textOf = body => (body ?? []).map(b => b.text).join('\n').replace(/\u00a0/g, ' ')
-const conflicts = () => sync.versions.filter(v => v.reason === 'conflict')
+const saves = () => sync.saves.filter(s => s.id === ID)
+const versions = reason => sync.versions.filter(v => v.id === ID && v.reason === reason)
 
 function Synced() {
   const [ready, setReady] = useState(false)
@@ -30,8 +32,10 @@ function Synced() {
     let live = true
     const stand = standInSync()
     sync = stand
-    startRemote({ EventSource: stand.EventSource, leave: () => {}, replaceAddress: () => {}, indexedDB: null, storage: stand.storage }).then(() => {
-      if (!live) return
+    started = null
+    startRemote({ EventSource: stand.EventSource, leave: () => {}, replaceAddress: () => {}, indexedDB: null, storage: stand.storage }).then(result => {
+      started = result.state
+      if (!live || result.state !== 'signed-in') return
       const me = getState().session.me
       update(s => ({ documents: [{ id: ID, title: 'Kiosk plan', owner: me, pinned: false, body: [block(OURS)], updated: 'Jan 15', group: 'week', touched: Date.now() }, ...s.documents] }))
       setReady(true)
@@ -46,25 +50,35 @@ function Synced() {
 }
 
 async function typeAtEnd(canvasElement) {
-  await waitFor(() => expect(sync?.record('documents', ID), 'the document reached the stand-in server').not.toBeNull(), { timeout: 5000 })
+  await waitFor(() => expect(started, 'the sync client started signed in').toBe('signed-in'), { timeout: 5000 })
+  await waitFor(() => {
+    const server = sync.record('documents', ID)
+    expect(server?.data.viewed, 'the opened document reached the stand-in server').toBeTruthy()
+    expect(remote().current('documents', ID).rev, 'the page has the server revision').toBe(server.rev)
+  }, { timeout: 5000 })
   const editable = await waitFor(() => {
     const found = [...canvasElement.querySelectorAll('.ws-editor [data-block]')].find(el => el.textContent === OURS)
     expect(found, 'the editor shows the stored text').toBeTruthy()
     return found
   }, { timeout: 5000 })
+  const rev = sync.record('documents', ID).rev
   await userEvent.click(editable)
   await userEvent.keyboard('{End}' + TYPED)
+  return rev
 }
 
 export const TypedOverAnotherWritersBody = {
   render: () => <Synced />,
   play: async ({ canvasElement }) => {
-    await typeAtEnd(canvasElement)
-    sync.write('documents', ID, { body: [block(THEIRS)] })
+    const rev = await typeAtEnd(canvasElement)
+    expect(saves(), 'nothing was saved before the other writer').toHaveLength(0)
+    expect(remote().held('documents', ID), 'the typed text is still buffered').toBeNull()
+    expect(sync.write('documents', ID, { body: [block(THEIRS)] }).status, 'the other writer saved').toBe('applied')
     await waitFor(() => expect(textOf(stored()?.body), 'their body reached the page').toBe(THEIRS))
     expect(remote().held('documents', ID), 'their body arrived while the typed text was still buffered').toBeNull()
-    await waitFor(() => expect(conflicts(), 'the typed text was kept as a conflict version').toHaveLength(1), { timeout: 8000 })
-    expect(textOf(conflicts()[0].content), 'the conflict version holds the typed text').toBe(OURS + TYPED)
+    await waitFor(() => expect(versions('conflict'), 'the typed text was kept as a conflict version').toHaveLength(1), { timeout: 8000 })
+    expect(textOf(versions('conflict')[0].content), 'the conflict version holds the typed text').toBe(OURS + TYPED)
+    expect(saves(), 'one save, on the revision the text was typed over').toEqual([{ id: ID, baseRev: rev }])
     expect(textOf(sync.record('documents', ID).data.body), 'their body stays on the server').toBe(THEIRS)
   },
 }
@@ -72,8 +86,11 @@ export const TypedOverAnotherWritersBody = {
 export const TypedWithNoOtherWriter = {
   render: () => <Synced />,
   play: async ({ canvasElement }) => {
-    await typeAtEnd(canvasElement)
-    await waitFor(() => expect(textOf(sync.record('documents', ID).data.body), 'the typed text saved').toBe(OURS + TYPED), { timeout: 8000 })
-    expect(conflicts(), 'no conflict version').toHaveLength(0)
+    const rev = await typeAtEnd(canvasElement)
+    await waitFor(() => expect(versions('saved'), 'the typed text was saved as a version').toHaveLength(1), { timeout: 8000 })
+    expect(textOf(versions('saved')[0].content), 'the saved version holds the typed text').toBe(OURS + TYPED)
+    expect(saves(), 'one save, on the revision the text was typed over').toEqual([{ id: ID, baseRev: rev }])
+    expect(textOf(sync.record('documents', ID).data.body), 'the typed text is the server body').toBe(OURS + TYPED)
+    expect(versions('conflict'), 'no conflict version').toHaveLength(0)
   },
 }
