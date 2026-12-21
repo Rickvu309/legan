@@ -188,8 +188,8 @@ function handleContextViolations(modName: string, fileLabel: string, text: strin
     if (/\bContext\b/.test(params) && !CONTEXT_ALLOWED.has(`${modName}:${method}`)) {
       out.push(`${fileLabel}:${lineOf(text, baseIndex + i + (m[0].search(/\w/) || 0))} ${modName}.${method} takes Hono Context`)
     }
-    const nl = body.indexOf('\n', j)
-    i = nl < 0 ? body.length : nl + 1
+    const sep = body.slice(j).search(/[;\n]/)
+    i = sep < 0 ? body.length : j + sep + 1
   }
   return out
 }
@@ -200,8 +200,11 @@ test('module handle methods take typed ids, never a Hono Context outside auth gu
     return handleContextViolations(mod.name, repo(file), readFileSync(file, 'utf8'))
   })
   assert.deepEqual(found, [], 'Module handles take typed ids and return typed values; only auth guards accept Hono Context.')
-  const multiline = 'export type DemoHandle = {\n  bad(\n    done: () => void,\n    c: Context<Env>,\n  ): Promise<void>\n}\n'
-  assert.deepEqual(handleContextViolations('demo', 'demo/index.ts', multiline), ['demo/index.ts:2 demo.bad takes Hono Context'])
+  const multiline = 'export type DemoHandle = {\n  bad(\n    done: () => void,\n    c: Context<Env>,\n  ): Promise<void>\n  ok(): void; alsoBad(c: Context<Env>): void\n}\n'
+  assert.deepEqual(handleContextViolations('demo', 'demo/index.ts', multiline), [
+    'demo/index.ts:2 demo.bad takes Hono Context',
+    'demo/index.ts:6 demo.alsoBad takes Hono Context',
+  ])
 })
 
 test('server modules do not use z.coerce.number() for query or body parsing', () => {

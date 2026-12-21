@@ -350,7 +350,7 @@ const { parseSync } = createRequire(new URL('../../app/package.json', import.met
 function hasEvidenceTarget(node) {
   if (!node || typeof node !== 'object') return false
   if (node.type === 'Literal' && typeof node.value === 'string') return /(?:^|\/)(?:proof\.md|report\.json)$/.test(node.value)
-  if (node.type === 'TemplateLiteral') return node.quasis.some(q => /(?:^|\/)(?:proof\.md|report\.json)$/.test(q.value?.cooked ?? ''))
+  if (node.type === 'TemplateLiteral') return /(?:^|\/)(?:proof\.md|report\.json)$/.test(node.quasis.at(-1)?.value?.cooked ?? '')
   return Object.values(node).some(v => Array.isArray(v) ? v.some(hasEvidenceTarget) : (v && typeof v === 'object' && 'type' in v && hasEvidenceTarget(v)))
 }
 

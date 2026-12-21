@@ -58,7 +58,7 @@ Overwrites the live database with the dump:
 3. Stop the backend: `railway down --service api --yes`.
 4. Restore (`pg_restore --clean --if-exists --single-transaction`):
    `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
-5. Check out the target commit (`git switch --detach <commit>`), deploy it (`node ci/ops.mjs deploy --commit <commit>`), and run `node ci/smoke.mjs https://legan.app`.
+5. Restore the target service build (`node ci/ops.mjs rollback --to <commit>`, or `node ci/ops.mjs deploy` for current `main`), then run `node ci/smoke.mjs https://legan.app`.
 
 ## Drill log
 

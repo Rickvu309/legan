@@ -550,7 +550,7 @@ function allocatesRef(expr) {
   return false
 }
 
-const NESTED_FN = new Set(['FunctionExpression', 'ArrowFunctionExpression', 'FunctionDeclaration', 'ObjectMethod', 'ClassMethod'])
+const NESTED_FN = new Set(['FunctionExpression', 'ArrowFunctionExpression', 'FunctionDeclaration', 'ObjectMethod', 'ClassMethod', 'ClassPrivateMethod'])
 
 function collectReturns(node, out) {
   if (!node || typeof node !== 'object') return

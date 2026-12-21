@@ -54,7 +54,7 @@ test('store/no-allocating-selector rejects direct, chained, optional-chained, an
       const b = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
       const c = useStore(s => s.issues.filter(i => i.open).length)
       const d = useStore(s => {
-        const idx = s.items.findIndex(x => { return x.id === 'a' })
+        const idx = s.items.findIndex(x => { const wrap = () => ({ id: x.id }); return wrap().id === 'a' })
         return idx
       })
       return [a, b, c, d]
