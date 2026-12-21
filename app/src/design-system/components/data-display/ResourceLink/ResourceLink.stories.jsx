@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { ResourceLink } from './ResourceLink.jsx'
+import { watchedCount } from '../../../hooks/useCut.js'
 import { Button, Inline, Popover, Stack, Text, usePopover } from '../../../index.js'
 
 const summaries = {
@@ -151,5 +152,76 @@ export const CutTitleHovered = {
     await userEvent.hover(long)
     await new Promise(done => setTimeout(done, 1200))
     await expect(long).toBeVisible()
+  },
+}
+
+const MANY = Array.from({ length: 200 }, (_, i) => i % 2 ? `Brief ${i + 1}` : `${LONG_TITLE} ${i + 1}`)
+
+function ManyResources() {
+  const [shown, show] = useState(true)
+  const [wide, widen] = useState(false)
+  return (
+    <Stack gap={2}>
+      <Inline>
+        <Button kind="ghost" onClick={() => widen(!wide)}>{wide ? 'Narrow the list' : 'Widen the list'}</Button>
+        <Button kind="ghost" onClick={() => show(!shown)}>{shown ? 'Hide the links' : 'Show the links'}</Button>
+      </Inline>
+      {shown && <div style={{ display: 'grid', gap: 4, width: wide ? 640 : 220 }}>
+        {MANY.map(title => <ResourceLink key={title} title={title} icon="docRow" onClick={() => {}} />)}
+      </div>}
+    </Stack>
+  )
+}
+
+const titleWatchers = new Set()
+
+function countTitleWatchers() {
+  titleWatchers.clear()
+  const observe = ResizeObserver.prototype.observe
+  ResizeObserver.prototype.observe = function (target, options) {
+    if (target.classList?.contains('reslink-title')) titleWatchers.add(this)
+    return observe.call(this, target, options)
+  }
+  return () => { ResizeObserver.prototype.observe = observe }
+}
+
+async function tipShows(link, title) {
+  link.scrollIntoView({ block: 'center' })
+  await userEvent.hover(link)
+  await waitFor(() => expect(screen.getByRole('tooltip'), `${title} shows its tooltip`).toHaveTextContent(title), { timeout: 3000 })
+  await userEvent.unhover(link)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+
+async function noTip(link, title) {
+  link.scrollIntoView({ block: 'center' })
+  await userEvent.hover(link)
+  await new Promise(done => setTimeout(done, 900))
+  await expect(screen.queryByRole('tooltip'), `${title} shows no tooltip`).toBeNull()
+  await userEvent.unhover(link)
+}
+
+export const ManyLinks = {
+  name: 'Two hundred links share one watcher and let go of it when they leave',
+  beforeEach: countTitleWatchers,
+  render: () => <ManyResources />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const link = title => c.getByRole('button', { name: title })
+    await waitFor(() => expect(c.getAllByRole('button', { name: /^(Brief|Biên)/ })).toHaveLength(200))
+    await expect(titleWatchers.size, `${titleWatchers.size} resize observers watch the 200 titles`).toBe(1)
+    await waitFor(() => expect(watchedCount(), 'every title is watched').toBe(200))
+    const first = MANY[0]
+    const last = MANY[198]
+    const short = MANY[199]
+    await tipShows(link(first), first)
+    await tipShows(link(last), last)
+    await noTip(link(short), short)
+    await userEvent.click(c.getByRole('button', { name: 'Widen the list' }))
+    await noTip(link(last), last)
+    await userEvent.click(c.getByRole('button', { name: 'Narrow the list' }))
+    await tipShows(link(last), last)
+    await userEvent.click(c.getByRole('button', { name: 'Hide the links' }))
+    await waitFor(() => expect(watchedCount(), 'nothing is watched after the links leave').toBe(0))
   },
 }
