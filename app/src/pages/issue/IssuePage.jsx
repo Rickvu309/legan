@@ -708,6 +708,11 @@ function Event({ a }) {
 
 const deliveryIcon = d => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : 'help'
 
+function ReplyName({ name }) {
+  const [ref, cut] = useCut()
+  return <Tooltip label={cut ? name : ''}><b ref={ref}>{name}</b></Tooltip>
+}
+
 function sentBy(c) {
   if (c.who || !c.source) return null
   const src = sourceOf(c.source.kind)
@@ -777,7 +782,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={18} /><b>{personName(r.who)}</b><span>{time(feedTime(r))}</span></div>
+              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={personName(r.who)} /><span>{time(feedTime(r))}</span></div>
               <div className="cm-body">{r.text}</div>
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
