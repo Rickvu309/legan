@@ -29,7 +29,7 @@ export function ActivityItem({ actor, actorName, icon, action, time, children, r
         {lead}
         <span className="actfeed-text">
           {name && <span className="actfeed-actor">{name}</span>}{action && <> {action}</>}
-          {time && <time className="actfeed-time">{time}</time>}
+          {time && <><span className="actfeed-gap"> </span><time className="actfeed-time">{time}</time></>}
         </span>
       </Text>
     )

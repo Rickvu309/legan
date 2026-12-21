@@ -363,7 +363,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'applied') {
       const known = revOf(outcome.record.collection, outcome.record.id)
-      if (setServer(outcome.record) && outcome.record.rev > known + 1) markDirty(entry.key)
+      setServer(outcome.record)
+      if (outcome.record.rev !== known + 1) markDirty(entry.key)
       saveCache()
       wake()
       return
@@ -434,11 +435,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function apply(change) {
     cursor = Math.max(cursor, change.seq)
     const record = { collection: change.collection, id: change.id, data: change.data, rev: change.rev, deleted: change.deleted }
+    const k = rk(change.collection, change.id)
     if (own.has(change.mutationId)) {
-      if (!pendingIds.has(change.mutationId) && setServer(record)) saveCache()
+      if (pendingIds.has(change.mutationId)) return
+      const known = server.get(k)?.rev ?? 0
+      if (!setServer(record)) return
+      saveCache()
+      const key = keyOf(change.collection, change.id)
+      if (key && record.rev > known) markDirty(key)
       return
     }
-    const k = rk(change.collection, change.id)
     if (!setServer(record)) return
     saveCache()
     if (record.deleted) {
