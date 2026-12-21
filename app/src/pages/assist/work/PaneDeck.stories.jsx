@@ -411,7 +411,7 @@ function reviewedDeckSession({ retitle = false } = {}) {
   return to
 }
 
-const settled = box => new Promise(ok => {
+const scrollStill = box => new Promise(ok => {
   let last = -1
   const tick = () => {
     if (box.scrollTop === last) return ok()
@@ -433,9 +433,9 @@ async function reviewEndClear(label) {
     expect(slide.getBoundingClientRect().top, `${label}: Review lands with the added slide in view`).toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
     expect(bar.getBoundingClientRect().top - slide.getBoundingClientRect().bottom, `${label}: Review lands with the added slide clear of the step bar`).toBeGreaterThanOrEqual(gap() - 0.5)
   })
-  await settled(box)
+  await scrollStill(box)
   box.scrollTop = box.scrollHeight
-  await settled(box)
+  await scrollStill(box)
   const end = [...pane.querySelectorAll('.ws-reviewing .dr-slide')].at(-1)
   await expect(end, `${label}: the added slide is the last one`).toBe(slide)
   const seen = Math.min(box.getBoundingClientRect().bottom, pane.getBoundingClientRect().bottom, innerHeight)
@@ -508,6 +508,6 @@ export const PaneDeckReviewNextToLastAt420 = {
       expect(slide.getBoundingClientRect().top, 'the last change is in view after Next at 420px').toBeGreaterThanOrEqual(box.getBoundingClientRect().top)
       expect(bar.getBoundingClientRect().top - slide.getBoundingClientRect().bottom, `the last change clears the step bar by its ${Math.round(below)}px below, after Next at 420px`).toBeGreaterThanOrEqual(below - 0.5)
     }, { timeout: 3000 })
-    await settled(box)
+    await scrollStill(box)
   },
 }

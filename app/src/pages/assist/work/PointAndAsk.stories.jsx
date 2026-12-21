@@ -6,6 +6,7 @@ import { navigate } from '../../../lib/router.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.js'
 import { scriptRuns } from '../replies.js'
+import { settled } from '../../../design-system/testing/motion.js'
 
 export default {
   title: 'Pages/Point and ask',
@@ -79,9 +80,6 @@ const workStory = (name, options, play, extra = {}) => ({
   ...extra,
 })
 
-const settled = () => Promise.all(document.getAnimations()
-  .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
-  .map(a => a.finished.catch(() => null)))
 
 const paneOf = async () => within(await screen.findByRole('complementary', { name: 'Document pane' }))
 
@@ -141,7 +139,7 @@ async function landSent(c, message, label) {
   }))
   await waitFor(() => expect(within(document.querySelector('.as-sess-scroll')).getByText('I cut it to one line.')).toBeVisible())
   await waitFor(() => expect(c.getByRole('figure', { name: `Quote from ${label}` })).toBeVisible())
-  await settled()
+  await settled(document)
 }
 
 export const PointAskPaneText = workStory('Point and ask, text in the pane', {}, async ({ canvasElement }) => {
@@ -151,7 +149,7 @@ export const PointAskPaneText = workStory('Point and ask, text in the pane', {},
   const ask = await p.findByRole('button', { name: 'Ask Legan' })
   await waitFor(() => expect(ask).toBeVisible())
   await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(range.getBoundingClientRect().top)
-  await settled()
+  await settled(document)
   await userEvent.click(ask)
   await expect(screen.getByText('Asking about Sales by month', { selector: '.sr-only[role=status]' })).toBeInTheDocument()
   const call = await sendAsk(c, 'Sales by month')
@@ -170,7 +168,7 @@ export const PointAskFirstLine = workStory('Point and ask, the button stays off 
   const next = block(editor, 'Audience').getBoundingClientRect()
   await expect(button.bottom).toBeLessThanOrEqual(range.getBoundingClientRect().top)
   await expect(button.bottom <= next.top || button.top >= next.bottom).toBe(true)
-  await settled()
+  await settled(document)
 })
 
 const until = async find => {
@@ -200,7 +198,7 @@ async function selectRevenue() {
 const PointAskSelectionStillBase = workStory('Point and ask, the button over a selection', {}, async () => {
   const p = await paneOf()
   await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible(), { timeout: 5000 })
-  await settled()
+  await settled(document)
 })
 export const PointAskSelectionStill = scripted(PointAskSelectionStillBase, selectRevenue)
 
@@ -209,7 +207,7 @@ const PointAskChipStillBase = workStory('Point and ask, the reference in the rep
   await waitFor(() => expect(c.getByRole('group', { name: 'Asking about' })).toBeVisible(), { timeout: 5000 })
   await chipShows(c, 'Sales by month')
   await waitFor(() => expect(c.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
-  await settled()
+  await settled(document)
 })
 export const PointAskChipStill = scripted(PointAskChipStillBase, async () => (await selectRevenue())?.click())
 
@@ -240,7 +238,7 @@ export const PointAskSentStill = {
     await expect(figure).toHaveTextContent('Revenue grew 12% in March')
     await expect(figure.closest('.as-bubble')).toHaveTextContent('Make this shorter')
     await expect(c.queryByText(/\*\*Sales by month\*\*/)).toBeNull()
-    await settled()
+    await settled(document)
   },
 }
 
@@ -251,7 +249,7 @@ const PointAskFullPageStillBase = {
     const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
     await chipShows(panel, 'Sales by month')
     await waitFor(() => expect(panel.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus())
-    await settled()
+    await settled(document)
   },
 }
 export const PointAskFullPageStill = scripted(PointAskFullPageStillBase, async () => (await selectRevenue())?.click())
@@ -273,7 +271,7 @@ export const PointAskPaneKeyboard = workStory('Point and ask, by keyboard', {}, 
   const box = c.getByRole('textbox', { name: 'Reply' })
   await waitFor(() => expect(box).toHaveFocus())
   await chipShows(c, 'Sales by month')
-  await settled()
+  await settled(document)
 })
 
 export const PointAskLongHeadingAcrossBlocks = workStory('Point and ask, a long heading and a selection across blocks', { long: true }, async ({ canvasElement }) => {
@@ -340,7 +338,7 @@ export const PointAskRemoveChip = workStory('Point and ask, removing the referen
   await userEvent.keyboard('{Enter}')
   await waitFor(() => expect(server.calls).toHaveLength(1))
   await expect(server.calls[0].message).toBe('Plain question')
-  await settled()
+  await settled(document)
 })
 
 const sameName = () => {
@@ -366,7 +364,7 @@ export const PointAskSameName = {
     const chip = group => group.querySelector('.reslink').getBoundingClientRect()
     await expect(Math.abs(chip(asking).top - chip(onScreen).top)).toBeLessThan(1)
     await expect(chip(onScreen).right).toBeLessThanOrEqual(chip(asking).left)
-    await settled()
+    await settled(document)
   },
 }
 
@@ -381,7 +379,7 @@ async function selectFirstLine() {
 const PointAskFirstLineStillBase = workStory('Point and ask, the button above a first line', {}, async () => {
   const p = await paneOf()
   await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible(), { timeout: 5000 })
-  await settled()
+  await settled(document)
 })
 export const PointAskFirstLineStill = scripted(PointAskFirstLineStillBase, selectFirstLine)
 
@@ -391,7 +389,7 @@ const PointAskSameNameStillBase = {
   play: async () => {
     const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
     await chipShows(panel, 'Selected text')
-    await settled()
+    await settled(document)
   },
 }
 export const PointAskSameNameStill = scripted(PointAskSameNameStillBase, async () => (await selectRevenue())?.click())
@@ -426,6 +424,6 @@ export const PointAskFullPage = {
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     await waitFor(() => expect(screen.getAllByText(ASK).length).toBeGreaterThan(0))
     await expect(screen.queryByText(/Audience/)).toBeNull()
-    await settled()
+    await settled(document)
   },
 }
