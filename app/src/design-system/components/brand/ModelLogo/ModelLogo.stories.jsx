@@ -1,0 +1,43 @@
+import { expect, within } from 'storybook/test'
+import { ModelLogo } from './ModelLogo.jsx'
+import { Inline, Stack } from '../../primitives/Stack/Stack.jsx'
+
+const MODELS = [
+  'claude-opus-4', 'gpt-5-codex', 'gemini-2.5-pro', 'gemma-3', 'llama-4-maverick', 'mistral-large', 'deepseek-r1',
+  'grok-4', 'qwen3-coder', 'kimi-k2', 'glm-4.6', 'command-a', 'phi-4', 'sonar-pro', 'some-new-model',
+]
+
+export default {
+  title: 'Atoms/Brand/Model logo',
+  id: 'components-brand-model-logo',
+  component: ModelLogo,
+  args: { model: 'claude-opus-4', size: 24 },
+  argTypes: {
+    model: { control: 'text', description: 'Model name or id. The maker is read from it, such as Claude, GPT, Gemini or Llama.' },
+    agent: { control: 'text', description: 'Agent id used when the model name names no maker, such as claude or codex.' },
+    size: { control: { type: 'range', min: 12, max: 64, step: 2 }, description: 'Width and height in pixels.' },
+    named: { control: 'boolean', description: 'Names the maker to screen readers. Leave off beside a visible model name.' },
+  },
+  parameters: { docs: { description: { component: 'The maker’s mark for a model, shown beside a model name. An unknown model shows the generic model icon.' } } },
+}
+
+export const Playground = {}
+
+export const Makers = {
+  render: () => (
+    <Stack gap={2}>
+      {MODELS.map(model => <Inline key={model} gap={2}><ModelLogo model={model} size={16} named /><span>{model}</span></Inline>)}
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const makers = within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))
+    await expect(makers).toEqual(['Claude', 'OpenAI', 'Gemini', 'Gemma', 'Meta', 'Mistral', 'DeepSeek', 'Grok', 'Qwen', 'Kimi', 'GLM', 'Cohere', 'Microsoft', 'Perplexity'])
+  },
+}
+
+export const FromAgent = {
+  render: () => <Inline gap={3}><ModelLogo agent="claude" size={24} named /><ModelLogo agent="codex" size={24} named /></Inline>,
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))).toEqual(['Claude', 'OpenAI'])
+  },
+}

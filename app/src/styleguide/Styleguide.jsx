@@ -4,7 +4,7 @@ import {
   ActivityItem, ActivityTimeline, ApprovalCard, Avatar, AvatarStack, Badge, Banner, Board, BoardCard, BoardColumn, BoardHiddenRail,
   Button, ButtonGroup, Callout, Checkbox, Chip, CodeBlock, ColorField, LABEL_COLORS, isHexColor, Collapse, CommandMenu, Composer, ContextMenu, DataTable, DatePicker,
   DiffView, DisplayPopover, Divider, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Field, FilterBar, GroupHead, HealthBadge, HoverCard, Icon, IconButton,
-  Inline, InlineCode, Input, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
+  Inline, InlineCode, Input, Kbd, LabelChip, LeganLogo, MentionChip, ModelLogo, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
   PropertyRow, PropertySection, RelationChip, ResourceLink, RunStep, SegmentedControl, Select, SelectionBar, SettingsCard, SettingsRow,
   SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, Spinner, SplitButton, Stack, StatusIcon, Tabs, Text, Textarea, Timeline, TimelineBar, TimelineRow,
   Toggle, Tooltip, VirtualList, WorkSessionItem, WorkSessionTree, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
@@ -297,7 +297,7 @@ export function Styleguide() {
           </Section>
 
           <Section id="identity" title="Avatars and mark">
-            <Card><div className="sg-row"><Avatar id="mv" size={24} /><Avatar id="ln" size={24} /><Avatar id="hp" size={24} /><Avatar id="tn" size={24} /><AvatarStack ids={['mv', 'ln', 'hp', 'tn']} size={20} /><WorkspaceAvatar size={24} /><LeganLogo size={24} /><LeganLogo size={40} /></div></Card>
+            <Card><div className="sg-row"><Avatar id="mv" size={24} /><Avatar id="ln" size={24} /><Avatar id="hp" size={24} /><Avatar id="tn" size={24} /><AvatarStack ids={['mv', 'ln', 'hp', 'tn']} size={20} /><WorkspaceAvatar size={24} /><LeganLogo size={24} /><LeganLogo size={40} /><ModelLogo model="claude" size={24} /><ModelLogo model="gpt-5" size={24} /><ModelLogo model="gemini" size={24} /></div></Card>
           </Section>
 
           <Section id="status" title="Status, priority and health" text="Tiny icon controls hover with a round halo under the icon, never a box on the button.">
