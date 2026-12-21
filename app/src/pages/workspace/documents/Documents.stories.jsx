@@ -797,7 +797,7 @@ export const DeckTableRowsPastSlide = {
     await c.findByRole('textbox', { name: 'Row 16, Item' })
     await waitFor(() => expect(Math.abs(tableType(canvasElement.querySelector('.dk-canvas')) - FLOOR_TYPE), 'the table type is at the floor').toBeLessThanOrEqual(.1))
     await waitFor(() => expect(canvasElement.querySelector('.dk-data-over')).not.toBeNull())
-    await expect(canvasElement.querySelector('.dk-data-over').textContent).toMatch(/^\d+ rows aren’t on this slide\. Remove some, or move them to a new slide\.$/)
+    await expect(JSON.stringify({ status: canvasElement.querySelector('.dk-data-over').textContent, button: [...canvasElement.querySelectorAll('.dk-data-overrow button')].map(b => b.textContent) }), 'the status names the count and the button carries the action').toBe(JSON.stringify({ status: '6 rows aren’t on this slide.', button: ['Move 6 rows to a new slide'] }))
     await waitFor(() => {
       const n = sameCount(canvasElement, 16, '16 rows')
       expect(moreRows(canvasElement.querySelector('.dk-thumb[aria-selected=true]'), 'the strip thumbnail'), 'the thumbnail leaves out as many rows').toBe(n)
@@ -870,6 +870,35 @@ export const DeckTableBlockQuiet = {
   play: async ({ canvasElement }) => blockQuiet(canvasElement),
 }
 export const DeckTableBlockQuietDark = { ...DeckTableBlockQuiet, name: 'Deck, Not on the slide sets its rows in regular weight and muted text, dark', globals: { theme: 'dark' } }
+const deckShape = () => getDeck('market-entry-deck').slides.map(slide => slide.layout === 'table' ? `${slide.title}: ${slide.table.rows.map(r => r[0]).join(' ')}` : slide.layout)
+const moveRows = undo => async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Row 16, Item' })
+    await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
+    const before = JSON.stringify(deckShape())
+    await userEvent.click(c.getByRole('button', { name: 'Move 6 rows to a new slide' }))
+    const kept = tableRows(10).map(r => r[0]).join(' ')
+    const moved = tableRows(16).slice(10).map(r => r[0]).join(' ')
+    await waitFor(() => expect(JSON.stringify(deckShape().slice(1, 3)), 'the rows past the slide move to a continued slide right after it').toBe(JSON.stringify([`The pilot beat plan: ${kept}`, `The pilot beat plan (continued): ${moved}`])))
+    await expect(getDeck('market-entry-deck').slides[2].table.columns, 'the new slide keeps the column headings').toEqual(['Item', 'Plan', 'Actual'])
+    await waitFor(() => expect(c.getByText(/^Slide 3 of \d+$/), 'the new slide is selected').toBeTruthy())
+    await waitFor(() => expect(document.activeElement.getAttribute('aria-label'), 'focus is on the first moved row').toBe('Row 1, Item'))
+    await expect(document.activeElement.value).toBe('Quận 11')
+    await expect(canvasElement.querySelector('.dk-off'), 'nothing waits under the card').toBeNull()
+    if (!undo) return
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(JSON.stringify(deckShape()), 'Undo puts the deck back in one step').toBe(before))
+    await waitFor(() => expect(c.getByText(/^Slide 2 of \d+$/), 'Undo goes back to the table slide').toBeTruthy())
+}
+export const DeckTableMoveRowsToNewSlide = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Move 6 rows to a new slide puts the rows past the slide on a continued slide right after it, in one undoable step',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: moveRows(true),
+}
+export const DeckTableMovedRows = {
+  ...DeckTableMoveRowsToNewSlide, name: 'Deck, the continued slide right after Move 6 rows to a new slide, with focus on its first row',
+  play: moveRows(false),
+}
 const atFloor = async canvasElement => {
   await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
   await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
