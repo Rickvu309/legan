@@ -74,6 +74,29 @@ const pitchOf = title => {
 const LONG = [LONG_DOC, 'MKT-84 ' + LONG_ISSUE, UNBROKEN]
 const longRows = (scope, selector) => [...scope.querySelectorAll(selector)].filter(row => row.getClientRects().length).filter(row => LONG.includes(row.querySelector('.reslink-title')?.textContent))
 
+const linesOf = title => {
+  const doc = title.ownerDocument
+  const walk = doc.createTreeWalker(title, 4)
+  const chars = []
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      chars.push({ ch: node.data[i], top: range.getClientRects()[0]?.top ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push({ before: chars.slice(0, i).map(x => x.ch).join(''), next: c.ch })
+    last = c.top
+  })
+  return breaks
+}
+const wordBreak = ({ before, next }) => /\s$|@$|\/\/$/.test(before) || '+-_./'.includes(next)
+
 async function namesWhole(doc, rows, label) {
   for (const row of rows) {
     const title = row.querySelector('.reslink-title')
@@ -82,6 +105,7 @@ async function namesWhole(doc, rows, label) {
     const line = parseFloat(style.lineHeight)
     const size = parseFloat(style.fontSize)
     await expect(whole(title), name + ' shows its whole text, ' + rangeOf(title).getBoundingClientRect().width.toFixed(1) + 'px in ' + title.clientWidth + 'px').toBe(true)
+    for (const line of linesOf(title)) await expect(wordBreak(line), name + ': a line starts mid-word, between "' + line.before.slice(-12) + '" and "' + line.next + '"').toBe(true)
     await expect(pitchOf(title) / size, name + ': its lines are ' + pitchOf(title).toFixed(1) + 'px apart at ' + size + 'px text').toBeGreaterThanOrEqual(1.4)
     const first = box(title).top + line / 2
     await expect(Math.abs(middle(row.querySelector('.reslink-icon')) - first), name + ': its icon sits on the first line').toBeLessThanOrEqual(1)

@@ -46,7 +46,7 @@ export default {
     subtitle: { control: 'text', description: 'Muted meta after the title: source, branch or state.' },
     icon: { control: 'text', description: 'Icon name from icons.js, or a node for a brand mark.' },
     tone: { control: 'inline-radio', options: ['neutral', 'accent', 'review', 'pending', 'error'], description: 'Status dot color. neutral hides the dot.' },
-    variant: { control: 'inline-radio', options: ['pill', 'plain'], description: 'pill for links on an issue; plain for a borderless row in a project’s Resources grid.' },
+    variant: { control: 'inline-radio', options: ['pill', 'plain'], description: 'pill for links on an issue; plain for a borderless row in a project’s Resources grid. A plain row is an inline-size container, so its parent must give it a width: in a shrink-to-fit parent it collapses.' },
     block: { control: 'boolean', description: 'In a list whose reslink container is under 360px, the pill fills its line and its title wraps whole. A plain row does this on its own.' },
     href: { control: 'text', description: 'Opens the resource in a new tab.' },
     onClick: { description: 'Makes the pill a button.' },

@@ -2,6 +2,7 @@ import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
 import { Icon } from '../../../icons/Icon.jsx'
 import { useCut } from '../../../hooks/useCut.js'
 import { Tooltip } from '../../../overlays/Tooltip/Tooltip.jsx'
+import { breakable } from '../../primitives/Text/breakable.jsx'
 import './ResourceLink.css'
 
 const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 'Pending', error: 'Failed' }
@@ -12,7 +13,7 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
   const body = (
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
-      <span ref={titleRef} className="reslink-title">{title}</span>
+      <span ref={titleRef} className="reslink-title">{breakable(title)}</span>
       {subtitle && <>{' '}<span className="reslink-sub">{subtitle}</span></>}
       {tone !== 'neutral' && <span className={`reslink-dot is-${tone}`} role="img" aria-label={TONE_LABEL[tone] || tone} />}
     </>
