@@ -743,10 +743,13 @@ export const AgentPanelReopenMidClose = {
   play: async () => {
     const root = await openPanel()
     const wrap = motionOf(root)
-    await userEvent.click(within(root).getByRole('button', { name: 'Close agent' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    within(root).getByRole('button', { name: 'Close agent' }).click()
+    await waitFor(() => expect(wrap, 'the panel is closing').toHaveAttribute('data-leaving'))
+    const agent = screen.getByRole('button', { name: 'Agent' })
+    expect(agent.closest('[inert]'), 'the Agent button can be pressed while the panel closes').toBeNull()
+    agent.click()
+    await waitFor(() => expect(wrap, 'the panel turns back').not.toHaveAttribute('data-leaving'))
     const again = await panel()
     expect(motionOf(again)).toBe(wrap)
-    expect(wrap).not.toHaveAttribute('data-leaving')
   },
 }
