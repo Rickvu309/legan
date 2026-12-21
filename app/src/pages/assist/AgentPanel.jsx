@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
+import { ActionMenu, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -235,7 +235,7 @@ function useRunChoice(session, issueId) {
   const pill = ready ? {
     value: choice.model,
     placeholder: 'Default',
-    options: AGENTS[choice.agent].models.map(m => ({ value: m.value, label: m.short })),
+    options: AGENTS[choice.agent].models.map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: choose,
   } : undefined
   return { ...choice, ready, pill }
@@ -493,7 +493,7 @@ function PanelBody({ st }) {
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
           {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
-          model={remote || session ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, '') })), onChange: m => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
+          model={remote || session ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: m => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       </div>
     </aside>
   )
