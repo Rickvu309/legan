@@ -1749,12 +1749,50 @@ export const DeckChartFit = {
       const line = parseFloat(getComputedStyle(text).lineHeight) * (text.getBoundingClientRect().height / text.offsetHeight || 1)
       await expect(value.height, 'a wide value takes at most two lines').toBeLessThanOrEqual(line * 2 + 1)
     }
+    const units = []
+    for (const value of wide.querySelectorAll('.dk-chart-value')) {
+      const unit = value.querySelector('.dk-chart-unit')
+      const number = document.createRange()
+      number.setStart(value.firstChild, 0)
+      number.setEnd(value.firstChild, value.firstChild.length)
+      const numberTops = new Set([...number.getClientRects()].filter(r => r.width).map(r => Math.round(r.top)))
+      const unitRects = [...(() => { const r = document.createRange(); r.selectNodeContents(unit); return r.getClientRects() })()].filter(r => r.width)
+      await expect(numberTops.size, `${value.textContent}: the number stays whole`).toBe(1)
+      await expect(Math.abs([...numberTops][0] - ink(value).top), `${value.textContent}: the number is on the first line`).toBeLessThanOrEqual(1)
+      await expect(new Set(unitRects.map(r => Math.round(r.top))).size, `${value.textContent}: the unit stays whole`).toBe(1)
+      units.push(unitRects[0].top - ink(value).top)
+    }
+    await expect(Math.max(...units) - Math.min(...units), 'every unit in the chart starts on the same line of its value').toBeLessThanOrEqual(1)
     const one = c.getByRole('img', { name: 'Revenue so far' })
     const bar = one.querySelector('.dk-chart-bar').getBoundingClientRect()
     const plot = one.querySelector('.dk-chart-plot').getBoundingClientRect()
     const width = one.getBoundingClientRect().width
     await expect(bar.width, 'one point is a bar, not a wall').toBeLessThanOrEqual(width * 0.12 + 1)
     await expect(Math.abs((bar.left + bar.right) / 2 - (plot.left + plot.right) / 2), 'one point sits in the middle').toBeLessThan(2)
+  },
+}
+const offGridPeak = () => fitChart('fit-off', 'Orders a month, peak off the grid', '', Array.from({ length: 24 }, (_, i) => ({ label: `${MONTHS[i % 12]} ${2025 + Math.floor(i / 12)}`, value: 800 + ((i * 37) % 300) + (i === 21 ? 600 : 0) })))
+export const DeckChartOffGridPeak = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, a thinned chart prints its largest value when it falls between the axis labels, still',
+  render: () => <div style={{ padding: 24, maxWidth: 900 }}><SlideView slide={offGridPeak()} number={1} label="Peak off the grid" /></div>,
+  play: async ({ canvasElement }) => {
+    const slide = within(canvasElement).getByRole('img', { name: 'Peak off the grid' })
+    const series = offGridPeak().chart.series
+    const n = series.length
+    const peak = series.reduce((best, p, i) => p.value > series[best].value ? i : best, 0)
+    const step = Number(slide.querySelector('.dk-chart').style.getPropertyValue('--step'))
+    await expect(step, 'the chart is thinned').toBeGreaterThan(1)
+    await expect((n - 1 - peak) % step, 'the peak falls between the axis labels').not.toBe(0)
+    const values = [...slide.querySelectorAll('.dk-chart-value')].map(labelShown)
+    await expect(values[peak], 'the largest value is printed').toBe(true)
+    for (const [i, shown] of values.entries()) {
+      if (i !== peak && Math.abs(i - peak) < step) await expect(shown, `point ${i + 1}, within one step of the peak, gives way`).toBe(false)
+    }
+    await expect(values.filter(Boolean).length, 'values beyond the peak keep the grid').toBeGreaterThan(1)
+    const axisAt = [...slide.querySelectorAll('.dk-chart-axis span')].flatMap((el, i) => labelShown(el) ? [i] : [])
+    await expect(axisAt.at(-1), 'the axis ends on the last point').toBe(n - 1)
+    await expect(axisAt.slice(1).map((at, i) => at - axisAt[i]), 'the axis stays even').toEqual(axisAt.slice(1).map(() => step))
+    await apart('values', [...slide.querySelectorAll('.dk-chart-value')].filter(labelShown).map(ink))
   },
 }
 const signedChart = (id, title, series) => slideFrom({ layout: 'chart', title, body: '', chart: { label: title, unit: '', series } }, id)

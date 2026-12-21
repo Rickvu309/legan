@@ -160,18 +160,22 @@ const MOST_LABELS = 12
 const PLOT_WIDTH = 57.5
 const CHAR_WIDTH = 0.62
 
-const widestWord = (texts, size) => Math.max(0, ...texts.flatMap(t => t.split(/\s+/)).map(w => w.length)) * CHAR_WIDTH * size
+const widest = (pieces, size) => Math.max(0, ...pieces.map(w => w.length)) * CHAR_WIDTH * size
+const VALUE_SIZE = 1.45
 
 function labelled(points, values) {
   const n = points.length
-  const need = Math.max(widestWord(points.map(p => p.label), 1.25), widestWord(values, 1.45))
+  const need = Math.max(widest(points.flatMap(p => p.label.split(/\s+/)), 1.25), widest(values.flatMap(v => v.split('\u00a0')), VALUE_SIZE))
   const gap = Math.min(3, Math.max(0.5, 36 / n))
-  const step = Math.max(Math.ceil(n / MOST_LABELS), Math.ceil(need / ((PLOT_WIDTH + gap) / n)))
-  if (step <= 1) return { step: 1, axis: () => true, value: () => true }
+  const slot = (PLOT_WIDTH + gap) / n
+  const step = Math.max(Math.ceil(n / MOST_LABELS), Math.ceil(need / slot))
+  const room = step > 1 ? step * (slot - gap) : slot
+  const unitLine = values.some(v => v.includes('\u00a0')) && widest(values, VALUE_SIZE) > room
+  if (step <= 1) return { step: 1, unitLine, axis: () => true, value: () => true }
   const peak = points.reduce((best, p, i) => Math.abs(p.value) > Math.abs(points[best].value) ? i : best, 0)
   const axis = i => (n - 1 - i) % step === 0
   const value = i => i === peak || axis(i) && (axis(peak) || Math.abs(i - peak) >= step)
-  return { step, axis, value }
+  return { step, unitLine, axis, value }
 }
 
 function ValueText({ text }) {
@@ -196,9 +200,9 @@ export function Bars({ chart, format, onAddData }) {
     )
   }
   const values = points.map(p => format(p.value))
-  const { step, axis, value } = labelled(points, values)
+  const { step, unitLine, axis, value } = labelled(points, values)
   return (
-    <figure className="dk-chart" aria-label={chart.label} data-step={step > 1 || undefined} data-single={points.length === 1 || undefined}
+    <figure className="dk-chart" aria-label={chart.label} data-step={step > 1 || undefined} data-single={points.length === 1 || undefined} data-unit-line={unitLine || undefined}
       style={{ '--n': points.length, '--step': step }}>
       <figcaption className="dk-chart-label">{chart.label}</figcaption>
       <div className="dk-chart-plot" data-below={floor < 0 || undefined} style={{ '--zero': -floor / span }}>
