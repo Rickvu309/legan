@@ -6,6 +6,7 @@ import { constants } from 'node:os'
 export const PASSED_ENV = [
   'PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'CI', 'TZ', 'LANG', 'LC_ALL', 'OUTTRUE_BASELINE',
   'NODE_OPTIONS', 'FORCE_COLOR', 'NO_COLOR', 'TERM', 'USER', 'LOGNAME', 'XDG_CACHE_HOME', 'BUN_INSTALL',
+  'LEGAN_LOCAL', 'LEGAN_HEAVY_HELD', 'LEGAN_HEAVY_WAIT', 'LEGAN_HEAVY_DIR', 'LEGAN_HEAVY_SLOTS', 'LEGAN_HEAVY_ADOPT',
 ]
 
 const root = resolve(import.meta.dirname, '../..')

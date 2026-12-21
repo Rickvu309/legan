@@ -142,8 +142,15 @@ test('runNx refuses nx reset and nx daemon before it installs or spawns anything
 })
 
 test('the task launcher passes only the allow-listed environment, stays inside the repo and forwards the exit code', () => {
-  assert.deepEqual(PASSED_ENV, ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'CI', 'TZ', 'LANG', 'LC_ALL', 'OUTTRUE_BASELINE', 'NODE_OPTIONS', 'FORCE_COLOR', 'NO_COLOR', 'TERM', 'USER', 'LOGNAME', 'XDG_CACHE_HOME', 'BUN_INSTALL'])
-  assert.deepEqual(closedEnv({ PATH: '/bin', CI: 'true', GITHUB_TOKEN: 'x', NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: 'y', LEGAN_NX_RESULTS_FILE: 'z' }), { PATH: '/bin', CI: 'true' })
+  assert.deepEqual(PASSED_ENV, [
+    'PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'CI', 'TZ', 'LANG', 'LC_ALL', 'OUTTRUE_BASELINE',
+    'NODE_OPTIONS', 'FORCE_COLOR', 'NO_COLOR', 'TERM', 'USER', 'LOGNAME', 'XDG_CACHE_HOME', 'BUN_INSTALL',
+    'LEGAN_LOCAL', 'LEGAN_HEAVY_HELD', 'LEGAN_HEAVY_WAIT', 'LEGAN_HEAVY_DIR', 'LEGAN_HEAVY_SLOTS', 'LEGAN_HEAVY_ADOPT',
+  ])
+  assert.deepEqual(
+    closedEnv({ PATH: '/bin', CI: 'true', LEGAN_LOCAL: 'reproducing a CI failure', LEGAN_HEAVY_HELD: '1', GITHUB_TOKEN: 'x', NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: 'y', LEGAN_NX_RESULTS_FILE: 'z' }),
+    { PATH: '/bin', CI: 'true', LEGAN_LOCAL: 'reproducing a CI failure', LEGAN_HEAVY_HELD: '1' },
+  )
   assert.equal(taskDirectory('app'), join(root, 'app'))
   assert.equal(taskDirectory('.'), root)
   assert.equal(taskDirectory('..'), null)

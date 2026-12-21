@@ -218,14 +218,20 @@ test('deploy, rollback, the server image and the site and runner builds never me
     'ci/ops/back.mjs': "spawnSync('nx', ['run', 'site:build'])\n",
     'ci/ops/release/step.mjs': 'const dir = process.env.NX_CACHE_DIRECTORY\n',
     'server/Dockerfile': 'RUN node .nx/installation/node_modules/nx/bin/nx.js run server:build\n',
+    'site/package.json': json({ name: 'site', scripts: { build: 'nx run site:build' } }),
+    'runner/package.json': json({ name: 'runner', scripts: { test: 'nx run runner:test' } }),
     'site/scripts/bundle.mjs': "import { build } from 'vite'\n",
     'runner/install/pack.mjs': "const onyx = 'phoenix'\n",
     'ci/ops/ship.test.mjs': "'nx reset'\n",
     'ci/dev/landing.mjs': 'node ci/nx.mjs status\n',
     'app/package.json': json({ scripts: { nx: 'nx run app:lint' } }),
   }
-  assert.deepEqual(shippingProblems(Object.keys(files), file => files[file]).map(p => p.split(' ')[0]), ['ci/ops/back.mjs', 'ci/ops/release/step.mjs', 'server/Dockerfile'])
+  assert.deepEqual(
+    shippingProblems(Object.keys(files), file => files[file]).map(p => p.split(' ')[0]),
+    ['ci/ops/back.mjs', 'ci/ops/release/step.mjs', 'server/Dockerfile', 'site/package.json', 'runner/package.json'],
+  )
   has(problemsWith('ci/ops/ship.mjs', "run('nx', ['run', 'site:build'])\n"), 'ci/ops/ship.mjs mentions Nx')
+  has(problemsWith('site/package.json', json({ name: 'site', scripts: { build: 'nx run site:build' } })), 'site/package.json mentions Nx')
   has(problemsWith('server/Dockerfile', 'COPY nx.json ./\n'), 'server/Dockerfile mentions Nx')
   assert.deepEqual(check(r), [])
 })

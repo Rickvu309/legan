@@ -21,7 +21,7 @@ export const BANNED = [
   { pattern: /\bcacheDirectory\b/, name: 'cacheDirectory' },
 ]
 const BANNED_EXEMPT = ['ci/nx.mjs', 'ci/checks/nx.mjs']
-export const SHIPPING = ['ci/ops/', 'site/scripts/', 'runner/install/', 'server/Dockerfile', 'server/.dockerignore']
+export const SHIPPING = ['ci/ops/', 'site/scripts/', 'site/package.json', 'runner/install/', 'runner/package.json', 'server/Dockerfile', 'server/.dockerignore']
 const READS_NX = /\bnx\b|\bNX_/
 const OPERATIONAL = /\.(?:mjs|cjs|js|json|ya?ml|sh)$/
 const TASK_COMMAND = /^node ci\/nx\/task\.mjs (\S+) (\S.*)$/
