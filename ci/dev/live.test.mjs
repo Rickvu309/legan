@@ -140,3 +140,12 @@ test('after a live start with no run id, a list read that answers 404 is looked 
   assert.equal(s.ghCalls().filter(c => c[1]?.startsWith('repos/{owner}/{repo}/actions/workflows/live.yml/runs')).length, 2)
   assert.match(r.text, /actions\/runs\/5/)
 })
+
+test('a run id from a live start that is not a usable id is not followed: the run is looked up by its request token instead', async () => {
+  for (const id of ['abc', {}, -3]) {
+    const s = setup([{ args: 'api -X POST repos/{owner}/{repo}/actions/workflows/live.yml/dispatches', stdout: JSON.stringify({ workflow_run_id: id, html_url: 'https://github.com/o/r/actions/runs/x' }) }, { args: 'api repos/{owner}/{repo}/actions/workflows/live.yml/runs', runsFor: 5 }, RUN, DOWNLOAD])
+    const r = await s.live([], { pace: { pause: async () => {} } })
+    assert.equal(r.code, 0, `${JSON.stringify(id)}: ${r.text}`)
+    assert.match(r.text, /actions\/runs\/5/, JSON.stringify(id))
+  }
+})
