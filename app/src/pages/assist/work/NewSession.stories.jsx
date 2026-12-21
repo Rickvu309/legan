@@ -1612,3 +1612,26 @@ export const WorkHomeTabsFoldAfterPaddingChange = {
     }
   }),
 }
+
+export const WorkHomeFoldedTabLongPress = {
+  ...inFrame(LONG_HOME, 390, 'Work home at 390px'),
+  name: 'Work home at 390px, a long press on a folded mode tab names it above the finger and does not switch the mode',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_HOME, found => !!found.querySelector('.as-hero-composer .as-computer-name'))
+    await waitFor(() => expect(tabsFold(doc), 'the tabs fold').toBe(true))
+    const tabs = within(tabsOf(doc))
+    const chat = tabs.getByRole('radio', { name: 'Chat' })
+    const code = tabs.getByRole('radio', { name: 'Code' })
+    await expect(chat).toHaveAttribute('aria-checked', 'true')
+    const user = userEvent.setup({ document: doc })
+    await user.pointer({ keys: '[TouchA>]', target: code })
+    const page = within(doc.body)
+    await waitFor(() => expect(page.getByRole('tooltip')).toHaveTextContent('Code'), { timeout: 1500 })
+    await expect(page.getByRole('tooltip').getBoundingClientRect().bottom, 'the tip sits above the finger').toBeLessThanOrEqual(code.getBoundingClientRect().top)
+    await user.pointer({ keys: '[/TouchA]', target: code })
+    code.click()
+    await expect(chat, 'lifting the finger keeps Chat').toHaveAttribute('aria-checked', 'true')
+    await expect(code).toHaveAttribute('aria-checked', 'false')
+    await expect(page.getByRole('tooltip'), 'the tip stays after the finger lifts').toBeVisible()
+  },
+}
