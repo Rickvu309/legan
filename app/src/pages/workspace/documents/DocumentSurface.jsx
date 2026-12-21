@@ -8,7 +8,7 @@ import { STATE_LABEL, latestRun, sessionMark, sessionState } from '../../../lib/
 import { documentRun } from './documentRun.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { available } from '../../../lib/available.js'
-import { flushDocument, remote, same } from '../../../lib/remote/index.js'
+import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.js'
 import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'

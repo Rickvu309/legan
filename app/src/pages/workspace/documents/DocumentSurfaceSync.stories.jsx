@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { expect, userEvent, waitFor } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
-import { remote, startRemote } from '../../../lib/remote/index.js'
-import { standInSync } from '../../../lib/remote/testing/sync.js'
+import { remote, startRemote } from '../../../lib/remote/index.ts'
+import { standInSync } from '../../../lib/remote/testing/sync.ts'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocPage } from './index.js'
 

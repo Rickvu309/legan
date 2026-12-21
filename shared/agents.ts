@@ -1,0 +1,315 @@
+import type { ActivityLink } from './work.ts'
+
+export type AgentId = 'claude' | 'codex'
+
+export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
+
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready'
+
+export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+
+export type RunFile = {
+  fileId: string
+  path: string
+  text?: FileTextStatus
+  document?: string
+}
+
+export type AgentProfile = {
+  id: string
+  name: string
+  handle: string
+  title: string
+  joined: string
+  teams: string[]
+}
+
+export type ChatStep = {
+  title: string
+  detail: string
+}
+
+export type ChatCite = {
+  kind: 'issue' | 'project' | 'doc'
+  id: string
+  label: string
+  to: string
+  docKind?: string
+}
+
+export type ChatMessage = {
+  id: string
+  role: 'user' | 'assistant' | 'agent'
+  text: string
+  time?: string
+  at?: string
+  files?: string[]
+  connection?: string
+  elapsed?: number
+  steps?: ChatStep[]
+  cites?: ChatCite[]
+  task?: string | null
+  worked?: number
+  stopped?: boolean
+}
+
+export type AgentChat = {
+  id: string
+  kind: 'chat'
+  title: string
+  prompt: string
+  issue: string | null
+  team: string | null
+  project: string | null
+  status: string
+  startedAt: string
+  createdAt: string
+  messages: ChatMessage[]
+  sources: string[]
+  model?: string
+  files?: string[]
+  connection?: string
+  sessionOnly?: boolean
+  live?: string
+  busy?: boolean
+  draft?: string
+  updatedAt?: string
+  askedAt?: string
+  parent?: string | null
+  doneAt?: string | null
+  snooze?: string | null
+  pinned?: boolean
+  markedUnread?: boolean
+  archivedAt?: string | null
+}
+
+export type ActivityAction = {
+  tool: string
+  label: string
+  detail: string
+  state: 'active' | 'done' | 'failed'
+}
+
+export type SessionActivity = {
+  id: string
+  runId?: string
+  requestId?: string
+  at: string
+  type: 'prompt' | 'thought' | 'action' | 'elicitation' | 'response' | 'error'
+  body?: string
+  action?: ActivityAction
+  signal?: 'stop' | 'lost'
+  title?: string
+  computer?: string
+  reason?: string
+  files?: string[]
+  connection?: string
+  link?: ActivityLink
+}
+
+export type PlanItem = {
+  text: string
+  state: string
+}
+
+export type SessionRun = {
+  id: string
+  requestId?: string
+  state: RunState
+  startedAt: string
+  agent: AgentId
+  claimedAt?: string
+  lostAt?: string
+  endedAt?: string
+  model?: string
+  sessionId?: string
+  error?: string
+  reason?: string
+  costUsd?: number
+  durationMs?: number
+  agentDurationMs?: number
+  interrupted?: true
+  saving?: true
+  notKept?: true
+  tokens?: unknown
+}
+
+export type AgentSession = {
+  id: string
+  issue: string | null
+  document: string | null
+  project: string | null
+  title: string
+  agent: AgentId
+  createdAt: string
+  activities: SessionActivity[]
+  runs: SessionRun[]
+  plan: PlanItem[] | null
+  sessionId: string | null
+  documents?: string[]
+  sources?: string[]
+  folder?: string
+  creator?: string | null
+  model?: string
+  parent?: string | null
+  seenAt?: string
+  doneAt?: string | null
+  snooze?: string | null
+  pinned?: boolean
+  markedUnread?: boolean
+  archivedAt?: string | null
+}
+
+export type AgentRun = {
+  id: string
+  session: string
+  requestId: string | null
+  issue: string | null
+  document: string | null
+  state: RunState
+  agent: AgentId
+  model: string | null
+  requestedModel: string | null
+  machine: string | null
+  requestedMachine: string | null
+  queuedReason: string | null
+  queuedCause: QueuedCause | null
+  stopRequested: boolean
+  interrupted: boolean
+  lostWhile: 'running' | 'stopping' | null
+  sources: string[]
+  inputs?: RunFile[]
+  agentSessionId: string | null
+  question: string | null
+  text: string | null
+  error: string | null
+  reason: string | null
+  files: RunFile[]
+  costUsd: number | null
+  durationMs: number | null
+  agentDurationMs: number | null
+  events: number
+  createdAt: string
+  claimedAt: string | null
+  lostAt: string | null
+  endedAt: string | null
+  saving: boolean
+  notKept: boolean
+}
+
+export type LocalAgentCheck = {
+  version: string | null
+  state: string
+  model?: string | null
+}
+
+export type ThisComputer = {
+  status: 'online' | 'not_connected'
+  name: string | null
+  os: string | null
+  worker: string | null
+  agent: AgentId
+  agents: Partial<Record<AgentId, LocalAgentCheck>>
+  enabled: Partial<Record<AgentId, boolean>>
+  models: Partial<Record<AgentId, string>>
+  local?: boolean
+  machine?: string
+}
+
+export type ComputerSettings = {
+  agent: AgentId
+  models: Partial<Record<AgentId, string>>
+}
+
+export type ComputerAgent = {
+  id: string
+  name: string
+  version: string
+  model: string | null
+  problem?: string
+}
+
+export type Computer = {
+  id: string
+  name: string
+  os: string
+  status: 'online' | 'offline'
+  lastSeenAt: string | null
+  agents: ComputerAgent[]
+  runnerVersion: string | null
+  updateAvailable: boolean
+}
+
+export type Automation = {
+  id: string
+  name: string
+  team: string
+  owner: string
+  reviewer: string
+  description: string
+  trigger: string
+  frequency: string
+  schedule: string
+  sources: string[]
+  instructions: string
+  runs: number
+  lastRun: string
+  nextRun: string
+  paused: boolean
+  favorite: boolean
+  rulesSince?: string | null
+}
+
+export type AutomationRun = {
+  id: string
+  date: string
+  time: string
+  items: number
+  result: 'empty' | 'unavailable' | 'review' | 'reviewed'
+  reviewId?: string
+}
+
+export type ChannelStatus = 'connected' | 'connecting' | 'error' | 'not_connected'
+
+export type EmailChannel = {
+  status: ChannelStatus
+  team: string | null
+  address: string | null
+  allowedSenders: string[]
+  pendingSenders: string[]
+  connectedAt: string | null
+  lastMessageAt: string | null
+  error: string | null
+}
+
+export type TelegramChannel = {
+  status: ChannelStatus
+  team: string | null
+  username: string | null
+  displayName: string | null
+  linkedAt: string | null
+  lastMessageAt: string | null
+  code: string | null
+  error: string | null
+}
+
+export type Channels = {
+  email: EmailChannel
+  telegram: TelegramChannel
+}
+
+export type ChannelMessage = {
+  id: string
+  channel: 'email' | 'telegram'
+  from: string
+  fromName: string
+  subject?: string | null
+  text: string
+  attachments: unknown[]
+  receivedAt: string
+  routing: 'held' | 'ignored' | 'triage'
+  match: string
+  issue: string | null
+  demo?: boolean
+  autoReply?: boolean
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { ApiError } from '../../lib/remote/index.js'
+import { ApiError } from '../../lib/remote/index.ts'
 import { UNREACHABLE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.js'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }

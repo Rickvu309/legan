@@ -383,7 +383,7 @@ test('run again after a lost computer restates the work item, the request and it
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
-  await s.records.mutate(accountId, 'browser', [
+  await s.records.mutate<string>(accountId, 'browser', [
     { mutationId: 'i1', collection: 'issues', id: 'MKT-7', op: 'put', data: { title: 'Danh sách kiểm tra quý 1', description: 'Lập danh sách kiểm tra từ các tệp quý 1.' } },
     { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [{ id: 'b', type: 'p', text: 'Khách cần bản tóm tắt.' }] } },
   ])
@@ -701,7 +701,7 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
   const xlsx = await s.files.put(accountId, { name: 'budget.xlsx', body: fixture('budget.xlsx'), source: 'upload' })
   const notes = await s.files.put(accountId, { name: 'notes.txt', body: fixture('notes.txt'), source: 'upload' })
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'p1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Q1', files: [{ id: xlsx.id, name: 'budget.xlsx', usedByLegan: true }] } }])
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'p1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Q1', files: [{ id: xlsx.id, name: 'budget.xlsx', usedByLegan: true }] } }])
   const run = await s.start(accountId, { sessionId: 'ses-office', projectId: 'prj-1', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }, { fileId: notes.id, path: 'inputs/notes.txt' }] })
   const [spec] = await s.claim(token)
   if (!spec) throw new Error('nothing claimed')
@@ -728,7 +728,7 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
 test('each run view carries the sources that run was started with, not the conversation’s', async () => {
   const s = await setup()
   const accountId = newAccount()
-  await s.records.mutate(accountId, 'browser', [
+  await s.records.mutate<string>(accountId, 'browser', [
     { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [] } },
     { mutationId: 'd2', collection: 'documents', id: 'doc-2', op: 'put', data: { title: 'Bảng giá', body: [] } },
   ])
@@ -769,7 +769,7 @@ test('the synced run record carries the sources and inputs its run view has, thr
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'd1', collection: 'documents', id: 'doc-sync', op: 'put', data: { title: 'Ghi chú', body: [] } }])
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'd1', collection: 'documents', id: 'doc-sync', op: 'put', data: { title: 'Ghi chú', body: [] } }])
   const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
   const first = await s.start(accountId, { sessionId: 'ses-sync', sources: ['doc-sync', 'MKT-1'], inputs: [{ fileId: note.id, path: 'inputs/note.md' }] })
   const view = async (id: RunId) => {
@@ -1109,7 +1109,7 @@ test('a stopped run writes no Inbox row, and a switch turned off in Settings ›
   await s.runs.stop(accountId, stopped.id)
   assert.equal(await s.record(accountId, 'inbox', 'ses-stop'), null)
 
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-set', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { notifications: { draftReady: false, agentInput: true } } } }])
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'b-set', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { notifications: { draftReady: false, agentInput: true } } } }])
   const quiet = await s.start(accountId, { sessionId: 'ses-quiet' })
   const [spec] = await s.claim(token)
   if (!spec) throw new Error('nothing claimed')
@@ -1117,7 +1117,7 @@ test('a stopped run writes no Inbox row, and a switch turned off in Settings ›
   assert.equal((await s.runs.get(accountId, quiet.id))?.state, 'done')
   assert.equal(await s.record(accountId, 'inbox', 'ses-quiet'), null)
 
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-set-2', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { notifications: { draftReady: true, agentInput: false } } } }])
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'b-set-2', collection: 'storeValues', id: 'settings', op: 'put', data: { value: { notifications: { draftReady: true, agentInput: false } } } }])
   const ask = await s.start(accountId, { sessionId: 'ses-ask' })
   const [asking] = await s.claim(token)
   if (!asking) throw new Error('nothing claimed')

@@ -16,6 +16,7 @@ export function checkout(t) {
     cpSync(join(repo, 'app', path), join(app, path), { recursive: true })
   }
   cpSync(join(repo, 'packwerk.yml'), join(root, 'packwerk.yml'))
+  cpSync(join(repo, 'shared'), join(root, 'shared'), { recursive: true })
   symlinkSync(join(repo, 'app/node_modules'), join(app, 'node_modules'), 'junction')
   return { root, app, pages: join(app, 'src/pages') }
 }

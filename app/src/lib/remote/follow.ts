@@ -1,8 +1,46 @@
 const MAX_BACKOFF = 30_000
 
-export function followRun({ api, runId, onEvents = () => {}, sleep, onError = () => {} }) {
-  const wait = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
-  const events = []
+export interface RunEvent {
+  seq: number
+  at?: string
+  [field: string]: unknown
+}
+
+export interface RunEventsPage {
+  events?: RunEvent[]
+  lastSeq?: unknown
+}
+
+export interface FollowApi {
+  runs: { events(runId: string, after: number): Promise<RunEventsPage> }
+}
+
+export interface FollowedRun {
+  events?: unknown
+  [field: string]: unknown
+}
+
+export interface FollowOptions {
+  api: FollowApi
+  runId: string
+  onEvents?: (events: RunEvent[]) => void
+  sleep?: (ms: number) => Promise<unknown>
+  onError?: (error: unknown) => void
+}
+
+export interface Follower {
+  update(record: FollowedRun | null | undefined): void
+  hold(): void
+  resume(): void
+  events(): RunEvent[]
+  readonly lastSeq: number
+  stop(): void
+  idle(): Promise<void>
+}
+
+export function followRun({ api, runId, onEvents = () => {}, sleep, onError = () => {} }: FollowOptions): Follower {
+  const wait = sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)))
+  const events: RunEvent[] = []
   let have = 0
   let wanted = 0
   let fetching = false
@@ -10,7 +48,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
   let held = false
   let failures = 0
 
-  function take(page) {
+  function take(page: RunEvent[]): boolean {
     let added = false
     for (const event of page) {
       if (typeof event?.seq !== 'number' || event.seq <= have) continue
@@ -21,18 +59,19 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
     return added
   }
 
-  async function pull() {
+  async function pull(): Promise<void> {
     if (fetching || stopped || held) return
     fetching = true
     try {
       while (!stopped && !held && have < wanted) {
-        let page
+        let page: RunEventsPage
         try {
           page = await api.runs.events(runId, have)
         } catch (error) {
-          if (error?.status === 401 || error?.status === 404) {
+          const status = (error as { status?: unknown } | null | undefined)?.status
+          if (status === 401 || status === 404) {
             onError(error)
-            stopped = error.status === 401
+            stopped = status === 401
             return
           }
           onError(error)

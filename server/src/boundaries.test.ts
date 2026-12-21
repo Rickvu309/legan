@@ -10,6 +10,7 @@ import { modules } from './modules.ts'
 
 const SRC = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(SRC, '../..')
+const SHARED_TYPES = join(ROOT, 'shared')
 const inside = (dir: string, path: string) => path === dir || path.startsWith(`${dir}/`)
 const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 
@@ -60,15 +61,30 @@ test('every dynamic import names its file in a plain string, so ts-packwerk can 
   assert.deepEqual(found, [], 'Give every dynamic import a literal path. A computed path hides the import from ts-packwerk.')
 })
 
-test('every relative import stays inside server/src, where ts-packwerk checks it', () => {
-  const found = sources.flatMap(file => {
-    const text = readFileSync(file, 'utf8')
-    const specifiers = [...findAll(/\bfrom\s*['"](\.[^'"]*)['"]/g, text), ...findAll(/\bimport\s*\(?\s*['"](\.[^'"]*)['"]/g, text)]
-    return specifiers
-      .filter(({ match }) => !inside(SRC, resolve(dirname(file), match[1] ?? '')))
-      .map(({ match, line }) => `${repo(file)}:${line} imports ${match[1]}`)
-  })
-  assert.deepEqual(found, [], 'Code outside server/src is another package. Copy what you need or give it a public home inside server/src.')
+function importsLeavingSrc(file: string, text: string): string[] {
+  const typeOnly = new Set(findAll(/\bimport\s+type\s[^'"]*?\bfrom\s*['"](\.[^'"]*)['"]/g, text).map(({ match }) => match.index + match[0].length))
+  const specifiers = [...findAll(/\bfrom\s*['"](\.[^'"]*)['"]/g, text), ...findAll(/\bimport\s*\(?\s*['"](\.[^'"]*)['"]/g, text)]
+  return specifiers
+    .filter(({ match }) => {
+      const target = resolve(dirname(file), match[1] ?? '')
+      if (inside(SRC, target)) return false
+      return !(inside(SHARED_TYPES, target) && typeOnly.has(match.index + match[0].length))
+    })
+    .map(({ match, line }) => `${repo(file)}:${line} imports ${match[1]}`)
+}
+
+test('every relative import stays inside server/src, where ts-packwerk checks it, except import type from shared/, which Node erases', () => {
+  const found = sources.flatMap(file => importsLeavingSrc(file, readFileSync(file, 'utf8')))
+  assert.deepEqual(found, [], 'Code outside server/src is another package. Copy what you need or give it a public home inside server/src. Only import type may name shared/, because the image copies only server/.')
+})
+
+test('a value import from shared/ still counts as leaving server/src', () => {
+  const file = join(SRC, 'modules/workspace/index.ts')
+  const up = '../../../..'
+  assert.deepEqual(importsLeavingSrc(file, `import type { Doc } from '${up}/shared/index.ts'\n`), [])
+  assert.deepEqual(importsLeavingSrc(file, `import { Doc } from '${up}/shared/index.ts'\n`), ['server/src/modules/workspace/index.ts:1 imports ../../../../shared/index.ts'])
+  assert.deepEqual(importsLeavingSrc(file, `import { type Doc } from '${up}/shared/index.ts'\n`), ['server/src/modules/workspace/index.ts:1 imports ../../../../shared/index.ts'])
+  assert.deepEqual(importsLeavingSrc(file, `import type { Doc } from '${up}/app/src/x.ts'\n`), ['server/src/modules/workspace/index.ts:1 imports ../../../../app/src/x.ts'])
 })
 
 test('a file URL stays inside its own pack, so no module reads another one\'s files', () => {

@@ -86,6 +86,10 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   assert.equal(assertSelects(['server/src/main.ts', 'app/package.json'], everything), null)
 })
 
+test('the shared types run both type checks and the image, and no browser lane', () => {
+  for (const path of ['shared/synced.ts', 'shared/pack.yml']) assertSelects([path], { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null })
+})
+
 test('app-only changes never select server or image', () => {
   for (const path of [
     'app/package.json', 'app/package-lock.json', 'app/.storybook/preview.jsx',

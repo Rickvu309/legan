@@ -1,6 +1,7 @@
+import type { InboxItem, SyncedKinds, SyncedValues } from '../../../../shared/index.ts'
 import { nextWake, unreadCount } from '../inbox.js'
 
-export const SYNCED = {
+export const SYNCED: SyncedKinds = {
   workspace: 'value',
   people: 'records',
   agent: 'value',
@@ -61,23 +62,27 @@ export const SYNCED = {
   pins: 'value',
 }
 
-export const MIRRORS = {
+export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
+
+export const MIRRORS: { [K in keyof SyncedValues]?: Mirror<K> } = {
   computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models'] },
 }
 
-export const FOLDS = {
+export const FOLDS: Partial<Record<keyof SyncedKinds, string>> = {
   activity: 'issue',
 }
 
-export const NEWEST_FIRST = {
+export const NEWEST_FIRST: Partial<Record<keyof SyncedKinds, string>> = {
   inbox: 'at',
 }
 
-export const DERIVED = {
+export type Derived = { from: 'inbox'; value: (inbox: readonly InboxItem[]) => number; next: (inbox: readonly InboxItem[]) => number | null }
+
+export const DERIVED: Record<string, Derived> = {
   inboxUnread: { from: 'inbox', value: inbox => unreadCount(inbox), next: inbox => nextWake(inbox) },
 }
 
-export const STRICT = {
+export const STRICT: Partial<Record<string, readonly string[]>> = {
   documents: ['body', 'slides'],
 }
 

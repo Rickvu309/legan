@@ -68,7 +68,7 @@ test('channels first: the reply waits for documents, then carries the export, an
 test('a reply never attaches template.json: a templated report goes back as one Word file', async t => {
   const s = await setup(t)
   const { accountId, computer, spec } = await started(s)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'tpl', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', fields: [{ id: 'to', label: 'To' }] } }])
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'tpl', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', fields: [{ id: 'to', label: 'To' }] } }])
   await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }, { path: 'template.json', content: JSON.stringify({ template: 'legal-memo', fields: { to: 'Công ty Bình Minh' } }) }])
   await drainUntilSent(s)
 
@@ -89,7 +89,7 @@ test('a deck result goes back as PowerPoint, not deck.json', async t => {
 test('when documents never takes the run, the reply goes after the bound with the working file and says so', async t => {
   const s = await setup(t)
   const { accountId, computer, spec } = await started(s)
-  await s.records.mutate(accountId, 'browser', [{ mutationId: 'taken', collection: 'documents', id: `doc-${spec.id}`, op: 'put', data: { title: 'Đã có', body: [] } }])
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'taken', collection: 'documents', id: `doc-${spec.id}`, op: 'put', data: { title: 'Đã có', body: [] } }])
   await settleFirst(s, accountId, spec)
   await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
   await s.platform.outbox.drain()

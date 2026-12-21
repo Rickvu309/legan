@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../../lib/store.js'
-import { api } from '../../lib/remote/index.js'
+import { api } from '../../lib/remote/index.ts'
 import { available } from '../../lib/available.js'
 import { triageTeam } from '../../lib/triage.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast, breakable } from '../../design-system'

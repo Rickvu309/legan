@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from 'node:fs'
-import { createApi, followRun, newRequestId } from '../src/lib/remote/index.js'
+import { createApi, followRun, newRequestId } from '../src/lib/remote/index.ts'
 
 const SERVER = process.env.LEGAN_SERVER || 'http://127.0.0.1:8787'
 const ORIGIN = process.env.LEGAN_SITE_ORIGIN || 'http://localhost:8788'

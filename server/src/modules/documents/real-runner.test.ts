@@ -127,7 +127,7 @@ test('the real runner edits report.md for a document and the result lands in the
   const history = await app.request('/api/documents/doc-1/versions', { headers: browser.headers })
   const { versions } = (await history.json()) as { versions: VersionSummary[] }
   assert.deepEqual(versions.map(v => [v.n, v.reason, v.run]), [[2, 'agent', run.id], [1, 'saved', null]])
-  const said = (await handles.records.list(accountId, 'activity')).map(r => r.data ?? {}).filter(a => a['run'] === run.id)
+  const said = (await handles.records.list<string>(accountId, 'activity')).map(r => r.data ?? {}).filter(a => a['run'] === run.id)
   assert.deepEqual(said.map(a => a['text']).toSorted(), ['Legan updated “Báo cáo”. The earlier text is kept in the document’s history.', 'Đã thêm phần chi phí vào report.md.'])
 
   const work = async (input: Record<string, unknown>) => {

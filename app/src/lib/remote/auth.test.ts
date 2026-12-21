@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createAuthApi } from './auth.js'
+import { createAuthApi } from './auth.ts'
 
-function recorder(answer) {
-  const calls = []
-  const fetch = async (url, init) => {
+type AuthFetch = NonNullable<NonNullable<Parameters<typeof createAuthApi>[0]>['fetch']>
+type AuthRequest = Parameters<AuthFetch>[1]
+type AuthResponse = Awaited<ReturnType<AuthFetch>>
+
+function recorder(answer: (url: string, init: AuthRequest) => AuthResponse) {
+  const calls: (AuthRequest & { url: string })[] = []
+  const fetch = async (url: string, init: AuthRequest) => {
     calls.push({ url, ...init })
     return answer(url, init)
   }
   return { calls, fetch }
 }
 
-const reply = (status, body, headers = {}) => ({
+const reply = (status: number, body?: unknown, headers: Record<string, string> = {}): AuthResponse => ({
   status, ok: status >= 200 && status < 300,
   json: async () => body,
-  headers: { get: name => headers[name] ?? null },
+  headers: { get: (name: string) => headers[name] ?? null },
 })
 
 test('each step sends the request the server expects', async () => {
@@ -33,7 +37,7 @@ test('each step sends the request the server expects', async () => {
     ['POST', '/api/auth/workspace', '{"name":"Kestrel Co"}'],
   ])
   assert.deepEqual(calls[0], { url: '/api/auth/session', method: 'GET', headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
-  assert.equal(calls[1].headers['content-type'], 'application/json')
+  assert.equal(calls[1]?.headers['content-type'], 'application/json')
 })
 
 test('an answer becomes ok with data, a refusal keeps its code, and no network says so', async () => {

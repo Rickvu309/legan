@@ -1,4 +1,4 @@
-import { same } from '../../../lib/remote/index.js'
+import { same } from '../../../lib/remote/index.ts'
 import { isAutosave, localVersions } from './historyRows.js'
 
 export const versionsFor = (records, documentId) =>

@@ -69,7 +69,7 @@ test('a third channel written as one adapter and one descriptor goes through the
   assert.equal(issue?.data?.['title'], 'Draft the venue checklist')
   const source = issue?.data?.['source'] as Record<string, unknown> | undefined
   assert.deepEqual([source?.['kind'], source?.['from'], source?.['name']], ['memo', 'memo:dana', 'Dana'])
-  const created = (await s.records.list(accountId, 'activity')).find(r => r.data?.['issue'] === 'ISS-1')
+  const created = (await s.records.list<string>(accountId, 'activity')).find(r => r.data?.['issue'] === 'ISS-1')
   assert.equal(created?.data?.['text'], 'created the issue from a memo')
   assert.deepEqual(created?.data?.['source'], { kind: 'memo', from: 'memo:dana', name: 'Dana' })
 
@@ -88,7 +88,7 @@ test('a third channel written as one adapter and one descriptor goes through the
   assert.equal((await sendMemo(s, accountId, 'm-2', 'Add the catering line', false, 'ISS-1')).status, 202)
   assert.equal(await s.handle.processNext(), true)
   assert.deepEqual((await s.records.list(accountId, 'issues')).filter(r => !r.deleted).map(r => r.id), ['ISS-1'], 'the follow-up continues the same item')
-  const followUp = (await s.records.list(accountId, 'activity')).filter(r => r.data?.['issue'] === 'ISS-1' && r.data['kind'] === 'comment' && r.data['source'])
+  const followUp = (await s.records.list<string>(accountId, 'activity')).filter(r => r.data?.['issue'] === 'ISS-1' && r.data['kind'] === 'comment' && r.data['source'])
   assert.deepEqual(followUp.map(r => [r.data?.['text'], (r.data?.['source'] as { kind: string } | undefined)?.kind]), [['Add the catering line', 'memo']])
 
   await s.platform.outbox.drain()

@@ -4,6 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { AgentRun, Stored } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { foldRun, inLeganWords, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
@@ -261,7 +262,7 @@ function recordInputs(inputs: RunFile[]): { inputs?: RunFile[] } {
   return Buffer.byteLength(JSON.stringify(inputs)) > RECORD_INPUT_BYTES ? {} : { inputs }
 }
 
-function recordData(row: RunRow): Record<string, unknown> {
+function recordData(row: RunRow): Stored<AgentRun> {
   const v = view(row)
   return {
     session: v.sessionId,

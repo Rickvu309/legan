@@ -41,8 +41,14 @@ test('an app source change typechecks the app and lints its .ts and .tsx files; 
   const result = plan(['app/src/lib/remote/api.ts', 'app/src/design-system/components/brand/LeganLogo/LeganLogo.tsx'])
   assert.equal(step(result, 'app tsc').cmd, 'npm run -s typecheck')
   assert.equal(step(result, 'app lint').cmd, 'oxlint src/lib/remote/api.ts src/design-system/components/brand/LeganLogo/LeganLogo.tsx')
-  assert.equal(step(result, 'app tests').cmd, 'node --test src/lib/remote/api.test.js')
+  assert.equal(step(result, 'app tests').cmd, 'node --test src/lib/remote/api.test.ts')
   assert.equal(step(plan(['server/src/modules/runs/index.ts']), 'app tsc'), undefined)
+})
+
+test('a shared types change typechecks both the app and the server', () => {
+  const result = plan(['shared/synced.ts'])
+  assert.equal(step(result, 'app tsc').cmd, 'npm run -s typecheck')
+  assert.equal(step(result, 'server tsc').cmd, 'npm run -s typecheck')
 })
 
 test('a migration counts as a change to its module', () => {
@@ -75,9 +81,9 @@ test('every plan starts with the comment, rule and pack checks, and Markdown alo
 })
 
 test('an app change runs the fast app checks and lints only the changed files', () => {
-  const result = plan(['app/src/lib/remote/client.js'])
+  const result = plan(['app/src/lib/remote/client.ts'])
   assert.ok(step(result, 'app checks'))
-  assert.equal(step(result, 'app lint').cmd, 'oxlint src/lib/remote/client.js')
+  assert.equal(step(result, 'app lint').cmd, 'oxlint src/lib/remote/client.ts')
 })
 
 const scratch = mkdtempSync(join(tmpdir(), 'legan-install-test-'))

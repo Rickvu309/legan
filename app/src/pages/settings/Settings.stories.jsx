@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
-import { api } from '../../lib/remote/index.js'
+import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.js'
 import { getState, update } from '../../lib/store.js'
 import { getRoute, navigate } from '../../lib/router.js'

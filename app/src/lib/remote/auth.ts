@@ -1,0 +1,57 @@
+interface AuthRequest {
+  method: string
+  headers: Record<string, string>
+  credentials: RequestCredentials
+  cache: RequestCache
+  body?: string
+}
+
+interface AuthResponse {
+  status: number
+  ok: boolean
+  json(): Promise<unknown>
+  headers: { get(name: string): string | null }
+}
+
+type AuthFetch = (url: string, init: AuthRequest) => Promise<AuthResponse>
+
+type AuthAnswer =
+  | { ok: true; status: number; data: unknown }
+  | { ok: false; status: 0; code: 'network' }
+  | { ok: false; status: number; code: string; retryAfter: number; message: string; suggestion: string | null }
+
+interface RefusalBody {
+  error?: { code?: string; message?: string; suggestion?: string | null }
+}
+
+interface AuthApiOptions {
+  fetch?: AuthFetch
+  base?: string
+}
+
+export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api' }: AuthApiOptions = {}) {
+  async function call(method: string, path: string, body?: unknown): Promise<AuthAnswer> {
+    const init: AuthRequest = { method, headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' }
+    if (body !== undefined) {
+      init.headers['content-type'] = 'application/json'
+      init.body = JSON.stringify(body)
+    }
+    let response: AuthResponse
+    try {
+      response = await fetchImpl(base + path, init)
+    } catch {
+      return { ok: false, status: 0, code: 'network' }
+    }
+    const data = response.status === 204 ? null : await response.json().catch(() => null)
+    if (response.ok) return { ok: true, status: response.status, data }
+    const retryAfter = Number(response.headers.get('retry-after')) || 0
+    const error = (data as RefusalBody | null)?.error
+    return { ok: false, status: response.status, code: error?.code || 'unknown', retryAfter, message: error?.message || '', suggestion: error?.suggestion || null }
+  }
+  return {
+    session: () => call('GET', '/auth/session'),
+    start: (email: string) => call('POST', '/auth/start', { email }),
+    verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
+    workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
+  }
+}

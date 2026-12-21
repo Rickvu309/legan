@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIcons } from '../../design-system'
 import { available } from '../available.js'
-import { api } from '../remote/index.js'
+import { api } from '../remote/index.ts'
 import { KINDS, fileNote, fileSubtitle, formatSize, kindOf, previewText } from './files.js'
 import './files.css'
 

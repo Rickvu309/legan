@@ -1,43 +1,46 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { forgetDrafts, keepDrafts } from './drafts.js'
+import { forgetDrafts, keepDrafts } from './drafts.ts'
+import type { Data } from './records.ts'
 
-function memoryStorage(entries = {}) {
+type State = { [key: string]: unknown; issueDrafts?: Data; composerDrafts?: Data }
+
+function memoryStorage(entries: Record<string, string> = {}) {
   const map = new Map(Object.entries(entries))
   return {
     get length() { return map.size },
-    key: i => [...map.keys()][i] ?? null,
-    getItem: k => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: k => map.delete(k),
+    key: (i: number) => [...map.keys()][i] ?? null,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: unknown) => map.set(k, String(v)),
+    removeItem: (k: string) => map.delete(k),
     dump: () => Object.fromEntries(map),
   }
 }
 
-function memoryStore(state = {}) {
-  const listeners = new Set()
+function memoryStore(state: State = {}) {
+  const listeners = new Set<() => void>()
   return {
     getState: () => state,
-    update: next => { state = { ...state, ...(typeof next === 'function' ? next(state) : next) }; listeners.forEach(l => l()) },
-    subscribe: l => { listeners.add(l); return () => listeners.delete(l) },
+    update: (next: State | ((state: State) => State)) => { state = { ...state, ...(typeof next === 'function' ? next(state) : next) }; listeners.forEach(l => l()) },
+    subscribe: (l: () => void) => { listeners.add(l); return () => listeners.delete(l) },
   }
 }
 
-const INSTANT = { set: fn => fn(), clear: () => {} }
+const INSTANT = { set: (fn: () => void) => fn(), clear: () => {} }
 
 function manualTimers() {
-  const due = new Map()
+  const due = new Map<unknown, { fn: () => void; ms: number }>()
   let next = 1
   return {
-    set: (fn, ms) => { due.set(next, { fn, ms }); return next++ },
-    clear: id => due.delete(id),
+    set: (fn: () => void, ms: number) => { due.set(next, { fn, ms }); return next++ },
+    clear: (id: unknown) => due.delete(id),
     pending: () => [...due.values()],
     fire: () => { const all = [...due.values()]; due.clear(); all.forEach(t => t.fn()) },
   }
 }
 
 const FORM = { team: 'eng', title: 'Fix sign-in', description: '', links: [], subs: [] }
-const saved = storage => JSON.parse(storage.getItem('legan.drafts.acct_1'))
+const saved = (storage: Pick<Storage, 'getItem'>) => JSON.parse(String(storage.getItem('legan.drafts.acct_1')))
 
 test('drafts saved for this account come back into the store, and broken entries are dropped', () => {
   const storage = memoryStorage({
@@ -78,7 +81,7 @@ test('typing saves the draft, and sending clears it and the key once nothing is 
 test('a change elsewhere in the store writes nothing', () => {
   const storage = memoryStorage()
   let writes = 0
-  const counted = { ...storage, setItem: (k, v) => { writes++; storage.setItem(k, v) } }
+  const counted = { ...storage, setItem: (k: string, v: unknown) => { writes++; storage.setItem(k, v) } }
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {}, issues: [] })
   keepDrafts({ store, storage: counted, account: 'acct_1', timers: INSTANT })
   store.update({ issues: [{ id: 'ENG-1' }] })
@@ -125,7 +128,7 @@ test('forgetting removes every account\'s drafts and nothing else', () => {
 test('typing fast writes storage once, 300ms after the last batch starts', () => {
   const storage = memoryStorage()
   let writes = 0
-  const counted = { ...storage, setItem: (k, v) => { writes++; storage.setItem(k, v) } }
+  const counted = { ...storage, setItem: (k: string, v: unknown) => { writes++; storage.setItem(k, v) } }
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
   const timers = manualTimers()
   keepDrafts({ store, storage: counted, account: 'acct_1', timers, page: new EventTarget() })

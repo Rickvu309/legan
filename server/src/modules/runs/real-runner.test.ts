@@ -128,7 +128,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   assert.deepEqual(events?.events.map(e => e.type), ['started', 'step', 'stepDone', 'text', 'done'])
   await platform.outbox.drain()
   assert.deepEqual(messages.filter(m => m.key === run.id).map(m => m.topic), [...SETTLED_TOPICS])
-  const comments = (await h.records.list(accountId, 'activity')).filter(r => r.data?.['run'] === run.id)
+  const comments = (await h.records.list<string>(accountId, 'activity')).filter(r => r.data?.['run'] === run.id)
   assert.equal(comments.length, 1)
   assert.equal(comments[0]?.data?.['text'], 'Wrote summary.md.')
 
