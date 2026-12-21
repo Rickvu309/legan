@@ -200,18 +200,19 @@ function TableText({ slide, set, name }) {
   const numeric = numericColumns(table)
   const cell = (value, onValue, label) => set
     ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
-    : value
+    : <span className="dr-cell">{value}</span>
   return (
-    <div className={'dr-table-scroll' + (more ? ' scrolls' : '')} ref={box} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
+    <div className={'dr-table-scroll' + (more ? ' scrolls' : '')} ref={box} data-scrolls={scrolls || undefined} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
       <table className="dr-table">
         <thead>
           <tr>{table.columns.map((h, c) => <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>
-            {set ? cell(h, v => set({ table: withHeading(table, c, v) }), `${name} column ${c + 1} heading`) : <span className="dr-cell">{h}</span>}
+            {cell(h, v => set({ table: withHeading(table, c, v) }), `${name} column ${c + 1} heading`)}
           </th>)}</tr>
         </thead>
         <tbody>
           {table.rows.map((row, r) => (
             <tr key={r}>{row.map((v, c) => <td key={c} className={numeric[c] ? 'num' : undefined}>
+              {set && !numeric[c] && <span className="dr-size" aria-hidden="true">{v}</span>}
               {cell(v, value => set({ table: withCell(table, r, c, value) }), `${name} row ${r + 1}, ${table.columns[c] || 'column ' + (c + 1)}`)}
             </td>)}</tr>
           ))}
