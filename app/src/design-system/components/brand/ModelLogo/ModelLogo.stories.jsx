@@ -4,7 +4,7 @@ import { Inline, Stack } from '../../primitives/Stack/Stack.jsx'
 
 const MODELS = [
   'claude-opus-4', 'gpt-5-codex', 'gemini-2.5-pro', 'gemma-3', 'llama-4-maverick', 'mistral-large', 'deepseek-r1',
-  'grok-4', 'qwen3-coder', 'kimi-k2', 'glm-4.6', 'command-a', 'phi-4', 'sonar-pro', 'minimax-m2', 'nemotron-super',
+  'grok-4', 'qwen3-coder', 'kimi-k2', 'glm-4.6', 'command-a', 'phi-4', 'sonar-pro', 'minimax-m2', 'nvidia/Llama-3_3-Nemotron-Super-49B-v1_5',
   'EleutherAI/gpt-neox-20b',
 ]
 

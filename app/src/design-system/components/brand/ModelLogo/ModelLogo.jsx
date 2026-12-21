@@ -101,6 +101,8 @@ const BY_NAME = [
   ['openai', /\bgpt-?(\d|oss|image)|codex|openai|chatgpt|\bo[1-9](-|\b)|davinci/],
   ['gemma', /gemma/],
   ['gemini', /gemini|\bgoogle|\bpalm|\bbard/],
+  ['nvidia', /nemotron|nvidia/],
+  ['minimax', /minimax|\babab/],
   ['meta', /llama|\bmeta\b/],
   ['mistral', /mistral|mixtral|codestral|devstral|magistral|ministral|pixtral/],
   ['xai', /grok|\bx-?ai\b/],
@@ -110,8 +112,6 @@ const BY_NAME = [
   ['cohere', /cohere|command-[ar]|\baya\b/],
   ['microsoft', /\bphi-?\d|microsoft/],
   ['perplexity', /perplexity|\bsonar|\bpplx/],
-  ['minimax', /minimax|\babab/],
-  ['nvidia', /nemotron|nvidia/],
 ]
 
 function modelMaker(...names) {
