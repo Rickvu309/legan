@@ -197,6 +197,50 @@ test('account B never sees account A on any route', async () => {
   assert.deepEqual(snapA.records.map(r => r.data), [{ name: 'A only' }])
 })
 
+const naming = (headers: Record<string, string>, accountId: string) => ({ ...headers, 'x-legan-account': accountId })
+const refusedAsSignedOut = async (res: Response) => {
+  assert.equal(res.status, 401)
+  assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'unauthenticated')
+}
+
+test('a page opened for account A that writes while the browser holds B\'s session gets 401, and nothing is written to A or B', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const res = await app.request('/api/sync/mutations', json(naming(b.headers, a.accountId), { mutations: [put('projects', 'stale', { name: 'from A' })] }))
+  await refusedAsSignedOut(res)
+  assert.deepEqual(await main.ws.changesSince(a.accountId, 0), { resync: false, seq: 0, changes: [], more: false })
+  assert.deepEqual(await main.ws.changesSince(b.accountId, 0), { resync: false, seq: 0, changes: [], more: false })
+})
+
+test('a page opened for account A gets 401 under B\'s session when B\'s session was just read and is remembered', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  assert.equal((await app.request('/api/sync/snapshot', { headers: b.headers })).status, 200)
+  await refusedAsSignedOut(await app.request('/api/sync/snapshot', { headers: naming(b.headers, a.accountId) }))
+  await refusedAsSignedOut(await app.request('/api/sync/mutations', json(naming(b.headers, a.accountId), { mutations: [put('projects', 'stale', { name: 'from A' })] })))
+  assert.deepEqual(await main.ws.changesSince(b.accountId, 0), { resync: false, seq: 0, changes: [], more: false })
+})
+
+test('a page that names the account of the browser\'s session, or names none, syncs as before', async () => {
+  const b = await testSignIn(app, platform)
+  const [named] = await send(naming(b.headers, b.accountId), [put('projects', 'named', { name: 'named' })])
+  const [plain] = await send(b.headers, [put('projects', 'plain', { name: 'plain' })])
+  assert.deepEqual([named?.status, plain?.status], ['applied', 'applied'])
+  const snap = (await (await app.request('/api/sync/snapshot', { headers: naming(b.headers, b.accountId) })).json()) as { records: Array<{ id: string }> }
+  assert.deepEqual(snap.records.map(r => r.id).toSorted(), ['named', 'plain'])
+})
+
+test('a stream whose address names account A gets 401 under B\'s session, and one naming B opens', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  await refusedAsSignedOut(await app.request(`/api/sync/stream?after=0&account=${a.accountId}`, { headers: b.headers }))
+  const res = await app.request(`/api/sync/stream?after=0&account=${b.accountId}`, { headers: b.headers })
+  assert.equal(res.status, 200)
+  const s = reader(res.body as ReadableStream<Uint8Array>)
+  await s.until(() => s.events.some(e => e.event === 'ready'))
+  await s.cancel()
+})
+
 test('a stream sends a named ping event every 15 seconds, which a browser hands to the page', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const a = await testSignIn(app, platform)
