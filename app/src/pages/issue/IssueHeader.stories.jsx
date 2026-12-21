@@ -1,4 +1,4 @@
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { update } from '../../lib/store.js'
 
@@ -207,3 +207,24 @@ export const IssueHeaderRecordSnugLongAt390 = snugAt(390, { base: 'pages--issue-
 export const IssueHeaderRecordSnugShortAt390 = snugAt(390, { base: 'pages--issue-header-phone-direct', row: null, label: 'a short team name' })
 export const IssueHeaderRecordSnugFoldedAt390 = snugAt(390, { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', label: 'a folded team' })
 export const IssueHeaderRecordSnugAt320 = snugAt(320, { base: 'pages--issue-header-phone', row: 'Review the launch FAQ', label: 'a team list' })
+
+export const IssueHeaderPressedArrowTipAt390 = {
+  ...inFrame(team.base, 390, 'Issue header arrow held at 390px'),
+  name: 'Issue header arrow held down in a 390px window names itself beside the arrow, not under the finger',
+  play: async ({ canvasElement }) => {
+    const doc = await openIn(canvasElement, team.base, team.row)
+    const pager = within(within(doc.body).getByRole('group', { name: 'Issues in this list' }))
+    const next = pager.getByRole('button', { name: 'Next issue' })
+    const arrow = next.disabled ? pager.getByRole('button', { name: 'Previous issue' }) : next
+    const user = userEvent.setup({ document: doc })
+    await user.pointer({ keys: '[TouchA>]', target: arrow })
+    const tip = await within(doc.body).findByRole('tooltip', {}, { timeout: 1500 })
+    await user.pointer({ keys: '[/TouchA]', target: arrow })
+    await pause(300)
+    await expect(tip, 'the tip stays after the finger lifts').toBeVisible()
+    const at = box(tip)
+    const target = box(arrow)
+    await expect(at.right <= target.left || at.left >= target.right, 'the tip sits beside the arrow').toBe(true)
+    await expect(at.top < target.bottom && at.bottom > target.top, 'the tip sits level with the arrow, not below it').toBe(true)
+  },
+}

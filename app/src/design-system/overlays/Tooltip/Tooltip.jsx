@@ -85,15 +85,18 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     const { offsetWidth: w, offsetHeight: h } = ref.current
     let left = align === 'start' ? rect.left - 7 : rect.left + (rect.width - w) / 2
     let top = rect.bottom + 8
-    let up = false
-    if (side === 'right') {
-      left = rect.right + 8 + w <= innerWidth - 8 ? rect.right + 8 : rect.left - w - 8
+    let at = null
+    const fitsRight = rect.right + 8 + w <= innerWidth - 8
+    const fitsLeft = rect.left - w - 8 >= 8
+    if (side === 'right' || (tip.touch && rect.top < h + 16 && (fitsRight || fitsLeft))) {
+      left = fitsRight ? rect.right + 8 : rect.left - w - 8
       top = rect.top + (rect.height - h) / 2
+      at = left > rect.left ? 'tip-right' : 'tip-left'
     } else if (((side === 'top' || tip.touch) && rect.top >= h + 16) || top + h > innerHeight - 8) {
       top = rect.top - h - 8
-      up = true
+      at = 'up'
     }
-    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h), up })
+    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h), at })
     const key = e => {
       if (e.key !== 'Escape') return
       hide()
@@ -129,7 +132,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       onContextMenu={e => { const menu = e.nativeEvent; setTimeout(() => { if (menu.defaultPrevented) cancelPress() }) }}>
       {child}
       {tip && createPortal(
-        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'right' ? ' tip-right' : pos?.up ? ' up' : '')}
+        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (pos?.at ? ' ' + pos.at : '')}
           data-instant={tip.instant || undefined} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
           {label}{keys && <Keys keys={keys} />}
         </div>, document.body)}
