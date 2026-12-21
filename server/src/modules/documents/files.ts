@@ -13,12 +13,14 @@ export function fileNameFor(title: string, fallback: string, extension: 'docx' |
   return `${cut || fallback}.${extension}`
 }
 
-export async function setCoreDates(zip: JSZip, at: Date): Promise<void> {
+export async function setDates(zip: JSZip, at: Date): Promise<void> {
   const file = zip.file('docProps/core.xml')
-  if (!file) return
-  const iso = at.toISOString().replace(/\.\d{3}Z$/, 'Z')
-  const xml = await file.async('string')
-  zip.file('docProps/core.xml', xml
-    .replace(/(<dcterms:created[^>]*>)[^<]*(<\/dcterms:created>)/, `$1${iso}$2`)
-    .replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${iso}$2`))
+  if (file) {
+    const iso = at.toISOString().replace(/\.\d{3}Z$/, 'Z')
+    const xml = await file.async('string')
+    zip.file('docProps/core.xml', xml
+      .replace(/(<dcterms:created[^>]*>)[^<]*(<\/dcterms:created>)/, `$1${iso}$2`)
+      .replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${iso}$2`))
+  }
+  zip.forEach((_, entry) => { entry.date = at })
 }

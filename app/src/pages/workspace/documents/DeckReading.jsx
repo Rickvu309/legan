@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react'
-import { Button, Icon, Input, Textarea, Tooltip } from '../../../design-system'
+import { Button, Icon, Input, Textarea, Tooltip, useCut } from '../../../design-system'
 import { layoutLabel, makeSlide } from './deckModel.js'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.js'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.js'
@@ -191,6 +191,7 @@ function ColumnsText({ slide, set, name, quiet }) {
 }
 
 function TableText({ slide, set, name }) {
+  const [scroll, scrolls] = useCut()
   const table = slide.table
   if (!table) return null
   const numeric = numericColumns(table)
@@ -198,11 +199,11 @@ function TableText({ slide, set, name }) {
     ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
     : value
   return (
-    <div className="dr-table-scroll">
+    <div className="dr-table-scroll" ref={scroll} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
       <table className="dr-table">
         <thead>
           <tr>{table.columns.map((h, c) => <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>
-            {cell(h, v => set({ table: withHeading(table, c, v) }), `${name} column ${c + 1} heading`)}
+            {set ? cell(h, v => set({ table: withHeading(table, c, v) }), `${name} column ${c + 1} heading`) : <span className="dr-cell">{h}</span>}
           </th>)}</tr>
         </thead>
         <tbody>

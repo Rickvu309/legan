@@ -20,3 +20,4 @@
 .segmented-inset .segment:not([aria-checked=true]):hover { background: transparent; color: var(--body); }
 .segmented-inset .segment-thumb { top: var(--space-0-5); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .segmented-inset .segment:focus-visible { z-index: 2; }
+.segmented-icons .segment, .segmented-icons .segment[aria-checked=true] { width: 28px; padding: 0; }

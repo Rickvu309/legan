@@ -47,6 +47,7 @@ export default {
     icon: { control: 'text', description: 'Icon name from icons.js, or a node for a brand mark.' },
     tone: { control: 'inline-radio', options: ['neutral', 'accent', 'review', 'pending', 'error'], description: 'Status dot color. neutral hides the dot.' },
     variant: { control: 'inline-radio', options: ['pill', 'plain'], description: 'pill for links on an issue; plain for a borderless row in a project’s Resources grid.' },
+    block: { control: 'boolean', description: 'In a list whose reslink container is under 360px, the pill fills its line and its title wraps whole. A plain row does this on its own.' },
     href: { control: 'text', description: 'Opens the resource in a new tab.' },
     onClick: { description: 'Makes the pill a button.' },
     onRemove: { control: false, description: 'Adds a remove button, shown on hover.' },
@@ -223,5 +224,101 @@ export const ManyLinks = {
     await tipShows(link(last), last)
     await userEvent.click(c.getByRole('button', { name: 'Hide the links' }))
     await waitFor(() => expect(watchedCount(), 'nothing is watched after the links leave').toBe(0))
+  },
+}
+
+const LONG_FILE = 'BaoCaoTaiChinh_Quy4_2026_ChiNhanhHaNoi_BanCuoiCung_DaDuyet.xlsx'
+const noop = () => {}
+
+function PhoneWidth({ width }) {
+  return (
+    <Stack gap={4} style={{ width }}>
+      <div role="group" aria-label={`Plain rows at ${width}`} style={{ display: 'grid' }}>
+        <ResourceLink variant="plain" icon="docRow" title={LONG_TITLE} onClick={noop} onRemove={noop} />
+        <ResourceLink variant="plain" icon="docRow" title="Q1 launch brief" onClick={noop} onRemove={noop} />
+        <ResourceLink variant="plain" icon="file" title={LONG_FILE} subtitle="2 KB" onClick={noop} onRemove={noop} />
+      </div>
+      <div role="group" aria-label={`Block pills at ${width}`} style={{ container: 'reslink / inline-size', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <ResourceLink block icon="docRow" title={LONG_TITLE} onClick={noop} />
+        <ResourceLink block icon="docRow" title="Brief" onClick={noop} />
+        <ResourceLink block icon="file" title={LONG_FILE} subtitle="2 KB" onClick={noop} onRemove={noop} />
+      </div>
+      <div role="group" aria-label={`Chips at ${width}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <ResourceLink icon="docRow" title={LONG_TITLE} onRemove={noop} />
+      </div>
+    </Stack>
+  )
+}
+
+const rect = el => el.getBoundingClientRect()
+const centre = el => { const r = rect(el); return (r.top + r.bottom) / 2 }
+const spanOf = el => {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return range
+}
+const isWhole = title => spanOf(title).getBoundingClientRect().width <= title.clientWidth + 1 / 64 && title.scrollWidth <= title.clientWidth
+const pitchOf = title => {
+  const tops = [...new Set([...spanOf(title).getClientRects()].map(r => Math.round(r.top * 4) / 4))].sort((a, b) => a - b)
+  return tops.length < 2 ? 0 : (tops.at(-1) - tops[0]) / (tops.length - 1)
+}
+const rowParts = (group, name) => {
+  const row = within(group).getByText(name).closest('.reslink')
+  return { row, title: row.querySelector('.reslink-title'), icon: row.querySelector('.reslink-icon'), sub: row.querySelector('.reslink-sub'), remove: row.querySelector('.reslink-remove') }
+}
+
+async function wrapsWhole(group, name, label) {
+  const { row, title, icon, sub, remove } = rowParts(group, name)
+  const style = getComputedStyle(title)
+  const line = parseFloat(style.lineHeight)
+  const size = parseFloat(style.fontSize)
+  await expect(isWhole(title), `${label}: ${name.slice(0, 12)} shows its whole text`).toBe(true)
+  await expect(rect(title).height, `${label}: ${name.slice(0, 12)} takes more than one line`).toBeGreaterThan(line * 1.5)
+  await expect(pitchOf(title) / size, `${label}: its lines are ${pitchOf(title).toFixed(1)}px apart at ${size}px text`).toBeGreaterThanOrEqual(1.4)
+  const first = rect(title).top + line / 2
+  await expect(Math.abs(centre(icon) - first), `${label}: its icon is ${(centre(icon) - first).toFixed(1)}px off the first line`).toBeLessThanOrEqual(1)
+  if (remove) await expect(Math.abs(centre(remove) - first), `${label}: its × is ${(centre(remove) - first).toFixed(1)}px off the first line`).toBeLessThanOrEqual(1)
+  if (sub) await expect(rect(sub).top, `${label}: its note sits under the name`).toBeGreaterThanOrEqual(rect(title).bottom - 1)
+  await expect(rect(row).right, `${label}: it ends inside its list`).toBeLessThanOrEqual(rect(group).right + 0.5)
+}
+
+const rowHeight = (group, name) => rect(rowParts(group, name).row).height
+
+export const PhoneNames = {
+  name: 'On a narrow list a plain row or a block pill wraps its whole title, and a chip stays one line',
+  render: () => (
+    <Inline gap={8} align="start">
+      <PhoneWidth width={300} />
+      <PhoneWidth width={400} />
+    </Inline>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const plain = c.getByRole('group', { name: 'Plain rows at 300' })
+    const block = c.getByRole('group', { name: 'Block pills at 300' })
+    const chips = c.getByRole('group', { name: 'Chips at 300' })
+    await wrapsWhole(plain, LONG_TITLE, 'a plain row at 300')
+    await wrapsWhole(plain, LONG_FILE, 'a plain file row at 300')
+    await wrapsWhole(block, LONG_TITLE, 'a block pill at 300')
+    await wrapsWhole(block, LONG_FILE, 'a block file pill at 300')
+    await expect(rowHeight(plain, 'Q1 launch brief'), 'a one-line plain row stays 32px').toBe(32)
+    await expect(rowHeight(block, 'Brief'), 'a one-line block pill stays 28px').toBe(28)
+    const chip = rowParts(chips, LONG_TITLE)
+    await expect(isWhole(chip.title), 'a chip keeps its cut title').toBe(false)
+    await expect(rect(chip.row).height, 'a chip stays one 28px line').toBe(28)
+    await expect(rect(rowParts(block, 'Brief').row).width, 'a short block pill at 300 fills its line').toBe(rect(block).width)
+    await expect(rect(rowParts(c.getByRole('group', { name: 'Block pills at 400' }), 'Brief').row).width, 'a short block pill at 400 keeps its own width').toBeLessThan(200)
+    const widePlain = c.getByRole('group', { name: 'Plain rows at 400' })
+    const wideBlock = c.getByRole('group', { name: 'Block pills at 400' })
+    for (const [group, label, height] of [[widePlain, 'plain row', 32], [wideBlock, 'block pill', 28]]) {
+      const long = rowParts(group, LONG_TITLE)
+      await expect(isWhole(long.title), `a ${label} at 400 keeps one line and cuts its long title`).toBe(false)
+      await expect(rect(long.row).height, `a ${label} at 400 stays ${height}px`).toBe(height)
+    }
+    const long = within(plain).getByRole('button', { name: LONG_TITLE })
+    await userEvent.hover(long)
+    await new Promise(done => setTimeout(done, 900))
+    await expect(screen.queryByRole('tooltip'), 'a whole title shows no tooltip').toBeNull()
+    await userEvent.unhover(long)
   },
 }
