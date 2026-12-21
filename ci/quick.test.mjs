@@ -39,7 +39,7 @@ test('a change in one module runs its tests and those of the modules that depend
 
 test('an app source change typechecks the app and lints its .ts and .tsx files; a server change leaves the app typecheck out', () => {
   const result = plan(['app/src/lib/remote/api.ts', 'app/src/design-system/components/brand/LeganLogo/LeganLogo.tsx'])
-  assert.equal(step(result, 'app tsc').cmd, 'npm run -s typecheck')
+  assert.equal(step(result, 'app tsc').cmd, 'bun run --silent typecheck')
   assert.equal(step(result, 'app lint').cmd, 'oxlint src/lib/remote/api.ts src/design-system/components/brand/LeganLogo/LeganLogo.tsx')
   assert.equal(step(result, 'app tests').cmd, 'node --test src/lib/remote/api.test.ts')
   assert.equal(step(plan(['server/src/modules/runs/index.ts']), 'app tsc'), undefined)
@@ -47,8 +47,8 @@ test('an app source change typechecks the app and lints its .ts and .tsx files; 
 
 test('a shared types change typechecks both the app and the server', () => {
   const result = plan(['shared/synced.ts'])
-  assert.equal(step(result, 'app tsc').cmd, 'npm run -s typecheck')
-  assert.equal(step(result, 'server tsc').cmd, 'npm run -s typecheck')
+  assert.equal(step(result, 'app tsc').cmd, 'bun run --silent typecheck')
+  assert.equal(step(result, 'server tsc').cmd, 'bun run --silent typecheck')
 })
 
 test('a migration counts as a change to its module', () => {
@@ -101,42 +101,42 @@ test('--install installs a missing package before the lane, and skips it while i
   mkdirSync(join(dir, 'app/scripts'), { recursive: true })
   cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
   cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(dir, 'app/scripts/retry-once.mjs'))
-  writeFileSync(join(dir, 'server/package-lock.json'), '{"v":1}')
-  const log = join(scratch, 'npm.log')
-  writeFileSync(join(bin, 'npm'), `#!/usr/bin/env node
+  writeFileSync(join(dir, 'server/bun.lock'), '{"v":1}')
+  const log = join(scratch, 'bun.log')
+  writeFileSync(join(bin, 'bun'), `#!/usr/bin/env node
 const fs = require('node:fs')
 const path = require('node:path')
 const args = process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n')
-if (args[0] === 'ci') fs.mkdirSync(path.join(process.cwd(), args[2], 'node_modules'), { recursive: true })
+if (args[0] === 'install') fs.mkdirSync(path.join(process.cwd(), args[args.indexOf('--cwd') + 1], 'node_modules'), { recursive: true })
 `)
-  chmodSync(join(bin, 'npm'), 0o755)
+  chmodSync(join(bin, 'bun'), 0o755)
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, LEGAN_HEAVY_DIR: join(scratch, 'slots'), LEGAN_LOCAL: 'the test runs a fake server lane' }
   const run = (...args) => spawnSync(process.execPath, ['ci/run.mjs', 'server', ...args], { cwd: dir, env, encoding: 'utf8' })
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
 
   const without = run()
   assert.equal(without.status, 1)
-  assert.match(without.stdout, /Install first: node ci\/run\.mjs server --install, or npm ci --prefix server/)
+  assert.match(without.stdout, /Install first: node ci\/run\.mjs server --install, or bun install --frozen-lockfile --cwd server/)
   assert.deepEqual(calls(), [])
 
   const first = run('--install')
   assert.equal(first.status, 0, first.stdout)
-  assert.deepEqual(calls(), ['ci --prefix server', '--prefix server run -s check'])
+  assert.deepEqual(calls(), ['install --frozen-lockfile --cwd server', '--cwd server run --silent check'])
   assert.match(first.stdout, /^inst {2}server/m)
 
   const again = run('--install')
   assert.equal(again.status, 0)
   assert.match(again.stdout, /^have {2}server {5}installed from this lockfile already/m)
-  assert.equal(calls().filter(c => c.startsWith('ci ')).length, 1)
+  assert.equal(calls().filter(c => c.startsWith('install ')).length, 1)
 
-  writeFileSync(join(dir, 'server/package-lock.json'), '{"v":2}')
+  writeFileSync(join(dir, 'server/bun.lock'), '{"v":2}')
   assert.equal(run('--install').status, 0)
-  assert.equal(calls().filter(c => c.startsWith('ci ')).length, 2)
+  assert.equal(calls().filter(c => c.startsWith('install ')).length, 2)
 
   const files = run('server/src/modules/work/work.test.ts', 'src/a.test.ts')
   assert.equal(files.status, 0, files.stdout)
-  assert.deepEqual(calls().slice(-4), ['--prefix server run -s typecheck', '--prefix server run -s lint', '--prefix server run -s check:boundaries', '--prefix server test -- src/modules/work/work.test.ts src/a.test.ts'])
+  assert.deepEqual(calls().slice(-4), ['--cwd server run --silent typecheck', '--cwd server run --silent lint', '--cwd server run --silent check:boundaries', '--cwd server run test -- src/modules/work/work.test.ts src/a.test.ts'])
   assert.equal(run('src/../../x.test.ts').status, 2)
   assert.equal(run('--only', 'x').status, 2)
 })

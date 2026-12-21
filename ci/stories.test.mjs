@@ -130,7 +130,7 @@ test('fail safe: Storybook config, check scripts, static files, build config and
   for (const path of [
     'app/.storybook/manager.js', 'app/.storybook/preview.jsx', 'app/scripts/check-stories.mjs', 'app/scripts/story-selection.mjs',
     'app/scripts/check-linear-parity.mjs', 'app/scripts/chrome.mjs', 'app/public/favicon.svg', 'app/src/design-system/fonts/inter.css',
-    'app/package.json', 'app/package-lock.json', 'app/vite.config.js', 'ci/stories.mjs', 'ci/run.mjs', '.github/workflows/ci.yml',
+    'app/package.json', 'app/bun.lock', 'app/vite.config.js', 'ci/stories.mjs', 'ci/run.mjs', '.github/workflows/ci.yml',
   ]) {
     const got = pick(['app/src/design-system/Badge.jsx', path])
     assert.equal(got.all, true, path)

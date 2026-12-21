@@ -53,17 +53,17 @@ export function quickPlan(paths, { files, packs }) {
   const steps = [
     { name: 'comments', cwd: '.', cmd: 'node ci/comments.mjs' },
     { name: 'checks', cwd: '.', cmd: 'node ci/checks.mjs' },
-    { name: 'packs', cwd: 'app', cmd: 'npm run -s check:boundaries' },
+    { name: 'packs', cwd: 'app', cmd: 'bun run --silent check:boundaries' },
   ]
   const skipped = []
   const code = paths.filter(p => CODE.test(p) && files.includes(p))
   const app = code.filter(p => p.startsWith('app/'))
   const server = code.filter(p => p.startsWith('server/') || p.startsWith('runner/'))
-  if (paths.some(p => p.startsWith('app/'))) steps.push({ name: 'app checks', cwd: 'app', cmd: 'npm run -s check:tokens && npm run -s check:icons && npm run -s check:harness' })
+  if (paths.some(p => p.startsWith('app/'))) steps.push({ name: 'app checks', cwd: 'app', cmd: 'bun run --silent check:tokens && bun run --silent check:icons && bun run --silent check:harness' })
   if (app.length) steps.push({ name: 'app lint', cwd: 'app', cmd: `oxlint ${app.map(p => p.slice(4)).join(' ')}` })
   if (server.length) steps.push({ name: 'server lint', cwd: '.', cmd: `server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts ${server.join(' ')}` })
-  if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: 'npm run -s typecheck' })
-  if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: 'npm run -s typecheck' })
+  if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: 'bun run --silent typecheck' })
+  if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: 'bun run --silent typecheck' })
 
   const touched = [...new Set(paths.map(packOf).filter(p => p && p !== 'server/src/platform'))]
   const reached = dependents(packs, touched)

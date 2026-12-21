@@ -83,12 +83,12 @@ const changedPaths = () => {
 
 const LOCK_STAMP = 'node_modules/.legan-lockfile-sha256'
 function ensureInstalled(dirs) {
-  const lockHash = dir => createHash('sha256').update(readFileSync(join(root, dir, 'package-lock.json'))).digest('hex')
+  const lockHash = dir => createHash('sha256').update(readFileSync(join(root, dir, 'bun.lock'))).digest('hex')
   const stamped = dir => existsSync(join(root, dir, LOCK_STAMP)) && readFileSync(join(root, dir, LOCK_STAMP), 'utf8').trim() === lockHash(dir)
   if (!install) {
     const missing = dirs.filter(dir => !existsSync(join(root, dir, 'node_modules')))
     if (!missing.length) return
-    console.log(`Install first: node ci/run.mjs ${mode} --install, or ${missing.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)
+    console.log(`Install first: node ci/run.mjs ${mode} --install, or ${missing.map(dir => `bun install --frozen-lockfile --cwd ${dir}`).join(' && ')}`)
     process.exit(1)
   }
   for (const dir of dirs) {
@@ -97,15 +97,15 @@ function ensureInstalled(dirs) {
       continue
     }
     const start = performance.now()
-    const r = spawnSync('npm', ['ci', '--prefix', dir], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 28 })
+    const r = spawnSync('bun', ['install', '--frozen-lockfile', '--cwd', dir], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 28 })
     const secs = ((performance.now() - start) / 1000).toFixed(1)
     if (r.status !== 0) {
-      console.log(`fail  ${dir.padEnd(9)}  ${secs}s  npm ci --prefix ${dir}`)
+      console.log(`fail  ${dir.padEnd(9)}  ${secs}s  bun install --frozen-lockfile --cwd ${dir}`)
       console.log(`${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
       process.exit(1)
     }
     writeFileSync(join(root, dir, LOCK_STAMP), lockHash(dir) + '\n')
-    console.log(`inst  ${dir.padEnd(9)}  ${secs}s  npm ci --prefix ${dir}`)
+    console.log(`inst  ${dir.padEnd(9)}  ${secs}s  bun install --frozen-lockfile --cwd ${dir}`)
   }
 }
 
@@ -124,7 +124,7 @@ function quick() {
   ensureInstalled([
     'app',
     ...(steps.some(step => step.name.startsWith('server')) ? ['server'] : []),
-    ...(steps.some(step => step.name === 'runner tests') && existsSync(join(root, 'runner/package-lock.json')) ? ['runner'] : []),
+    ...(steps.some(step => step.name === 'runner tests') && existsSync(join(root, 'runner/bun.lock')) ? ['runner'] : []),
   ])
   const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
   let failed = false
@@ -259,8 +259,8 @@ const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status =
 ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys')) && 'server',
-  order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
-  order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',
+  order.includes('server') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
+  order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
   order.includes('image') && '.railway',
 ].filter(Boolean))
 if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
@@ -276,59 +276,59 @@ const testsIn = (dir, step) => ({ ...step, tests: dir })
 const STEPS = {
   comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
   static: [
-    inApp('check:tokens', 'npm run -s check:tokens'),
-    inApp('check:icons', 'npm run -s check:icons'),
-    inApp('check:harness', 'npm run -s check:harness'),
+    inApp('check:tokens', 'bun run --silent check:tokens'),
+    inApp('check:icons', 'bun run --silent check:icons'),
+    inApp('check:harness', 'bun run --silent check:harness'),
     atRoot('ds:audit', 'node cli/legan-ds.js audit app/src/pages --quiet'),
-    inApp('check:boundaries', 'npm run -s check:boundaries'),
-    inApp('lint', 'npm run -s lint'),
-    inApp('typecheck', 'npm run -s typecheck'),
-    inApp('test:contracts', 'npm run -s test:contracts'),
+    inApp('check:boundaries', 'bun run --silent check:boundaries'),
+    inApp('lint', 'bun run --silent lint'),
+    inApp('typecheck', 'bun run --silent typecheck'),
+    inApp('test:contracts', 'bun run --silent test:contracts'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
   ui: only
     ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
-    : [inApp('check:ui', 'npm run -s check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
-  'cli-unit': [testsIn('cli', atRoot('cli:unit', 'npm --prefix cli test'))],
-  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'npm --prefix cli run test:stories'))],
+    : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
+  'cli-unit': [testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test'))],
+  'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories'))],
   cli: [
-    testsIn('cli', atRoot('cli:unit', 'npm --prefix cli test')),
-    testsIn('cli', atRoot('cli:stories', 'npm --prefix cli run test:stories')),
+    testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test')),
+    testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories')),
   ],
   'server:static': [
-    atRoot('server:typecheck', 'npm --prefix server run -s typecheck'),
-    atRoot('server:lint', 'npm --prefix server run -s lint'),
-    atRoot('server:boundaries', 'npm --prefix server run -s check:boundaries'),
+    atRoot('server:typecheck', 'bun --cwd server run --silent typecheck'),
+    atRoot('server:lint', 'bun --cwd server run --silent lint'),
+    atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries'),
   ],
   server: serverTests.length ? [
-    atRoot('server:typecheck', 'npm --prefix server run -s typecheck'),
-    atRoot('server:lint', 'npm --prefix server run -s lint'),
-    atRoot('server:boundaries', 'npm --prefix server run -s check:boundaries'),
-    testsIn('server', atRoot('server:test', `npm --prefix server test -- ${serverTests.join(' ')}`)),
+    atRoot('server:typecheck', 'bun --cwd server run --silent typecheck'),
+    atRoot('server:lint', 'bun --cwd server run --silent lint'),
+    atRoot('server:boundaries', 'bun --cwd server run --silent check:boundaries'),
+    testsIn('server', atRoot('server:test', `bun --cwd server run test -- ${serverTests.join(' ')}`)),
   ] : [
-    testsIn('server', atRoot('server:check', 'npm --prefix server run -s check')),
-    ...(hasRunner ? [atRoot('runner:test', 'npm --prefix runner test')] : []),
+    testsIn('server', atRoot('server:check', 'bun --cwd server run --silent check')),
+    ...(hasRunner ? [atRoot('runner:test', 'bun --cwd runner run test')] : []),
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
-    atRoot('site:check', 'npm --prefix site run check'),
+    atRoot('site:check', 'bun --cwd site run check'),
     atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
     testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)),
   ],
   image: [
-    atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),
+    atRoot('railway:typecheck', 'bun --cwd .railway run --silent typecheck'),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
   journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [atRoot('install:check', 'node runner/install/check.mjs')],
   windows: [
-    atRoot('runner:test', 'npm --prefix runner test'),
+    atRoot('runner:test', 'bun --cwd runner run test'),
     atRoot('windows:check', 'node runner/install/check-windows.mjs'),
   ],
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
-  a11y: [inApp('check:a11y', `npm run -s check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
-  parity: [inApp('check:parity', `npm run -s check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
+  a11y: [inApp('check:a11y', `bun run --silent check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
+  parity: [inApp('check:parity', `bun run --silent check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
 }
 const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
 const env = {

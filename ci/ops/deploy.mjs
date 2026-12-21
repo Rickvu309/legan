@@ -120,7 +120,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     const problem = backupProblem(values['backup-taken'], now(), 'the backend release adds a migration')
     if (problem) refusals.push(problem)
   }
-  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')]]) {
+  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site')]]) {
     if (!wanted) continue
     const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
     if (problem) setup.push(problem)
@@ -133,7 +133,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       `wait until ${siteUrl}/api/health answers version ${sha.slice(0, 7)}`,
     ],
     site: [
-      'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run deploy',
+      'bun install --frozen-lockfile --cwd app', 'bun install --frozen-lockfile --cwd site', 'bun --cwd site run deploy',
       `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and ${settle.files} new hashed files answer 200, on ${settle.answers} checks in a row ${settle.gapMs / 1000}s apart`,
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
     ],
@@ -160,9 +160,9 @@ export async function run(argv, io, { now = Date.now } = {}) {
       (await step('backend-up', 'railway', ['up', 'server', '--path-as-root', ...RAILWAY_TARGET, '--detach', '--message', sha], { timeout: 15 * MINUTE })) &&
       (await waitFor(`the backend answers ${sha.slice(0, 7)}`, async () => (await readLive(siteUrl)).backend.commit === sha)),
     site: async () =>
-      (await step('app-install', 'npm', ['ci', '--prefix', 'app'], { timeout: 15 * MINUTE })) &&
-      (await step('site-install', 'npm', ['ci', '--prefix', 'site'], { timeout: 15 * MINUTE })) &&
-      (await step('site-deploy', 'npm', ['--prefix', 'site', 'run', 'deploy'], { timeout: 30 * MINUTE })) &&
+      (await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { timeout: 15 * MINUTE })) &&
+      (await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { timeout: 15 * MINUTE })) &&
+      (await step('site-deploy', 'bun', ['--cwd', 'site', 'run', 'deploy'], { timeout: 30 * MINUTE })) &&
       carried(join(logs, 'site-deploy.log')) &&
       (await settleSite({ io, siteUrl, sha, waitMs, ...settle })).ok &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),

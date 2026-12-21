@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -87,9 +87,13 @@ async function bench({ rounds, issues }, out) {
   }
   console.log(BENCH_NOTE)
   const tree = join(scratch, 'base')
+  const added = await exec('git', ['worktree', 'add', '--detach', tree, base])
+  if (added !== 0) return added
+  const installStep = existsSync(join(tree, 'app/bun.lock'))
+    ? ['bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')]]
+    : ['npm', ['ci', '--prefix', join(tree, 'app')]]
   const steps = [
-    ['git', ['worktree', 'add', '--detach', tree, base]],
-    ['npm', ['ci', '--prefix', join(tree, 'app')]],
+    installStep,
     [process.execPath, ['scripts/bench.mjs', 'build', join(scratch, 'base.html')], join(tree, 'app')],
     [process.execPath, ['scripts/bench.mjs', 'build', join(scratch, 'change.html')], join(root, 'app')],
     [process.execPath, ['scripts/bench.mjs', '--rounds', String(rounds), '--issues', String(issues), '--json', join(out, 'bench.json'), `base=${join(scratch, 'base.html')}`, `change=${join(scratch, 'change.html')}`], join(root, 'app'), join(out, 'report.md')],

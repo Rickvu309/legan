@@ -18,7 +18,7 @@ const POLL_MS = 500
 const UNWRITTEN_MS = 10_000
 const ORPHAN_MS = 60_000
 const CHROME_PROFILES = ['legan-stories-', 'legan-site-', 'legan-parity-', 'legan-check-ui-', 'legan-live-check-', 'verify-legan-chrome-']
-const LAUNCHERS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'env', 'timeout', 'nohup', 'setsid', 'npm', 'npx', 'node'])
+const LAUNCHERS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish', 'env', 'timeout', 'nohup', 'setsid', 'bun', 'bunx', 'npm', 'npx', 'node'])
 
 export const CI_ROUTE = [
   'Get this one check from CI now, from your commit and before a PR exists:',
