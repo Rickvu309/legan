@@ -55,6 +55,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let dirty = new Set()
   let rebuildQueued = false
   let prefetched = snapshot
+  let complete = false
   let cacheTimer = null
   let derivedTimer = null
   let derivedAt = null
@@ -455,7 +456,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (key) markDirty(key)
   }
 
-  function fill(records, seq) {
+  function fill(records, seq, whole = false) {
+    complete = whole
     server.clear()
     byKey.clear()
     for (const e of pending) index(e.key, e.rk)
@@ -471,10 +473,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const headers = known > 0 ? { 'if-none-match': `W/"${known}"` } : undefined
     const res = usable ? answer.res : await fetch(`${base}/sync/snapshot`, headers ? { credentials: 'same-origin', headers } : { credentials: 'same-origin' })
     if (res.status === 401) return false
-    if (res.status === 304 && known > 0) return true
+    if (res.status === 304 && known > 0) {
+      complete = true
+      return true
+    }
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = await res.json()
-    fill(snap.records, snap.seq)
+    fill(snap.records, snap.seq, true)
     saveCache()
     return true
   }
@@ -710,6 +715,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const key = keyOf(collection, id)
       if (key) markDirty(key)
       return held.has(k)
+    },
+    gone(collection, id) {
+      const k = rk(collection, id)
+      if (pendingByRk.get(k)?.length) return false
+      const record = server.get(k)
+      return record ? !!record.deleted : complete
+    },
+    copy(collection, id) {
+      const record = server.get(rk(collection, id))
+      return record && !record.deleted ? { data: record.data, rev: record.rev } : null
     },
     current(collection, id) {
       const k = rk(collection, id)
