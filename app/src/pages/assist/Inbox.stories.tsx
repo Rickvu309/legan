@@ -1,0 +1,194 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import type { AppState } from '../../lib/store.ts'
+import { expect, waitFor, within } from 'storybook/test'
+import { update } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+
+export default {
+  title: 'Pages/Inbox',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+type Story = StoryObj
+type Note = AppState['inbox'][number]
+type Session = AppState['agentSessions'][number]
+type Run = Session['runs'][number]
+type Activity = Session['activities'][number]
+type Outcome = [string, string, string, string, (run: Run, ask: Activity) => Partial<Session>]
+
+const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ id, issue: 'MKT-1', who: 'legan', kind: 'agent', at: new Date().toISOString(), read: false, archived: false, snoozed: null, ...extra }) as Note
+const prepend = (...notes: Note[]) => () => update(s => ({ inbox: [...notes, ...s.inbox] }))
+
+export const Inbox: Story = { ...page('/inbox'), name: 'Notifications' }
+export const InboxIssue: Story = { ...page('/inbox/n1'), name: 'Inbox issue' }
+export const InboxIssueChat: Story = {
+  ...page('/inbox/n-asked', { setup: prepend(notice('n-asked', { session: 'brief', line: 'Legan needs your input' })) }),
+  name: 'Inbox issue with a chat',
+}
+export const InboxIssueOneEvent: Story = { ...page('/inbox/n3'), name: 'Inbox issue with one event' }
+export const InboxLongEvent: Story = {
+  ...page('/inbox/n-long', { setup: prepend(notice('n-long', {
+    who: 'ln', kind: 'mention', line: 'Lan Nguyen mentioned you in a reply on the launch thread',
+    body: { text: '@Tuấn could you check whether the second paragraph still promises the Jan 15 date, since the webinar moved to Jan 19 and the customer list was refreshed this morning?' },
+  })) }),
+  name: 'Inbox long event',
+}
+
+export const InboxPhone: Story = {
+  ...page('/inbox', { setup: prepend(notice('n-phone-chat', { issue: null, session: 'email', line: 'Legan needs your input' })) }),
+  name: 'Inbox at phone width',
+}
+
+const rowOf = (doc: Document, text: string) => [...doc.querySelectorAll<HTMLElement>('.in-row')].find(row => row.textContent.includes(text))
+const shown = (el: Element | null | undefined) => !!el && el.checkVisibility()
+const backOf = (doc: Document) => [...doc.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Back to inbox' && shown(b))
+
+const atPhone = (width: number): Story => ({
+  ...inFrame('pages--inbox-phone', width, 'Inbox at ' + width + 'px'),
+  name: 'Inbox at ' + width + 'px: the list is the page, an item opens full width, Back returns to its row',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', (found: Document) => !!found.querySelector('.app .panel'))
+    const list = await waitFor(() => {
+      const found = doc.querySelector('[role=listbox][aria-label=Notifications]')
+      expect(shown(found), 'the notification list is on the page').toBe(true)
+      return found
+    }, { timeout: 3000 })
+    await expect(shown(doc.querySelector('.in-row .as-unread'))).toBe(true)
+    await expect(shown(doc.querySelector('.in-detail-empty'))).toBe(false)
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']] as const) {
+      const row = rowOf(doc, text)
+      await expect(shown(row), text).toBe(true)
+      row!.click()
+      const back = await waitFor(() => {
+        const found = backOf(doc)
+        expect(found, text + ' back').toBeTruthy()
+        return found
+      })
+      await expect(shown(doc.querySelector(page)), text + ' page').toBe(true)
+      await expect(shown(list), text + ' list hidden').toBe(false)
+      await expect(doc.querySelector(page).getBoundingClientRect().width).toBeGreaterThan(width * 0.8)
+      back!.click()
+      await waitFor(() => expect(shown(list)).toBe(true))
+      await waitFor(() => expect(doc.activeElement, text + ' focus').toBe(rowOf(doc, text)))
+    }
+    rowOf(doc, 'Follow up on invoice')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await waitFor(() => expect(backOf(doc)).toBeTruthy())
+  },
+})
+
+export const InboxAt320 = atPhone(320)
+export const InboxAt390 = atPhone(390)
+
+const OUTCOMES: Outcome[] = [
+  ['waiting_input', 'om-asked', 'Pick the webinar list', 'Legan needs your input', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-asked-q', runId: run.id, at: run.endedAt!, type: 'elicitation', body: 'Which list should get the invite?' }] })],
+  ['done', 'om-done', 'Draft the bakery newsletter', 'Legan finished working on this', (run, ask) => ({ runs: [run], doneAt: run.endedAt, activities: [ask, { id: 'om-done-r', runId: run.id, at: run.endedAt!, type: 'response', body: 'The draft is ready.' }] })],
+  ['failed', 'om-failed', 'Rebuild the pricing table', 'Legan couldn’t finish', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-failed-e', runId: run.id, at: run.endedAt!, type: 'error', body: 'The pricing table could not be built.' }] })],
+  ['lost', 'om-lost', 'Sort the supplier receipts', 'Legan lost contact with “Studio laptop”', (run, ask) => ({ runs: [{ ...run, state: 'lost' }], activities: [ask] })],
+  ['stopped', 'om-stopped', 'Check the lease dates', 'You stopped Legan', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-stopped-r', runId: run.id, at: run.endedAt!, type: 'response', body: 'Stopped.', signal: 'stop' }] })],
+]
+
+const outcomeSession = (s: AppState, [, id, title, , change]: Outcome): Session => {
+  const email = s.agentSessions.find(x => x.id === 'email')!
+  const run: Run = { ...email.runs.at(-1)!, id: id + '-r' }
+  const ask: Activity = { id: id + '-ask', runId: run.id, at: run.startedAt, type: 'prompt', body: title }
+  return { ...email, id, title, parent: null, project: null, issue: null, doneAt: null, pinned: false, seenAt: '2999-01-01T00:00:00.000Z', ...change(run, ask) }
+}
+
+const withOutcomes = () => update(s => ({
+  agentSessions: [...s.agentSessions, ...OUTCOMES.map(o => outcomeSession(s, o))],
+  inbox: [
+    ...OUTCOMES.map(([outcome, id, , line], i) => notice('n-' + id, { issue: null, session: id, outcome, line, read: outcome === 'stopped', at: new Date(Date.now() - i * 60e3).toISOString() })),
+    ...s.inbox,
+  ],
+}))
+
+const markOf = (lead: Element | null) => {
+  const shown = lead?.firstElementChild
+  const kind = shown ? shown.getAttribute('class')!.replace(' fade-in', '') : 'none'
+  return kind === 'wsess-item-kind' ? 'none' : kind
+}
+
+export const InboxOutcomeMarks: Story = { ...page('/inbox', { setup: withOutcomes }), name: 'Inbox outcome marks' }
+
+export const InboxOutcomeMarksMatchWork: Story = {
+  ...page('/inbox', { setup: withOutcomes }),
+  name: 'Inbox, each outcome wears the Work sidebar’s mark',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('listbox', { name: 'Notifications' }))
+    const inbox: Record<string, string> = {}
+    for (const [outcome, , title, line] of OUTCOMES) {
+      const row = (await list.findByText(title)).closest('.in-row')!
+      await expect(row).toHaveTextContent(line)
+      await expect(row.querySelector('.in-badge:not(.in-mark)'), outcome + ' sparkle').toBeNull()
+      const mark = row.querySelector('.in-mark')
+      await expect(mark, outcome + ' mark').not.toBeNull()
+      await expect(mark).toHaveAttribute('aria-hidden', 'true')
+      inbox[outcome] = markOf(mark!.querySelector('.wsess-item-lead'))
+      await expect(!!row.querySelector('.as-unread'), outcome + ' unread dot').toBe(outcome !== 'stopped')
+    }
+    const plain = ['waiting_input', 'done', 'failed', 'stopped'].map(o => inbox[o])
+    await expect(new Set(plain).size, JSON.stringify(inbox)).toBe(plain.length)
+    await expect(inbox['lost']).toBe(inbox['failed'])
+    navigate('/workbench/email')
+    await within(canvasElement).findByRole('navigation', { name: 'Chats' })
+    const work = within(canvasElement)
+    for (const [outcome, , title] of OUTCOMES) {
+      const lead = (await work.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')!.querySelector('.wsess-item-lead')
+      await waitFor(() => expect(markOf(lead), outcome).toBe(inbox[outcome]))
+    }
+  },
+}
+
+const exposed = (el: Element) => el.checkVisibility({ visibilityProperty: true }) && !el.closest('[aria-hidden=true], [inert]')
+const mainsOf = (doc: Document) => [...doc.querySelectorAll('main, [role=main]')].filter(exposed)
+const oneMain = async (doc: Document, when: string) => {
+  const mains = mainsOf(doc)
+  await expect(mains.length, 'exposed main landmarks ' + when).toBe(1)
+  return mains[0]!
+}
+
+const landmarksAt = (width: number): Story => ({
+  ...inFrame('pages--inbox-phone', width, 'Inbox landmarks at ' + width + 'px'),
+  name: 'Inbox at ' + width + 'px: the list is the main landmark, and so is the item it opens',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', (found: Document) => shown(found.querySelector('[role=listbox][aria-label=Notifications]')))
+    const list = doc.querySelector('[role=listbox][aria-label=Notifications]')
+    await expect((await oneMain(doc, 'on the list')).contains(list), 'main holds the Notifications list').toBe(true)
+    for (const [text, page] of [['Follow up on invoice', '.in-issue'], ['Draft the Q1 launch email', '.as-sess']] as const) {
+      rowOf(doc, text)!.click()
+      const back = await waitFor(() => {
+        const found = backOf(doc)
+        expect(found, text + ' back').toBeTruthy()
+        return found
+      })
+      const item = await oneMain(doc, 'on ' + text)
+      await expect(item.contains(back!) && !!(item.closest(page) || item.querySelector(page)), 'main holds ' + text).toBe(true)
+      await expect(item.contains(list), 'the list is out of main on ' + text).toBe(false)
+      back!.click()
+      await waitFor(() => expect(shown(list)).toBe(true))
+      await expect((await oneMain(doc, 'back from ' + text)).contains(list), 'main holds the list again after ' + text).toBe(true)
+    }
+  },
+})
+
+export const InboxLandmarksAt320 = landmarksAt(320)
+export const InboxLandmarksAt390 = landmarksAt(390)
+export const InboxLandmarksAt900 = landmarksAt(900)
+export const InboxLandmarksAt1000 = landmarksAt(1000)
+
+export const InboxLandmarksWide: Story = {
+  ...page('/inbox'),
+  name: 'Inbox at full width: the list is a complementary sidebar beside main',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('listbox', { name: 'Notifications' })
+    const side = c.getByRole('complementary', { name: 'Inbox' })
+    await expect(side.contains(list)).toBe(true)
+    const main = await oneMain(document, 'at full width')
+    await expect(main.contains(list)).toBe(false)
+    await expect(main.getBoundingClientRect().left).toBeGreaterThanOrEqual(side.getBoundingClientRect().right - 1)
+  },
+}

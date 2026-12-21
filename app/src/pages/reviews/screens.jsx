@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { canAssign } from '../assist/access.js'
+import { canAssign } from '../assist/access.ts'
 import { useStore } from '../../lib/store.ts'
 import { CONTACTS } from './data.js'
 import * as M from './model.js'

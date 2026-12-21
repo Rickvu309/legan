@@ -1,4 +1,4 @@
-import { canAssign } from '../assist/access.js'
+import { canAssign } from '../assist/access.ts'
 import { useMemo, useState } from 'react'
 import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, EmptyState, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, SettingsCard, SettingsRow } from '../../design-system'
 import { navigate } from '../../lib/router.ts'

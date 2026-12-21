@@ -28,13 +28,13 @@
     "src/design-system/overlays/ConfirmDialog/ConfirmDialog.tsx": 1
   },
   "outtrue/no-duplicate-primitives": {
-    "src/pages/assist/CommandMenu.jsx": 1,
+    "src/pages/assist/CommandMenu.tsx": 1,
     "src/pages/issues-list/Board.jsx": 1,
     "src/pages/org/Sidebar.jsx": 1,
     "src/pages/settings/overview.jsx": 1
   },
   "outtrue/no-rebuilt-primitives": {
-    "src/pages/assist/chat.jsx": 4,
+    "src/pages/assist/chat.tsx": 4,
     "src/pages/issue/IssuePage.jsx": 7,
     "src/pages/issue/NewIssue.jsx": 7,
     "src/pages/issues-list/Board.jsx": 1,
