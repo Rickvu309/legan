@@ -30,6 +30,9 @@
 .ses-sent .btn { min-width: 0; padding-inline: var(--space-1-5); color: var(--muted); text-decoration-line: none; }
 .ses-sent .btn.ses-sent-doc { flex-shrink: 100; min-width: var(--control-sm); }
 .ses-sent-name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses-prompt-row.ses-sent { flex-wrap: wrap; }
+.ses-prompt-row.ses-sent .btn.ses-sent-doc { flex: 1 1 12ch; max-width: max-content; }
+.ses-prompt-row.ses-sent .ses-sent-name { max-width: none; }
 .ses-sent-unread { color: var(--error-text); }
 .ses-sent-kind { color: var(--muted); }
 .ses-sent-before { display: flex; align-items: flex-start; gap: var(--space-1); max-width: 100%; min-width: 0; font-size: var(--text-sm); line-height: 20px; }
