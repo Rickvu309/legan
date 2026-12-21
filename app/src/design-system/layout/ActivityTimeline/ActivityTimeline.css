@@ -12,7 +12,7 @@
 .actfeed-event > .actfeed-glyph { margin-block-start: max(0px, calc((1lh - 16px) / 2)); }
 .actfeed-actor { font-weight: var(--weight-medium); color: var(--heading); }
 .actfeed-event .actfeed-actor, .actfeed-event .actfeed-time { color: inherit; }
-.actfeed-event .actfeed-time { margin-inline-start: var(--space-2); }
+.actfeed-event .actfeed-gap { word-spacing: var(--space-1); }
 .actfeed-time { font-size: var(--text-xs); color: var(--caption); white-space: nowrap; }
 .actfeed-comment { position: relative; padding: var(--space-1) 0; margin-inline: calc(-1 * var(--space-2)); }
 .actfeed-card { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
