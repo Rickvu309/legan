@@ -358,6 +358,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     const runs = parseInline(el.innerHTML)
     let next = withRuns(b, runs)
     const caret = sel?.collapsed ? sel.start : null
+    lastRule.current = null
     if (caret != null && native?.inputType === 'insertText' && /^[*_~`]$/.test(native.data || '')) {
       const hit = inlineRule(runs, caret)
       if (hit) {
@@ -372,6 +373,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
       const rule = BLOCK_RULES.find(([re]) => re.test(textOf(sliceRuns(runs, 0, caret))))
       if (rule) {
         const rest = sliceRuns(runs, caret)
+        lastRule.current = { id: b.id, before: next, caret, after: 0 }
         next = rule[1].type === 'code' ? retype({ ...b, text: textOf(rest) }, rule[1]) : withRuns(retype(b, rule[1]), rest)
         focus(b.id, 'start')
       }
@@ -395,6 +397,12 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
     const rule = lastRule.current
     if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
     const mod = e.metaKey || e.ctrlKey
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule?.id === b.id) {
+      e.preventDefault()
+      replace(b.id, rule.before)
+      focus(b.id, rule.caret)
+      return
+    }
     const code = b.type === 'code'
     const i = idx(b.id)
     const length = (b.text || '').length
