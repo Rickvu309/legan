@@ -386,6 +386,48 @@ export const SettingsEmailSectionHeadsAt320 = {
   },
 }
 
+const phraseLines = (doc, note, node) => {
+  const range = doc.createRange()
+  range.selectNodeContents(node)
+  const rects = [...range.getClientRects()].filter(r => r.width > 0)
+  const first = rects.reduce((a, b) => (b.top < a.top - 1 || (Math.abs(b.top - a.top) <= 1 && b.left < a.left) ? b : a))
+  return { lines: new Set(rects.map(r => Math.round(r.top))).size, left: first.left - note.getBoundingClientRect().left, top: first.top }
+}
+const heldPhrases = (doc, note) => {
+  const walk = doc.createTreeWalker(note, NodeFilter.SHOW_TEXT)
+  const out = []
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) if (node.textContent.trim() && !node.parentElement.closest('.s-meta-gap')) out.push(node)
+  return out
+}
+const HELD_ID = 'pages--settings-email-held-mail'
+export const SettingsEmailHeldMail = {
+  ...page('/settings/connections/email'),
+  name: 'Email, the Held mail rows',
+  play: async ({ canvasElement }) => {
+    const held = await within(canvasElement).findByRole('region', { name: 'Held mail' })
+    held.scrollIntoView({ block: 'center' })
+  },
+}
+const heldMetaWhole = (width, oneLine) => ({
+  ...inFrame(HELD_ID, width, `Email settings at ${width}`),
+  name: `Email at ${width}, a held mail row's sender, time and reason each stay whole${oneLine ? ' on one line' : ''}`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, HELD_ID, d => sectionIn(d, 'Held mail')?.querySelectorAll('.setlist-note').length === 3)
+    await waitFor(() => {
+      const notes = [...sectionIn(doc, 'Held mail').querySelectorAll('.setlist-note')]
+      for (const note of notes) {
+        const phrases = heldPhrases(doc, note).map(node => ({ text: node.textContent, ...phraseLines(doc, note, node) }))
+        expect(phrases.map(p => p.text).join(' | ')).toMatch(/.+ \| .+ \| .+/)
+        for (const p of phrases) expect(p.lines === 1 || Math.abs(p.left) <= 1, `"${p.text}" breaks over ${p.lines} lines starting ${p.left}px from the line start`).toBe(true)
+        if (oneLine) expect(new Set(phrases.map(p => Math.round(p.top))).size, `${note.textContent} takes one line`).toBe(1)
+      }
+    })
+  },
+})
+export const SettingsEmailHeldMetaAt320 = heldMetaWhole(320, false)
+export const SettingsEmailHeldMetaAt390 = heldMetaWhole(390, false)
+export const SettingsEmailHeldMetaAt1440 = heldMetaWhole(1440, true)
+
 export const SettingsEmailSharedAddress = {
   ...page('/settings/connections/email', { fresh: true }),
   name: 'Email connects to the shared address',
