@@ -5,6 +5,7 @@ import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { DeckSaveControl } from './DeckDoc.jsx'
 import { DeckReading } from './DeckReading.jsx'
 import { SlideView } from './SlideView.jsx'
+import { Editor } from './Editor.jsx'
 import { LAYOUTS, getDeck, makeSlide, restoreVersion, saveVersion, setSlides } from './deckModel.js'
 import chartValueVectors from './chartValues.json'
 import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
@@ -2333,3 +2334,134 @@ const DeckPresentEndShowBase = {
   },
 }
 export const DeckPresentEndShow = { ...DeckPresentEndShowBase, render: (...args) => <>{DeckPresentEndShowBase.render(...args)}<Then run={openPresent} /></> }
+
+const LINE_HINT = 'Type / for commands'
+const HINT_ABOVE = 'The launch email goes out to every customer on Jan 15.'
+const HINT_BELOW = 'Pricing comes second, after the product news.'
+const hintOn = (el, win = window) => win.getComputedStyle(el, '::before').content === `"${LINE_HINT}"`
+const hinted = (root, win = window) => [...root.querySelectorAll('.ws-editor [data-block]')].filter(el => hintOn(el, win))
+function addHintDocument() {
+  const me = getState().session.me
+  const body = [
+    { id: 'hint-1', type: 'p', text: HINT_ABOVE },
+    { id: 'hint-2', type: 'p', text: HINT_BELOW },
+    { id: 'hint-3', type: 'code', text: '' },
+    { id: 'hint-4', type: 'table', text: '', rows: [['Check', 'Owner'], ['', '']] },
+  ]
+  update(s => ({ documents: [{
+    id: 'line-hint', title: 'Launch plan', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
+  }, ...s.documents] }))
+}
+const caretAtEnd = el => {
+  el.focus()
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.collapse(false)
+  getSelection().removeAllRanges()
+  getSelection().addRange(range)
+}
+const copied = async () => {
+  let fired = null
+  const grab = e => { fired = e.clipboardData }
+  document.addEventListener('copy', grab)
+  const data = await userEvent.copy()
+  document.removeEventListener('copy', grab)
+  expect(fired, 'a copy event carried the clipboard data').toBe(data)
+  return data.getData('text/plain')
+}
+
+export const DocumentEmptyLineHint = {
+  ...page('/document/line-hint', { setup: addHintDocument }), name: 'Document, the empty line with the caret says Type / for commands',
+  play: async ({ canvasElement }) => {
+    window.__emptyLineHint = 'running'
+    const block = text => [...canvasElement.querySelectorAll('.ws-editor [data-block]')].find(el => el.textContent === text)
+    const above = await waitFor(() => { const el = block(HINT_ABOVE); expect(el).toBeTruthy(); return el })
+    await expect(hinted(canvasElement), 'no hint before the caret is in an empty line').toEqual([])
+    caretAtEnd(above)
+    await userEvent.keyboard('{Enter}')
+    const line = await waitFor(() => {
+      const el = document.activeElement
+      expect(el.matches('.ws-b.p') && el !== above && el.textContent === '').toBe(true)
+      return el
+    })
+    const id = line.dataset.block
+    const lineNow = () => canvasElement.querySelector(`[data-block="${id}"]`)
+    await expect(hinted(canvasElement), 'the hint shows on the empty line only').toEqual([lineNow()])
+    await expect(hintOn(block(HINT_BELOW)), 'not on the paragraph below').toBe(false)
+    await expect(getComputedStyle(lineNow(), '::before').transitionDuration, 'the hint has no fade').toBe('0s')
+    await expect(lineNow(), 'the hint is not in the line’s name').toHaveAccessibleName('Text')
+    await expect(lineNow().textContent, 'the hint is not in the line’s text').toBe('')
+    await expect(canvasElement.querySelector('.ws-editor').textContent).not.toContain(LINE_HINT)
+
+    const range = document.createRange()
+    range.setStartBefore(block(HINT_ABOVE))
+    range.setEndAfter(block(HINT_BELOW))
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    await expect(range.toString(), 'the selection spans the three lines').toContain(HINT_BELOW)
+    const text = await copied()
+    await expect(text, 'the copy holds both paragraphs').toContain(HINT_ABOVE)
+    await expect(text).toContain(HINT_BELOW)
+    await expect(text, 'the copy leaves the hint out').not.toContain(LINE_HINT)
+
+    caretAtEnd(lineNow())
+    await waitFor(() => expect(hintOn(lineNow())).toBe(true))
+    await userEvent.keyboard('x')
+    await waitFor(() => expect(lineNow().textContent).toBe('x'))
+    await expect(hintOn(lineNow()), 'one letter and the hint is gone').toBe(false)
+    await userEvent.keyboard('{Backspace}')
+    await waitFor(() => expect(lineNow().textContent).toBe(''))
+    await expect(hintOn(lineNow()), 'back to empty and the hint returns').toBe(true)
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(() => expect(document.activeElement).toBe(block(HINT_ABOVE)))
+    await expect(hinted(canvasElement), 'the caret on the line above leaves no hint').toEqual([])
+
+    const code = canvasElement.querySelector('.ws-editor .wx-code')
+    code.focus()
+    await expect(code.textContent).toBe('')
+    await expect(hintOn(code), 'no hint in an empty code block').toBe(false)
+    const cell = within(canvasElement).getByRole('textbox', { name: 'Row 2, column 1' })
+    cell.focus()
+    await expect(cell).toHaveValue('')
+    await expect(cell.placeholder, 'no hint in an empty table cell').not.toContain(LINE_HINT)
+    await expect(hinted(canvasElement)).toEqual([])
+
+    caretAtEnd(lineNow())
+    await waitFor(() => expect(hinted(canvasElement)).toEqual([lineNow()]))
+    window.__emptyLineHint = 'done'
+  },
+}
+
+const emptyLineAt = width => ({
+  ...inFrame('pages--document-empty-line-hint', width, `Empty line hint at ${width}px`),
+  name: `Document at ${width}px, the empty line between two paragraphs says Type / for commands`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages--document-empty-line-hint', found => !!found.querySelector('.ws-editor [data-block]'), 20000)
+    await waitFor(() => expect(win.__emptyLineHint, 'every check inside the frame passed').toBe('done'), { timeout: 20000 })
+    const line = doc.activeElement
+    const blocks = [...doc.querySelectorAll('.ws-editor [data-block]')]
+    const at = blocks.indexOf(line)
+    expect(blocks[at - 1].textContent).toBe(HINT_ABOVE)
+    expect(blocks[at + 1].textContent).toBe(HINT_BELOW)
+    expect(hinted(doc, win), 'the hint shows on the empty line only').toEqual([line])
+    const lineBox = line.getBoundingClientRect()
+    expect(lineBox.height, 'the hint keeps the line one line tall').toBeLessThan(parseFloat(win.getComputedStyle(line).lineHeight) * 1.5)
+  },
+})
+export const DocumentEmptyLineHintAt390 = emptyLineAt(390)
+export const DocumentEmptyLineHintAt1440 = emptyLineAt(1440)
+
+export const DocumentEmptyLineHintReadOnly = {
+  name: 'Document, read-only, an empty line has no Type / for commands hint',
+  render: () => <div style={{ maxWidth: 640, padding: 24 }}><Editor readOnly initial={[
+    { id: 'ro-1', type: 'p', text: HINT_ABOVE }, { id: 'ro-2', type: 'p', text: '' }, { id: 'ro-3', type: 'p', text: HINT_BELOW },
+  ]} /></div>,
+  play: async ({ canvasElement }) => {
+    const blocks = [...canvasElement.querySelectorAll('.ws-editor [data-block]')]
+    await expect(blocks).toHaveLength(3)
+    for (const el of blocks) await expect(el).not.toHaveAttribute('data-hint')
+    blocks[1].focus()
+    await expect(hinted(canvasElement), 'read-only shows no hint').toEqual([])
+  },
+}
