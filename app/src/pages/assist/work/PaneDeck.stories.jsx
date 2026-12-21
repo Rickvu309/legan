@@ -367,9 +367,9 @@ export const PaneDeckLongScopeAt420 = {
 }
 
 const PANE_ROWS = Array.from({ length: 16 }, (_, i) => ['Quận ' + (i + 1), String(100 + i * 10), String(110 + i * 10)])
-function tablePaneSession() {
+function tablePaneSession(rows = PANE_ROWS) {
   const to = deckSession()
-  const table = { id: 'pane-long-table', layout: 'table', title: 'The pilot beat plan', body: '', notes: '', source: '', table: { columns: ['Item', 'Plan', 'Actual'], rows: PANE_ROWS } }
+  const table = { id: 'pane-long-table', layout: 'table', title: 'The pilot beat plan', body: '', notes: '', source: '', table: { columns: ['Item', 'Plan', 'Actual'], rows } }
   update(s => ({ documents: s.documents.map(d => d.id === DECK ? { ...d, slides: [table, ...d.slides] } : d) }))
   return to
 }
@@ -390,6 +390,55 @@ export const PaneDeckTableOffSlideAt420 = {
     await expect(Math.abs(blockCells[0].left - cardCells[0].left), 'the first column starts where the card’s does').toBeLessThanOrEqual(2)
     const wrap = part(pane, '.dk-canvas-wrap')
     await expect(wrap.scrollHeight, 'the canvas does not scroll inside the pane').toBeLessThanOrEqual(wrap.clientHeight + 1)
+    const narrow = [...block.querySelectorAll('tbody td')].flatMap(td => {
+      const field = td.querySelector('textarea'), look = getComputedStyle(td)
+      const room = td.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight)
+      const width = field.getBoundingClientRect().width
+      return Math.abs(width - room) <= 1 ? [] : [`${field.getAttribute('aria-label')}: ${Math.round(width)} of ${Math.round(room)}`]
+    })
+    await expect(JSON.stringify(narrow), 'every field in Not on the slide spans its cell at 420').toBe('[]')
+  },
+}
+
+export const PaneDeckTableTabToLastOffRowAt420 = {
+  ...page('/workbench', { setup: tablePaneSession }),
+  name: 'Pane deck at 420 keeps the row Tab reaches in Not on the slide inside the pane',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(420)
+    const block = await waitFor(() => part(pane, '.dk-off'))
+    const stage = part(pane, '.dk-stage')
+    const rows = block.querySelectorAll('tbody tr')
+    const last = rows[rows.length - 1].querySelector('textarea').getAttribute('aria-label')
+    await expect(stage.scrollHeight, 'the pane scrolls, so the last row starts out of view').toBeGreaterThan(stage.clientHeight + 1)
+    block.querySelector('tbody textarea').focus()
+    for (let i = 0; i < rows.length * 3 && document.activeElement.getAttribute('aria-label') !== last; i++) await userEvent.tab()
+    await expect(document.activeElement.getAttribute('aria-label'), 'Tab reaches the last row').toBe(last)
+    await waitFor(() => {
+      const view = stage.getBoundingClientRect(), row = document.activeElement.closest('tr').getBoundingClientRect()
+      expect(JSON.stringify({ top: row.top >= view.top - 1, bottom: row.bottom <= view.bottom + 1 }), `the row at ${Math.round(row.top)} to ${Math.round(row.bottom)} sits inside the pane at ${Math.round(view.top)} to ${Math.round(view.bottom)}`).toBe(JSON.stringify({ top: true, bottom: true }))
+    })
+  },
+}
+
+export const PaneDeckTableClickOffRowShowsCaptionAt420 = {
+  ...page('/workbench', { setup: () => tablePaneSession(Array.from({ length: 40 }, (_, i) => [`Quận ${i + 1}`, String(100 + i * 10), String(110 + i * 10)])) }),
+  name: 'Pane deck at 420 scrolls the Not on the slide caption back into view when a row under it is clicked',
+  beforeEach: forgetSplit,
+  play: async () => {
+    const pane = await paneAt(420)
+    const block = await waitFor(() => part(pane, '.dk-off'))
+    const stage = part(pane, '.dk-stage')
+    const field = block.querySelector('tbody textarea')
+    await waitFor(() => {
+      stage.scrollTop += field.closest('tr').getBoundingClientRect().top - stage.getBoundingClientRect().top
+      expect(block.querySelector('caption').getBoundingClientRect().bottom, `the caption starts above the pane: scrolled ${stage.scrollTop} of ${stage.scrollHeight - stage.clientHeight}, ${block.querySelectorAll("tbody tr").length} rows in the block`).toBeLessThanOrEqual(stage.getBoundingClientRect().top + 1)
+    })
+    await userEvent.click(field)
+    await waitFor(() => {
+      const view = stage.getBoundingClientRect(), caption = block.querySelector('caption').getBoundingClientRect()
+      expect(Math.round(caption.top - view.top), `the caption at ${Math.round(caption.top)} shows inside the pane from ${Math.round(view.top)}`).toBeGreaterThanOrEqual(-1)
+    })
   },
 }
 
