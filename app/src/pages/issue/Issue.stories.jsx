@@ -1248,3 +1248,83 @@ export const IssueLongActivityGlyphAt320 = {
     expect(Math.abs((glyph.top + glyph.bottom) / 2 - (first.top + first.bottom) / 2), 'the avatar is centred on the first line').toBeLessThanOrEqual(1)
   },
 }
+
+export const IssueComposerPlaceholder = {
+  ...page('/issue/MKT-1'),
+  name: 'Issue comment box, scrolled into view',
+  play: async () => {
+    const composer = await waitFor(() => {
+      const found = document.querySelector('.composer.comment')
+      expect(found).toBeTruthy()
+      return found
+    })
+    const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    let last = null
+    for (let i = 0; i < 20; i++) {
+      composer.scrollIntoView({ block: 'end' })
+      await frame()
+      const bottom = composer.getBoundingClientRect().bottom
+      if (bottom === last) break
+      last = bottom
+    }
+  },
+}
+
+export const IssueComposerPlaceholderAt320 = {
+  ...inFrame('pages--issue-composer-placeholder', 320, 'Comment composer at 320px'),
+  name: 'At 320px the comment and reply boxes drop their avatar, so the whole placeholder fits on one line and the boxes match',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-composer-placeholder', found => !!found.querySelector('.composer.comment .composer-input') && !!found.querySelector('.composer.reply .composer-input'))
+    const comment = doc.querySelector('.composer.comment .composer-input')
+    const reply = doc.querySelector('.composer.reply .composer-input')
+    expect(comment.value).toBe('')
+    expect(comment.placeholder).toBe('Leave a comment…')
+    for (const input of [comment, reply]) {
+      const style = getComputedStyle(input)
+      const copy = doc.createElement('span')
+      copy.style.cssText = 'position: absolute; visibility: hidden; white-space: pre'
+      copy.style.font = style.font
+      copy.style.letterSpacing = style.letterSpacing
+      copy.style.fontFeatureSettings = style.fontFeatureSettings
+      copy.textContent = input.placeholder
+      doc.body.append(copy)
+      const range = doc.createRange()
+      range.selectNodeContents(copy)
+      const text = range.getBoundingClientRect().width
+      copy.remove()
+      const room = box(input).width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      const card = input.closest('.composer-card')
+      const parts = [...card.children].map(el => (el.className || el.tagName) + ' ' + box(el).width.toFixed(2)).join(', ')
+      expect(text, `"${input.placeholder}" is ${text.toFixed(2)}px in ${room.toFixed(2)}px of room; card ${box(card).width.toFixed(2)}px: ${parts}`).toBeLessThanOrEqual(room)
+      expect(getComputedStyle(input.closest('.composer').querySelector('.composer-lead')).display, 'the avatar is hidden at 320px').toBe('none')
+    }
+    const line = parseFloat(getComputedStyle(comment).lineHeight)
+    await waitFor(() => expect(box(comment).height, 'the comment box is one line tall').toBeCloseTo(line, 0))
+    expect(box(comment).height, 'the comment box matches a reply box').toBeCloseTo(box(reply).height, 0)
+    const composer = comment.closest('.composer')
+    const lead = composer.querySelector('.composer-lead')
+    const view = doc.defaultView
+    const setValue = value => {
+      Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, 'value').set.call(comment, value)
+      comment.dispatchEvent(new view.Event('input', { bubbles: true }))
+    }
+    try {
+      for (const [width, shown] of [[270, false], [279, false], [280, true], [290, true]]) {
+        composer.style.width = width + 'px'
+        expect(getComputedStyle(lead).display !== 'none', `the avatar is ${shown ? 'shown' : 'hidden'} at ${width}px`).toBe(shown)
+      }
+      composer.style.width = ''
+      comment.focus()
+      expect(doc.activeElement, 'the comment box takes focus').toBe(comment)
+      setValue('Đã kiểm tra danh sách người nhận, các liên kết và tiêu đề; bản sửa 2 sẵn sàng để gửi vào ngày 15.')
+      await waitFor(() => expect(box(comment).height, 'a long comment wraps').toBeGreaterThan(line * 2))
+      const send = composer.querySelector('.composer-send')
+      expect(send.disabled || send.getAttribute('aria-disabled') === 'true', 'send is ready').toBe(false)
+    } finally {
+      composer.style.width = ''
+      setValue('')
+      comment.blur()
+    }
+    await waitFor(() => expect(box(comment).height).toBeCloseTo(line, 0))
+  },
+}
