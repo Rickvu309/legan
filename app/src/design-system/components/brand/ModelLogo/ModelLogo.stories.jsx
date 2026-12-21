@@ -4,7 +4,8 @@ import { Inline, Stack } from '../../primitives/Stack/Stack.jsx'
 
 const MODELS = [
   'claude-opus-4', 'gpt-5-codex', 'gemini-2.5-pro', 'gemma-3', 'llama-4-maverick', 'mistral-large', 'deepseek-r1',
-  'grok-4', 'qwen3-coder', 'kimi-k2', 'glm-4.6', 'command-a', 'phi-4', 'sonar-pro', 'some-new-model',
+  'grok-4', 'qwen3-coder', 'kimi-k2', 'glm-4.6', 'command-a', 'phi-4', 'sonar-pro', 'minimax-m2', 'nemotron-super',
+  'EleutherAI/gpt-neox-20b',
 ]
 
 export default {
@@ -31,7 +32,7 @@ export const Makers = {
   ),
   play: async ({ canvasElement }) => {
     const makers = within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))
-    await expect(makers).toEqual(['Claude', 'OpenAI', 'Gemini', 'Gemma', 'Meta', 'Mistral', 'DeepSeek', 'Grok', 'Qwen', 'Kimi', 'GLM', 'Cohere', 'Microsoft', 'Perplexity'])
+    await expect(makers).toEqual(['Claude', 'OpenAI', 'Gemini', 'Gemma', 'Meta', 'Mistral', 'DeepSeek', 'Grok', 'Qwen', 'Kimi', 'GLM', 'Cohere', 'Microsoft', 'Perplexity', 'MiniMax', 'NVIDIA'])
   },
 }
 
