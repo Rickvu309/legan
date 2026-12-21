@@ -58,9 +58,9 @@ function setup(rules = []) {
   const rulesFile = join(dir, 'rules.json')
   writeFileSync(rulesFile, JSON.stringify(rules))
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, FAKE_GH_LOG: join(dir, 'gh.log'), FAKE_GH_RULES: rulesFile, LEGAN_REMOTE_POLL_MS: '1' }
-  const remoteCmd = async argv => {
+  const remoteCmd = async (argv, extra = {}) => {
     const lines = []
-    const io = { out: l => lines.push(l), err: l => lines.push(l), env, cwd: work }
+    const io = { out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -335,4 +335,128 @@ test('the command asks GitHub for the run id when it starts the workflow, and fo
   const reads = s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/actions/runs/81').map(c => c.slice(2).join(' '))
   assert.deepEqual(reads, ['-i', '-i -H If-None-Match: W/"q"', '-i -H If-None-Match: W/"q"'])
   assert.match(r.lines.at(-1), /^Green: remote site on [0-9a-f]{7} in \d/)
+})
+
+const LIMITED = (args, seconds) => ({
+  args,
+  once: true,
+  status: 1,
+  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
+  stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
+})
+
+test('a run read that meets GitHub\'s API limit says until when, waits for the reset, and goes on to the verdict', async () => {
+  const s = setup([DISPATCH(91), LIMITED('api repos/{owner}/{repo}/actions/runs/91', 2), RUN(91, 'completed', 'success'), NO_FILES])
+  const began = Date.now()
+  const r = await s.remote(['site'])
+  assert.equal(r.code, 0, r.text)
+  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 1, r.text)
+  assert.ok(Date.now() - began >= 1000)
+  assert.equal(s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/actions/runs/91').length, 2)
+  assert.match(r.lines.at(-1), /^Green: remote site/)
+})
+
+test('a start of the workflow that meets the limit is not sent again when the run it asked for shows up after the wait', async () => {
+  const s = setup([
+    LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches', 2),
+    { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', runsFor: 77 },
+    RUN(77, 'completed', 'success'),
+    NO_FILES,
+  ])
+  const r = await s.remote(['site', '--no-wait'])
+  assert.equal(r.code, 0, r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
+  assert.match(r.text, /Started https:\/\/github\.com\/o\/r\/actions\/runs\/77/)
+})
+
+test('a start that meets the limit is never sent twice: with no run to show for it, or no list to look in, remote stops, names the request and keeps the scratch branch', async () => {
+  for (const look of [
+    { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', stdout: JSON.stringify({ workflow_runs: [{ id: 5, display_title: 'remote site r-other' }] }) },
+    { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', status: 1, stderr: 'gh: Server Error (HTTP 502)\n' },
+  ]) {
+    const s = setup([LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches', 2), look, DISPATCH(9)])
+    const r = await s.remote(['site'])
+    assert.equal(r.code, UNREACHABLE, r.text)
+    assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
+    const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]
+    assert.match(r.lines.at(-1), new RegExp(`^GitHub's API limit answered the start of the workflow, so whether run ${request} started is unknown, and it is not started again`))
+    assert.notEqual(s.remoteRef('remote/feat/remote/site'), '')
+  }
+})
+
+test('every unsure end after a start names the request and keeps the scratch branch: a first wait past the budget, or a list that is not JSON', async () => {
+  for (const rules of [
+    [LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches', 70 * 60)],
+    [LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches', 2), { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', stdout: '<html>not json' }],
+  ]) {
+    const s = setup([...rules, DISPATCH(9)])
+    const r = await s.remote(['site'])
+    assert.equal(r.code, UNREACHABLE, r.text)
+    assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
+    const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]
+    assert.match(r.lines.at(-1), new RegExp(`^GitHub's API limit answered the start of the workflow, so whether run ${request} started is unknown, and it is not started again`))
+    assert.notEqual(s.remoteRef('remote/feat/remote/site'), '')
+  }
+})
+
+test('the runners of one site drive share one wait budget: two 40 minute waits stop the second runner', { timeout: 30000 }, async () => {
+  const later = minutes => ({ status: 1, stderr: 'gh: API rate limit exceeded (HTTP 403)\n', stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + minutes * 60}\r\n\r\n{}` })
+  const s = setup([
+    { ...DISPATCH(61), once: true }, DISPATCH(62),
+    { ...RUN(61, 'completed', 'success'), ...later(40), once: true }, { ...RUN(62, 'completed', 'success'), ...later(40), once: true },
+    RUN(61, 'completed', 'success'), RUN(62, 'completed', 'success'),
+    { args: 'run download 61', mkdir: ['remote-drive'] }, { args: 'run download 62', mkdir: ['remote-drive'] },
+  ])
+  const r = await s.remote(['drive', '--site', 'https://design.legan.app', '--machines', '2', 'open /iframe.html?id=a--b', 'shot a', 'open /iframe.html?id=c--d', 'shot c'], { limits: { pause: async () => {}, jitter: () => 0 } })
+  assert.equal(r.code, UNREACHABLE, r.text)
+  assert.equal(r.lines.filter(line => /still reached after 40 min of waiting in this command, and the next wait would pass 65 min/.test(line)).length, 1, r.text)
+})
+
+test('after a start that gave no run id, every unsure end names the request and keeps the scratch branch: no run in 30 looks, a list that is not JSON, a list past the limit budget', async () => {
+  const LIST = 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs'
+  for (const look of [
+    { args: LIST, stdout: JSON.stringify({ workflow_runs: [null, { id: 5, display_title: 'remote site r-other' }] }) },
+    { args: LIST, stdout: '<html>not json' },
+    { args: LIST, status: 1, stderr: 'gh: API rate limit exceeded (HTTP 403)\n', stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + 70 * 60}\r\n\r\n{}` },
+  ]) {
+    const s = setup([DISPATCH(null), look])
+    const r = await s.remote(['site'], { pace: { pause: async () => {} }, limits: { pause: async () => {}, jitter: () => 0 } })
+    assert.equal(r.code, UNREACHABLE, r.text)
+    assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
+    const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]
+    assert.match(r.lines.at(-1), new RegExp(`^GitHub took the start of the workflow but gave back no run id, so whether run ${request} started is unknown, and it is not started again`), r.text)
+    assert.notEqual(s.remoteRef('remote/feat/remote/site'), '')
+  }
+})
+
+test('a list of runs holding null entries or runs with no id is read past them to the run asked for', () => {
+  assert.equal(findRun([null, { id: 3, display_title: 'remote site r-1' }, { display_title: 'remote site r-2' }], 'r-2'), null)
+  assert.equal(findRun([null, 7, { id: 3, display_title: 'remote site r-1' }], 'r-1').id, 3)
+})
+
+test('after a start with no run id, a list read that answers 404 is looked at again, and the run it then shows is followed', async () => {
+  const LIST = 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs'
+  const s = setup([DISPATCH(null), { args: LIST, once: true, status: 1, stderr: 'gh: Not Found (HTTP 404)\n' }, { args: LIST, runsFor: 77 }, RUN(77, 'completed', 'success'), NO_FILES])
+  const r = await s.remote(['site', '--no-wait'], { pace: { pause: async () => {} } })
+  assert.equal(r.code, 0, r.text)
+  assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
+  assert.equal(s.ghCalls().filter(c => c[1]?.startsWith('repos/{owner}/{repo}/actions/workflows/remote.yml/runs')).length, 2)
+  assert.match(r.text, /Started https:\/\/github\.com\/o\/r\/actions\/runs\/77/)
+})
+
+test('an unsure start asks to look for the run first, and deletes the scratch branch only at the commit it pushed', async () => {
+  const s = setup([DISPATCH(null), { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', stdout: JSON.stringify({ workflow_runs: [] }) }])
+  const head = s.git('rev-parse', 'HEAD')
+  const r = await s.remote(['site'], { pace: { pause: async () => {} } })
+  assert.equal(r.code, UNREACHABLE, r.text)
+  assert.doesNotMatch(r.text, /git push origin --delete/)
+  assert.match(r.lines.at(-1), new RegExp(`Look for a run named r-[0-9a-f]{8} on remote/feat/remote/site in the Actions tab first\\. If there is none, delete the scratch branch only at the commit this command pushed, since a newer run may use the same name: git push origin --force-with-lease=refs/heads/remote/feat/remote/site:${head} :refs/heads/remote/feat/remote/site\\. Then run the command again\\.$`))
+})
+
+test('findRun matches only a run with a usable id and a string title, and never throws on odd entries', () => {
+  const odd = { toString: null, valueOf: null }
+  const runs = [{ id: '', display_title: 'remote site r-9' }, { id: {}, display_title: 'remote site r-9' }, { id: 4, display_title: odd }, { id: 5, display_title: 'remote site r-9' }]
+  assert.equal(findRun(runs, 'r-9').id, 5)
+  assert.equal(findRun([{ id: 6, display_title: odd, name: 'remote site r-8' }], 'r-8').id, 6)
+  assert.equal(findRun([{ id: 0, display_title: 'remote site r-7' }], 'r-7'), null)
 })
