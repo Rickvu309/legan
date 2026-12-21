@@ -8,6 +8,7 @@ import { usePopover } from '../Popover/Popover.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { StatusIcon, STATUSES } from '../../components/data-display/Status/Status.jsx'
 import { PriorityIcon, PRIORITIES } from '../../components/data-display/Priority/Priority.jsx'
+import { settled } from '../../testing/motion.js'
 
 function StatusPicker({ onSelect, ...args }) {
   const p = usePopover()
@@ -506,6 +507,14 @@ async function narrow(width, play) {
 
 const menuNamed = name => screen.queryByRole('menu', { name })
 const backRow = () => screen.queryByRole('menuitem', { name: 'Move to, back to Actions' })
+const beside = (menu, flyout) => {
+  const parent = menu.closest('.popover').getBoundingClientRect()
+  const child = flyout.closest('.popover').getBoundingClientRect()
+  return {
+    gap: Math.min(Math.abs(child.right - parent.left), Math.abs(child.left - parent.right)),
+    seen: `menu ${parent.left.toFixed(1)}–${parent.right.toFixed(1)}, flyout ${child.left.toFixed(1)}–${child.right.toFixed(1)}`,
+  }
+}
 const within8 = (el, width) => {
   const box = el.closest('.popover').getBoundingClientRect()
   return box.left >= 8 && box.right <= width - 8
@@ -626,14 +635,50 @@ export const FlyoutAt768 = {
     const flyout = await screen.findByRole('menu', { name: 'Move to' })
     await waitFor(() => expect(menu).toBeVisible())
     await expect(backRow()).toBeNull()
-    await waitFor(() => {
-      const parent = menu.closest('.popover').getBoundingClientRect()
-      const child = flyout.closest('.popover').getBoundingClientRect()
-      expect(child.right <= parent.left + 6 || child.left >= parent.right - 6).toBe(true)
-      expect(within8(flyout, 768)).toBe(true)
-    })
+    await settled(document.body, { subtree: true })
+    const { gap, seen } = beside(menu, flyout)
+    await expect(gap, 'the flyout sits against its menu: ' + seen).toBeLessThanOrEqual(1)
+    await expect(within8(flyout, 768), 'the flyout stays inside the window: ' + seen).toBe(true)
   }),
 }
+
+export const FlyoutDuringEntranceAt768 = {
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement }) => narrow(768, async () => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions' }))
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    const entering = menu.closest('.popover').getAnimations().some(a => a.playState === 'running')
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    const flyout = await screen.findByRole('menu', { name: 'Move to' })
+    await settled(document.body, { subtree: true })
+    await expect(entering, 'the tap lands while the menu is still entering').toBe(true)
+    await expect(backRow()).toBeNull()
+    await waitFor(() => expect(menu).toBeVisible())
+    const { gap, seen } = beside(menu, flyout)
+    await expect(gap, 'a tap during the entrance puts the flyout where a later tap does: ' + seen).toBeLessThanOrEqual(1)
+    await expect(within8(flyout, 768), 'the flyout stays inside the window: ' + seen).toBe(true)
+  }),
+}
+
+const drillsDuringEntrance = width => ({
+  render: args => <TeamMenu {...args} />,
+  play: async ({ canvasElement }) => narrow(width, async () => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions' }))
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    const entering = menu.closest('.popover').getAnimations().some(a => a.playState === 'running')
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Move to/ }))
+    await settled(document.body, { subtree: true })
+    await expect(entering, 'the tap lands while the menu is still entering').toBe(true)
+    await waitFor(() => expect(screen.getAllByRole('menu').map(m => m.getAttribute('aria-label')), 'a tap during the entrance drills in, as a later tap does').toEqual(['Move to']))
+    await waitFor(() => expect(backRow()).toBeVisible())
+    const level = screen.getByRole('menu', { name: 'Move to' })
+    await expect(level).toHaveFocus()
+    await expect(level).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Marketing' }).id)
+  }),
+})
+
+export const DrillDuringEntranceAt390 = drillsDuringEntrance(390)
+export const DrillDuringEntranceAt480 = drillsDuringEntrance(480)
 
 export const MoveToTapped = {
   render: args => <TeamMenu {...args} />,

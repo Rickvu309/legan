@@ -88,7 +88,10 @@ export function Menu({
     if (first) setOffset(first.offsetTop)
   }, [parent, inline])
 
+  const waiting = useRef(0)
+  useEffect(() => () => { waiting.current++ }, [])
   const move = (i, pointer = false) => {
+    waiting.current++
     setSub(null)
     setIndex(i)
     if (!pointer || !inline) focus()
@@ -96,6 +99,14 @@ export function Menu({
   const openSub = (i, hover = false) => {
     const el = document.getElementById(id + '-' + i)
     if (!el || !list[i]?.submenu || list[i].disabled) return
+    const ticket = ++waiting.current
+    const moving = el.closest('.popover')?.getAnimations?.().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity) ?? []
+    if (moving.length) {
+      Promise.all(moving.map(a => a.finished.catch(() => {}))).then(() => {
+        if (waiting.current === ticket && el.isConnected) openSub(i, hover)
+      })
+      return
+    }
     const row = el.getBoundingClientRect()
     const need = Math.max(list[i].submenuWidth || 184, 229) + 6
     if (inline || row.right + need <= innerWidth - 8 || row.left - need >= 8) return setSub({ i, el })
