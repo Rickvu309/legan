@@ -46,7 +46,7 @@ app/src/pages/issue:
       - app/src/pages/issues-list/IssuesPage.jsx
       - app/src/pages/issues-list/Parts.jsx
 app/src/pages/settings:
-  app/src/pages/settings/channels.js:
+  app/src/pages/settings/channels.ts:
     violations:
       - dependency
       - privacy

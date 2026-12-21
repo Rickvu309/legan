@@ -48,7 +48,7 @@ test('each row selects its lanes', () => {
     ['app/vite.config.js', appEverything],
     ['app/.storybook/preview.jsx', appEverything],
     ['app/src/shell/Shell.jsx', appAffected],
-    ['app/src/pages/org/Views.jsx', app], ['app/src/lib/store.ts', app], ['app/src/App.jsx', app],
+    ['app/src/pages/org/Views.tsx', app], ['app/src/lib/store.ts', app], ['app/src/App.jsx', app],
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
@@ -95,7 +95,7 @@ test('app-only changes never select server or image', () => {
     'app/package.json', 'app/package-lock.json', 'app/.storybook/preview.jsx',
     'app/src/design-system/index.js', 'app/src/data/seed.ts', 'app/vite.config.js',
     'app/index.html', 'app/login.html', 'app/src/areas.js', 'app/src/auth/SignIn.jsx',
-    'app/scripts/check-ui.mjs', 'app/src/pages/org/Views.jsx', 'app/src/shell/Shell.jsx',
+    'app/scripts/check-ui.mjs', 'app/src/pages/org/Views.tsx', 'app/src/shell/Shell.jsx',
   ]) {
     const { lanes } = changes([path])
     assert.ok(!lanes.includes('server') && !lanes.includes('image'), path)
@@ -103,7 +103,7 @@ test('app-only changes never select server or image', () => {
 })
 
 test('regular page and lib changes run cli-unit without triggering full cli stories', () => {
-  for (const path of ['app/src/pages/org/Views.jsx', 'app/src/lib/store.ts', 'app/src/App.jsx', 'app/src/pack.yml']) {
+  for (const path of ['app/src/pages/org/Views.tsx', 'app/src/lib/store.ts', 'app/src/App.jsx', 'app/src/pack.yml']) {
     const { lanes } = changes([path])
     assert.ok(lanes.includes('cli-unit'), path)
     assert.ok(!lanes.includes('cli'), path)
@@ -153,10 +153,10 @@ test('an empty diff runs nothing', () => {
 
 test('a change runs the union of its paths, in canonical lane order', () => {
   assertSelects(['docs/a.md', 'cli/check.js'], cli)
-  assertSelects(['cli/check.js', 'app/src/pages/org/Views.jsx'], appAffected)
-  assertSelects(['app/src/pages/org/Views.jsx', 'cli/check.js'], appAffected)
-  assertSelects(['app/src/pages/org/Views.jsx', 'app/src/design-system/index.js'], appAffected)
-  assertSelects(['app/src/pages/org/Views.jsx', 'app/vite.config.js'], appEverything)
+  assertSelects(['cli/check.js', 'app/src/pages/org/Views.tsx'], appAffected)
+  assertSelects(['app/src/pages/org/Views.tsx', 'cli/check.js'], appAffected)
+  assertSelects(['app/src/pages/org/Views.tsx', 'app/src/design-system/index.js'], appAffected)
+  assertSelects(['app/src/pages/org/Views.tsx', 'app/vite.config.js'], appEverything)
 })
 
 test('the pages story scope keeps every docs page, since docs link to page stories', () => {

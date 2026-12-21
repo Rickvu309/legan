@@ -1,5 +1,5 @@
 import { unreadCount } from '../assist/data.ts'
-import { pendingCount } from '../reviews/data.js'
+import { pendingCount } from '../reviews/data.ts'
 
 function queues(inbox, reviews) {
   return { inbox, inboxUnread: unreadCount(inbox), reviews, reviewsPending: pendingCount(reviews) }
