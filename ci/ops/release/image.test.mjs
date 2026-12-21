@@ -26,7 +26,8 @@ test('on this checkout the image gets only the code and data the server runs', (
   assert.deepEqual(runtime.filter(file => /\.test\.ts$|\/testing\/|\/fixtures\/|\/pack(_todo)?\.yml$|\.md$/.test(file)), [])
   for (const file of ['server/src/main.ts', 'server/package.json', 'server/package-lock.json', 'server/docker-entrypoint.sh', 'server/Dockerfile', 'server/.dockerignore', 'server/src/modules/identity/address.json']) assert.ok(runtime.includes(file), file)
   assert.ok(runtime.some(file => file.endsWith('.sql')))
-  for (const file of ['server/AGENTS.md', 'server/tsconfig.json', 'server/scripts/test.mjs', 'server/src/pack.yml']) assert.ok(other.includes(file), file)
+  for (const file of ['server/tsconfig.json', 'server/scripts/test.mjs', 'server/src/pack.yml']) assert.ok(other.includes(file), file)
+  assert.deepEqual(judgeServerFiles(['server/NOTES.md'], ignore), { runtime: [], other: ['server/NOTES.md'] })
   assert.deepEqual(judgeServerFiles(['app/x.js', 'docs/a.md'], ignore), { runtime: [], other: [] })
 })
 

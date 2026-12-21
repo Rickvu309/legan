@@ -21,7 +21,9 @@ Options:
   --warm <n>      unmeasured rounds first (default 2)
   --keys <n>      j or k presses timed per round (default 30)
   --no-scroll     skip the scroll to the bottom of the list
-  --json <file>   where to write every sample (default /tmp/legan-bench/<time>.json)`
+  --json <file>   where to write every sample (default /tmp/legan-bench/<time>.json)
+
+Note: A diff within the printed spread is noise ("equal"). Shared CI runners (remote bench) catch large regressions only; confirm small differences on one quiet machine.`
 
 const LIST = '/team/mkt/issues?tab=all'
 const SCROLL_LIMIT_MS = 60_000

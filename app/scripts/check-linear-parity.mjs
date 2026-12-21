@@ -402,5 +402,5 @@ for (const f of failed) {
   for (const [k, msg] of f.problems.slice(0, 12)) console.error(`  ${f.id} [${k}] ${msg}`)
   if (f.problems.length > 12) console.error(`  ${f.id} … ${f.problems.length - 12} more`)
 }
-if (failed.length) console.error(`\nSpec: docs/LINEAR-GRID-AND-RATIOS.md. Values in scripts/linear-spec.json, checked classes in scripts/linear-roles.json (node cli parity lists them).`)
+if (failed.length) console.error(`\nValues in scripts/linear-spec.json, checked classes in scripts/linear-roles.json (node cli parity lists them).`)
 process.exit(failed.length ? 1 : 0)

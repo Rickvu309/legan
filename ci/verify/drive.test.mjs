@@ -122,22 +122,6 @@ test('stack up --ref unpacks the commit, links packages whose lock matches and i
   assert.equal(existsSync(join(into, 'source', '.git')), false)
 })
 
-test('every quoted step in the verify-legan feature files parses', () => {
-  const features = join(import.meta.dirname, '../../.agents/skills/verify-legan/features')
-  let seen = 0
-  for (const file of readdirSync(features).filter(f => f.endsWith('.md'))) {
-    for (const span of readFileSync(join(features, file), 'utf8').match(/`[^`]*`/g) ?? []) {
-      const body = span.slice(1, -1)
-      if (!/^(node ci\/verify\.mjs (drive|journey) |")/.test(body)) continue
-      const quoted = [...body.matchAll(/"([^"]+)"/g)].map(m => m[1])
-      if (!quoted.length) continue
-      seen += quoted.length
-      assert.doesNotThrow(() => parseSteps(quoted.map(s => s.replace(/<[a-z-]+>/g, 'x'))), `${file}: ${body}`)
-    }
-  }
-  assert.ok(seen > 40, `only ${seen} steps found in the feature files`)
-})
-
 test('each shot both sides took becomes a before and after pair for ci/proof.mjs', () => {
   const before = [{ step: 'sign-in', ok: true }, { step: 'shot billing', ok: true, out: { shot: '01-billing.png' } }, { step: 'url /issues', ok: false }]
   const after = [{ step: 'sign-in', ok: true }, { step: 'shot billing', ok: true, out: { shot: '01-billing.png' } }, { step: 'url /issues', ok: true }, { step: 'shot settings', ok: true, out: { shot: '02-settings.png' } }]

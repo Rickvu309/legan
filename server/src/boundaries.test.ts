@@ -115,5 +115,101 @@ test('each module serves only the paths it owns', () => {
       .filter(route => !owned.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`)))
       .map(route => `${name} serves ${route.method} /api${route.path}`)
   })
-  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS and docs/LEGAN-BETA-ARCHITECTURE.md.')
+  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS.')
+})
+
+test('server has no pack_todo.yml files and no enforce_*: false in pack.yml', () => {
+  const allFiles = readdirSync(resolve(SRC, '..'), { recursive: true, encoding: 'utf8' })
+    .filter(path => !path.split('/').includes('node_modules'))
+  const todos = allFiles.filter(path => path === 'pack_todo.yml' || path.endsWith('/pack_todo.yml'))
+  assert.deepEqual(todos, [], 'Fix server boundary violations instead of recording them in pack_todo.yml.')
+  const disabled = allFiles
+    .filter(path => path === 'pack.yml' || path.endsWith('/pack.yml'))
+    .flatMap(path => {
+      const text = readFileSync(resolve(SRC, '..', path), 'utf8')
+      return findAll(/^\s*enforce_\w+\s*:\s*false\b/gm, text).map(({ line }) => `server/${path}:${line}`)
+    })
+  assert.deepEqual(disabled, [], 'Keep every packwerk check enabled under server/.')
+})
+
+test('server tests never mock modules with mock.module', () => {
+  const found = sources
+    .filter(file => /\.test\.[cm]?[jt]s$/.test(file))
+    .flatMap(file => findAll(/\bmock\.module\s*\(/g, readFileSync(file, 'utf8')).map(({ line }) => `${repo(file)}:${line}`))
+  assert.deepEqual(found, [], 'Test server modules through index.ts or HTTP with real Postgres; do not mock own modules.')
+})
+
+function forbidProxy<T extends object>(cap: string, allow: Record<string, unknown> = {}): T {
+  return new Proxy(allow as T, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && prop in target) return Reflect.get(target, prop, receiver)
+      return () => { throw new Error(`${cap}.${String(prop)} was called during module start()`) }
+    },
+  })
+}
+
+test('module start() performs no I/O', () => {
+  const noIoPlatform = {
+    ...platform,
+    outbox: forbidProxy<typeof platform.outbox>('outbox', { on() {} }),
+    db: forbidProxy<typeof platform.db>('db'),
+    mail: forbidProxy<typeof platform.mail>('mail'),
+    files: forbidProxy<typeof platform.files>('files'),
+  }
+  assert.doesNotThrow(() => startModules(modules, noIoPlatform))
+})
+
+const CONTEXT_ALLOWED = new Set(['identity:requireAccount', 'machines:requireMachine'])
+
+function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
+  const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)
+  if (!handleMatch) return []
+  const body = handleMatch[1] ?? ''
+  const baseIndex = handleMatch.index + handleMatch[0].indexOf('{') + 1
+  const out: string[] = []
+  let i = 0
+  while (i < body.length) {
+    const m = /^\s*(\w+)\s*\(/.exec(body.slice(i))
+    if (!m) {
+      const nl = body.indexOf('\n', i)
+      i = nl < 0 ? body.length : nl + 1
+      continue
+    }
+    const method = m[1] ?? ''
+    const open = i + m[0].length - 1
+    let depth = 1
+    let j = open + 1
+    while (j < body.length && depth > 0) {
+      if (body[j] === '(') depth++
+      else if (body[j] === ')') depth--
+      j++
+    }
+    const params = body.slice(open + 1, j - 1)
+    if (/\bContext\b/.test(params) && !CONTEXT_ALLOWED.has(`${modName}:${method}`)) {
+      out.push(`${fileLabel}:${lineOf(text, baseIndex + i + (m[0].search(/\w/) || 0))} ${modName}.${method} takes Hono Context`)
+    }
+    const sep = body.slice(j).search(/[;\n]/)
+    i = sep < 0 ? body.length : j + sep + 1
+  }
+  return out
+}
+
+test('module handle methods take typed ids, never a Hono Context outside auth guards', () => {
+  const found = modules.flatMap(mod => {
+    const file = join(SRC, 'modules', mod.name, 'index.ts')
+    return handleContextViolations(mod.name, repo(file), readFileSync(file, 'utf8'))
+  })
+  assert.deepEqual(found, [], 'Module handles take typed ids and return typed values; only auth guards accept Hono Context.')
+  const multiline = 'export type DemoHandle = {\n  bad(\n    done: () => void,\n    c: Context<Env>,\n  ): Promise<void>\n  ok(): void; alsoBad(c: Context<Env>): void\n}\n'
+  assert.deepEqual(handleContextViolations('demo', 'demo/index.ts', multiline), [
+    'demo/index.ts:2 demo.bad takes Hono Context',
+    'demo/index.ts:6 demo.alsoBad takes Hono Context',
+  ])
+})
+
+test('server modules do not use z.coerce.number() for query or body parsing', () => {
+  const found = sources
+    .filter(file => inside(join(SRC, 'modules'), file) && !/\.test\.[cm]?[jt]s$/.test(file))
+    .flatMap(file => findAll(/\bz\.coerce\.number\s*\(/g, readFileSync(file, 'utf8')).map(({ line }) => `${repo(file)}:${line}`))
+  assert.deepEqual(found, [], 'Do not use z.coerce.number() in server modules; it coerces empty strings to 0 and accepts whitespace or hex/scientific notation. Validate strict decimal strings or JSON numbers explicitly.')
 })
