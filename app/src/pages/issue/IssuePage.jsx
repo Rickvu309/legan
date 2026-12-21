@@ -269,7 +269,7 @@ function IssueView({ issue, headerActions, as }) {
       <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
         {hasPriority ? priorityLabel(issue.priority) : null}
       </PropertyRow>
-      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}
+      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" tip={assignee?.name} aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}
         trailing={issue.delegate === 'legan' && <span className="iss-delegate" title="Delegated to Legan"><LeganLogo size={14} />Legan</span>}>
         {assignee?.name}
       </PropertyRow>
