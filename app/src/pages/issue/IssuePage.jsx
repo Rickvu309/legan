@@ -782,8 +782,8 @@ function Comment({ c, issueId, onReply, session: thread }) {
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
                 <div className="rp-draft">
-                  <Icon name="mail" />
-                  <a href={hrefTo('/review/' + issueId)}>{r.draft.name}, revision {r.draft.revision}</a><a href={hrefTo('/review/' + issueId + '?compare=1')}>Compare edits</a>
+                  <span className="rp-draft-icon"><Icon name="mail" /></span>
+                  <span className="rp-draft-links"><a href={hrefTo('/review/' + issueId)}>{r.draft.name}, revision {r.draft.revision}</a><a href={hrefTo('/review/' + issueId + '?compare=1')}>Compare edits</a></span>
                 </div>
               )}
             </div>

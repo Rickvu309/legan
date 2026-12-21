@@ -1,0 +1,247 @@
+import { useState } from 'react'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, reset, update } from '../../../lib/store.js'
+import { pageParameters } from '../../StoryPage.jsx'
+import { DocPage } from './index.js'
+import { scrollerOf } from './scroller.js'
+
+export default {
+  title: 'Pages/Outline menu',
+  id: 'pages-outline-menu',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const HEADINGS = ['Where the kiosk stands', 'What changed in December', 'What the regulars told us', 'Stock and waste', 'Staffing', 'Next steps']
+const MANY = [...HEADINGS, 'Prices', 'Suppliers', 'Cleaning', 'Opening hours', 'Weather', 'Open questions']
+const LINES = [
+  'Morning sales held at 410 cups a day through November, with the queue peaking at 7:40 on most weekdays.',
+  'Two school holidays moved the morning peak to 9:15, and card payments passed cash for the first time.',
+  'Most regulars want a loyalty stamp that works on the phone, and several asked for a smaller cup before 8:00.',
+  'Pastry waste fell from 14 to 9 items a day after the later delivery slot, and milk orders now follow the forecast.',
+]
+
+function addNotes(id, headings, { reader = false, levels = {} } = {}) {
+  const me = getState().session.me
+  let n = 0
+  const block = (type, text) => ({ id: `${id}-${++n}`, type, text })
+  const body = headings.flatMap((heading, i) => [{ ...block('h', heading), ...(levels[i] && { level: levels[i] }) }, ...LINES.map(line => block('p', line))])
+  update(s => ({ documents: [{
+    id, title: 'Riverside kiosk field notes', owner: reader ? 'someone-else' : me, access: reader ? [{ person: me, role: 'Can view' }] : undefined,
+    pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
+  }, ...s.documents] }))
+}
+
+function OnPage({ id, setup }) {
+  useState(() => {
+    reset()
+    update(s => ({ session: { ...s.session, signedIn: true } }))
+    setup()
+  })
+  return (
+    <div style={{ display: 'flex', height: '100dvh', background: 'var(--shell)' }}>
+      <div className="story-page" style={{ display: 'flex', flex: 1, minWidth: 0 }}>
+        <DocPage documentId={id} params={{ id }} query={{}} />
+      </div>
+    </div>
+  )
+}
+
+const DOC = 'outline-notes'
+const page = (headings = HEADINGS, options) => () => <OnPage id={DOC} setup={() => addNotes(DOC, headings, options)} />
+
+const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+
+const at = (width, play) => async context => {
+  const box = context.canvasElement.querySelector('.story-page')
+  const was = box.style.flex
+  box.style.flex = `0 1 ${width}px`
+  await settle()
+  try {
+    await expect(Math.round(box.getBoundingClientRect().width), 'story page width').toBeLessThanOrEqual(width)
+    await play(context)
+  } finally {
+    box.style.flex = was
+    await settle()
+  }
+}
+
+async function openOptions(canvasElement) {
+  const c = within(canvasElement)
+  await c.findAllByText(LINES[0])
+  await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
+  return screen.findByRole('menu', { name: 'Document options' })
+}
+
+async function closeMenus() {
+  await userEvent.keyboard('{Escape}')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+}
+
+async function noOutline(canvasElement, why) {
+  const menu = await openOptions(canvasElement)
+  await expect(within(menu).queryByRole('menuitem', { name: 'Outline' }), why).toBeNull()
+  await closeMenus()
+}
+
+async function openOutline(canvasElement) {
+  const menu = await openOptions(canvasElement)
+  const item = await within(menu).findByRole('menuitem', { name: 'Outline' })
+  await userEvent.click(item)
+  return screen.findByRole('menu', { name: 'Outline' })
+}
+
+async function jumpsToThird(canvasElement, headings = HEADINGS) {
+  const outline = await openOutline(canvasElement)
+  const items = within(outline).getAllByRole('menuitem')
+  await expect(items.map(item => item.textContent), 'the outline lists the headings in order').toEqual(headings)
+  for (const item of items) {
+    const label = item.querySelector('.menu-item-label')
+    const css = getComputedStyle(label)
+    await expect(css.whiteSpace === 'nowrap' || getComputedStyle(item).whiteSpace === 'nowrap', `"${item.textContent}" stays on one line`).toBe(true)
+    await expect(css.textOverflow, `"${item.textContent}" ends in an ellipsis when cut`).toBe('ellipsis')
+  }
+  const trigger = within(canvasElement).getByRole('button', { name: 'Document options' })
+  await userEvent.click(items[2])
+  await waitFor(() => expect(screen.queryByRole('menu'), 'the menus close').toBeNull())
+  await waitFor(() => expect(document.activeElement, 'focus returns from the menu').not.toBe(document.body))
+  await settle()
+  const heading = canvasElement.querySelector(`[data-block="${DOC}-${2 * (LINES.length + 1) + 1}"]`)
+  await expect(heading.textContent).toBe(headings[2])
+  const pane = scrollerOf(heading)
+  const top = heading.getBoundingClientRect().top
+  const paneTop = pane.getBoundingClientRect().top
+  const sticky = Math.max(paneTop, ...[...pane.querySelectorAll('*')].filter(el => getComputedStyle(el).position === 'sticky' && el.getBoundingClientRect().height > 0).map(el => el.getBoundingClientRect().bottom))
+  await expect(pane.scrollTop, 'the page scrolled to the heading').toBeGreaterThan(0)
+  await expect(top, `the heading's top sits below the sticky header (${Math.round(sticky)})`).toBeGreaterThanOrEqual(sticky - 0.5)
+  await expect(heading.getBoundingClientRect().bottom, 'the heading is in view').toBeLessThanOrEqual(pane.getBoundingClientRect().bottom)
+  await expect(top - paneTop, 'the heading sits near the top, as the rail leaves it').toBeLessThanOrEqual(80)
+  await expect(trigger).toBeVisible()
+}
+
+export const OutlineAt390 = {
+  name: 'Outline, in Document options at 390px, jumps to a heading',
+  render: page(),
+  play: at(390, async ({ canvasElement }) => jumpsToThird(canvasElement)),
+}
+
+export const OutlineOpenAt390 = {
+  name: 'Outline, open in Document options at 390px',
+  render: page(),
+  play: at(390, async ({ canvasElement }) => {
+    const outline = await openOutline(canvasElement)
+    await expect(within(outline).getAllByRole('menuitem').map(item => item.textContent)).toEqual(HEADINGS)
+  }),
+}
+
+export const OutlineAt320 = {
+  name: 'Outline, in Document options at 320px, jumps to a heading',
+  render: page(),
+  play: at(320, async ({ canvasElement }) => jumpsToThird(canvasElement)),
+}
+
+export const OutlineReaderAt390 = {
+  name: 'Outline, a reader gets it at 390px',
+  render: page(HEADINGS, { reader: true }),
+  play: at(390, async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Title' })).toHaveAttribute('readonly')
+    await jumpsToThird(canvasElement)
+  }),
+}
+
+export const OutlineManyAt390 = {
+  name: 'Outline, more than ten headings get a search field',
+  render: page(MANY),
+  play: at(390, async ({ canvasElement }) => {
+    const outline = await openOutline(canvasElement)
+    await expect(within(outline).getAllByRole('menuitem')).toHaveLength(MANY.length)
+    const field = await screen.findByRole('textbox', { name: /search|filter|find/i })
+    await userEvent.type(field, 'Sup')
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Outline' })).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Suppliers']))
+    await closeMenus()
+  }),
+}
+
+export const OutlineFewAt390 = {
+  name: 'Outline, ten headings or fewer get no search field',
+  render: page(),
+  play: at(390, async ({ canvasElement }) => {
+    const outline = await openOutline(canvasElement)
+    await expect(within(outline).getAllByRole('menuitem')).toHaveLength(HEADINGS.length)
+    await expect(screen.queryByRole('textbox', { name: /search|filter|find/i })).toBeNull()
+    await closeMenus()
+  }),
+}
+
+export const OutlineLevelsAt390 = {
+  name: 'Outline, a smaller heading is indented under its section',
+  render: page(HEADINGS, { levels: { 1: 3, 2: 3 } }),
+  play: at(390, async ({ canvasElement }) => {
+    const outline = await openOutline(canvasElement)
+    const starts = within(outline).getAllByRole('menuitem').map(item => item.querySelector('.menu-item-label').getBoundingClientRect().left)
+    await expect(starts[1], 'a level-3 heading starts further in').toBeGreaterThan(starts[0] + 4)
+    await expect(Math.abs(starts[2] - starts[1]), 'headings of one level line up').toBeLessThanOrEqual(0.5)
+    await expect(Math.abs(starts[3] - starts[0]), 'the next section heading lines up with the first').toBeLessThanOrEqual(0.5)
+    await closeMenus()
+  }),
+}
+
+async function withoutCheckVisibility(canvasElement) {
+  const anchor = await waitFor(() => {
+    const found = canvasElement.querySelector('.dr-anchor')
+    if (!found) throw new Error('the rail anchor')
+    return found
+  })
+  Object.defineProperty(anchor, 'checkVisibility', { value: undefined, configurable: true })
+  return () => delete anchor.checkVisibility
+}
+
+export const OutlineWithoutCheckVisibilityAt390 = {
+  name: 'Outline, Document options opens where checkVisibility is missing, at 390px',
+  render: page(),
+  play: at(390, async ({ canvasElement }) => {
+    const restore = await withoutCheckVisibility(canvasElement)
+    try {
+      const menu = await openOptions(canvasElement)
+      await waitFor(() => expect(within(menu).getByRole('menuitem', { name: /^Move to/ })).toBeVisible())
+      await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Outline' })).toBeVisible())
+      await closeMenus()
+    } finally {
+      restore()
+    }
+  }),
+}
+
+export const OutlineWithoutCheckVisibilityWide = {
+  name: 'Outline, Document options opens without Outline where checkVisibility is missing and the rail shows',
+  render: page(),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('navigation', { name: 'Document outline' })).toBeVisible()
+    const restore = await withoutCheckVisibility(canvasElement)
+    try {
+      const menu = await openOptions(canvasElement)
+      await waitFor(() => expect(within(menu).getByRole('menuitem', { name: /^Move to/ })).toBeVisible())
+      await expect(within(menu).queryByRole('menuitem', { name: 'Outline' }), 'the rail is the outline on a wide page').toBeNull()
+      await closeMenus()
+    } finally {
+      restore()
+    }
+  },
+}
+
+export const OutlineWide = {
+  name: 'Outline, not in Document options while the rail shows',
+  render: page(),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('navigation', { name: 'Document outline' })).toBeVisible()
+    await noOutline(canvasElement, 'the rail is the outline on a wide page')
+  },
+}
+
+export const OutlineOneHeadingAt390 = {
+  name: 'Outline, not offered for one heading',
+  render: page(HEADINGS.slice(0, 1)),
+  play: at(390, async ({ canvasElement }) => noOutline(canvasElement, 'one heading needs no outline')),
+}

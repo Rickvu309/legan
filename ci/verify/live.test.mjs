@@ -188,7 +188,7 @@ test('the launcher reads the verdict from summary.json and keeps a skip from rea
   assert.equal(verdictOf({ status: 'completed', conclusion: 'failure' }, { ...record, summary: { verdict: 'failed', line: 'step' } }).code, 1)
   assert.equal(verdictOf({ status: 'completed', conclusion: 'success' }, record).code, 1)
   assert.equal(verdictOf({ status: 'completed', conclusion: 'skipped' }, record).code, 2)
-  assert.equal(findRun([{ display_title: 'live site l-1234' }, { display_title: 'live site l-9999' }], 'l-9999').display_title, 'live site l-9999')
+  assert.equal(findRun([{ id: 1, display_title: 'live site l-1234' }, { id: 2, display_title: 'live site l-9999' }], 'l-9999').display_title, 'live site l-9999')
 })
 
 test('the launcher runs the site check only from main', async () => {

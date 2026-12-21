@@ -5,13 +5,14 @@ import { join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { failuresOf } from './land.mjs'
-import { pacer } from './poll.mjs'
+import { conditionalReader, knobOf, limitGuard, pacer, splitResponse } from './poll.mjs'
 
 export const summary = 'Walk legan.app signed in as the CI check account on a GitHub runner, and print pass or fail with the failing lines and pictures'
 
 export const WORKFLOW = 'live.yml'
 const FIND_MS = 15000
 const FIND_TRIES = 20
+const SETTLE_TRIES = 10
 
 export const USAGE = `Usage:
   node ci/dev.mjs live [--stack [--ref <branch>]] [--no-wait] [--json]
@@ -37,6 +38,8 @@ class Stop extends Error {
   }
 }
 
+class LimitStop extends Stop {}
+
 const firstLine = text => String(text).trim().split('\n').find(Boolean) ?? ''
 const OFFLINE = /could not resolve|connection (refused|reset|timed out)|timed? ?out|tls|eof|network is unreachable|HTTP 5\d\d|no such host/i
 
@@ -44,7 +47,7 @@ function tools(io) {
   const where = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: io.cwd, encoding: 'utf8' })
   if (where.status !== 0) throw new Stop(2, 'Run this inside a Legan checkout.')
   const root = where.stdout.trim()
-  const gh = (...args) => {
+  const call = args => {
     const r = spawnSync('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
     if (r.error?.code === 'ENOENT') throw new Stop(2, 'gh is not installed or not on PATH.')
     const out = { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
@@ -52,11 +55,17 @@ function tools(io) {
     if (!out.ok && args[0] === 'api' && OFFLINE.test(out.stderr)) throw new Stop(3, `GitHub could not be reached: ${firstLine(out.stderr)}`)
     return out
   }
-  return { root, gh }
+  const guard = limitGuard({ say: line => io.err(line), stop: line => { throw new LimitStop(3, line) }, ...io.limits })
+  const gh = (...args) => guard.again(() => call(args))
+  gh.once = (...args) => guard.once(() => call(args))
+  return { root, gh, read: conditionalReader((...args) => gh('api', ...args)), pause: io.pace?.pause ?? sleep }
 }
 
+const usableId = id => (Number.isSafeInteger(id) && id > 0) || (typeof id === 'string' && /^[1-9]\d*$/.test(id))
+const titleOf = run => [run.display_title, run.name].find(title => typeof title === 'string') ?? ''
+
 export function findRun(runs, request) {
-  return (runs ?? []).find(run => String(run.display_title ?? run.name ?? '').split(/\s+/).includes(request)) ?? null
+  return (runs ?? []).find(run => run && typeof run === 'object' && usableId(run.id) && titleOf(run).split(/\s+/).includes(request)) ?? null
 }
 
 const VERDICT_CODES = { passed: 0, failed: 1, skipped: 2, refused: 2 }
@@ -72,42 +81,66 @@ export function verdictOf(run, record) {
   return { done: true, code: 1, line: `Red: live ${record.target} ended ${String(run.conclusion).replace('_', ' ')} before it wrote a verdict.` }
 }
 
-function dispatch({ gh }, { ref, target, request }) {
-  const r = gh('api', '-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[target]=${target}`, '-f', `inputs[request]=${request}`)
+async function dispatch(t, { ref, target, request }, poll) {
+  const r = await t.gh.once('api', '-X', 'POST', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[target]=${target}`, '-f', `inputs[request]=${request}`, '-i').catch(error => {
+    if (error instanceof LimitStop) throw unsure(request, firstLine(error.message))
+    throw error
+  })
+  if (r.limited) return settle(t, { request, ref, tries: SETTLE_TRIES, cause: LIMITED_START }, poll)
+  return started(r, ref) ?? settle(t, { request, ref, tries: FIND_TRIES, cause: `GitHub took the start of ${WORKFLOW} but gave back no run id` }, poll)
+}
+
+const LIMITED_START = `GitHub's API limit answered the start of ${WORKFLOW}`
+const unsure = (request, why, cause = LIMITED_START) => new Stop(3, `${cause}, so whether run ${request} started is unknown, and it is not started again: ${why.replace(/\.$/, '')}. Look for a run named ${request} in the Actions tab, and run the command again only if there is none.`)
+
+async function settle({ gh, pause }, { ref, request, tries, cause }, poll) {
+  let last = ''
+  for (let i = 0; i < tries; i++) {
+    if (i) await pause(poll)
+    const r = await gh('api', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`).catch(error => {
+      if (error instanceof Stop) throw unsure(request, firstLine(error.message), cause)
+      throw error
+    })
+    const runs = runsIn(r)
+    const found = findRun(runs, request)
+    if (found) return { id: found.id, url: found.html_url }
+    last = !r.ok ? `the list of runs answered ${firstLine(r.stderr)}` : runs ? '' : 'the list of runs was not readable'
+  }
+  throw unsure(request, `no run named ${request} showed up in ${tries} looks${last ? `; the last look: ${last}` : ''}`, cause)
+}
+
+function runsIn(r) {
+  try {
+    const runs = r.ok ? JSON.parse(r.stdout)?.workflow_runs : null
+    return Array.isArray(runs) ? runs : null
+  } catch {
+    return null
+  }
+}
+
+function started(r, ref) {
   if (!r.ok) {
     if (/HTTP 404|Not Found/i.test(r.stderr)) throw new Stop(2, `GitHub has no workflow ${WORKFLOW} on ${ref}. A new workflow file starts only once it is on main.`)
     throw new Stop(/HTTP 4\d\d/.test(r.stderr) ? 1 : 3, `Could not start ${WORKFLOW}: ${firstLine(r.stderr)}`)
   }
   try {
-    const answer = JSON.parse(r.stdout || '{}')
+    const answer = JSON.parse(splitResponse(r.stdout).body || '{}')
     return answer.workflow_run_id ? { id: answer.workflow_run_id, url: answer.html_url } : null
   } catch {
     return null
   }
 }
 
-async function locate({ gh }, { ref, request }, poll) {
-  for (let i = 0; i < FIND_TRIES; i++) {
-    const r = gh('api', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=30`)
-    if (r.ok) {
-      const found = findRun(JSON.parse(r.stdout).workflow_runs, request)
-      if (found) return { id: found.id, url: found.html_url }
-    }
-    await sleep(poll)
-  }
-  throw new Stop(3, `${WORKFLOW} was started, but no run named ${request} showed up. Look at the Actions tab.`)
-}
-
-function readRun({ gh }, id) {
-  const r = gh('api', `repos/{owner}/{repo}/actions/runs/${id}`)
+async function readRun({ read }, id) {
+  const r = await read(`repos/{owner}/{repo}/actions/runs/${id}`)
   if (!r.ok) throw new Stop(3, `Could not read run ${id}: ${firstLine(r.stderr)}`)
   return JSON.parse(r.stdout)
 }
 
-function download({ gh, root }, id) {
+async function download({ gh, root }, id) {
   const dir = join(root, '.legan', 'live', String(id))
   rmSync(dir, { recursive: true, force: true })
-  const r = gh('run', 'download', String(id), '--dir', dir)
+  const r = await gh('run', 'download', String(id), '--dir', dir)
   if (!r.ok) return { dir: null, summary: null }
   const names = existsSync(dir) ? readdirSync(dir) : []
   const file = names.map(name => join(dir, name, 'summary.json')).find(existsSync)
@@ -118,8 +151,8 @@ function download({ gh, root }, id) {
   return { dir: relative(root, dir), summary }
 }
 
-function jobFailures(t, id) {
-  const r = t.gh('api', `repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=20`)
+async function jobFailures(t, id) {
+  const r = await t.gh('api', `repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=20`)
   if (!r.ok) return []
   const red = JSON.parse(r.stdout).jobs.filter(job => ['failure', 'timed_out', 'cancelled'].includes(job.conclusion))
   return failuresOf(t.gh, red.map(job => ({ name: job.name, state: 'fail', url: job.html_url })))
@@ -129,7 +162,7 @@ async function follow(t, io, values, record) {
   const wait = pacer({ knob: io.env.LEGAN_LIVE_POLL_MS })
   let last = ''
   for (;;) {
-    const run = readRun(t, record.id)
+    const run = await readRun(t, record.id)
     if (run.status !== 'completed') {
       const now = `wait    ${run.status.replace('_', ' ')}`
       if (now !== last && !values.json) io.out(now)
@@ -137,9 +170,9 @@ async function follow(t, io, values, record) {
       await wait()
       continue
     }
-    const files = download(t, record.id)
+    const files = await download(t, record.id)
     const verdict = verdictOf(run, { ...record, summary: files.summary })
-    const failures = files.summary ? [] : jobFailures(t, record.id)
+    const failures = files.summary ? [] : await jobFailures(t, record.id)
     return { ...record, url: run.html_url ?? record.url, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failing: files.summary?.failing ?? [], failures, files: files.dir }
   }
 }
@@ -182,11 +215,10 @@ export async function run(argv, io) {
     const { target, ref } = targetOf(values)
     const t = tools(io)
     const request = `l-${randomBytes(4).toString('hex')}`
-    const knob = io.env.LEGAN_LIVE_POLL_MS
-    const poll = knob === undefined || knob === '' ? FIND_MS : Math.min(Number(knob), FIND_MS)
+    const poll = Math.min(knobOf(io.env.LEGAN_LIVE_POLL_MS) ?? FIND_MS, FIND_MS)
     if (!values.json) io.out(`live    ${target} from ${ref}`)
-    const found = dispatch(t, { ref, target, request }) ?? await locate(t, { ref, request }, poll)
-    const url = found.url ?? readRun(t, found.id).html_url
+    const found = await dispatch(t, { ref, target, request }, poll)
+    const url = found.url ?? (await readRun(t, found.id)).html_url
     const record = { id: found.id, url, target, ref, request }
     if (values['no-wait']) {
       io.out(values.json ? JSON.stringify({ ...record, code: 0 }) : `Started ${url}`)

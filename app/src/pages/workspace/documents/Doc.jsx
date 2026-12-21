@@ -167,11 +167,22 @@ export function DocPage({ params, query, documentId }) {
     { id: 'ask', label: 'Ask Legan to draft', icon: 'vessel', onSelect: () => askLegan() },
   ]
 
+  const outlineItems = () => {
+    const outline = surface.current?.outline()
+    if (!outline) return []
+    const top = Math.min(...outline.headings.map(h => h.level))
+    const submenu = outline.headings.map(h => ({
+      id: h.id, label: h.text, searchText: h.text, onSelect: () => outline.jump(h.id),
+      iconNode: h.level > top ? <span className="dr-outline-step" data-step={Math.min(h.level - top, 2)} aria-hidden="true" /> : undefined,
+    }))
+    return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10 }, { separator: true }]
+  }
+
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
         <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
-        <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={moreItems} />
+        <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...outlineItems(), ...moreItems]} />
         {actionItems.reminder}
       </span>
     } />
