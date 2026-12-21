@@ -2,6 +2,21 @@ import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.js'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.js'
 
 const BATCH = 100
+const REBUILDS = 3
+const READ_WITHIN = 20_000
+const READ_LIMIT = 600_000
+
+const OUTCOMES = ['applied', 'conflict', 'refused']
+const STOPPED = Symbol('stopped')
+const SIGNED_OUT = Symbol('signed out')
+const aborter = () => (typeof AbortController === 'function' ? new AbortController() : null)
+
+function laterTimer(fn, ms) {
+  const timer = setTimeout(fn, ms)
+  timer.unref?.()
+  return () => clearTimeout(timer)
+}
+
 const MAX_BACKOFF = 30_000
 const OWN_LIMIT = 2000
 const CACHE_DELAY = 1500
@@ -23,7 +38,7 @@ function onVisible(fn) {
   return () => page.removeEventListener('visibilitychange', check)
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, now = Date.now, every = everyInterval, visible = onVisible }) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, now = Date.now, every = everyInterval, visible = onVisible, later = laterTimer }) {
   const server = new Map()
   const pending = []
   const pendingByRk = new Map()
@@ -43,6 +58,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const queueListeners = new Set()
   let cursor = 0
   let status = 'starting'
+  let transport = 'starting'
+  let signedOut = false
+  let notifying = false
   let stopped = false
   let sending = false
   let source = null
@@ -61,6 +79,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let derivedAt = null
 
   const wait = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+  const pause = ms => {
+    let cancel = null
+    const promise = new Promise(resolve => {
+      cancel = later(resolve, ms)
+    })
+    return { promise, cancel: () => cancel?.() }
+  }
+  let overdue = 0
+  const asking = new Set()
   const backoff = attempt => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
   const mutationId = () => `m-${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('')}`
 
@@ -70,11 +97,43 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const fn of queueListeners) fn()
   }
 
-  function setStatus(next) {
+  function shown() {
+    if (stopped) return 'stopped'
+    if (signedOut) return 'signed-out'
+    if (overdue) return 'offline'
+    return transport
+  }
+
+  function show() {
+    const next = shown()
     if (status === next) return
     status = next
     store.update({ remote: { status: next } })
-    for (const fn of statusListeners) fn(next)
+    if (notifying) return
+    notifying = true
+    try {
+      let told = null
+      while (told !== status) {
+        told = status
+        for (const fn of [...statusListeners]) {
+          try {
+            fn(told)
+          } catch {
+            log('remote.listener_failed', { status: told })
+          }
+        }
+      }
+    } finally {
+      notifying = false
+    }
+  }
+
+  function setStatus(next) {
+    if (next === 'signed-out') {
+      signedOut = true
+      for (const end of [...asking]) end(SIGNED_OUT)
+    } else transport = next
+    show()
   }
 
   function index(key, k) {
@@ -250,15 +309,17 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return (server.get(k)?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
   }
 
-  function enqueue(key, change, { quiet = false, baseRev } = {}) {
+  function enqueue(key, change, { quiet = false, baseRev, prior } = {}) {
     const k = rk(change.collection, change.id)
     const m = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
+    const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined
+    const guarded = strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))
     if (baseRev !== undefined) m.baseRev = baseRev
-    else if (change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
-    else if (strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))) m.baseRev = expectedRev(k)
+    else if (!rebuild && change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
+    else if (!rebuild && guarded) m.baseRev = expectedRev(k)
     remember(m.mutationId)
-    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k) })
+    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(rebuild && { rebuild: intentOf(strict, prior, change.data) }) })
     index(key, k)
   }
 
@@ -326,6 +387,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const key of Object.keys(SYNCED)) {
       if (state[key] === shadow[key]) continue
       if (!(key in state) && !(key in shadow)) continue
+      let previous = null
       for (const raw of changes(key, shadow[key], state[key])) {
         const { change, fields, base } = hold(key, raw)
         if (fields) {
@@ -333,7 +395,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
           keep(k, raw.collection, raw.id, fields, base, pins.get(k)?.armed ? pins.get(k) : null)
         }
         if (change) {
-          enqueue(key, change)
+          const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
+          enqueue(key, change, { prior })
           queued = true
         }
       }
@@ -359,13 +422,60 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (key) markDirty(key)
   }
 
-  function settle(entry, result) {
+  function intentOf(strict, prior = {}, data) {
+    const intent = {}
+    for (const f of new Set([...Object.keys(prior), ...Object.keys(data)])) {
+      if (strict.includes(f) || same(prior[f], data[f])) continue
+      intent[f] = { from: prior[f], to: data[f] }
+    }
+    return intent
+  }
+
+  function rebuilt(entry) {
+    const copy = server.get(entry.rk)
+    if (!copy || copy.deleted) return false
+    const data = { ...copy.data }
+    for (const [f, { from, to }] of Object.entries(entry.rebuild)) {
+      if (!same(data[f], from) && !same(data[f], to)) return false
+      if (to === undefined) delete data[f]
+      else data[f] = to
+    }
+    entry.m = { ...entry.m, data, baseRev: copy.rev }
+    return true
+  }
+
+  function conflicted(entry, record) {
+    if (entry.quiet) return
+    const conflict = { key: entry.key, collection: entry.m.collection, id: entry.m.id, mine: entry.m, server: record ?? null }
+    const handler = conflictHandlers.get(entry.m.collection)
+    if (handler) handler(conflict)
+    else unresolved.push(conflict)
+  }
+
+  function cannotRebuild(entry) {
     dropPending(entry)
+    markDirty(entry.key)
+    conflicted(entry, server.get(entry.rk))
+  }
+
+  function settle(entry, result) {
     const outcome = result.status === 'duplicate' ? result.first : result
+    if (entry.rebuild && outcome.status === 'conflict' && outcome.record && !outcome.record.deleted && entry.tries < REBUILDS) {
+      setServer(outcome.record)
+      markDirty(entry.key)
+      pendingIds.delete(entry.m.mutationId)
+      entry.m = { ...entry.m, mutationId: mutationId() }
+      remember(entry.m.mutationId)
+      pendingIds.add(entry.m.mutationId)
+      entry.tries++
+      entry.sent = false
+      return
+    }
+    dropPending(entry)
     if (outcome.status === 'applied') {
       const known = revOf(outcome.record.collection, outcome.record.id)
       setServer(outcome.record)
-      if (outcome.record.rev !== known + 1) markDirty(entry.key)
+      if (entry.rebuild || outcome.record.rev !== known + 1) markDirty(entry.key)
       saveCache()
       wake()
       return
@@ -374,14 +484,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     markDirty(entry.key)
     if (outcome.status === 'conflict') {
       if (entry.quiet) return
-      if (entry.m.op === 'put' && entry.m.baseRev === 0 && outcome.record?.deleted) {
+      if (result.status !== 'duplicate' && entry.m.op === 'put' && entry.m.baseRev === 0 && outcome.record?.deleted) {
         enqueue(entry.key, { op: 'put', collection: entry.m.collection, id: entry.m.id, data: entry.m.data }, { baseRev: outcome.record.rev })
         return
       }
-      const conflict = { key: entry.key, collection: entry.m.collection, id: entry.m.id, mine: entry.m, server: outcome.record }
-      const handler = conflictHandlers.get(entry.m.collection)
-      if (handler) handler(conflict)
-      else unresolved.push(conflict)
+      conflicted(entry, outcome.record)
       return
     }
     const benign = entry.m.op === 'delete' && (outcome.reason === 'deleted' || outcome.reason === 'not_found')
@@ -389,9 +496,24 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   async function flush() {
-    if (sending || stopped || status === 'signed-out') return
-    const batch = pending.filter(e => !e.sent && !e.parked).slice(0, BATCH)
+    if (sending || stopped || signedOut) return
+    const batch = []
+    const waiting = new Set()
+    for (const e of [...pending]) {
+      if (batch.length >= BATCH) break
+      if (waiting.has(e.rk)) continue
+      if (e.rebuild) waiting.add(e.rk)
+      if (e.sent || e.parked) continue
+      if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
+      if (e.rebuild && !rebuilt(e)) {
+        waiting.delete(e.rk)
+        cannotRebuild(e)
+        continue
+      }
+      batch.push(e)
+    }
     if (!batch.length) {
+      if (pending.some(e => e.sent)) return
       for (const fn of idleWaiters) fn()
       idleWaiters.clear()
       return
@@ -399,10 +521,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     sending = true
     for (const e of batch) e.sent = true
     const body = JSON.stringify({ mutations: batch.map(e => e.m) })
+    const post = signal => fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body, ...(signal ? { signal } : {}) })
+    const control = aborter()
     let res = null
-    for (let attempt = 0; !stopped; attempt++) {
+    for (let attempt = 0; !stopped && !signedOut; attempt++) {
       try {
-        res = await fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body })
+        res = await post(control?.signal)
         reached(true)
         if (res.status < 500 && res.status !== 408 && res.status !== 429) break
       } catch {
@@ -413,12 +537,18 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       await wait(backoff(attempt))
     }
     sending = false
-    if (stopped || !res) return
+    if (stopped) return
+    if (signedOut) {
+      for (const e of batch) e.sent = false
+      return
+    }
+    if (!res) return
     if (res.status === 401) {
       for (const e of batch) e.sent = false
       setStatus('signed-out')
       return
     }
+    if (transport === 'offline') setStatus(streaming ? 'live' : 'connecting')
     if (!res.ok) {
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
@@ -426,11 +556,122 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         markDirty(e.key)
       }
     } else {
-      const { results } = await res.json()
-      batch.forEach((e, i) => settle(e, results[i]))
+      if (queued()) void flush()
+      if (signedOut || stopped) return
+      const answer = await answerOf(batch, res, control, post)
+      if (answer === STOPPED || answer === SIGNED_OUT || stopped || signedOut) return
+      let failure = null
+      for (const [i, e] of batch.entries()) {
+        if (stopped) break
+        try {
+          settle(e, answer.results[i])
+        } catch (error) {
+          failure ??= { error }
+        }
+      }
+      void flush()
+      if (failure) throw failure.error
+      return
     }
-    if (status === 'offline') setStatus(streaming ? 'live' : 'connecting')
     void flush()
+  }
+
+  function queued() {
+    const waiting = new Set()
+    for (const e of pending) {
+      if (waiting.has(e.rk)) continue
+      if (e.rebuild) waiting.add(e.rk)
+      if (e.sent || e.parked) continue
+      if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
+      return true
+    }
+    return false
+  }
+
+  function whole(answer, batch) {
+    if (!answer || !Array.isArray(answer.results) || answer.results.length !== batch.length) return false
+    return batch.every((e, i) => {
+      const result = answer.results[i]
+      if (!result || typeof result !== 'object' || result.mutationId !== e.m.mutationId) return false
+      const outcome = result.status === 'duplicate' ? result.first : result
+      if (!outcome || typeof outcome !== 'object' || !OUTCOMES.includes(outcome.status)) return false
+      return outcome.status !== 'applied' || recordShaped(outcome.record)
+    })
+  }
+
+  function recordShaped(record) {
+    return !!record && typeof record === 'object' && typeof record.collection === 'string' && typeof record.id === 'string' && typeof record.rev === 'number'
+  }
+
+  function answerOf(batch, first, firstControl, post) {
+    return new Promise(resolve => {
+      let done = false
+      let late = false
+      let again = null
+      let timer = null
+      const end = value => {
+        if (done) return
+        done = true
+        asking.delete(end)
+        timer?.cancel()
+        firstControl?.abort()
+        again?.abort()
+        if (late) {
+          overdue--
+          show()
+        }
+        resolve(stopped ? STOPPED : value)
+      }
+      asking.add(end)
+      const read = res => {
+        Promise.resolve()
+          .then(() => res.json())
+          .then(answer => {
+            if (whole(answer, batch)) end(answer)
+          }, () => {})
+      }
+      const nap = ms => {
+        timer = pause(ms)
+        return timer.promise
+      }
+      read(first)
+      const ask = async () => {
+        await nap(READ_WITHIN)
+        if (done) return
+        late = true
+        overdue++
+        show()
+        let within = READ_WITHIN
+        for (let attempt = 0; !done && !stopped && !signedOut; attempt++) {
+          again = aborter()
+          const control = again
+          const window = pause(within)
+          timer = window
+          const { res, slow } = await Promise.race([post(control?.signal).then(got => ({ res: got }), () => ({ res: null })), window.promise.then(() => ({ res: null, slow: true }))])
+          window.cancel()
+          if (done) return
+          if (!res) {
+            control?.abort()
+            if (slow) within = Math.min(within * 2, READ_LIMIT)
+            await nap(backoff(attempt))
+            continue
+          }
+          if (res.status === 401) return setStatus('signed-out')
+          if (!res.ok) {
+            control?.abort()
+            await nap(backoff(attempt))
+            continue
+          }
+          read(res)
+          await nap(within)
+          if (done) return
+          control?.abort()
+          within = Math.min(within * 2, READ_LIMIT)
+        }
+        end(STOPPED)
+      }
+      void ask()
+    })
   }
 
   function apply(change) {
@@ -513,7 +754,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function connect() {
     if (stopped) return
-    if (status !== 'offline') setStatus('connecting')
+    if (transport !== 'offline') setStatus('connecting')
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
     streaming = false
@@ -531,13 +772,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       heard()
       streaming = true
       streamFailures = 0
-      if (status !== 'offline') setStatus('live')
+      if (transport !== 'offline') setStatus('live')
     })
     es.addEventListener('resync', () => {
       es.close()
       source = null
       streaming = false
-      if (status !== 'offline') setStatus('connecting')
+      if (transport !== 'offline') setStatus('connecting')
       void resync()
     })
     es.onerror = () => dropStream(es)
@@ -632,6 +873,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     start,
     stop() {
       stopped = true
+      for (const end of [...asking]) end(STOPPED)
       clearTimeout(derivedTimer)
       if (cacheTimer) clearTimeout(cacheTimer)
       cacheTimer = null
