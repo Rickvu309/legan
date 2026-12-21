@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import process from 'node:process'
 import { test } from 'node:test'
 import { createClient } from './client.js'
 import { createSaver } from './documents.js'
@@ -36,7 +37,12 @@ function fakeServer({ strict = { documents: ['body'] } } = {}) {
 
   function mutate(mutations) {
     const results = mutations.map(m => {
-      if (done.has(m.mutationId)) return { mutationId: m.mutationId, status: 'duplicate', first: done.get(m.mutationId) }
+      if (done.has(m.mutationId)) {
+        const first = done.get(m.mutationId)
+        const row = records.get(`${m.collection}/${m.id}`)
+        const now = first.status === 'conflict' ? { ...first, record: row ? { collection: m.collection, id: m.id, ...row } : null } : first
+        return { mutationId: m.mutationId, status: 'duplicate', first: now }
+      }
       const outcome = mutateOne(m)
       done.set(m.mutationId, outcome)
       return { mutationId: m.mutationId, ...outcome }
@@ -1412,6 +1418,15 @@ function slowSync(server) {
     const slowBody = gate.slowBody
     gate.slowBody = null
     if (slowBody) return { status: res.status, ok: res.ok, json: async () => { const body = await res.json(); await slowBody.promise; return body } }
+    const badBody = gate.badBody
+    gate.badBody = null
+    const bodyWait = gate.bodyWait
+    if (badBody) gate.bodyWait = null
+    if (badBody) return { status: res.status, ok: res.ok, json: async () => { await res.json(); await bodyWait?.promise; throw badBody } }
+    const short = gate.short
+    gate.short = null
+    if (short !== null && short !== undefined) gate.bodyWait = null
+    if (short !== null && short !== undefined) return { status: res.status, ok: res.ok, json: async () => { const body = await res.json(); await bodyWait?.promise; return { ...body, results: body.results.slice(0, short) } } }
     return res
   }
   return { fetch, gate }
@@ -2518,13 +2533,16 @@ test('a burst that ends on the text already held while a save is unanswered keep
 })
 
 test('a project taken off a document that has unsaved text and no burst in progress keeps that text held, and it saves', async () => {
-  const { route, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const { server, route, tab, outcome } = await burstPage([{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
   tab.edit('d', { body: ['C'] })
   await settled(tab.client)
   tab.edit('d', { project: undefined })
   await settled(tab.client)
   const held = tab.client.held('documents', 'd')?.fields.body ?? null
-  assert.deepEqual({ held, ...(await outcome()), saves: route.saves.length }, { held: ['C'], sentBase: 1, save: 'saved', body: ['C'], kept: [], saves: 1 })
+  const result = await outcome()
+  await settled(tab.client)
+  const project = server.records.get('documents/d').data.project ?? null
+  assert.deepEqual({ held, ...result, saves: route.saves.length, project }, { held: ['C'], sentBase: 1, save: 'saved', body: ['C'], kept: [], saves: 1, project: null })
   tab.client.stop()
 })
 
@@ -3786,4 +3804,1269 @@ test('a draft stored with a refusal by the earlier format comes back as a plain 
   await page.drain()
   assert.deepEqual({ sent: page.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server), state: page.saver.state('d').state }, { sent: [[['C'], 1]], body: ['C'], state: 'saved' })
   page.tab.client.stop()
+})
+
+test('taking a document out of its project while a title save is refused never puts the old body back over another writer’s body', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const answer = deferred()
+  sync.gate.refuse = 'too_large'
+  sync.gate.hold = answer
+  tab.edit('d', { title: 'Plan 2' })
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
+  answer.resolve()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ body: record.data.body }, { body: ['B'] }, `rev ${record.rev}, project ${record.data.project}`)
+  tab.client.stop()
+})
+
+test('taking a document out of its project while another writer saves its body and title still takes it out on the retry, and their body and title stay', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const sent = []
+  sync.gate.before = async mutations => {
+    sent.push(...mutations.map(m => m.baseRev))
+    server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'], title: 'Their plan' } }])
+    sync.gate.before = async again => { sent.push(...again.map(m => m.baseRev)) }
+  }
+  tab.edit('d', { project: undefined })
+  await settled(tab.client)
+  await ticks()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  const shown = tab.store.getState().documents.find(d => d.id === 'd')
+  assert.deepEqual({
+    sent,
+    body: record.data.body,
+    title: record.data.title,
+    project: record.data.project ?? null,
+    shown: [shown.body, shown.title, shown.project ?? null],
+  }, { sent: [1, 2], body: ['B'], title: 'Their plan', project: null, shown: [['B'], 'Their plan', null] })
+  tab.client.stop()
+})
+
+test('taking a document out of its project while another writer deletes it never brings the document back', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const answer = deferred()
+  sync.gate.refuse = 'too_large'
+  sync.gate.hold = answer
+  tab.edit('d', { title: 'Plan 2' })
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  answer.resolve()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ deleted: !!record.deleted, rev: record.rev, shown: tab.store.getState().documents.some(d => d.id === 'd') }, { deleted: true, rev: 2, shown: false })
+  tab.client.stop()
+})
+
+test('taking a document out of its project while its create is refused sends nothing and reports the conflict, so the server has no such document', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [])
+  const answer = deferred()
+  sync.gate.refuse = 'too_large'
+  sync.gate.hold = answer
+  tab.store.update(s => ({ documents: [...s.documents, { id: 'd', title: 'Plan', body: ['A'], project: 'p' }] }))
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.map(m => [m.op, m.baseRev ?? null])) }
+  answer.resolve()
+  await settled(tab.client)
+  const reported = tab.client.unresolvedConflicts().map(c => [c.id, c.mine.op, c.server])
+  assert.deepEqual({ sent, record: server.records.get('documents/d') ?? null, reported, shown: tab.store.getState().documents.some(d => d.id === 'd') }, { sent: [], record: null, reported: [['d', 'put', null]], shown: false })
+  tab.client.stop()
+})
+
+const twoDocs = [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }, { id: 'e', title: 'Other', body: [] }]
+const shownDoc = tab => tab.store.getState().documents.find(d => d.id === 'd') ?? null
+const reportedFor = tab => tab.client.unresolvedConflicts().filter(c => c.id === 'd').map(c => [c.mine.op, c.server ? { deleted: !!c.server.deleted, project: c.server.data?.project ?? null } : null])
+
+test('taking a document out of its project after another writer renamed and pinned it, before the page redrew, keeps their name and pin', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Their plan', pinned: true } }])
+  await Promise.resolve()
+  const before = { copy: tab.client.current('documents', 'd').rev, shown: shownDoc(tab).title }
+  tab.edit('d', { project: undefined })
+  await settled(tab.client)
+  const record = server.records.get('documents/d').data
+  assert.deepEqual({ before, title: record.title, pinned: record.pinned ?? null, project: record.project ?? null, body: record.body }, { before: { copy: 2, shown: 'Plan' }, title: 'Their plan', pinned: true, project: null, body: ['A'] })
+  tab.client.stop()
+})
+
+test('taking a document out of its project while another writer moves it to another project sends nothing, reports the conflict and shows their project', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+  const busy = deferred()
+  sync.gate.hold = busy
+  tab.edit('e', { title: 'Other 2' })
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
+  await ticks()
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
+  busy.resolve()
+  await settled(tab.client)
+  assert.deepEqual({ sent, project: server.records.get('documents/d').data.project, shown: shownDoc(tab).project ?? null, reported: reportedFor(tab) }, { sent: [], project: 'q', shown: 'q', reported: [['put', { deleted: false, project: 'q' }]] })
+  tab.client.stop()
+})
+
+for (const ahead of [0, 98, 99]) {
+  test(`a document taken out of a project and then put in another, behind a busy batch with ${ahead} other changes ahead, ends in the new project when the first save meets another writer`, async () => {
+    const server = strictDocs()
+    const route = saveRoute(server)
+    const sync = slowSync(server)
+    const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+    const busy = deferred()
+    sync.gate.hold = busy
+    tab.edit('e', { title: 'E0' })
+    await ticks()
+    for (let i = 1; i <= ahead; i++) tab.edit('e', { title: `E${i}` })
+    tab.edit('d', { project: undefined })
+    tab.edit('d', { project: 'q' })
+    await ticks()
+    const sent = []
+    let competed = false
+    const watch = async ms => {
+      sent.push(ms.filter(m => m.id === 'd').map(m => m.op))
+      if (!competed && ms.some(m => m.id === 'd' && m.op === 'put')) {
+        competed = true
+        server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: server.records.get('documents/d').rev, data: { title: 'Their plan' } }])
+      }
+      sync.gate.before = watch
+    }
+    sync.gate.before = watch
+    busy.resolve()
+    await settled(tab.client)
+    const record = server.records.get('documents/d').data
+    assert.deepEqual({ project: record.project ?? null, title: record.title, order: sent.flat(), shown: shownDoc(tab).project ?? null }, { project: 'q', title: 'Their plan', order: ['put', 'put', 'patch'], shown: 'q' })
+    tab.client.stop()
+  })
+}
+
+test('a document another writer deletes while it waits to be taken out of its project, after the page redrew it, is gone from the page and the conflict is reported', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+  const busy = deferred()
+  sync.gate.hold = busy
+  tab.edit('e', { title: 'Other 2' })
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  await ticks()
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
+  busy.resolve()
+  await settled(tab.client)
+  await ticks()
+  assert.deepEqual({ sent, deleted: server.records.get('documents/d').deleted, shown: !!shownDoc(tab), reported: reportedFor(tab) }, { sent: [], deleted: true, shown: false, reported: [['put', { deleted: true, project: null }]] })
+  tab.client.stop()
+})
+
+test('a document another writer deletes just before it is taken out of its project, before the page redrew, is gone from the page and the conflict is reported', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
+  server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  await Promise.resolve()
+  const stillShown = !!shownDoc(tab)
+  tab.edit('d', { project: undefined })
+  await settled(tab.client)
+  await ticks()
+  assert.deepEqual({ stillShown, sent, deleted: server.records.get('documents/d').deleted, shown: !!shownDoc(tab), reported: reportedFor(tab) }, { stillShown: true, sent: [], deleted: true, shown: false, reported: [['put', { deleted: true, project: null }]] })
+  tab.client.stop()
+})
+
+test('a document whose create is refused, taken out of its project while another writer creates one with the same id and its change has not arrived, leaves their document as it is', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [])
+  const answer = deferred()
+  sync.gate.refuse = 'too_large'
+  sync.gate.hold = answer
+  tab.store.update(s => ({ documents: [...s.documents, { id: 'd', title: 'Plan', body: ['A'], project: 'p' }] }))
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  muteStream(server)
+  server.mutate([{ mutationId: 'agent-1', op: 'put', collection: 'documents', id: 'd', baseRev: 0, data: { id: 'd', title: 'Their plan', body: ['B'], project: 'p' } }])
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
+  answer.resolve()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ sent, rev: record.rev, data: record.data, reported: reportedFor(tab) }, { sent: [], rev: 1, data: { id: 'd', title: 'Their plan', body: ['B'], project: 'p' }, reported: [['put', null]] })
+  tab.client.stop()
+})
+
+test('a document deleted by another writer and seen only through a fresh snapshot, while it waits to be taken out of its project, is never brought back', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const answer = deferred()
+  sync.gate.refuse = 'too_large'
+  sync.gate.hold = answer
+  tab.edit('d', { title: 'Plan 2' })
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  const sources = [...server.sources]
+  server.sources.clear()
+  server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  for (const source of sources) source.emit('resync', {})
+  await ticks()
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
+  answer.resolve()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ sent, deleted: record.deleted, rev: record.rev, shown: !!shownDoc(tab), reported: reportedFor(tab) }, { sent: [], deleted: true, rev: 2, shown: false, reported: [['put', null]] })
+  tab.client.stop()
+})
+
+const titleOnly = [{ id: 'd', title: 'Plan', project: 'p' }, { id: 'e', title: 'Other', body: [] }]
+
+for (const other of ['moves it to another project', 'deletes it', 'deletes it and the page learns only from a fresh snapshot']) {
+  test(`taking a document with no text out of its project while another writer ${other} sends nothing and reports the conflict`, async () => {
+    const server = strictDocs()
+    const route = saveRoute(server)
+    const sync = slowSync(server)
+    const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), titleOnly)
+    const busy = deferred()
+    sync.gate.hold = busy
+    tab.edit('e', { title: 'Other 2' })
+    await ticks()
+    tab.edit('d', { project: undefined })
+    await ticks()
+    const sources = other.includes('snapshot') ? [...server.sources] : null
+    if (sources) server.sources.clear()
+    if (other.includes('moves')) server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
+    else server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+    if (sources) for (const source of sources) source.emit('resync', {})
+    await ticks()
+    const sent = []
+    sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => m.op)) }
+    busy.resolve()
+    await settled(tab.client)
+    await ticks()
+    const record = server.records.get('documents/d')
+    const expected = other.includes('moves')
+      ? { sent: [], deleted: false, project: 'q', shown: 'q', reported: 1 }
+      : { sent: [], deleted: true, project: null, shown: null, reported: 1 }
+    assert.deepEqual({ sent, deleted: !!record.deleted, project: record.data?.project ?? null, shown: shownDoc(tab) ? shownDoc(tab).project ?? null : null, reported: reportedFor(tab).length }, expected)
+    tab.client.stop()
+  })
+}
+
+test('taking a document out of its project just after a fresh snapshot dropped it, before the page redrew, sends nothing and does not create it again', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  const sources = [...server.sources]
+  server.sources.clear()
+  server.mutate([{ mutationId: 'agent-1', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  const sent = []
+  sync.gate.before = async ms => { sent.push(...ms.filter(m => m.id === 'd').map(m => [m.op, m.baseRev ?? null])) }
+  let edited = null
+  let checks = 0
+  const check = () => {
+    if (tab.client.current('documents', 'd').rev === 0 && shownDoc(tab)) {
+      tab.edit('d', { project: undefined })
+      edited = true
+      return
+    }
+    if (checks++ < 500) queueMicrotask(check)
+  }
+  queueMicrotask(check)
+  for (const source of sources) source.emit('resync', {})
+  await ticks()
+  await settled(tab.client)
+  await ticks()
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ edited, sent, deleted: record.deleted, rev: record.rev, shown: !!shownDoc(tab) }, { edited: true, sent: [], deleted: true, rev: 2, shown: false })
+  tab.client.stop()
+})
+
+test('a document taken out of its project after another writer renamed it, while an unrelated save was out, shows their name once the removal lands', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+  const busy = deferred()
+  sync.gate.hold = busy
+  tab.edit('e', { title: 'Other 2' })
+  await ticks()
+  tab.edit('d', { project: undefined })
+  await ticks()
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Their plan' } }])
+  await ticks()
+  const between = shownDoc(tab).title
+  busy.resolve()
+  await settled(tab.client)
+  await ticks()
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ between, server: [record.rev, record.data.title, record.data.project ?? null], shown: [shownDoc(tab).title, shownDoc(tab).project ?? null] }, { between: 'Plan', server: [3, 'Their plan', null], shown: ['Their plan', null] })
+  tab.client.stop()
+})
+
+test('a title changed while text is held, then another writer’s newer title, then the save: today the held title rides on the body save and replaces theirs', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'], project: 'p' }])
+  tab.edit('d', { body: ['C'] })
+  await settled(tab.client)
+  tab.edit('d', { title: 'Mine' })
+  tab.edit('d', { project: undefined })
+  await settled(tab.client)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Theirs' } }])
+  await settled(tab.client)
+  const saved = await tab.saver.save('d')
+  await settled(tab.client)
+  const record = server.records.get('documents/d').data
+  assert.deepEqual({ save: saved.status, sentTitle: route.saves.at(-1).title, title: record.title, body: record.body, project: record.project ?? null }, { save: 'saved', sentTitle: 'Mine', title: 'Mine', body: ['C'], project: null })
+  tab.client.stop()
+})
+
+for (const ahead of [0, 99, 100]) {
+  test(`putting a document in another project while the answer to taking it out of its project is still being read waits for that answer, and ends in the new project, with ${ahead} other changes queued ahead of the removal`, async () => {
+    const server = strictDocs()
+    const route = saveRoute(server)
+    const sync = slowSync(server)
+    const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+    const busy = deferred()
+    sync.gate.hold = busy
+    tab.edit('e', { title: 'E0' })
+    await ticks()
+    for (let i = 1; i <= ahead; i++) tab.edit('e', { title: `E${i}` })
+    tab.edit('d', { project: undefined })
+    await ticks()
+    const body = deferred()
+    const sent = []
+    let competed = false
+    const watch = async ms => {
+      sent.push(ms.filter(m => m.id === 'd').map(m => m.op))
+      if (!competed && ms.some(m => m.id === 'd' && m.op === 'put')) {
+        competed = true
+        server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: server.records.get('documents/d').rev, data: { title: 'Their plan' } }])
+        sync.gate.slowBody = body
+      }
+      sync.gate.before = watch
+    }
+    sync.gate.before = watch
+    busy.resolve()
+    await waitFor(() => competed)
+    await ticks()
+    tab.edit('d', { project: 'q' })
+    await ticks()
+    tab.edit('e', { title: 'Other 2' })
+    await ticks()
+    const during = sent.flat()
+    body.resolve()
+    await settled(tab.client)
+    const record = server.records.get('documents/d').data
+    assert.deepEqual({ during, order: sent.flat(), project: record.project ?? null, title: record.title, other: server.records.get('documents/e').data.title }, { during: ['put'], order: ['put', 'put', 'patch'], project: 'q', title: 'Their plan', other: 'Other 2' })
+    tab.client.stop()
+  })
+}
+
+test('a document taken out of its project shows another writer’s later change when that change was drawn before the removal’s own answer came back', async () => {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const sync = slowSync(server)
+  const tab = await savingTab(server, route.api, sync.fetch, memoryStorage(), twoDocs)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Their plan' } }])
+  await settled(tab.client)
+  const answer = deferred()
+  sync.gate.hold = answer
+  tab.edit('d', { project: undefined })
+  await ticks()
+  server.mutate([{ mutationId: 'agent-2', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { title: 'Their plan 2' } }])
+  await ticks()
+  const between = shownDoc(tab).title
+  answer.resolve()
+  await settled(tab.client)
+  await ticks()
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ between, server: [record.rev, record.data.title, record.data.project ?? null], shown: [shownDoc(tab).title, shownDoc(tab).project ?? null] }, { between: 'Their plan', server: [4, 'Their plan 2', null], shown: ['Their plan 2', null] })
+  tab.client.stop()
+})
+
+function fakeLater() {
+  const timers = []
+  let now = 0
+  const later = (fn, ms) => {
+    const timer = { fn, at: now + ms, on: true }
+    timers.push(timer)
+    return () => {
+      timer.on = false
+    }
+  }
+  const turn = () => tick()
+  const next = until => timers.filter(t => t.on && t.at <= until).sort((a, b) => a.at - b.at)[0]
+  const fire = async timer => {
+    now = Math.max(now, timer.at)
+    timer.on = false
+    timer.fn()
+    await turn()
+  }
+  const elapse = async ms => {
+    const until = now + ms
+    for (let timer = next(until); timer; timer = next(until)) await fire(timer)
+    now = until
+    await turn()
+  }
+  const elapseFirst = async () => {
+    await fire(next(Infinity))
+  }
+  const live = () => timers.filter(t => t.on).length
+  return { later, elapse, elapseFirst, live, now: () => now }
+}
+
+async function unreadTab(docs = twoDocs) {
+  const server = strictDocs()
+  const sync = slowSync(server)
+  const clock = fakeLater()
+  const bodies = []
+  const signals = []
+  const hang = { when: null, until: deferred() }
+  const cut = { when: null, seen: 0 }
+  const mangle = { next: null }
+  const script = { fn: null }
+  const fetch = async (url, init = {}) => {
+    if (!url.endsWith('/sync/mutations')) return sync.fetch(url, init)
+    const mutations = JSON.parse(init.body).mutations
+    bodies.push(init.body)
+    signals.push(init.signal ?? null)
+    const scripted = script.fn?.({ init, mutations, n: bodies.length, real: () => sync.fetch(url, init) })
+    if (scripted) return scripted
+    if (cut.when?.(mutations)) {
+      if (cut.seen++ === 0) throw new TypeError('network down')
+      return new Promise(() => {})
+    }
+    const res = await sync.fetch(url, init)
+    const change = mangle.next
+    mangle.next = null
+    if (change) return { status: res.status, ok: res.ok, json: async () => change(await res.json()) }
+    if (!hang.when?.(mutations)) return res
+    const until = hang.until
+    return { status: res.status, ok: res.ok, json: async () => { const body = await res.json(); await until.promise; return body } }
+  }
+  const tab = open(server, undefined, { fetch, later: clock.later })
+  await tab.client.start()
+  tab.store.update(() => ({ documents: docs }))
+  await settled(tab.client)
+  bodies.length = 0
+  signals.length = 0
+  const sent = []
+  const all = []
+  const ids = []
+  const watch = async ms => {
+    all.push(...ms.filter(m => m.collection === 'documents').map(m => [m.id, m.op, m.op === 'put' ? m.data.project ?? null : m.data.project ?? m.data.title]))
+    sent.push(...ms.filter(m => m.id === 'd').map(m => [m.op, m.op === 'put' ? m.data.project ?? null : m.data.project ?? m.data.title]))
+    ids.push(...ms.filter(m => m.id === 'd').map(m => m.mutationId))
+    sync.gate.before = watch
+  }
+  sync.gate.before = watch
+  const edit = (id, changes) => tab.store.update(st => ({ documents: st.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+  const unread = {
+    'a body that fails to read': () => (sync.gate.badBody = new SyntaxError('cut off')),
+    'a body that never finishes': () => (sync.gate.slowBody = deferred()),
+    'a result list that leaves the write out': () => (sync.gate.short = 0),
+  }
+  const touches = mutations => mutations.some(m => m.id === 'd')
+  return { server, sync, clock, tab, sent, all, ids, bodies, signals, hang, cut, mangle, script, touches, edit, unread }
+}
+
+const swallowed = async (run, expected = []) => {
+  const runner = process.listeners('unhandledRejection')
+  const seen = []
+  process.removeAllListeners('unhandledRejection')
+  process.on('unhandledRejection', error => seen.push(error))
+  try {
+    await run()
+  } finally {
+    await ticks()
+    process.removeAllListeners('unhandledRejection')
+    for (const fn of runner) process.on('unhandledRejection', fn)
+  }
+  assert.deepEqual(seen.map(e => e?.message ?? String(e)), expected)
+}
+
+const onServer = (server, id = 'd') => server.records.get(`documents/${id}`)?.data.project ?? null
+
+test('when every answer takes 21 seconds, the first answer is taken at 21 seconds and settles once, the same request asked again changes nothing, and the page stays out of the project', async () => {
+  const { server, clock, tab, ids, bodies, hang, edit } = await unreadTab()
+  hang.when = () => true
+  edit('d', { project: undefined })
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => bodies.length === 2)
+  await ticks()
+  const before = { rev: server.records.get('documents/d').rev, pending: tab.client.pendingCount(), status: tab.client.status }
+  hang.until.resolve()
+  await settled(tab.client)
+  await ticks()
+  const record = server.records.get('documents/d')
+  assert.deepEqual(
+    { before, same: bodies[0] === bodies[1], ids: new Set(ids).size, server: [record.rev, record.data.project ?? null, record.data.body], shown: shownDoc(tab).project ?? null, pending: tab.client.pendingCount(), conflicts: tab.client.unresolvedConflicts().length, status: tab.client.status },
+    { before: { rev: 2, pending: 1, status: 'offline' }, same: true, ids: 1, server: [2, null, ['A']], shown: null, pending: 0, conflicts: 0, status: 'live' },
+  )
+  tab.client.stop()
+})
+
+for (const how of ['a body that never finishes', 'a body that fails to read']) {
+  test(`a document taken out of its project whose answer comes back as ${how} asks again with the same request after 20 seconds, and a choice of project made meanwhile goes out after it`, async () => {
+    const { server, clock, tab, sent, ids, bodies, edit, unread } = await unreadTab()
+    unread[how]()
+    edit('d', { project: undefined })
+    await waitFor(() => bodies.length === 1)
+    await ticks()
+    edit('d', { project: 'q' })
+    await ticks()
+    const waiting = { sent: sent.length, pending: tab.client.pendingCount(), shown: shownDoc(tab).project ?? null }
+    await clock.elapse(20_000)
+    await waitFor(() => onServer(server) === 'q')
+    await settled(tab.client)
+    assert.deepEqual(
+      { waiting, same: bodies[0] === bodies[1], sent, removalIds: new Set(ids.slice(0, 2)).size, project: onServer(server), rev: server.records.get('documents/d').rev, pending: tab.client.pendingCount() },
+      { waiting: { sent: 1, pending: 2, shown: 'q' }, same: true, sent: [['put', null], ['put', null], ['patch', 'q']], removalIds: 1, project: 'q', rev: 3, pending: 0 },
+    )
+    tab.client.stop()
+  })
+}
+
+test('a result list that leaves writes out settles none of them, and the answer to the same request asked again settles them all', async () => {
+  const { server, sync, clock, tab, bodies } = await unreadTab()
+  sync.gate.short = 1
+  tab.store.update(st => ({ documents: st.documents.map(d => (d.id === 'd' ? { ...d, project: undefined } : { ...d, title: 'Other 2' })) }))
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  const short = { pending: tab.client.pendingCount(), d: onServer(server), shown: shownDoc(tab).project ?? null }
+  await clock.elapse(20_000)
+  await settled(tab.client)
+  assert.deepEqual(
+    { short, asks: bodies.length, same: bodies[0] === bodies[1], d: [server.records.get('documents/d').rev, onServer(server)], e: [server.records.get('documents/e').rev, server.records.get('documents/e').data.title], pending: tab.client.pendingCount() },
+    { short: { pending: 2, d: null, shown: null }, asks: 2, same: true, d: [2, null], e: [2, 'Other 2'], pending: 0 },
+  )
+  tab.client.stop()
+})
+
+for (const late of [false, true]) {
+  test(`taking a document out of its project after another writer moved it, then choosing the first project again, ends in that project with one conflict and no second removal, ${late ? 'when the conflict is read from the same request asked again' : 'when the conflict is read late from the first answer'}`, async () => {
+    const { server, sync, clock, tab, all, ids, bodies, edit } = await unreadTab()
+    const speak = muteStream(server)
+    const body = deferred()
+    sync.gate.before = async ms => {
+      all.push(...ms.map(m => [m.id, m.op, m.data.project ?? null]))
+      ids.push(...ms.filter(m => m.id === 'd' && m.op === 'put').map(m => m.mutationId))
+      server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
+      sync.gate.slowBody = body
+      const watch = async next => {
+        all.push(...next.map(m => [m.id, m.op, m.data.project ?? null]))
+        ids.push(...next.filter(m => m.id === 'd' && m.op === 'put').map(m => m.mutationId))
+        sync.gate.before = watch
+      }
+      sync.gate.before = watch
+    }
+    edit('d', { project: undefined })
+    await waitFor(() => bodies.length === 1)
+    await ticks()
+    edit('d', { project: 'p' })
+    await ticks()
+    const waiting = all.length
+    if (late) await clock.elapse(20_000)
+    else body.resolve()
+    await waitFor(() => onServer(server) === 'p')
+    body.resolve()
+    await settled(tab.client)
+    await speak()
+    await settled(tab.client)
+    await ticks()
+    const record = server.records.get('documents/d')
+    assert.deepEqual(
+      { waiting, all, removalIds: new Set(ids).size, server: [record.rev, record.data.project ?? null], shown: shownDoc(tab).project ?? null, conflicts: reportedFor(tab), pending: tab.client.pendingCount() },
+      { waiting: 1, all: late ? [['d', 'put', null], ['d', 'put', null], ['d', 'patch', 'p']] : [['d', 'put', null], ['d', 'patch', 'p']], removalIds: 1, server: [3, 'p'], shown: 'p', conflicts: [['put', { deleted: false, project: 'q' }]], pending: 0 },
+    )
+    tab.client.stop()
+  })
+}
+
+test('taking a new document out of its project while the answer to creating it is later than 20 seconds keeps the removal, and it goes out once that answer is read', async () => {
+  const { server, clock, tab, all, bodies, hang, touches, edit } = await unreadTab([{ id: 'e', title: 'Other', body: [] }])
+  hang.when = touches
+  tab.store.update(st => ({ documents: [...st.documents, { id: 'd', title: 'Plan', body: ['A'], project: 'p' }] }))
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  edit('d', { project: undefined })
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => bodies.length === 2)
+  await ticks()
+  const waiting = { sent: all.length, pending: tab.client.pendingCount() }
+  hang.when = null
+  hang.until.resolve()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual(
+    { waiting, all, server: [record.rev, record.data.project ?? null, record.data.body], pending: tab.client.pendingCount(), conflicts: tab.client.unresolvedConflicts().length },
+    { waiting: { sent: 2, pending: 3 }, all: [['d', 'put', 'p'], ['d', 'put', 'p'], ['d', 'put', null]], server: [2, null, ['A']], pending: 0, conflicts: 0 },
+  )
+  tab.client.stop()
+})
+
+test('taking a new document out of its project while the answer to creating it is never read keeps the removal queued, sends nothing for it, and shows the page offline', async () => {
+  const { server, clock, tab, all, bodies, hang, touches, edit } = await unreadTab([{ id: 'e', title: 'Other', body: [] }])
+  hang.when = touches
+  tab.store.update(st => ({ documents: [...st.documents, { id: 'd', title: 'Plan', body: ['A'], project: 'p' }] }))
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  edit('d', { project: undefined })
+  await ticks()
+  for (let i = 0; i < 3; i++) {
+    await clock.elapse(60_000)
+    await ticks()
+  }
+  const record = server.records.get('documents/d')
+  assert.deepEqual(
+    { sentOps: [...new Set(all.map(a => JSON.stringify(a)))], same: new Set(bodies).size, server: [record.rev, record.data.project ?? null], pending: tab.client.pendingCount(), shown: shownDoc(tab).project ?? null, status: tab.client.status },
+    { sentOps: [JSON.stringify(['d', 'put', 'p'])], same: 1, server: [1, 'p'], pending: 3, shown: null, status: 'offline' },
+  )
+  tab.client.stop()
+})
+
+test('another document’s write goes out and saves while the answer for a removal is still being asked for', async () => {
+  const { server, clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  edit('e', { title: 'Other 2' })
+  await waitFor(() => server.records.get('documents/e').data.title === 'Other 2')
+  await clock.elapse(20_000)
+  await waitFor(() => bodies.length === 3)
+  await ticks()
+  edit('e', { title: 'Other 3' })
+  await waitFor(() => server.records.get('documents/e').data.title === 'Other 3')
+  await ticks()
+  const during = { pending: tab.client.pendingCount(), status: tab.client.status }
+  hang.until.resolve()
+  await settled(tab.client)
+  assert.deepEqual({ during, d: onServer(server), pending: tab.client.pendingCount(), status: tab.client.status }, { during: { pending: 1, status: 'offline' }, d: null, pending: 0, status: 'live' })
+  tab.client.stop()
+})
+
+test('stopping while a removal’s answer is being asked for sends nothing more and settles nothing', async () => {
+  const { clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => bodies.length === 2)
+  await ticks()
+  tab.client.stop()
+  for (let i = 0; i < 3; i++) {
+    await clock.elapse(60_000)
+    await ticks()
+  }
+  hang.until.resolve()
+  await ticks()
+  assert.deepEqual({ asks: bodies.length, pending: tab.client.pendingCount(), status: tab.client.status }, { asks: 2, pending: 1, status: 'stopped' })
+})
+
+test('a request asked again that answers 401 signs the page out and leaves the removal queued for after sign-in', async () => {
+  const { server, sync, clock, tab, bodies, edit } = await unreadTab()
+  sync.gate.slowBody = deferred()
+  edit('d', { project: undefined })
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  server.calls.signedIn = false
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.status === 'signed-out')
+  for (let i = 0; i < 3; i++) {
+    await clock.elapse(60_000)
+    await ticks()
+  }
+  assert.deepEqual({ asks: bodies.length, pending: tab.client.pendingCount(), project: onServer(server) }, { asks: 2, pending: 1, project: null })
+  tab.client.stop()
+})
+
+test('the page shows offline from 20 seconds without an answer until that answer is read, even when another write is answered in between', async () => {
+  const { clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  const seen = []
+  tab.client.onStatus(status => seen.push(status))
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => bodies.length === 1)
+  await ticks()
+  const before = tab.client.status
+  await clock.elapse(20_000)
+  await waitFor(() => bodies.length === 2)
+  edit('e', { title: 'Other 2' })
+  await waitFor(() => bodies.length === 3)
+  await ticks()
+  const between = tab.client.status
+  hang.until.resolve()
+  await settled(tab.client)
+  assert.deepEqual({ before, between, after: tab.client.status, seen: seen.filter((s, i) => s !== seen[i - 1]) }, { before: 'live', between: 'offline', after: 'live', seen: ['offline', 'live'] })
+  tab.client.stop()
+})
+
+test('a conflict handler that throws on the last answer of a batch still lets a removal answered earlier in that batch go out again', async () => {
+  await swallowed(async () => {
+    const { server, sync, tab } = await unreadTab()
+    const speak = muteStream(server)
+    tab.client.onConflict('documents', () => {
+      throw new Error('handler broke')
+    })
+    sync.gate.before = async () => {
+      server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { title: 'Their plan' } }])
+      server.mutate([{ mutationId: 'agent-2', op: 'put', collection: 'documents', id: 'f', baseRev: 0, data: { id: 'f', title: 'Theirs', body: ['T'] } }])
+    }
+    tab.store.update(st => ({ documents: [...st.documents.map(d => (d.id === 'd' ? { ...d, project: undefined } : d)), { id: 'f', title: 'Mine', body: ['M'] }] }))
+    await waitFor(() => onServer(server) === null)
+    await settled(tab.client).catch(() => {})
+    await speak()
+    const record = server.records.get('documents/d')
+    assert.deepEqual({ d: [record.rev, record.data.title, record.data.project ?? null], f: server.records.get('documents/f').data.title }, { d: [3, 'Their plan', null], f: 'Theirs' })
+    tab.client.stop()
+  }, ['handler broke'])
+})
+
+test('a document renamed and then taken out of its project, when the rename’s answer cannot be read, is taken out on the server’s latest copy once the rename is asked again', async () => {
+  const { server, clock, tab, sent, edit, sync } = await unreadTab()
+  sync.gate.badBody = new SyntaxError('cut off')
+  edit('d', { title: 'Plan 2' })
+  await waitFor(() => sent.length === 1)
+  await ticks()
+  edit('d', { project: undefined })
+  await ticks()
+  const waiting = sent.length
+  await clock.elapse(20_000)
+  await waitFor(() => onServer(server) === null)
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ waiting, sent, server: [record.rev, record.data.title, record.data.project ?? null, record.data.body] }, { waiting: 1, sent: [['patch', 'Plan 2'], ['patch', 'Plan 2'], ['put', null]], server: [3, 'Plan 2', null, ['A']] })
+  tab.client.stop()
+})
+
+const posted = bodies => bodies.length
+
+test('a 401 on one request asked again signs the page out for good: a second batch reaching its own 20 seconds later neither reads offline nor posts again', async () => {
+  const { server, clock, tab, bodies, hang, edit } = await unreadTab()
+  hang.when = () => true
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  edit('e', { title: 'Other 2' })
+  await waitFor(() => posted(bodies) === 2)
+  await ticks()
+  server.calls.signedIn = false
+  await clock.elapseFirst()
+  await waitFor(() => tab.client.status === 'signed-out')
+  const at401 = posted(bodies)
+  const seen = []
+  tab.client.onStatus(status => seen.push(status))
+  for (let i = 0; i < 3; i++) {
+    await clock.elapse(60_000)
+    await ticks()
+  }
+  assert.deepEqual({ at401, after: posted(bodies) - at401, seen, status: tab.client.status }, { at401: 3, after: 0, seen: [], status: 'signed-out' })
+  tab.client.stop()
+})
+
+test('a removal whose request asked again got a 401 stays as it was sent when another writer then moves the document, and nothing reports a conflict', async () => {
+  const { server, clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  server.calls.signedIn = false
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.status === 'signed-out')
+  const at401 = posted(bodies)
+  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 2, data: { project: 'q' } }])
+  await ticks()
+  edit('e', { title: 'Other 2' })
+  await ticks()
+  assert.deepEqual({ after: posted(bodies) - at401, sent: tab.client.answering('documents', 'd'), conflicts: reportedFor(tab), status: tab.client.status }, { after: 0, sent: true, conflicts: [], status: 'signed-out' })
+  tab.client.stop()
+})
+
+test('the page reads offline while an answer is overdue even when the stream drops and comes back meanwhile, and live once the answer is read', async () => {
+  const { server, clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.status === 'offline')
+  const seen = []
+  tab.client.onStatus(status => seen.push(status))
+  for (const source of [...server.sources]) source.fail()
+  await waitFor(() => server.sources.size > 0)
+  await ticks()
+  const during = [...seen]
+  hang.until.resolve()
+  await waitFor(() => tab.client.pendingCount() === 0)
+  await ticks()
+  assert.deepEqual({ during, status: tab.client.status }, { during: [], status: 'live' })
+  tab.client.stop()
+})
+
+test('when an overdue answer is read while another request cannot reach the server, the page still reads offline', async () => {
+  const { clock, tab, bodies, hang, cut, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => posted(bodies) === 2)
+  cut.when = mutations => mutations.some(m => m.id === 'e')
+  edit('e', { title: 'Other 2' })
+  await waitFor(() => cut.seen === 2)
+  hang.until.resolve()
+  await waitFor(() => !tab.client.answering('documents', 'd'))
+  await ticks()
+  assert.equal(tab.client.status, 'offline')
+  tab.client.stop()
+})
+
+test('when an overdue answer is read while the stream is live, the page reads live again', async () => {
+  const { clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.status === 'offline')
+  hang.until.resolve()
+  await settled(tab.client)
+  assert.equal(tab.client.status, 'live')
+  tab.client.stop()
+})
+
+test('a create that conflicted with a live copy, whose answer is read only from the request asked again after another writer deleted the document, is reported as a conflict and not sent again', async () => {
+  const { server, sync, clock, tab, all, bodies } = await unreadTab([{ id: 'e', title: 'Other', body: [] }])
+  const speak = muteStream(server)
+  server.mutate([{ mutationId: 'agent-1', op: 'put', collection: 'documents', id: 'd', baseRev: 0, data: { id: 'd', title: 'Theirs', body: ['T'] } }])
+  sync.gate.slowBody = deferred()
+  tab.store.update(st => ({ documents: [...st.documents, { id: 'd', title: 'Mine', body: ['M'] }] }))
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  server.mutate([{ mutationId: 'agent-2', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.unresolvedConflicts().some(c => c.id === 'd'))
+  await ticks()
+  await speak()
+  await ticks()
+  const conflict = tab.client.unresolvedConflicts().find(c => c.id === 'd')
+  assert.deepEqual({ puts: all.filter(([id]) => id === 'd').length, asks: posted(bodies), deleted: server.records.get('documents/d').deleted, mine: conflict.mine.data.body, conflicts: reportedFor(tab).length }, { puts: 2, asks: 2, deleted: true, mine: ['M'], conflicts: 1 })
+  tab.client.stop()
+})
+
+test('a create that conflicts first hand with a deleted copy is still made again on that copy', async () => {
+  const { server, tab, all } = await unreadTab([{ id: 'e', title: 'Other', body: [] }])
+  const speak = muteStream(server)
+  server.mutate([{ mutationId: 'agent-1', op: 'put', collection: 'documents', id: 'd', baseRev: 0, data: { id: 'd', title: 'Theirs', body: ['T'] } }])
+  server.mutate([{ mutationId: 'agent-2', op: 'delete', collection: 'documents', id: 'd', baseRev: 1 }])
+  tab.store.update(st => ({ documents: [...st.documents, { id: 'd', title: 'Mine', body: ['M'] }] }))
+  await waitFor(() => server.records.get('documents/d').rev === 3)
+  await speak()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  assert.deepEqual({ puts: all.filter(([id]) => id === 'd').length, server: [record.rev, record.deleted, record.data.body], conflicts: tab.client.unresolvedConflicts().length }, { puts: 2, server: [3, false, ['M']], conflicts: 0 })
+  tab.client.stop()
+})
+
+for (const [how, change] of [['holds a null', body => ({ ...body, results: [null, body.results[1]] })], ['has two ids swapped', body => ({ ...body, results: [body.results[1], body.results[0]] })]]) {
+  test(`an answer as long as the batch that ${how} settles nothing, and the answer to the same request asked again settles each write once`, async () => {
+    const { server, clock, tab, bodies, mangle } = await unreadTab()
+    mangle.next = change
+    tab.store.update(st => ({ documents: st.documents.map(d => (d.id === 'd' ? { ...d, project: undefined } : { ...d, title: 'Other 2' })) }))
+    await waitFor(() => posted(bodies) === 1)
+    await ticks()
+    const before = tab.client.pendingCount()
+    await clock.elapse(20_000)
+    await settled(tab.client)
+    assert.deepEqual({ before, asks: posted(bodies), d: [server.records.get('documents/d').rev, onServer(server)], e: [server.records.get('documents/e').rev, server.records.get('documents/e').data.title], pending: tab.client.pendingCount() }, { before: 2, asks: 2, d: [2, null], e: [2, 'Other 2'], pending: 0 })
+    tab.client.stop()
+  })
+}
+
+test('no timer is left once an answer is read, whether it came in time or from the request asked again', async () => {
+  const { sync, clock, tab, bodies, edit } = await unreadTab()
+  edit('e', { title: 'Other 2' })
+  await settled(tab.client)
+  const inTime = clock.live()
+  sync.gate.slowBody = deferred()
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 2)
+  await ticks()
+  await clock.elapse(20_000)
+  await settled(tab.client)
+  assert.deepEqual({ inTime, late: clock.live() }, { inTime: 0, late: 0 })
+  tab.client.stop()
+})
+
+test('after five unanswered requests asked again, at most two requests for the batch are still open', async () => {
+  const { clock, tab, bodies, signals, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  for (let i = 0; i < 5; i++) {
+    await clock.elapseFirst()
+    await waitFor(() => posted(bodies) === i + 2)
+    await ticks()
+  }
+  assert.deepEqual({ asks: posted(bodies) - 1, open: signals.filter(signal => signal && !signal.aborted).length }, { asks: 5, open: 2 })
+  tab.client.stop()
+})
+
+test('stopping from a status listener when an overdue answer is read settles nothing', async () => {
+  const { server, clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.status === 'offline')
+  tab.client.onStatus(status => {
+    if (status !== 'offline') tab.client.stop()
+  })
+  hang.until.resolve()
+  await ticks()
+  assert.deepEqual({ pending: tab.client.pendingCount(), shown: shownDoc(tab).project ?? null, server: onServer(server) }, { pending: 1, shown: null, server: null })
+})
+
+test('a status listener that throws when the page turns offline at 20 seconds does not stop the request from being asked again', async () => {
+  const { server, sync, clock, tab, bodies, edit } = await unreadTab()
+  tab.client.onStatus(status => {
+    if (status === 'offline') throw new Error('listener broke')
+  })
+  sync.gate.slowBody = deferred()
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.pendingCount() === 0)
+  await ticks()
+  assert.deepEqual({ asks: posted(bodies), server: onServer(server), status: tab.client.status }, { asks: 2, server: null, status: 'live' })
+  tab.client.stop()
+})
+
+test('a document edited while another removal waits for its status goes out once that status arrives, while the removal’s answer is still unread and the page is not idle', async () => {
+  const { server, sync, tab, bodies, hang, touches, edit } = await unreadTab()
+  const status = deferred()
+  sync.gate.hold = status
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  edit('e', { title: 'Other 2' })
+  await ticks()
+  let idle = false
+  void tab.client.idle().then(() => (idle = true))
+  const before = posted(bodies)
+  status.resolve()
+  await waitFor(() => server.records.get('documents/e').data.title === 'Other 2')
+  await ticks()
+  assert.deepEqual({ before, after: posted(bodies), idle, unread: tab.client.answering('documents', 'd') }, { before: 1, after: 2, idle: false, unread: true })
+  tab.client.stop()
+})
+
+test('a status that arrives with nothing else queued makes no extra request', async () => {
+  const { sync, tab, bodies, hang, touches, edit } = await unreadTab()
+  const status = deferred()
+  sync.gate.hold = status
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  status.resolve()
+  await ticks()
+  assert.equal(posted(bodies), 1)
+  tab.client.stop()
+})
+
+test('a status listener that throws when the page leaves offline, as an overdue answer is read, does not keep that answer from settling or a later write from going out', async () => {
+  const { server, clock, tab, bodies, hang, touches, edit } = await unreadTab()
+  hang.when = touches
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => tab.client.status === 'offline')
+  tab.client.onStatus(status => {
+    if (status === 'live') throw new Error('listener broke')
+  })
+  hang.until.resolve()
+  await waitFor(() => tab.client.pendingCount() === 0)
+  edit('e', { title: 'Other 2' })
+  await waitFor(() => server.records.get('documents/e').data.title === 'Other 2')
+  assert.deepEqual({ d: onServer(server), e: server.records.get('documents/e').data.title, pending: tab.client.pendingCount() }, { d: null, e: 'Other 2', pending: 0 })
+  tab.client.stop()
+})
+
+const abortable = signal => new Promise((resolve, reject) => {
+  signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+})
+
+const readAfter = (clock, signal, res, ms) => ({
+  status: res.status,
+  ok: res.ok,
+  json: () => Promise.race([new Promise(resolve => clock.later(resolve, ms)).then(() => res.json()), abortable(signal)]),
+})
+
+test('when the first answer cannot be read and every answer to the request asked again takes 40 seconds to read, a later ask is given long enough and settles the batch', async () => {
+  const { server, sync, clock, tab, bodies, signals, script, edit } = await unreadTab()
+  sync.gate.badBody = new SyntaxError('cut off')
+  script.fn = ({ init, n, real }) => (n >= 2 ? real().then(res => readAfter(clock, init.signal, res, 40_000)) : null)
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  for (let i = 0; i < 30 && tab.client.pendingCount() > 0; i++) {
+    await clock.elapse(10_000)
+    await ticks()
+  }
+  assert.deepEqual({ firstAskAborted: signals[1].aborted, pending: tab.client.pendingCount(), server: onServer(server), asks: posted(bodies), status: tab.client.status, timers: clock.live() }, { firstAskAborted: true, pending: 0, server: null, asks: 4, status: 'live', timers: 0 })
+  tab.client.stop()
+})
+
+test('a request asked again whose status never arrives is given up after its window, and a later ask settles the batch', async () => {
+  const { server, sync, clock, tab, bodies, signals, script, edit } = await unreadTab()
+  sync.gate.slowBody = deferred()
+  script.fn = ({ init, n }) => (n === 2 ? abortable(init.signal) : null)
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  for (let i = 0; i < 10 && tab.client.pendingCount() > 0; i++) {
+    await clock.elapse(20_000)
+    await ticks()
+  }
+  assert.deepEqual({ pending: tab.client.pendingCount(), server: onServer(server), asks: posted(bodies), firstAskAborted: signals[1].aborted, timers: clock.live() }, { pending: 0, server: null, asks: 3, firstAskAborted: true, timers: 0 })
+  tab.client.stop()
+})
+
+test('a status listener that throws when the page turns live after a 503 and a retry does not strand the batch: the answer settles, the next listener hears live, idle resolves and a queued edit goes out', async () => {
+  await swallowed(async () => {
+    const { server, tab, bodies, script, edit } = await unreadTab()
+    const retry = deferred()
+    script.fn = ({ n, real }) => (n === 1 ? { status: 503, ok: false, json: async () => ({}) } : n === 2 ? retry.promise.then(real) : null)
+    const heard = []
+    tab.client.onStatus(status => {
+      if (status === 'live') throw new Error('listener broke')
+    })
+    tab.client.onStatus(status => heard.push(status))
+    edit('d', { project: undefined })
+    await waitFor(() => posted(bodies) === 2)
+    edit('e', { title: 'Other 2' })
+    let idle = false
+    void tab.client.idle().then(() => (idle = true))
+    retry.resolve()
+    await waitFor(() => server.records.get('documents/e').data.title === 'Other 2')
+    await waitFor(() => idle)
+    assert.deepEqual({ d: onServer(server), heard, status: tab.client.status, pending: tab.client.pendingCount() }, { d: null, heard: ['offline', 'live'], status: 'live', pending: 0 })
+    tab.client.stop()
+  })
+})
+
+test('when the first status listener stops the client on signed-out, the next listener hears signed-out and then stopped, and nothing after', async () => {
+  const { server, tab, edit } = await unreadTab()
+  const heard = []
+  tab.client.onStatus(status => {
+    if (status === 'signed-out') tab.client.stop()
+  })
+  tab.client.onStatus(status => heard.push(status))
+  server.calls.signedIn = false
+  edit('d', { project: undefined })
+  await waitFor(() => tab.client.status === 'stopped')
+  await ticks()
+  assert.deepEqual(heard, ['signed-out', 'stopped'])
+})
+
+test('a status listener that throws when a post fails before its status arrives does not leave the client unable to send', async () => {
+  await swallowed(async () => {
+    const { server, tab, script, edit } = await unreadTab()
+    script.fn = ({ n }) => (n === 1 ? { status: 503, ok: false, json: async () => ({}) } : null)
+    tab.client.onStatus(status => {
+      if (status === 'offline') throw new Error('listener broke')
+    })
+    edit('d', { project: undefined })
+    await waitFor(() => onServer(server) === null)
+    edit('e', { title: 'Other 2' })
+    await waitFor(() => server.records.get('documents/e').data.title === 'Other 2')
+    assert.equal(tab.client.pendingCount(), 0)
+    tab.client.stop()
+  })
+})
+
+test('an applied result with no record does not win and settles nothing, and the answer to the same request asked again settles it', async () => {
+  await swallowed(async () => {
+    const { server, clock, tab, bodies, mangle, edit } = await unreadTab()
+    mangle.next = body => ({ ...body, results: body.results.map(({ record: _record, ...rest }) => rest) })
+    edit('d', { project: undefined })
+    await waitFor(() => posted(bodies) === 1)
+    await ticks()
+    const before = { pending: tab.client.pendingCount(), sent: tab.client.answering('documents', 'd') }
+    await clock.elapse(20_000)
+    await settled(tab.client)
+    assert.deepEqual({ before, asks: posted(bodies), pending: tab.client.pendingCount(), server: onServer(server) }, { before: { pending: 1, sent: true }, asks: 2, pending: 0, server: null })
+    tab.client.stop()
+  })
+})
+
+test('no timer is left when the answer is read while a request asked again is still waiting for its status', async () => {
+  const { server, sync, clock, tab, bodies, script, edit } = await unreadTab()
+  const body = deferred()
+  sync.gate.slowBody = body
+  script.fn = ({ init, n }) => (n === 2 ? abortable(init.signal) : null)
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => posted(bodies) === 2)
+  body.resolve()
+  await waitFor(() => tab.client.pendingCount() === 0)
+  await ticks()
+  assert.deepEqual({ server: onServer(server), timers: clock.live() }, { server: null, timers: 0 })
+  tab.client.stop()
+})
+
+test('a conflict handler that stops the client on the first entry of a batch leaves the second entry unsettled', async () => {
+  const { server, tab, all } = await unreadTab()
+  const speak = muteStream(server)
+  server.mutate([{ mutationId: 'agent-1', op: 'put', collection: 'documents', id: 'f', baseRev: 0, data: { id: 'f', title: 'Theirs', body: ['T'] } }])
+  tab.client.onConflict('documents', () => tab.client.stop())
+  tab.store.update(st => ({ documents: [st.documents[0], { id: 'f', title: 'Mine', body: ['M'] }, { ...st.documents[1], title: 'Other 2' }] }))
+  await waitFor(() => tab.client.status === 'stopped')
+  await ticks()
+  await speak()
+  assert.deepEqual({ order: all.filter(([, op]) => op).map(([id]) => id), pending: tab.client.pendingCount(), f: tab.client.answering('documents', 'f'), e: tab.client.answering('documents', 'e') }, { order: ['f', 'e'], pending: 2, f: false, e: true })
+})
+
+for (const [ms, asks] of [[39_999, 3], [40_001, 4]]) {
+  test(`when every answer to the request asked again takes ${ms} ms to read, the ask whose window it ${asks === 3 ? 'just fits' : 'just misses'} ${asks === 3 ? 'wins' : 'loses to the next ask'}`, async () => {
+    const { server, sync, clock, tab, bodies, signals, script, edit } = await unreadTab()
+    sync.gate.badBody = new SyntaxError('cut off')
+    script.fn = ({ init, n, real }) => (n >= 2 ? real().then(res => readAfter(clock, init.signal, res, ms)) : null)
+    edit('d', { project: undefined })
+    await waitFor(() => posted(bodies) === 1)
+    await ticks()
+    for (let i = 0; i < 30 && tab.client.pendingCount() > 0; i++) {
+      await clock.elapseFirst()
+      await ticks()
+    }
+    assert.deepEqual({ asks: posted(bodies) - 1, aborted: signals.slice(1).map(signal => signal.aborted), pending: tab.client.pendingCount(), server: onServer(server), timers: clock.live() }, { asks: asks - 1, aborted: Array.from({ length: asks - 1 }, () => true), pending: 0, server: null, timers: 0 })
+    tab.client.stop()
+  })
+}
+
+test('when every request asked again takes 21 seconds to get its status, the window grows after the first times out, a later ask settles the batch, the choice queued behind it goes once and idle resolves', async () => {
+  const { server, sync, clock, tab, all, bodies, signals, script, edit } = await unreadTab()
+  sync.gate.badBody = new SyntaxError('cut off')
+  script.fn = ({ init, n, real }) => (n >= 2 && init.body === bodies[0] ? new Promise((resolve, reject) => {
+    clock.later(() => real().then(resolve, reject), 21_000)
+    abortable(init.signal).catch(reject)
+  }) : null)
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  edit('d', { project: 'q' })
+  await ticks()
+  let idle = false
+  void tab.client.idle().then(() => (idle = true))
+  for (let i = 0; i < 30 && !idle; i++) {
+    await clock.elapseFirst()
+    await ticks()
+  }
+  assert.deepEqual({ firstAskAborted: signals[1].aborted, q: all.filter(([id, op, value]) => id === 'd' && op === 'patch' && value === 'q').length, project: onServer(server), idle, pending: tab.client.pendingCount(), timers: clock.live() }, { firstAskAborted: true, q: 1, project: 'q', idle: true, pending: 0, timers: 0 })
+  tab.client.stop()
+})
+
+test('a request asked again that gets an error status is aborted before the next ask, and a later ask settles the batch', async () => {
+  const { server, sync, clock, tab, bodies, signals, script, edit } = await unreadTab()
+  sync.gate.slowBody = deferred()
+  script.fn = ({ n }) => (n === 2 ? { status: 503, ok: false, json: async () => ({}) } : null)
+  edit('d', { project: undefined })
+  await waitFor(() => posted(bodies) === 1)
+  await ticks()
+  await clock.elapse(20_000)
+  await waitFor(() => posted(bodies) === 2)
+  await ticks()
+  const aborted = signals[1].aborted
+  for (let i = 0; i < 10 && tab.client.pendingCount() > 0; i++) {
+    await clock.elapseFirst()
+    await ticks()
+  }
+  assert.deepEqual({ aborted, asks: posted(bodies), pending: tab.client.pendingCount(), server: onServer(server) }, { aborted: true, asks: 3, pending: 0, server: null })
+  tab.client.stop()
+})
+
+test('a removal whose answer is cut off, a move made behind it and text typed meanwhile all land once, in order, and a restart finds nothing left to recover', async () => {
+  const { server, sync, clock, tab, all, edit } = await unreadTab()
+  const route = saveRoute(server)
+  const timers = timerQueue()
+  const storage = memoryStorage()
+  const saver = createSaver({ client: tab.client, api: route.api, emit: () => {}, setTimer: timers.setTimer, clearTimer: timers.clearTimer, storage, account: 'acct_1', now: () => 1 })
+  sync.gate.badBody = new SyntaxError('cut off')
+  edit('d', { project: undefined })
+  await waitFor(() => all.length === 1)
+  await ticks()
+  edit('d', { project: 'q' })
+  edit('d', { body: ['A', 'B'] })
+  await ticks()
+  await timers.run()
+  await saver.hide()
+  const during = { saves: route.saves.length, kept: draftOf(storage)?.content.body ?? null, project: onServer(server) }
+  await clock.elapse(20_000)
+  await waitFor(() => route.saves.length === 1)
+  await settled(tab.client)
+  await timers.run()
+  await settled(tab.client)
+  const record = server.records.get('documents/d')
+  const before = { order: all.filter(([id]) => id === 'd').map(([, op, value]) => [op, value]), server: [record.data.project ?? null, record.data.body], left: draftOf(storage) }
+  saver.stop()
+  tab.client.stop()
+  const again = open(server, undefined, { fetch: server.fetch })
+  await again.client.start()
+  await settled(again.client)
+  const next = createSaver({ client: again.client, api: route.api, emit: () => {}, setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
+  const restored = await next.restore()
+  assert.deepEqual(
+    { during, before, restored, saves: route.saves.length, held: again.client.held('documents', 'd') },
+    { during: { saves: 0, kept: ['A', 'B'], project: null }, before: { order: [['put', null], ['put', null], ['patch', 'q']], server: ['q', ['A', 'B']], left: null }, restored: [], saves: 1, held: null },
+  )
+  next.stop()
+  again.client.stop()
 })
