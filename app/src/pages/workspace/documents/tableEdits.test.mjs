@@ -40,6 +40,6 @@ test('a deleted row or column goes back with its cells into the table as it is n
 test('rows past a slide read as one row or many', () => {
   assert.equal(edits.rowsMore(1), '+1 row')
   assert.equal(edits.rowsMore(4), '+4 rows')
-  assert.equal(edits.rowsOver(1), '1 row doesn’t fit on this slide. Remove it, or move it to a new slide.')
-  assert.equal(edits.rowsOver(3), '3 rows don’t fit on this slide. Remove some, or move them to a new slide.')
+  assert.equal(edits.rowsOver(1), '1 row isn’t on this slide. Remove it, or move it to a new slide.')
+  assert.equal(edits.rowsOver(3), '3 rows aren’t on this slide. Remove some, or move them to a new slide.')
 })
