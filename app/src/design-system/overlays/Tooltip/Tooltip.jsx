@@ -85,13 +85,15 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     const { offsetWidth: w, offsetHeight: h } = ref.current
     let left = align === 'start' ? rect.left - 7 : rect.left + (rect.width - w) / 2
     let top = rect.bottom + 8
+    let up = false
     if (side === 'right') {
       left = rect.right + 8 + w <= innerWidth - 8 ? rect.right + 8 : rect.left - w - 8
       top = rect.top + (rect.height - h) / 2
-    } else if ((side === 'top' && rect.top >= h + 16) || top + h > innerHeight - 8) {
+    } else if (((side === 'top' || tip.touch) && rect.top >= h + 16) || top + h > innerHeight - 8) {
       top = rect.top - h - 8
+      up = true
     }
-    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h) })
+    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h), up })
     const key = e => {
       if (e.key !== 'Escape') return
       hide()
@@ -127,8 +129,8 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       onContextMenu={e => { const menu = e.nativeEvent; setTimeout(() => { if (menu.defaultPrevented) cancelPress() }) }}>
       {child}
       {tip && createPortal(
-        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'top' ? ' up' : side === 'right' ? ' tip-right' : '')}
-          data-instant={tip.instant || undefined} style={pos || { visibility: 'hidden' }}>
+        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'right' ? ' tip-right' : pos?.up ? ' up' : '')}
+          data-instant={tip.instant || undefined} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
           {label}{keys && <Keys keys={keys} />}
         </div>, document.body)}
     </span>

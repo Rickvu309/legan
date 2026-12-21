@@ -382,6 +382,7 @@ export const LongPressTouch = {
     await noTipAfter(300, 'a press shorter than half a second shows no tip yet')
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Filter by assignee'), { timeout: 1000 })
     await expect(button).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id)
+    await expect(screen.getByRole('tooltip').getBoundingClientRect().bottom, 'the tip sits above the finger').toBeLessThanOrEqual(button.getBoundingClientRect().top)
     await user.pointer({ keys: '[/TouchA]', target: button })
     button.click()
     await expect(args.onFilter, 'the long press does not click').not.toHaveBeenCalled()
@@ -434,5 +435,46 @@ export const LongPressCutChip = {
     await user.pointer({ keys: '[TouchA]', target: c.getByRole('button', { name: 'Remove ' + CHIP_TITLE }) })
     await tipGone()
     await expect(args.onRemove).toHaveBeenCalledTimes(1)
+  },
+}
+
+function HeldChip({ top }) {
+  return (
+    <div style={{ position: 'fixed', top, left: 16, display: 'flex', width: 220 }}>
+      <ResourceLink title={CHIP_TITLE} icon="docRow" onRemove={() => {}} />
+    </div>
+  )
+}
+
+async function holdChip(canvasElement) {
+  const user = userEvent.setup()
+  const title = within(canvasElement).getByText(CHIP_TITLE)
+  await waitFor(() => expect(title.scrollWidth).toBeGreaterThan(title.clientWidth))
+  await user.pointer({ keys: '[TouchA>]', target: title })
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(CHIP_TITLE), { timeout: 1000 })
+  await user.pointer({ keys: '[/TouchA]', target: title })
+  await wait(300)
+  const tip = screen.getByRole('tooltip')
+  await expect(tip, 'the tip stays after the finger lifts').toBeVisible()
+  return { tip: tip.getBoundingClientRect(), chip: title.getBoundingClientRect() }
+}
+
+export const LongPressTipAbove = {
+  name: 'A long-pressed chip shows its tip above, clear of the finger',
+  parameters: { controls: { disable: true } },
+  render: () => <HeldChip top={120} />,
+  play: async ({ canvasElement }) => {
+    const { tip, chip } = await holdChip(canvasElement)
+    await expect(tip.bottom, 'the tip sits above the chip').toBeLessThanOrEqual(chip.top)
+  },
+}
+
+export const LongPressTipBelowAtTop = {
+  name: 'A long-pressed chip at the top of the screen shows its tip below, where there is room',
+  parameters: { controls: { disable: true } },
+  render: () => <HeldChip top={8} />,
+  play: async ({ canvasElement }) => {
+    const { tip, chip } = await holdChip(canvasElement)
+    await expect(tip.top, 'the tip falls back below the chip').toBeGreaterThanOrEqual(chip.bottom)
   },
 }
