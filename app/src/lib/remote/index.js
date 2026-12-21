@@ -29,6 +29,30 @@ let signOutNow = async () => false
 let workspace = null
 let saveNow = async () => ({ ok: false, code: 'signed_out', message: '' })
 
+let pageAccount = null
+const PAGE_ACCOUNT = 'x-legan-account'
+const naming = send => (url, init = {}) => {
+  if (!pageAccount) return send(url, init)
+  const headers = new Headers(init.headers)
+  headers.set(PAGE_ACCOUNT, pageAccount)
+  return send(url, { ...init, headers })
+}
+const namingStream = Source =>
+  Source &&
+  class extends Source {
+    constructor(url, options) {
+      super(pageAccount ? `${url}${url.includes('?') ? '&' : '?'}account=${encodeURIComponent(pageAccount)}` : url, options)
+    }
+  }
+const namingUpload = Request =>
+  Request &&
+  class extends Request {
+    open(...args) {
+      super.open(...args)
+      if (pageAccount) this.setRequestHeader(PAGE_ACCOUNT, pageAccount)
+    }
+  }
+
 function initialsOf(name) {
   const words = name.split(/\s+/).filter(Boolean)
   return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase() || 'ME'
@@ -51,6 +75,9 @@ export async function startRemote({
   storage = browserStorage(),
   pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
+  pageAccount = null
+  fetch = naming(fetch)
+  EventSource = namingStream(EventSource)
   const forget = () => {
     forgetDrafts(storage)
     return clearSnapshots(indexedDB).catch(() => {})
@@ -80,6 +107,7 @@ export async function startRemote({
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
   const answer = await res.json()
   const { account } = answer
+  pageAccount = account.id
   if (!answer.workspace) {
     leave(loginAddress(here()))
     return { state: 'signed-out' }
@@ -212,7 +240,11 @@ export const saveWorkspace = changes => saveNow(changes)
 export const remote = () => client
 
 let shared = null
-export const api = () => (shared ??= createApi({ onSignedOut: () => location.replace(loginAddress(location)) }))
+export const api = () => (shared ??= createApi({
+  fetch: naming((...args) => globalThis.fetch(...args)),
+  XMLHttpRequest: namingUpload(globalThis.XMLHttpRequest),
+  onSignedOut: () => location.replace(loginAddress(location)),
+}))
 
 export const useLiveSession = session => useLive(liveSource(() => createLive({ api: api() })), session)
 
