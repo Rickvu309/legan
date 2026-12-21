@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Input, Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { useStore, update } from '../../lib/store.js'
+import { navigate } from '../../lib/router.ts'
+import { useStore, update } from '../../lib/store.ts'
 import { nowLabel } from './common.jsx'
 
 export function NoAccess({ docId, docTitle = 'this document', owner, team }) {

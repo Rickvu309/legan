@@ -1,8 +1,8 @@
-import { STATE_LABEL } from '../../lib/agent/agentSession.js'
+import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 
 export default {

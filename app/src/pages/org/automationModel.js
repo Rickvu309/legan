@@ -1,4 +1,4 @@
-import { canAgentRead } from '../../lib/issueFields.js'
+import { canAgentRead } from '../../lib/issueFields.ts'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 import { pendingCount } from '../reviews/data.js'
 

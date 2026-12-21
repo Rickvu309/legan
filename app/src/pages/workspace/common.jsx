@@ -1,11 +1,11 @@
 import { useId, useMemo } from 'react'
 import { projectsWithProgress } from './projectProgress.js'
 import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Menu, Popover, usePopover } from '../../design-system'
-import { useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.ts'
 import { TODAY_SHORT, shortDate, toIso } from './kit/dates.js'
 import './icons.js'
 import './ws.css'
-import { todayISO } from '../../lib/issueFields.js'
+import { todayISO } from '../../lib/issueFields.ts'
 
 export const HEALTH = HEALTH_STATES.filter(state => state.id !== 'no-updates').map(({ id, label }) => ({ id: label, health: id }))
 export const healthRank = value => HEALTH.findIndex(item => item.id === value)

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { bundleBoot, BOOT_SCRIPT } from './boot-frame.mjs'
 import { FRAME_WIDE_FROM, SIDEBAR_SIZE, sidebarHiddenKey, sidebarKey } from '../src/design-system/frameSizes.ts'
-import { HOME_SIDEBAR } from '../src/shell/home.js'
+import { HOME_SIDEBAR } from '../src/shell/home.ts'
 
 const appDir = fileURLToPath(new URL('..', import.meta.url))
 const code = await bundleBoot(appDir)

@@ -1,4 +1,4 @@
-import { useStore } from '../../../lib/store.js'
+import { useStore } from '../../../lib/store.ts'
 import { createDeckDocument, createTemplatedDocument, openNew } from './documentWork.js'
 import './deckIcons.js'
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { demoComputer, workTarget } from '../../lib/agent/computer.js'
+import { demoComputer, workTarget } from '../../lib/agent/computer.ts'
 
 const claudeOnly = { id: 'mach_1', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }
 

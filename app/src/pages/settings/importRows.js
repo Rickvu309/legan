@@ -1,4 +1,4 @@
-import { dueFields, issueIdSource } from '../../lib/issueFields.js'
+import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 
 export function parseCsv(text) {
   const out = []

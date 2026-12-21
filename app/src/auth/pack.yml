@@ -1,7 +1,7 @@
 metadata:
   purpose: The log-in screens, the live driver legan.app/login runs and the demo driver for Storybook and demo mode.
 layer: feature
-public: [Auth.jsx, Login.jsx]
+public: [Auth.tsx, Login.tsx]
 dependencies:
   - app/src/design-system#signin
   - app/src/lib

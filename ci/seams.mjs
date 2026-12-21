@@ -17,7 +17,7 @@ export const REACHES = {
 const SOURCE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/
 const COPIED = ['cli/templates/']
 const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.ts', '.tsx', '/index.js', '/index.jsx', '/index.ts', '/index.tsx']
-const CALLERS = ['app/src/lib/remote/', 'app/src/lib/agent/agentTransport.js']
+const CALLERS = ['app/src/lib/remote/', 'app/src/lib/agent/agentTransport.ts']
 const SERVER_CALL = /['"`]\/api(?=[/'"`?])|\bfetch\(/g
 const MODE_CALL = /\bremoteMode\(/g
 const TEST_SIDE = /\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|\/)testing\//
@@ -81,10 +81,10 @@ export function findSeams({ root, files }) {
     }
     if (!file.startsWith('app/src/')) continue
     if (!CALLERS.some(c => file.startsWith(c))) {
-      for (const m of src.matchAll(SERVER_CALL)) found.push({ rule: 'server-call', file, line: lineAt(m.index), message: 'only app/src/lib/remote calls the server and only app/src/lib/agent/agentTransport.js calls the local agent worker; use api() or another name from app/src/lib/remote/index.ts' })
+      for (const m of src.matchAll(SERVER_CALL)) found.push({ rule: 'server-call', file, line: lineAt(m.index), message: 'only app/src/lib/remote calls the server and only app/src/lib/agent/agentTransport.ts calls the local agent worker; use api() or another name from app/src/lib/remote/index.ts' })
     }
     if (!file.startsWith('app/src/lib/') && posix.dirname(file) !== 'app/src') {
-      for (const m of src.matchAll(MODE_CALL)) found.push({ rule: 'mode', file, line: lineAt(m.index), message: 'only app/src/lib and the app entry ask remoteMode(); ask available(feature) from app/src/lib/available.js, or move the signed-in and demo branches into app/src/lib' })
+      for (const m of src.matchAll(MODE_CALL)) found.push({ rule: 'mode', file, line: lineAt(m.index), message: 'only app/src/lib and the app entry ask remoteMode(); ask available(feature) from app/src/lib/available.ts, or move the signed-in and demo branches into app/src/lib' })
     }
   }
   return found

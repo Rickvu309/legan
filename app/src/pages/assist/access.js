@@ -1,6 +1,6 @@
-import { availableTeam } from '../../lib/teamState.js'
-import { available } from '../../lib/available.js'
-import { canAgentRead } from '../../lib/issueFields.js'
+import { availableTeam } from '../../lib/teamState.ts'
+import { available } from '../../lib/available.ts'
+import { canAgentRead } from '../../lib/issueFields.ts'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 
 export function canAssign(s, teamId) {

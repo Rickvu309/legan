@@ -1,4 +1,4 @@
-import { available } from '../../lib/available.js'
+import { available } from '../../lib/available.ts'
 import { deckTemplates } from './documents/deckTemplates.js'
 import { docGuidelines, docTemplates } from './documents/documentTemplates.js'
 

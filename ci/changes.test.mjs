@@ -44,11 +44,11 @@ test('each row selects its lanes', () => {
     ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
     ['cli/check.js', cli],
     ['app/src/design-system/index.js', appAffected],
-    ['app/src/data/seed.js', appAffected],
+    ['app/src/data/seed.ts', appAffected],
     ['app/vite.config.js', appEverything],
     ['app/.storybook/preview.jsx', appEverything],
     ['app/src/shell/Shell.jsx', appAffected],
-    ['app/src/pages/org/Views.jsx', app], ['app/src/lib/store.js', app], ['app/src/App.jsx', app],
+    ['app/src/pages/org/Views.jsx', app], ['app/src/lib/store.ts', app], ['app/src/App.jsx', app],
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
@@ -93,7 +93,7 @@ test('the shared types run both type checks and the image, and no browser lane',
 test('app-only changes never select server or image', () => {
   for (const path of [
     'app/package.json', 'app/package-lock.json', 'app/.storybook/preview.jsx',
-    'app/src/design-system/index.js', 'app/src/data/seed.js', 'app/vite.config.js',
+    'app/src/design-system/index.js', 'app/src/data/seed.ts', 'app/vite.config.js',
     'app/index.html', 'app/login.html', 'app/src/areas.js', 'app/src/auth/SignIn.jsx',
     'app/scripts/check-ui.mjs', 'app/src/pages/org/Views.jsx', 'app/src/shell/Shell.jsx',
   ]) {
@@ -103,7 +103,7 @@ test('app-only changes never select server or image', () => {
 })
 
 test('regular page and lib changes run cli-unit without triggering full cli stories', () => {
-  for (const path of ['app/src/pages/org/Views.jsx', 'app/src/lib/store.js', 'app/src/App.jsx', 'app/src/pack.yml']) {
+  for (const path of ['app/src/pages/org/Views.jsx', 'app/src/lib/store.ts', 'app/src/App.jsx', 'app/src/pack.yml']) {
     const { lanes } = changes([path])
     assert.ok(lanes.includes('cli-unit'), path)
     assert.ok(!lanes.includes('cli'), path)

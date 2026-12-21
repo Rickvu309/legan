@@ -1,7 +1,7 @@
-import { getState, update, uid } from '../../lib/store.js'
+import { getState, update, uid } from '../../lib/store.ts'
 import { canAssign } from './access.js'
 import { unreadCount } from './data.js'
-import { available } from '../../lib/available.js'
+import { available } from '../../lib/available.ts'
 
 export function updateInbox(fn) {
   update(s => { const inbox = fn(s.inbox); return { inbox, inboxUnread: unreadCount(inbox) } })

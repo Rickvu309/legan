@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { update, useStore } from '../../lib/store.js'
+import { navigate } from '../../lib/router.ts'
+import { update, useStore } from '../../lib/store.ts'
 import { STATUS_TYPES, TYPES, ageText, highlightParts, searchAll } from './match.js'
 
 const ICON = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives', chats: 'railWorkbench' }

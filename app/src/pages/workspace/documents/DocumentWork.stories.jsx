@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../../lib/store.js'
-import { getRoute } from '../../../lib/router.js'
+import { getState, update } from '../../../lib/store.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addCongVan, addServerDocuments } from './storySetups.js'
 

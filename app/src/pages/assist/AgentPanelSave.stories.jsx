@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../lib/store.js'
-import { demoComputer } from '../../lib/agent/computer.js'
+import { getState, update } from '../../lib/store.ts'
+import { demoComputer } from '../../lib/agent/computer.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
 import { scriptRuns } from './replies.js'

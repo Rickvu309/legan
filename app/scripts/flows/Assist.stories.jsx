@@ -1,7 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { navigate } from '../../src/lib/router.js'
+import { navigate } from '../../src/lib/router.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
-import { actions } from '../../src/shell/actions.js'
+import { actions } from '../../src/shell/actions.ts'
 
 export default { title: 'Checks/Assist', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 

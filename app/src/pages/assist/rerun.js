@@ -1,4 +1,4 @@
-import { isLive, latestRun } from '../../lib/agent/agentSession.js'
+import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 
 export function pendingRerun(session, rerun) {
   const last = latestRun(session)

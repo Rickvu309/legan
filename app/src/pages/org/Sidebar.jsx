@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text, copyText } from '../../design-system'
-import { useStore, update, uid, getState, patch } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
-import { pageLink } from '../../lib/pageLink.js'
+import { useStore, update, uid, getState, patch } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
+import { pageLink } from '../../lib/pageLink.ts'
 import { openNewTeam, setMembership } from './Teams.jsx'
-import { sidebarItems } from '../../shell/sidebarItems.js'
+import { sidebarItems } from '../../shell/sidebarItems.ts'
 
-export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
+export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.ts'
 
 const named = item => item.section ? `${item.label} (${item.section})` : item.label
 

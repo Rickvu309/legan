@@ -4,7 +4,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const summary = 'no file brings back the old seed persona, so the public repo names made-up people only'
-export const fix = 'write the seed persona from app/src/data/seed.js (Tuấn Đỗ at Kestrel Co, kestrel.example) or another made-up person with a reserved domain such as example.com.'
+export const fix = 'write the seed persona from app/src/data/seed.ts (Tuấn Đỗ at Kestrel Co, kestrel.example) or another made-up person with a reserved domain such as example.com.'
 
 export const OLD_PERSONA = {
   longest: 9,

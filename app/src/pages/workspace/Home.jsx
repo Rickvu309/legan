@@ -1,14 +1,14 @@
 import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '../../design-system'
-import { useDisplayPeople } from '../../lib/presentation.js'
-import { navigate, hrefTo } from '../../lib/router.js'
-import { getState, update, useStore } from '../../lib/store.js'
-import { available } from '../../lib/available.js'
+import { useDisplayPeople } from '../../lib/presentation.ts'
+import { navigate, hrefTo } from '../../lib/router.ts'
+import { getState, update, useStore } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
 import { Health } from './common.jsx'
 import { HomePage } from './home/HomePage.jsx'
 import { HomeSection } from './home/Section.jsx'
-import { actions } from '../../shell/actions.js'
+import { actions } from '../../shell/actions.ts'
 import { canSwitchWorkspace, openSwitchWorkspace } from './WorkspaceMenu.jsx'
-import { whenSort, whenText } from '../../lib/when.js'
+import { whenSort, whenText } from '../../lib/when.ts'
 
 function ProjectUpdates() {
   const projects = useStore(s => s.projects)

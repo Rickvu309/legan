@@ -1,14 +1,14 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system'
-import { update, getState } from '../../lib/store.js'
-import { hrefTo } from '../../lib/router.js'
+import { update, getState } from '../../lib/store.ts'
+import { hrefTo } from '../../lib/router.ts'
 
 
 export function setIn(group, changes) {
   update(s => ({ settings: { ...s.settings, [group]: { ...s.settings[group], ...changes } } }))
 }
 
-export { logAudit } from '../../lib/audit.js'
+export { logAudit } from '../../lib/audit.ts'
 
 export const initialsOf = n => {
   const w = n.split(/\s+/).filter(Boolean)

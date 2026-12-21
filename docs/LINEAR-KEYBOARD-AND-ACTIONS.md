@@ -715,7 +715,7 @@ tooltip and modal row, as enforced by `brand/no-workbench-copy` in
 
 | Legan binding (file) | Legan does | Linear | Verdict |
 |---|---|---|---|
-| `g h` (shell/Shell.jsx) | → `/issues` | `G H` Go to home | ✅ Keep (Legan's home is Issues) |
+| `g h` (shell/Shell.tsx) | → `/issues` | `G H` Go to home | ✅ Keep (Legan's home is Issues) |
 | `g i` | → Inbox | `G I` Go to inbox | ✅ |
 | `g w` | → Work | `G W` **Go to upcoming cycle** | ⚠️ **Conflict.** Use `G J` (Linear's *Go to Agent*, the surface Work replaces). Keep `g w` as an alias only while Legan has no cycles |
 | `g r` | → Reviews | `G R` Go to reviews | ✅ |

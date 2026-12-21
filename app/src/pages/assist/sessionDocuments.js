@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.ts'
 
 export const sessionDocumentIds = session => (Array.isArray(session?.documents) && session.documents.length ? session.documents : session?.document ? [session.document] : [])
 

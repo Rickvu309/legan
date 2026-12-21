@@ -1,5 +1,5 @@
-import { available } from '../../../lib/available.js'
-import { getState, uid, update } from '../../../lib/store.js'
+import { available } from '../../../lib/available.ts'
+import { getState, uid, update } from '../../../lib/store.ts'
 import { whenText } from './calendar.js'
 import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, versionsOf, withVersion } from './deckSlides.js'
 

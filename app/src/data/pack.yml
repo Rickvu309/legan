@@ -1,6 +1,7 @@
 metadata:
   purpose: The shared seed data every area starts from.
 layer: platform
-public: [seed.js]
-dependencies: []
+public: [seed.ts]
+dependencies:
+  - shared
 max_public_names: 4

@@ -1,4 +1,4 @@
-import { slugText } from '../../../lib/address.js'
+import { slugText } from '../../../lib/address.ts'
 
 export function sortBy(list, sort, getters) {
   const get = getters[sort.key]

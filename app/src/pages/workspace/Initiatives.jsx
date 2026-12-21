@@ -1,13 +1,13 @@
-import { useDisplayPeople } from '../../lib/presentation.js'
+import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useMemo, useState } from 'react'
 import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, openDialog, toast, useHotkey } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { getState, insert, update, useStore } from '../../lib/store.js'
+import { navigate } from '../../lib/router.ts'
+import { getState, insert, update, useStore } from '../../lib/store.ts'
 import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectColor } from './common.jsx'
 import { dv } from './kit/dates.js'
 import { slug, sortBy } from './kit/lists.js'
-import { stamped } from '../../lib/when.js'
-import { AgentButton } from '../../shell/AgentButton.jsx'
+import { stamped } from '../../lib/when.ts'
+import { AgentButton } from '../../shell/AgentButton.tsx'
 
 export const sumCounts = list => list.reduce((a, p) => ({ done: a.done + (p.counts?.done || 0), active: a.active + (p.counts?.active || 0), todo: a.todo + (p.counts?.todo || 0) }), { done: 0, active: 0, todo: 0 })
 

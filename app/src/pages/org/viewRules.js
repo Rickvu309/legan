@@ -1,4 +1,4 @@
-import { todayDay, todayISO, weekEnd } from '../../lib/issueFields.js'
+import { todayDay, todayISO, weekEnd } from '../../lib/issueFields.ts'
 
 export function matchingRows(rows, rules, me, isWaiting) {
   const values = new Map()

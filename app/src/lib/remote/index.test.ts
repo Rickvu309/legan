@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
 
 interface FakeUpload {
@@ -39,8 +40,8 @@ globalThis.XMLHttpRequest ??= class implements Partial<FakeUpload> {
   }
 } as unknown as typeof XMLHttpRequest
 
-const { getState, startStore, update } = await import('../store.js')
-const { LOGIN } = await import('../address.js')
+const { getState, startStore, update } = await import('../store.ts')
+const { LOGIN } = await import('../address.ts')
 const { api, currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.ts')
 
 const response = (status: number, body: unknown = {}): SyncResponse => ({ status, ok: status >= 200 && status < 300, json: async () => body })
@@ -84,7 +85,6 @@ type StartAnswer = Awaited<ReturnType<typeof startRemote>>
 
 const clientOf = (result: StartAnswer) => (result as Extract<StartAnswer, { state: 'signed-in' }>).client
 
-type Shown = { session: object, composerDrafts: Record<string, string>, projects: unknown[], workspace: Record<string, unknown> }
 
 function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, workspace = LINH, patch, mutations: mutationsStatus = 200 }: BackendOptions = {}) {
   const next = (answers: Answer | Answer[]): Answer | undefined => (Array.isArray(answers) ? (answers.length > 1 ? answers.shift() : answers[0]) : answers)
@@ -213,7 +213,7 @@ test('a signed-in account starts from its own empty workspace, never the demo da
   assert.deepEqual(state.projects, [])
   assert.deepEqual(state.issues, [])
   assert.equal(state.people.length, 1)
-  assert.equal(state.people[0].email, 'linh@example.com')
+  assert.equal(state.people[0]!.email, 'linh@example.com')
   clientOf(result).stop()
 })
 
@@ -222,7 +222,7 @@ test('Log out in the app ends the server session, then goes to the sign-in page'
   const server = backend()
   const left: string[] = []
   const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
-  update((s: Shown) => ({ session: { ...s.session, signedIn: false } }))
+  update(s => ({ session: { ...s.session, signedIn: false } }))
   assert.equal(getState().session.signedIn, true, 'the demo sign-in screen never draws')
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.ok(server.calls.some(c => c.url === '/api/auth/sign-out' && c.method === 'POST'))
@@ -262,10 +262,10 @@ test('drafts typed before a reload come back for the same account, and Log out r
   const left: string[] = []
   await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage })
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
-  update((s: Shown) => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
+  update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
   await new Promise(resolve => setTimeout(resolve, 350))
   assert.deepEqual(JSON.parse(String(storage.getItem('legan.drafts.acct_1'))).composerDrafts, { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
-  update((s: Shown) => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch, typed late' } }))
+  update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch, typed late' } }))
   assert.equal(await signOut(), true)
   assert.equal(storage.getItem('legan.drafts.acct_1'), null)
   await new Promise(resolve => setTimeout(resolve, 350))
@@ -338,10 +338,10 @@ test('the store shows the server workspace name and slug, and a browser write to
   assert.equal(getState().workspace.name, 'Linh Law')
   assert.equal(getState().workspace.slug, 'linh-law')
   assert.deepEqual(currentWorkspace(), LINH)
-  update((s: Shown) => ({ workspace: { ...s.workspace, slug: 'squatted', name: 'Elsewhere' } }))
+  update(s => ({ workspace: { ...s.workspace, slug: 'squatted', name: 'Elsewhere' } }))
   assert.equal(getState().workspace.slug, 'linh-law')
   assert.equal(getState().workspace.name, 'Linh Law')
-  update((s: Shown) => ({ workspace: { ...s.workspace, description: 'Family law' } }))
+  update(s => ({ workspace: { ...s.workspace, description: 'Family law' } }))
   assert.equal(getState().workspace.description, 'Family law', 'other workspace fields stay editable')
   clientOf(result).stop()
 })
@@ -373,7 +373,7 @@ test('after start, every request the page makes names the account it was opened 
   const server = backend({ patch: body => response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: { ...LINH, ...body } }) })
   const before = clientOf(await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} }))
   const opened = server.calls.length
-  update((s: Shown) => ({ projects: [...s.projects, { id: 'p-named', name: 'Named' }] }))
+  update(s => ({ projects: [...s.projects, { id: 'p-named', name: 'Named' } as Project] }))
   await settled()
   await saveWorkspace({ name: 'Linh Law' })
   const later = server.calls.slice(opened)
@@ -405,7 +405,7 @@ test('a write the server answers 401 for, as it does when the browser session be
   const server = backend({ mutations: 401 })
   const left: string[] = []
   const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
-  update((s: Shown) => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' }] }))
+  update(s => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' } as Project] }))
   await settled()
   assert.deepEqual(left, [LOGIN])
   assert.equal(clientOf(result).status, 'stopped')

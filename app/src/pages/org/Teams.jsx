@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system'
-import { getRoute, navigate } from '../../lib/router.js'
-import { useStore, update, insert, uid } from '../../lib/store.js'
+import { getRoute, navigate } from '../../lib/router.ts'
+import { useStore, update, insert, uid } from '../../lib/store.ts'
 import { useMe, firstName, downloadCsv } from './common.jsx'
-import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.js'
-import { stamped, whenSort, whenText } from '../../lib/when.js'
-import { available } from '../../lib/available.js'
+import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.ts'
+import { stamped, whenSort, whenText } from '../../lib/when.ts'
+import { available } from '../../lib/available.ts'
 import { teamId } from './ids.js'
 
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()

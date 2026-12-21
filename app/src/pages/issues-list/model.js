@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import { reviewIndex, todayDay, todayISO, weekEnd } from '../../lib/issueFields.js'
+import { reviewIndex, todayDay, todayISO, weekEnd } from '../../lib/issueFields.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system'
-import { update, useStore } from '../../lib/store.js'
+import { update, useStore } from '../../lib/store.ts'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.js'
 
 export const ME = 'mv'

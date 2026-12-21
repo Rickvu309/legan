@@ -1,4 +1,4 @@
-import { slugText } from '../../lib/address.js'
+import { slugText } from '../../lib/address.ts'
 
 const freshId = (name, taken, word) => {
   const base = slugText(name) || word

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, createSession } from '../../lib/agent/agentSession.js'
+import { addActivity, createSession } from '../../lib/agent/agentSession.ts'
 import { panelHistory } from './panelHistory.js'
 
 const NOW = '2026-12-18T15:00:00.000Z'

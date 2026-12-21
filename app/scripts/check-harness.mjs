@@ -517,8 +517,8 @@ rule('routing/no-raw-hash-links', 'error', "Links go through the router so they 
   }
 })
 
-const SOURCE_OWNER = join(SRC, 'lib', 'triage.js')
-rule('channels/source-lookup', 'error', 'A request’s channel is data. Its label, icon, noun and via come from sourceOf(kind) in src/lib/triage.js, which also reads right for a channel this build does not know. Code elsewhere never compares a kind or channel to a channel id, and never indexes SOURCES.', report => {
+const SOURCE_OWNER = join(SRC, 'lib', 'triage.ts')
+rule('channels/source-lookup', 'error', 'A request’s channel is data. Its label, icon, noun and via come from sourceOf(kind) in src/lib/triage.ts, which also reads right for a channel this build does not know. Code elsewhere never compares a kind or channel to a channel id, and never indexes SOURCES.', report => {
   const owner = stripJsComments(read(SOURCE_OWNER))
   const known = [...objectAt(owner, owner.search(/\bSOURCES\s*=/)).matchAll(/^\s*['"]?([a-z][a-z0-9-]*)['"]?\s*:\s*\{/gm)].map(m => m[1])
   if (!known.length) { report(SOURCE_OWNER, 0, 'no SOURCES descriptors found; keep the channel descriptors in const SOURCES = { kind: { label, icon, noun, via } }'); return }
@@ -526,7 +526,7 @@ rule('channels/source-lookup', 'error', 'A request’s channel is data. Its labe
   const subject = String.raw`(?:(?<![\w$.])(?:kind|channel)|\bsource\??\.kind|\??\.channel)\b`
   const compare = new RegExp(`${subject}\\s*[!=]==?\\s*${id}|${id}\\s*[!=]==?\\s*${subject}`, 'g')
   const second = new RegExp(`(?<![\\w$.])['"]?(${known.join('|')})['"]?\\s*:\\s*\\{[^{}]*?\\b(label|icon|noun|via)\\s*:`, 'g')
-  const fix = 'read the words from sourceOf(kind) in src/lib/triage.js (label, icon, noun, via); per-channel setup goes in a table keyed by kind'
+  const fix = 'read the words from sourceOf(kind) in src/lib/triage.ts (label, icon, noun, via); per-channel setup goes in a table keyed by kind'
   for (const f of appCode.filter(f => f !== SOURCE_OWNER && !/\.(?:stories|test)\.[jt]sx?$/.test(f))) {
     const code = stripJsComments(read(f))
     for (const m of code.matchAll(compare)) report(f, lineAt(code, m.index), `${m[0].replace(/\s+/g, ' ')} picks behaviour or words by channel id; ${fix}`)

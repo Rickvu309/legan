@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../src/lib/store.js'
-import { isUnread } from '../../src/lib/agent/agentSession.js'
+import { getState, update } from '../../src/lib/store.ts'
+import { isUnread } from '../../src/lib/agent/agentSession.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Inbox', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }

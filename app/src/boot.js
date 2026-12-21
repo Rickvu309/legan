@@ -1,7 +1,7 @@
 import routes from 'virtual:legan-page-routes'
 import { storedSidebarWidth } from './design-system/frameSizes.ts'
-import { pageResolver } from './lib/routeMatch.js'
-import { HOME_SIDEBAR } from './shell/home.js'
+import { pageResolver } from './lib/routeMatch.ts'
+import { HOME_SIDEBAR } from './shell/home.ts'
 
 try {
   const path = '/' + location.pathname.split('/').slice(2).join('/')

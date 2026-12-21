@@ -18,14 +18,14 @@ What a change under `app/src/` builds on. [app/AGENTS.md](../AGENTS.md) holds th
   - `Select` and `ButtonGroup` accept `aria-label` as well as `ariaLabel`.
 - Every part is shown in Storybook (`npm run storybook`, deployed to https://design.legan.app). Add a part's stories when you add the part.
 - For icons a page needs, call `registerIcons({ name: '<svg …>' })` from the page with the page's prefix (get the SVG with `python3 scripts/icon.py <name> <screen> <x> <y>`; add `--keep-color` for colored icons). Shared icons come from `node cli icons`.
-- `src/lib/store.js`: one app store. `useStore(s => s.issues)`, `update(s => ({ issues: … }))`, `patch('issues', id, changes)`, `insert`, `remove`, `uid()`.
+- `src/lib/store.ts`: one app store. `useStore(s => s.issues)`, `update(s => ({ issues: … }))`, `patch('issues', id, changes)`, `insert`, `remove`, `uid()`.
   Select existing values only; derive filtered lists with `useMemo` (a selector that builds a new array loops forever).
-- `src/data/seed.js`: shared data (workspace, people, teams, labels, projects, initiatives, issues, activity, documents) and `fresh()`.
+- `src/data/seed.ts`: shared data (workspace, people, teams, labels, projects, initiatives, issues, activity, documents) and `fresh()`.
   Put your page's own data in `src/pages/<page>/data.js`: `export const data = state => ({ myKey: … })` and, for the empty workspace, `export function fresh(state) { return { myKey: [] } }`.
   You may change shared records at runtime (for example a review approval sets an issue to Done) with `patch`.
-- `src/lib/router.js`: routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, design-system parts take `to="/issue/MKT-1"`, and a plain link is `<a href={hrefTo('/issue/MKT-1')}>` (`#/…` locally and in Storybook, `/<workspace>/…` in the product). Never build `'#/' + …` yourself (`check:harness` fails on it); copy links come from `pageLink(path)`.
-- `src/shell/Shell.jsx`: `Rail`, `HomeSidebar` (app-specific, read the store); rail CSS in `src/shell/shell.css`.
-- `src/shell/actions.js`: cross-page entry points one page implements and others call (`actions.newIssue?.()`).
+- `src/lib/router.ts`: routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, design-system parts take `to="/issue/MKT-1"`, and a plain link is `<a href={hrefTo('/issue/MKT-1')}>` (`#/…` locally and in Storybook, `/<workspace>/…` in the product). Never build `'#/' + …` yourself (`check:harness` fails on it); copy links come from `pageLink(path)`.
+- `src/shell/Shell.tsx`: `Rail`, `HomeSidebar` (app-specific, read the store); rail CSS in `src/shell/shell.css`.
+- `src/shell/actions.ts`: cross-page entry points one page implements and others call (`actions.newIssue?.()`).
   Put your area's styles in your own CSS file imported by your area.
 
 If you truly need a change in a shared file, keep it minimal and additive, and say so in your report.
@@ -36,7 +36,7 @@ A pack is a folder with a `pack.yml`. It owns every file under it, down to the n
 
 - `npm run check:boundaries` checks every import in under a second. Each failure is one line, `file:line:col  rule  message`, and the message ends with the fix. `npx ts-packwerk context <pack>` shows what one pack may use and what it exposes.
 - Stories, `scripts/`, `.storybook/`, `site/` and `ci/` are outside ts-packwerk. `node ci/seams.mjs` holds them to public files, and holds every top-level folder to the folders it may import. The rules and their checks are in Boundaries in [ci/AGENTS.md](../../ci/AGENTS.md).
-- A story calls another area through `shell/actions.js`, as product code does. A story that needs a pack's private helper reaches it through the pack's `testing` interface, a file under its `testing/` folder, as `app/src/lib/remote#testing` does. ts-packwerk leaves `testing` names out of `max_public_names`.
+- A story calls another area through `shell/actions.ts`, as product code does. A story that needs a pack's private helper reaches it through the pack's `testing` interface, a file under its `testing/` folder, as `app/src/lib/remote#testing` does. ts-packwerk leaves `testing` names out of `max_public_names`.
 - Fix a failure in the import first: use the other pack's public file, or move the shared code into a pack both sides may use.
 - Each `pack_todo.yml` records violations that existed when packs were adopted. They pass and a new one fails. After you remove one, run `npx ts-packwerk update-todo`, which only deletes entries, or the check fails on the stale entry.
 - A new entry under `dependencies` or `public`, or a new todo entry, is a design decision. Give the reason in the PR. `npx ts-packwerk update-todo --all` records every current violation, so run it only when the check lists exactly the ones you mean to record.
@@ -69,7 +69,7 @@ A pack is a folder with a `pack.yml`. It owns every file under it, down to the n
 | A `var(--token)` must name a token that exists | `npm run check:tokens` (fails on an old `var(--hover-a)`) |
 | One drawing has one icon name. An icon two areas use lives in `src/design-system/icons/icons.ts` under a plain name (`file`, `teams`); a page registers only its own, with its page prefix (`il`, `org`, `s`) | `npm run check:icons` (fails on the old `libMail` beside `mail`) |
 | Every `<Icon name>` is defined somewhere | `check:harness` icons/valid-icon-references for static names in the design system, pages and shell; `check:ui` missing-icon (fails on a renamed `railSettingsOld`) |
-| A request's channel is data. Every label, icon and sentence about where a request came from comes from `sourceOf(kind)` in `src/lib/triage.js`, which also reads right for a channel this build does not know. Lists of channels in copy are joined from it. Showing a new channel means adding one descriptor to `SOURCES` | `check:harness` channels/source-lookup (fails on the old `c.source.kind === 'telegram' ? 'on Telegram' : 'by email'` in `IssuePage.jsx` and the old `CHANNEL` map in `SessionView.jsx`) |
+| A request's channel is data. Every label, icon and sentence about where a request came from comes from `sourceOf(kind)` in `src/lib/triage.ts`, which also reads right for a channel this build does not know. Lists of channels in copy are joined from it. Showing a new channel means adding one descriptor to `SOURCES` | `check:harness` channels/source-lookup (fails on the old `c.source.kind === 'telegram' ? 'on Telegram' : 'by email'` in `IssuePage.jsx` and the old `CHANNEL` map in `SessionView.jsx`) |
 | Links to app routes go through the router: `to="/…"` on a design-system part, `hrefTo('/…')` on a plain `<a>` | `check:harness` routing/no-raw-hash-links (fails on `href={'#/issue/' + id}`) |
 | A shortcut shown in a menu works while that menu is open, and on the row or card it belongs to | `Menu` matches the item's `shortcut` in `src/design-system/overlays/Menu/`; the row or card binds it with `useHotkey` or `onKeyDown` |
 | Motion values come only from tokens (`--duration-*`, `--ease-*`, `--speed-highlight-*`) in CSS and from `DURATION`, `EASE` and `reduced` in `src/design-system/foundations/motion.ts` in JS. `220ms` is `--duration-shift`, the one clock for anything that changes size or place | `app/scripts/token-contract.test.mjs` holds `motion.js` equal to `tokens.css` |

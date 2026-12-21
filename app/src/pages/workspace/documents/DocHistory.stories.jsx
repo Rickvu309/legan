@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getRoute } from '../../../lib/router.js'
-import { getState, update } from '../../../lib/store.js'
+import { getRoute } from '../../../lib/router.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { slideFrom, withVersion } from './deckSlides.js'
 import { addServerDocuments } from './storySetups.js'

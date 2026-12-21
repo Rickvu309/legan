@@ -1,4 +1,4 @@
-import { getState, update } from '../../../lib/store.js'
+import { getState, update } from '../../../lib/store.ts'
 import { deckTemplates } from './deckTemplates.js'
 import { newDeckDoc, withVersion } from './deckSlides.js'
 import { block, demoDocs } from './documentTemplates.js'

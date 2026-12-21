@@ -1,1 +1,1 @@
-export { saveDraft, useDraft } from '../../lib/drafts.js'
+export { saveDraft, useDraft } from '../../lib/drafts.ts'

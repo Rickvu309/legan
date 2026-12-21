@@ -1,5 +1,5 @@
-import { demoComputer, emptyComputer } from '../../lib/agent/computer.js'
-import { available } from '../../lib/available.js'
+import { demoComputer, emptyComputer } from '../../lib/agent/computer.ts'
+import { available } from '../../lib/available.ts'
 
 const demoChannels = () => ({
   email: {

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Input, Button, Icon, Menu, WorkspaceAvatar, openDialog, toast } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { available } from '../../lib/available.js'
-import { useNavigationLabel } from '../../lib/presentation.js'
-import { changeWorkspace, getState, update, useStore } from '../../lib/store.js'
+import { navigate } from '../../lib/router.ts'
+import { available } from '../../lib/available.ts'
+import { useNavigationLabel } from '../../lib/presentation.ts'
+import { changeWorkspace, getState, update, useStore } from '../../lib/store.ts'
 import { MetaGap } from './common.jsx'
 import { WsDialog } from './kit/WsDialog.jsx'
 

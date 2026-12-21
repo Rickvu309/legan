@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createSession } from '../../lib/agent/agentSession.js'
+import { createSession } from '../../lib/agent/agentSession.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.js'
 
 const transport = ({ stop }) => ({

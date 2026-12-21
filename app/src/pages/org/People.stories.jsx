@@ -1,6 +1,6 @@
 import { expect, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 
 export default {
   title: 'Pages/People and teams',

@@ -1,8 +1,8 @@
 import { useRef } from 'react'
 import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
-import { navigate, hrefTo } from '../../../lib/router.js'
-import { useDisplayPeople } from '../../../lib/presentation.js'
-import { update, useStore } from '../../../lib/store.js'
+import { navigate, hrefTo } from '../../../lib/router.ts'
+import { useDisplayPeople } from '../../../lib/presentation.ts'
+import { update, useStore } from '../../../lib/store.ts'
 import { sortBy } from '../kit/lists.js'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
@@ -10,7 +10,7 @@ import { documentRole, documentTeam } from './documentState.js'
 import { LEGAN, ownerIdOf } from './documentPeople.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 import './HomeDocuments.css'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 export const ownerOf = (doc, people) => ownerIdOf(doc) === LEGAN.id ? LEGAN : people.find(p => p.id === doc.owner)
 

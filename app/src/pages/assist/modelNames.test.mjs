@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { AGENTS, modelName, modelShortName } from '../../lib/agent/computer.js'
+import { AGENTS, modelName, modelShortName } from '../../lib/agent/computer.ts'
 import { MODELS } from './data.js'
 
 const VERSION = /\d+\.\d+/

@@ -62,7 +62,7 @@ const ROWS = [
   },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli-unit', 'cli'], stories: null } },
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: appAffected },
-  { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: appAffected },
+  { name: 'seed data', match: p => p === 'app/src/data/seed.ts', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
   {

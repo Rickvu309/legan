@@ -12,7 +12,7 @@ import {
   Button, Collapse, Collection, EmptyChord, EmptyState, FilterBar,
   FilterMenu, GroupHead, IconButton, IssueRow, StatusIcon, STATUSES, toast, usePopover,
 } from '../../design-system'
-import { hrefTo } from '../../lib/router.js'
+import { hrefTo } from '../../lib/router.ts'
 
 export function FilterableList({ issues, onCreate }) {
   const [tab, setTab] = useState('open')
@@ -116,7 +116,7 @@ export function FilterableList({ issues, onCreate }) {
     ],
     layoutRules: [
       'Wrap IssueRow lists in IssueRow.keyColumn(ids) so ID columns align across groups.',
-      'Always use hrefTo("/issue/" + id) from ../../lib/router.js instead of raw #/ links.',
+      'Always use hrefTo("/issue/" + id) from ../../lib/router.ts instead of raw #/ links.',
       'Provide distinct EmptyState copy for empty workspace vs zero filter matches.',
     ],
     states: ['populated', 'empty', 'no-matches', 'collapsed-group', 'narrow-320px', 'dark-theme'],

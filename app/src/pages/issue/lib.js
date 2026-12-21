@@ -1,12 +1,12 @@
-import { getState, update, patch, insert, uid } from '../../lib/store.js'
-import { logAudit } from '../../lib/audit.js'
-import { nowIso } from '../../lib/feed.js'
+import { getState, update, patch, insert, uid } from '../../lib/store.ts'
+import { logAudit } from '../../lib/audit.ts'
+import { nowIso } from '../../lib/feed.ts'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
 
-import { dueFields, issueIdSource } from '../../lib/issueFields.js'
+import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 import { labelId, projectId } from './creation.js'
-export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.js'
-export { useDraft } from '../../lib/drafts.js'
+export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.ts'
+export { useDraft } from '../../lib/drafts.ts'
 
 export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 export const stamp = () => ({ time: clock(), at: nowIso() })

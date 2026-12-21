@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import type { RunState } from '../../../../shared/index.ts'
 import assert from 'node:assert/strict'
 import { createLive } from './live.ts'
 import type { Live, LiveFollower, LivePage, LiveRunRecord } from './live.ts'
@@ -33,7 +34,7 @@ function tab(): TestPage {
 }
 
 const prompt: LiveActivity = { id: 'req_1', requestId: 'req_1', runId: RUN, at: at(0), type: 'prompt', body: 'Sum the budget.' }
-const session = (state = 'running', activities: LiveActivity[] = [prompt]): LiveSession => ({ id: 'session_1', runs: [{ id: RUN, state, startedAt: at(0), agent: 'claude' }], activities, plan: null })
+const session = (state: RunState = 'running', activities: LiveActivity[] = [prompt]): LiveSession => ({ id: 'session_1', runs: [{ id: RUN, state, startedAt: at(0), agent: 'claude' }], activities, plan: null })
 const shown = (live: Live, base = session()) => liveView(base, live.snapshot(RUN)).activities.map(a => [a.id, a.type, a.action?.state ?? null])
 
 test('a live thread shows each stored step and thought as its page lands, keeping what it already showed', async () => {

@@ -1,8 +1,8 @@
-import { AGENTS } from '../../lib/agent/computer.js'
+import { AGENTS } from '../../lib/agent/computer.ts'
 
 export const MODELS = AGENTS.claude.models.map(m => m.label)
 
-export { unreadCount } from '../../lib/inbox.js'
+export { unreadCount } from '../../lib/inbox.ts'
 
 function demoSessions(now) {
   const at = minutesAgo => new Date(now - minutesAgo * 60000).toISOString()

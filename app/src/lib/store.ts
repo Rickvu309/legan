@@ -1,0 +1,243 @@
+import { useSyncExternalStore } from 'react'
+import type { Synced } from '../../../shared/index.ts'
+import { fresh, seed } from '../data/seed.ts'
+import { remoteMode } from './mode.ts'
+import { addBenchInbox, addBenchRecords, benchSize } from './benchData.ts'
+
+type Session = ReturnType<typeof seed>['session']
+
+type FreshInfo = Parameters<typeof fresh>[1]
+
+type WorkspaceEntry = { id: string; name: string; initials: string }
+
+type Quote = { label: string; text: string }
+
+type AgentContext = {
+  type?: string
+  id?: string
+  kind?: string
+  title?: string
+  issue?: string | null
+  project?: string
+  team?: string
+  sources?: string[]
+  files?: unknown[]
+  connection?: string
+  quote?: Quote | null
+}
+
+type AgentPanel = {
+  key: string
+  path: string
+  session?: string | undefined
+  prompt?: string | undefined
+  send?: boolean
+  title?: string | undefined
+  issue?: string | null | undefined
+  project?: string | undefined
+  team?: string | undefined
+  document?: string | undefined
+  sources?: string[]
+  files?: unknown[] | undefined
+  connection?: string | undefined
+  quote?: Quote | null
+  quoteKey?: string | undefined
+}
+
+type IssueDraft = {
+  team: string
+  status: string
+  priority: string
+  assignee: string | null
+  labels: string[]
+  project: string | null
+  due: string | null
+  parent: string | null
+  title: string
+  description: string
+  delegate: boolean
+  links: string[]
+  subs: string[]
+}
+
+type ImportDraft = { file: string; source: string; headers: string[]; rows: string[][] }
+
+type ReviewsUi = { tab: string | null; order: string; showDone: boolean; kind: string; collapsed: Record<string, boolean> }
+
+type ProjectUpload = {
+  id: string
+  fileId: string
+  project: string
+  name: string
+  kind: string | null
+  size: number
+  progress: number
+  error: string | null
+  excerpt?: string[]
+}
+
+type PendingStart = { input?: unknown; at?: string; error?: string | null; sent?: boolean; stopping?: boolean; stoppedAt?: string }
+
+type PendingReply = { requestId: string; text: string; quote?: Quote | null; at: string; state: string; reason?: string | null; note?: string | null; saved?: boolean }
+
+type Rerun = { from: string; at: string }
+
+type ProjectsView = Record<string, unknown>
+
+type AreaState = {
+  session: Session
+  workspaces: WorkspaceEntry[]
+  workspaceSnapshots: Record<string, WorkspaceSnapshot>
+  inboxUnread: number
+  composerDrafts: Record<string, string>
+  issueDrafts: Record<string, IssueDraft>
+  agentPanel: AgentPanel | null
+  workDraft: AgentContext | null
+  importDraft: ImportDraft | null
+  reviewsAs: string
+  reviewsUi: ReviewsUi
+  reviewsOffline: boolean
+  projectUploads: ProjectUpload[]
+}
+
+type LaterState = {
+  retiredIssues?: string[]
+  keptEdits?: Record<string, number>
+  historyAsk?: Record<string, number>
+  pendingReplies?: Record<string, PendingReply>
+  pendingWork?: Record<string, PendingStart>
+  stoppedWork?: Record<string, PendingStart>
+  refusedRuns?: Record<string, string>
+  rerunning?: Record<string, Rerun | null>
+  projectsView?: ProjectsView | undefined
+  remote?: { status: string }
+}
+
+export type AppState = Synced & AreaState & LaterState
+
+type WorkspaceSnapshot = Omit<AppState, 'session' | 'workspaces' | 'workspaceSnapshots'>
+
+type Patch = Partial<AppState>
+
+type AreaModule = {
+  data?: Patch | ((state: AppState) => Patch)
+  fresh?: (state: AppState, info: FreshInfo) => Patch
+}
+
+type Listener = () => void
+
+let areas: readonly AreaModule[] = []
+let seeded: AppState | null = null
+
+function initial(): AppState {
+  if (remoteMode()) return (seeded ??= build())
+  return build()
+}
+
+function build(): AppState {
+  const state = seed() as AppState
+  const size = import.meta.env?.MODE === 'bench' ? benchSize(location.search) : 0
+  if (size) Object.assign(state, addBenchRecords(state, size))
+  for (const mod of areas) {
+    if (!mod.data) continue
+    Object.assign(state, typeof mod.data === 'function' ? mod.data(state) : mod.data)
+  }
+  if (size) Object.assign(state, addBenchInbox(state, size))
+  return state
+}
+
+let state: AppState
+const listeners = new Set<Listener>()
+
+export function startStore(areaModules: readonly AreaModule[]): void {
+  areas = areaModules
+  seeded = null
+  state = initial()
+  if (remoteMode()) return
+  const qs = new URLSearchParams(location.search)
+  if (qs.has('in')) state = { ...state, session: { ...state.session, signedIn: true } }
+  if (qs.has('fresh')) startFresh({ name: 'Tuấn Đỗ', workspace: 'Kestrel Co', email: 'tuan@kestrel.example' })
+}
+
+export const getState = (): AppState => state
+
+export function update(fn: Patch | ((s: AppState) => Patch)): void {
+  const next = typeof fn === 'function' ? fn(state) : fn
+  state = { ...state, ...next }
+  listeners.forEach(l => l())
+}
+
+export function freshState(info: FreshInfo): AppState {
+  const base = initial()
+  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, signedIn: state.session.signedIn } }
+  for (const mod of areas) {
+    if (!mod.fresh) continue
+    Object.assign(next, mod.fresh(next, info))
+  }
+  return next
+}
+
+export function startFresh(info: FreshInfo): void {
+  if (remoteMode()) return
+  state = freshState(info)
+  listeners.forEach(l => l())
+}
+
+export function changeWorkspace(targetId: string | null, { discardCurrent = false }: { discardCurrent?: boolean } = {}): WorkspaceEntry | undefined {
+  if (remoteMode()) return
+  const { session, workspaces, workspaceSnapshots, ...current } = state
+  let list = workspaces.filter(w => !discardCurrent || w.id !== session.workspace)
+    .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials } : w)
+  if (!list.length && discardCurrent) list = [{ id: uid('workspace'), name: 'Personal', initials: 'P' }]
+  const target = discardCurrent ? list[0] : list.find(w => w.id === targetId)
+  if (!target || target.id === session.workspace) return
+  const snapshots = { ...workspaceSnapshots }
+  if (!discardCurrent) snapshots[session.workspace] = { ...current, agentPanel: null, reviewsAs: session.me }
+  const me = current.people.find(p => p.id === session.me)!
+  const next = snapshots[target.id] || freshState({ name: me.name, workspace: target.name, email: me.email })
+  delete snapshots[target.id]
+  state = {
+    ...next, workspace: { ...next.workspace, id: target.id, name: target.name, initials: target.initials },
+    session: { ...session, workspace: target.id, signedIn: !discardCurrent && session.signedIn },
+    workspaces: list, workspaceSnapshots: snapshots,
+  }
+  listeners.forEach(l => l())
+  return target
+}
+
+export function reset(): void {
+  if (remoteMode()) return
+  state = initial()
+  listeners.forEach(l => l())
+}
+
+export const subscribe = (l: Listener): (() => boolean) => { listeners.add(l); return () => listeners.delete(l) }
+
+export function useStore(): AppState
+export function useStore<T>(select: (s: AppState) => T): T
+export function useStore<T>(select: (s: AppState) => T = s => s as T): T {
+  return useSyncExternalStore(subscribe, () => select(state))
+}
+
+const ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
+export const uid = (prefix = 'id'): string => `${prefix}-${Array.from(crypto.getRandomValues(new Uint8Array(14)), b => ID_ALPHABET[b % 36]).join('')}`
+
+type Lists = { [K in keyof AppState as NonNullable<AppState[K]> extends readonly { id: string }[] ? K : never]-?: NonNullable<AppState[K]> }
+
+type ListKey = keyof Lists
+
+type ListItem<K extends ListKey> = Lists[K][number]
+
+type Change<K extends ListKey> = Partial<ListItem<K>> | ((item: ListItem<K>) => Partial<ListItem<K>>)
+
+const listOf = <K extends ListKey>(s: AppState, key: K): ListItem<K>[] => s[key] as ListItem<K>[]
+
+export function patch<K extends ListKey>(key: K, id: string, changes: Change<K>): void {
+  update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
+}
+export function insert<K extends ListKey>(key: K, item: ListItem<K>, atStart = false): void {
+  update(s => ({ [key]: atStart ? [item, ...listOf(s, key)] : [...listOf(s, key), item] }))
+}
+export function remove<K extends ListKey>(key: K, id: string): void {
+  update(s => ({ [key]: listOf(s, key).filter(x => x.id !== id) }))
+}

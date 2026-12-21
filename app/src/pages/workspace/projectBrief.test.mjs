@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Document, Packer, Paragraph, TextRun } from 'docx'
 import { extractText } from './extract.js'
-import { projectBrief } from '../../lib/agent/agentSession.js'
+import { projectBrief } from '../../lib/agent/agentSession.ts'
 
 async function wordFile(lines) {
   const doc = new Document({ sections: [{ children: lines.map(text => new Paragraph({ children: [new TextRun(text)] })) }] })

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { getState, update } from '../../lib/store.js'
+import { getState, update } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import { openAddComputer } from './addComputer.jsx'
 

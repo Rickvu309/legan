@@ -1,9 +1,9 @@
 import { memo, useMemo } from 'react'
-import { pageLink } from '../../lib/pageLink.js'
+import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, Menu, IssueRow, Button, WorkSessionMark } from '../../design-system'
-import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.js'
-import { navigate } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
+import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.ts'
+import { navigate } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })

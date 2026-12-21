@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { slug } from './kit/lists.js'
-import { slugFromName } from '../../lib/address.js'
+import { slugFromName } from '../../lib/address.ts'
 
 test('a Vietnamese project name folds its marks into a readable address', () => {
   assert.equal(slug('Thẩm định Công ty Đông Á'), 'tham-dinh-cong-ty-dong-a')

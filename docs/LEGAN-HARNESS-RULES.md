@@ -119,7 +119,7 @@ import { Menu } from '../../design-system'
 
 #### `ds/no-app-imports` (error)
 
-**Why:** `src/design-system/` is an extractable atomic UI package. If any atom or organism imports app state (`src/lib/store.js`), routes, shell or pages, the design system cannot be reused or tested in isolation. Workspace entities (people, agent, labels, theme) enter through `<DesignSystemProvider>`.
+**Why:** `src/design-system/` is an extractable atomic UI package. If any atom or organism imports app state (`src/lib/store.ts`), routes, shell or pages, the design system cannot be reused or tested in isolation. Workspace entities (people, agent, labels, theme) enter through `<DesignSystemProvider>`.
 
 ```js
 // Bad (inside src/design-system/)
@@ -330,7 +330,7 @@ The rule reads every CSS file in `src/` except the owner and `docs/`. It flags a
 
 #### `channels/source-lookup` (error)
 
-**Why:** a request reaches Legan by email, by Telegram, and later by channels this app build has never heard of. The channel is data. The channel's words live in one place, `SOURCES` in `src/lib/triage.js`, and every screen reads them through `sourceOf(kind)`. It returns `{ id, label, icon, noun, via }` and never returns nothing. For an unknown kind it builds the words from the id ("Memo", "a Memo message", "on Memo") with a neutral icon. A screen that writes `kind === 'telegram' ? 'on Telegram' : 'by email'` calls every new channel "by email". A screen that reads `SOURCES[kind]` shows nothing for one. The rule reads the channel ids from `SOURCES`, so a new descriptor widens it on its own. Outside `src/lib/triage.js` (stories and tests aside), it flags three things in app code: a comparison of `kind`, `channel`, `.channel` or `source.kind` to a channel id, an object keyed by a channel id that holds `label`, `icon`, `noun` or `via`, and `SOURCES[…]`. Comparing some other object's `kind` to `'email'`, such as a review kind in `pages/reviews`, is a different thing and stays legal.
+**Why:** a request reaches Legan by email, by Telegram, and later by channels this app build has never heard of. The channel is data. The channel's words live in one place, `SOURCES` in `src/lib/triage.ts`, and every screen reads them through `sourceOf(kind)`. It returns `{ id, label, icon, noun, via }` and never returns nothing. For an unknown kind it builds the words from the id ("Memo", "a Memo message", "on Memo") with a neutral icon. A screen that writes `kind === 'telegram' ? 'on Telegram' : 'by email'` calls every new channel "by email". A screen that reads `SOURCES[kind]` shows nothing for one. The rule reads the channel ids from `SOURCES`, so a new descriptor widens it on its own. Outside `src/lib/triage.ts` (stories and tests aside), it flags three things in app code: a comparison of `kind`, `channel`, `.channel` or `source.kind` to a channel id, an object keyed by a channel id that holds `label`, `icon`, `noun` or `via`, and `SOURCES[…]`. Comparing some other object's `kind` to `'email'`, such as a review kind in `pages/reviews`, is a different thing and stays legal.
 
 ```jsx
 // Bad

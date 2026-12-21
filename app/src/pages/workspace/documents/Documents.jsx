@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { pageLink } from '../../../lib/pageLink.js'
+import { pageLink } from '../../../lib/pageLink.ts'
 import {
   copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system'
-import { navigate, hrefTo } from '../../../lib/router.js'
-import { update, useStore } from '../../../lib/store.js'
+import { navigate, hrefTo } from '../../../lib/router.ts'
+import { update, useStore } from '../../../lib/store.ts'
 import { sortBy } from '../kit/lists.js'
-import { AgentButton } from '../../../shell/AgentButton.jsx'
-import { actions } from '../../../shell/actions.js'
+import { AgentButton } from '../../../shell/AgentButton.tsx'
+import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.jsx'
 import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
 import { docUrl, useDocumentActions } from './DocumentActions.jsx'
@@ -18,7 +18,7 @@ import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFie
 import { ago, createStamp, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.js'
 import { filterDocuments, withParents } from './documentFilters.js'
 import './Documents.css'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',

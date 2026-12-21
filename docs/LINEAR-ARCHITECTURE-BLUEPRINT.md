@@ -592,9 +592,9 @@ Cookie **names and flags** observed (values not read into this document):
 
 ## 10. How to apply this in Legan
 
-Legan today: React with one immutable store (`app/src/lib/store.js`: `useStore`, `update`, `patch`, `insert`,
+Legan today: React with one immutable store (`app/src/lib/store.ts`: `useStore`, `update`, `patch`, `insert`,
 `remove`, `uid`), seed data per area (`pages/<area>/data.js`), hash routing, a `useHotkey` hook, cross-area entry points
-in `shell/actions.js`, and plain CSS with tokens (`--accent: #288164`). Storybook is the deliverable.
+in `shell/actions.ts`, and plain CSS with tokens (`--accent: #288164`). Storybook is the deliverable.
 [LeganDsCli](../cli/README.md) creates pages that follow these conventions. The ts-packwerk migration remains future work.
 
 ### 10.1 Product constants (do not change)
@@ -666,7 +666,7 @@ Copy the shape, not the scale:
 
 ### 10.5 Stage 4: the central ActionManager
 
-Replace the scattered `useHotkey` calls and `shell/actions.js` with one registry, keeping both as adapters while migrating.
+Replace the scattered `useHotkey` calls and `shell/actions.ts` with one registry, keeping both as adapters while migrating.
 
 ```js
 // app/src/lib/actions/registry.js
@@ -765,7 +765,7 @@ Streaming plan:
 
 | Step | Deliverable | Touches |
 |---|---|---|
-| 1 | Model registry + indexes behind `store.js` | `lib/store.js`, new `lib/models.js` |
+| 1 | Model registry + indexes behind `store.ts` | `lib/store.ts`, new `lib/models.js` |
 | 2 | ActionManager + CommandMenu/ContextMenu/shortcut sheet reading it; adapters for `useHotkey` and `actions.js` | `lib/actions/`, shell, design-system `Menu`/`Tooltip` |
 | 3 | Transaction queue with undo/redo and `MemoryTransport` | `lib/sync/` |
 | 4 | IndexedDB persistence + `_transactions` replay | `lib/sync/idb.js` |

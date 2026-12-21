@@ -1,9 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system'
-import { available } from '../../../lib/available.js'
+import { available } from '../../../lib/available.ts'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.ts'
-import { navigate, useRoute } from '../../../lib/router.js'
-import { patch, update, useStore } from '../../../lib/store.js'
+import { navigate, useRoute } from '../../../lib/router.ts'
+import { patch, update, useStore } from '../../../lib/store.ts'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
 import { blockText, changeCount, diffBlocks, effectOf } from './docDiff.js'
@@ -16,7 +16,7 @@ import { dayText, timeText } from './calendar.js'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.js'
 import './DocHistory.css'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 const NOTHING = []
 
