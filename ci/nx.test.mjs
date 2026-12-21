@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { NEVER_CACHED_IDS } from './checks/nx.mjs'
-import { CACHE_HIT_STATUSES, INSTALLATION, LOCK_STAMP, MODES, REFUSED_COMMANDS, REMOTE_CACHE_ENV, STRIPPED_ENV, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, refusal, runNx, utcDate } from './nx.mjs'
+import { CACHE_HIT_STATUSES, INSTALL_LOCK, INSTALLATION, LOCK_STAMP, MODES, REFUSED_COMMANDS, REMOTE_CACHE_ENV, RUNTIME_MODES, STRIPPED_ENV, TELEMETRY, batchPlan, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, planBatches, recordTelemetry, refusal, runNx, runNxBatch, staleLock, taskOutcomes, utcDate, withInstallLock } from './nx.mjs'
 import { closedEnv, exitCodeOf, PASSED_ENV, taskDirectory } from './nx/task.mjs'
+import { PACKWERK_BINARIES, packwerkBinary } from './nx/boundaries.mjs'
 import { judgeServerFiles } from './ops/release/image.mjs'
 import { partsAt } from './ops/release/state.mjs'
 import { runnerFiles } from '../runner/install/build.mjs'
@@ -17,6 +19,17 @@ const registry = JSON.parse(readFileSync(join(import.meta.dirname, 'nx/projects.
 const nxJson = JSON.parse(readFileSync(join(import.meta.dirname, '../nx.json'), 'utf8'))
 const plugin = createRequire(import.meta.url)('./nx/plugin.cjs')
 const EXPECTED_PROJECTS = ['app', 'ci', 'cli', 'railway', 'runner', 'server', 'shared', 'site']
+const CACHED_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'server:typecheck', 'server:lint', 'railway:typecheck', 'ci:boundaries']
+const STATIC_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'ci:boundaries']
+const SERVER_IDS = ['server:typecheck', 'server:lint', 'ci:boundaries']
+const PR2_FILES = [
+  'nx.json',
+  '.github/workflows/ci.yml',
+  '.github/workflows/nx-fresh.yml',
+  ...['projects.json', 'plugin.cjs', 'boundaries.mjs', 'audit.mjs', 'audit.test.mjs'].map(file => `ci/nx/${file}`),
+  ...['nx', 'run', 'changes', 'tests'].map(stem => `ci/${stem}.mjs`),
+  ...['nx', 'changes', 'quick'].map(stem => `ci/${stem}.test.mjs`),
+]
 const PR1_FILES = [
   '.gitignore',
   'nx.json',
@@ -83,8 +96,9 @@ test('isCacheHit is true only for the three cache statuses', () => {
 })
 
 test('every runtime mode prints one line and exits 0, and the commands check can read the modes', () => {
-  assert.deepEqual(MODES, ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'status'])
-  assert.match(readFileSync(join(import.meta.dirname, 'nx.mjs'), 'utf8'), /const MODES = \['toolchain', 'installed', 'utc-date', 'packwerk-version', 'status'\]/)
+  assert.deepEqual(MODES, ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status'])
+  assert.deepEqual(RUNTIME_MODES, ['toolchain', 'installed', 'utc-date', 'packwerk-version'])
+  assert.match(readFileSync(join(import.meta.dirname, 'nx.mjs'), 'utf8'), /const MODES = \['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status'\]/)
   for (const args of [['toolchain'], ['installed', 'app'], ['installed', 'no-such-folder'], ['installed'], ['utc-date'], ['packwerk-version']]) {
     const r = mode(...args)
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`)
@@ -99,7 +113,10 @@ test('every runtime mode prints one line and exits 0, and the commands check can
   assert.match(mode('status').stdout, /^nx 24\.1\.1: /)
   const unknown = mode('nope')
   assert.equal(unknown.status, 2)
-  assert.match(unknown.stderr, /Usage: node ci\/nx\.mjs toolchain\|installed\|utc-date\|packwerk-version\|status/)
+  assert.match(unknown.stderr, /Usage: node ci\/nx\.mjs toolchain\|installed\|utc-date\|packwerk-version\|audit\|status/)
+  const audit = mode('audit', '--target', 'no:such')
+  assert.equal(audit.status, 2)
+  assert.match(audit.stdout, /no:such is not a cached target; the cached ones are app:tokens, /)
 })
 
 test('installed fingerprints what is really in node_modules, and says none when nothing is', t => {
@@ -120,15 +137,21 @@ test('installed fingerprints what is really in node_modules, and says none when 
   assert.equal(installedFingerprint(dir, 'pkg'), 'none')
 })
 
-test('utc-date and packwerk-version are deterministic and say none when ts-packwerk is not installed', t => {
+test('utc-date is deterministic, and packwerk-version prints one version whichever of app and server installed it, so ci:boundaries hashes the same in the static and server jobs', t => {
   assert.equal(utcDate(new Date('2026-12-21T23:59:59Z')), '2026-12-21')
   assert.equal(utcDate(new Date('2026-12-22T00:00:00Z')), '2026-12-22')
-  const dir = scratch(t)
-  assert.equal(packwerkVersion(dir), 'none')
-  write(dir, 'server/node_modules/ts-packwerk/package.json', JSON.stringify({ version: '0.3.1' }))
-  assert.equal(packwerkVersion(dir), 'app none server 0.3.1')
-  write(dir, 'app/node_modules/ts-packwerk/package.json', JSON.stringify({ version: '0.3.1' }))
-  assert.equal(packwerkVersion(dir), 'app 0.3.1 server 0.3.1')
+  const appOnly = scratch(t)
+  const serverOnly = scratch(t)
+  const both = scratch(t)
+  assert.equal(packwerkVersion(appOnly), 'none')
+  write(appOnly, 'app/node_modules/ts-packwerk/package.json', JSON.stringify({ version: '0.3.1' }))
+  write(serverOnly, 'server/node_modules/ts-packwerk/package.json', JSON.stringify({ version: '0.3.1' }))
+  for (const dir of [appOnly, serverOnly]) write(both, `${dir === appOnly ? 'app' : 'server'}/node_modules/ts-packwerk/package.json`, JSON.stringify({ version: '0.3.1' }))
+  assert.equal(packwerkVersion(appOnly), '0.3.1')
+  assert.equal(packwerkVersion(serverOnly), '0.3.1')
+  assert.equal(packwerkVersion(both), '0.3.1')
+  write(both, 'app/node_modules/ts-packwerk/package.json', JSON.stringify({ version: '0.4.0' }))
+  assert.equal(packwerkVersion(both), 'app 0.4.0 server 0.3.1')
 })
 
 test('runNx refuses nx reset and nx daemon before it installs or spawns anything', async () => {
@@ -170,7 +193,7 @@ test('the task launcher passes only the allow-listed environment, stays inside t
   assert.equal(launch(['.', 'legan-no-such-command']).status, 127)
 })
 
-test('the plugin builds every registry project at its root with uncached run-commands targets', () => {
+test('the plugin builds every registry project at its root, caching exactly the ten static checks', () => {
   assert.equal(plugin.name, 'legan-nx-plugin')
   assert.equal(plugin.createNodesV2, undefined)
   const [glob, create] = plugin.createNodes
@@ -182,7 +205,7 @@ test('the plugin builds every registry project at its root with uncached run-com
   for (const project of Object.values(projects)) {
     for (const [name, target] of Object.entries(project.targets)) {
       assert.equal(target.executor, 'nx:run-commands', `${project.name}:${name}`)
-      assert.equal(target.cache, false, `${project.name}:${name}`)
+      assert.equal(target.cache, CACHED_IDS.includes(`${project.name}:${name}`), `${project.name}:${name}`)
       assert.deepEqual(target.outputs, [], `${project.name}:${name}`)
       assert.match(target.options.command, /^node ci\/nx\/task\.mjs \S+ /, `${project.name}:${name}`)
     }
@@ -209,8 +232,8 @@ test('the plugin writes task results atomically, and never fails the run when it
     startTime: 0,
     endTime: 3,
     results: [
-      { id: 'a:t', project: 'a', target: 't', status: 'failure', code: 1, cacheHit: false, startTime: 1, endTime: 2 },
-      { id: 'b:t', project: 'b', target: 't', status: 'local-cache-kept-existing', code: 0, cacheHit: true, startTime: 1, endTime: 2 },
+      { id: 'a:t', project: 'a', target: 't', status: 'failure', code: 1, cacheHit: false, startTime: 1, endTime: 2, terminalOutput: 'x' },
+      { id: 'b:t', project: 'b', target: 't', status: 'local-cache-kept-existing', code: 0, cacheHit: true, startTime: 1, endTime: 2, terminalOutput: 'x' },
     ],
   })
   process.env.LEGAN_NX_RESULTS_FILE = join(dir, 'missing-folder', 'results.json')
@@ -226,7 +249,7 @@ test('the plugin writes task results atomically, and never fails the run when it
   assert.deepEqual(readdirSync(dir), ['results.json'])
 })
 
-test('live: Nx 24 sees exactly the 8 registry projects, infers no package script, caches nothing and reports results', { timeout: 300_000 }, async t => {
+test('live: Nx 24 sees exactly the 8 registry projects, infers no package script, caches only the static checks and reports results', { timeout: 300_000 }, async t => {
   const isolatedDir = scratch(t)
   const bin = ensureNx(root)
   assert.ok(existsSync(bin))
@@ -243,7 +266,7 @@ test('live: Nx 24 sees exactly the 8 registry projects, infers no package script
     const project = graph.nodes[spec.name].data
     assert.equal(project.root, spec.root, spec.name)
     assert.deepEqual(Object.keys(project.targets).sort(), Object.keys(spec.targets).sort(), `${spec.name} has a target its registry entry does not, so Nx inferred it`)
-    for (const [name, target] of Object.entries(project.targets)) assert.equal(target.cache, false, `${spec.name}:${name}`)
+    for (const [name, target] of Object.entries(project.targets)) assert.equal(target.cache, CACHED_IDS.includes(`${spec.name}:${name}`), `${spec.name}:${name}`)
     assert.deepEqual(graph.dependencies[spec.name].map(d => d.target).sort(), [...spec.implicitDependencies].sort(), `${spec.name} depends on exactly its registry entry`)
   }
   for (const id of NEVER_CACHED_IDS) {
@@ -257,19 +280,20 @@ test('live: Nx 24 sees exactly the 8 registry projects, infers no package script
   ])
   assert.ok(ran.results.results[0].endTime >= ran.results.results[0].startTime)
   const again = await runNx(root, ['run', 'app:tokens', '--outputStyle=static'], { isolatedDir })
-  assert.equal(again.results.results[0].cacheHit, false, 'cache is off, so the second run runs again')
+  assert.equal(again.results.results[0].cacheHit, true, 'app:tokens is cached, so the second run replays it')
+  assert.ok(isCacheHit(again.results.results[0].status), again.results.results[0].status)
   assert.ok(readdirSync(join(isolatedDir, 'workspace-data')).some(f => f.endsWith('.db')), 'Nx kept its database in the isolated folder, not in ~/.nx')
 })
 
-test('the PR 1 diff deploys nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
-  for (const file of PR1_FILES) {
+test('the PR 1 and PR 2 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
+  for (const file of [...PR1_FILES, ...PR2_FILES]) {
     assert.ok(!PRODUCT_FILES.includes(file), file)
     assert.ok(!['app/', 'server/', 'site/', 'runner/', '.railway/', 'shared/', 'cli/'].some(dir => file.startsWith(dir)), file)
   }
   const runnerShips = new Set(runnerFiles().map(name => `runner/${name}`))
-  assert.deepEqual(PR1_FILES.filter(file => runnerShips.has(file)), [])
+  assert.deepEqual([...PR1_FILES, ...PR2_FILES].filter(file => runnerShips.has(file)), [])
   const dockerignore = readFileSync(join(root, 'server/.dockerignore'), 'utf8')
-  assert.deepEqual(judgeServerFiles(PR1_FILES, dockerignore).runtime, [])
+  assert.deepEqual(judgeServerFiles([...PR1_FILES, ...PR2_FILES], dockerignore).runtime, [])
   const dir = scratch(t)
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim()
   git('init', '-q', '-b', 'main')
@@ -280,7 +304,7 @@ test('the PR 1 diff deploys nothing: neither the site nor the backend, and no ru
   git('add', '-A')
   git('commit', '-q', '-m', 'live')
   const live = git('rev-parse', 'HEAD')
-  for (const file of PR1_FILES) write(dir, file, `${file}\n`)
+  for (const file of [...PR1_FILES, ...PR2_FILES]) write(dir, file, `${file}\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'nx')
   const target = git('rev-parse', 'HEAD')
@@ -292,4 +316,251 @@ test('the PR 1 diff deploys nothing: neither the site nor the backend, and no ru
     assert.equal(parts[part].runnerChanged, false, part)
   }
   assert.deepEqual(parts.backend.judged.runtime, [])
+})
+
+test('ci:boundaries runs the ts-packwerk of app when app is installed, else the one of server, from one registry command', t => {
+  const boundaries = registry.projects.find(p => p.name === 'ci').targets.boundaries
+  assert.equal(boundaries.command, 'node ci/nx/task.mjs . node ci/nx/boundaries.mjs')
+  assert.deepEqual(PACKWERK_BINARIES, ['app/node_modules/.bin/ts-packwerk', 'server/node_modules/.bin/ts-packwerk'])
+  const dir = scratch(t)
+  assert.equal(packwerkBinary(dir), null)
+  write(dir, 'server/node_modules/.bin/ts-packwerk', '')
+  assert.equal(packwerkBinary(dir), 'server/node_modules/.bin/ts-packwerk')
+  write(dir, 'app/node_modules/.bin/ts-packwerk', '')
+  assert.equal(packwerkBinary(dir), 'app/node_modules/.bin/ts-packwerk')
+  assert.deepEqual(nxJson.namedInputs.packs.filter(input => input.runtime), [{ runtime: 'node ci/nx.mjs packwerk-version' }])
+})
+
+test('a batch is one nx run-many whose targets times projects are exactly the ids asked for', () => {
+  assert.deepEqual(batchPlan(registry, STATIC_IDS), { ids: STATIC_IDS, projects: ['app', 'ci'], targets: ['tokens', 'icons', 'lint', 'typecheck', 'harness', 'ds-audit', 'boundaries'] })
+  assert.deepEqual(batchPlan(registry, SERVER_IDS).projects, ['server', 'ci'])
+  assert.deepEqual(batchPlan(registry, ['railway:typecheck']), { ids: ['railway:typecheck'], projects: ['railway'], targets: ['typecheck'] })
+  assert.deepEqual(batchPlan(registry, CACHED_IDS).ids, CACHED_IDS, 'the ten cached checks form one exact batch')
+  assert.throws(() => batchPlan(registry, ['app:typecheck', 'server:lint']), /would also run app:lint, server:typecheck; split/)
+  assert.throws(() => batchPlan(registry, ['app:nope']), /has no target app:nope/)
+  assert.throws(() => batchPlan(registry, ['nope']), /has no target nope/)
+  assert.deepEqual(planBatches(registry, ['app:typecheck', 'server:lint']), [['app:typecheck'], ['server:lint']])
+  assert.deepEqual(planBatches(registry, [...STATIC_IDS, 'server:typecheck']), [STATIC_IDS, ['server:typecheck']], 'app and server with typecheck and lint would also run server:lint')
+  const sorted = groups => groups.map(group => [...group].sort())
+  assert.deepEqual(sorted(planBatches(registry, [...STATIC_IDS, 'server:typecheck', 'railway:typecheck', 'server:lint'])), sorted([CACHED_IDS]), 'groups merge once a later id makes their union exact')
+  assert.deepEqual(sorted(planBatches(registry, ['app:lint', 'server:typecheck', 'app:typecheck', 'server:lint'])), [['app:lint', 'app:typecheck', 'server:lint', 'server:typecheck']])
+  assert.throws(() => planBatches(registry, ['app:lint', 'x:y']), /has no target x:y/)
+})
+
+test('a batch trusts only the code and status Nx reports per task, and fails when a task is missing or extra', () => {
+  const result = (id, status, code, extra = {}) => ({ id, status, code, startTime: 10, endTime: 25, terminalOutput: `${id} said hi`, ...extra })
+  const { tasks } = taskOutcomes(['a:t', 'b:t', 'c:t', 'd:t'], { results: [result('a:t', 'success', 0), result('b:t', 'local-cache', 0), result('c:t', 'failure', 2), result('d:t', 'skipped', 0, { startTime: null })] }, 99)
+  assert.deepEqual(tasks.map(({ id, ok, cacheHit, code, ms, output }) => ({ id, ok, cacheHit, code, ms, output })), [
+    { id: 'a:t', ok: true, cacheHit: false, code: 0, ms: 15, output: 'a:t said hi' },
+    { id: 'b:t', ok: true, cacheHit: true, code: 0, ms: 15, output: 'b:t said hi' },
+    { id: 'c:t', ok: false, cacheHit: false, code: 2, ms: 15, output: 'c:t said hi' },
+    { id: 'd:t', ok: false, cacheHit: false, code: 0, ms: 99, output: 'd:t said hi' },
+  ])
+  assert.match(taskOutcomes(['a:t'], null, 1).error, /Nx wrote no task results/)
+  assert.match(taskOutcomes(['a:t', 'b:t'], { results: [result('a:t', 'success', 0)] }, 1).error, /missing b:t/)
+  assert.match(taskOutcomes(['a:t'], { results: [result('a:t', 'success', 0), result('z:t', 'success', 0)] }, 1).error, /extra z:t/)
+})
+
+test('telemetry appends one line per task to the git common dir, and never fails a run when it cannot write', t => {
+  const dir = scratch(t)
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  const tasks = [{ id: 'a:t', status: 'local-cache', cacheHit: true, code: 0, ms: 1.4 }, { id: 'b:t', status: 'failure', cacheHit: false, code: 1, ms: 20 }]
+  recordTelemetry(dir, tasks, new Date('2026-12-21T00:00:00Z'))
+  const lines = readFileSync(join(dir, '.git', TELEMETRY), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(lines, [
+    { ts: '2026-12-21T00:00:00.000Z', worktree: dir, id: 'a:t', status: 'local-cache', cacheHit: true, code: 0, ms: 1 },
+    { ts: '2026-12-21T00:00:00.000Z', worktree: dir, id: 'b:t', status: 'failure', cacheHit: false, code: 1, ms: 20 },
+  ])
+  const outside = scratch(t)
+  assert.doesNotThrow(() => recordTelemetry(outside, tasks))
+  rmSync(join(dir, '.git', TELEMETRY))
+  mkdirSync(join(dir, '.git', TELEMETRY))
+  assert.doesNotThrow(() => recordTelemetry(dir, tasks))
+})
+
+test('ensureNx installs once when four processes race in one worktree, and takes over a lock its dead owner left', { timeout: 60_000 }, async t => {
+  const dir = scratch(t)
+  for (const file of ['package.json', 'bun.lock']) write(dir, `ci/nx/${file}`, readFileSync(join(root, 'ci/nx', file), 'utf8'))
+  const bin = join(dir, 'bin')
+  const log = join(dir, 'bun.log')
+  write(dir, 'bin/bun', `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const args = process.argv.slice(2)
+const at = args[args.indexOf('--cwd') + 1]
+fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n')
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400)
+fs.mkdirSync(path.join(at, 'node_modules/nx/dist/bin'), { recursive: true })
+fs.writeFileSync(path.join(at, 'node_modules/nx/dist/bin/nx.js'), '')
+`)
+  chmodSync(join(bin, 'bun'), 0o755)
+  const ensure = () => new Promise(done => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `import { ensureNx } from ${JSON.stringify(pathToFileURL(join(root, 'ci/nx.mjs')).href)}; ensureNx(${JSON.stringify(dir)})`], { env: { ...process.env, PATH: bin + delimiter + process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let err = ''
+    child.stderr.on('data', chunk => { err += chunk })
+    child.on('close', code => done({ code, err }))
+  })
+  const installs = () => readFileSync(log, 'utf8').trim().split('\n').filter(line => line.startsWith('install '))
+  const raced = await Promise.all([ensure(), ensure(), ensure(), ensure()])
+  assert.deepEqual(raced.map(r => r.code), [0, 0, 0, 0], raced.map(r => r.err).join('\n'))
+  assert.equal(installs().length, 1, 'the processes that waited found the install done and kept it')
+  assert.ok(existsSync(join(dir, INSTALLATION, 'node_modules/nx/dist/bin/nx.js')))
+  assert.equal(readFileSync(join(dir, INSTALLATION, LOCK_STAMP), 'utf8').trim(), lockfileHash(dir))
+  assert.deepEqual(readdirSync(join(dir, '.nx')).sort(), ['installation'], 'no lock and no staging folder is left behind')
+  writeFileSync(join(dir, 'ci/nx/bun.lock'), readFileSync(join(dir, 'ci/nx/bun.lock'), 'utf8') + '\n')
+  const dead = spawnSync(process.execPath, ['-e', '']).pid
+  mkdirSync(join(dir, INSTALL_LOCK))
+  writeFileSync(join(dir, INSTALL_LOCK, 'owner'), `${dead}\n`)
+  const after = await ensure()
+  assert.equal(after.code, 0, after.err)
+  assert.equal(installs().length, 2, 'a new lockfile reinstalls once the dead owner lock is taken over')
+  assert.equal(existsSync(join(dir, INSTALL_LOCK)), false)
+  mkdirSync(join(dir, INSTALL_LOCK))
+  writeFileSync(join(dir, INSTALL_LOCK, 'owner'), `${process.pid}\n`)
+  assert.equal(staleLock(join(dir, INSTALL_LOCK), Date.now() + 3_600_000), false, 'a living owner is never stale even after 10 minutes')
+  assert.throws(() => withInstallLock(dir, () => 'never', { waitMs: 150 }), /installation\.lock is still held after 0s/)
+  rmSync(join(dir, INSTALL_LOCK), { recursive: true })
+  assert.equal(withInstallLock(dir, () => 'ran'), 'ran')
+  withInstallLock(dir, () => {
+    writeFileSync(join(dir, INSTALL_LOCK, 'owner'), '999999\n')
+  })
+  assert.equal(existsSync(join(dir, INSTALL_LOCK)), true, 'releasing the lock never removes another owner')
+  rmSync(join(dir, INSTALL_LOCK), { recursive: true })
+})
+
+const DEMO_CHECK = `import { appendFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+appendFileSync(join(process.env.TMPDIR, 'runs.log'), process.argv[2] + '\\n')
+process.exit(readFileSync('input.txt', 'utf8').trim() === 'fail' ? 1 : 0)
+`
+const FAKE_TOMORROW = `const Real = Date
+const shift = 86_400_000
+globalThis.Date = class extends Real {
+  constructor(...args) {
+    if (args.length) super(...args)
+    else super(Real.now() + shift)
+  }
+  static now() {
+    return Real.now() + shift
+  }
+}
+`
+
+function demoWorkspace(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-nx-adversary-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const file of ['ci/nx.mjs', 'ci/nx/plugin.cjs', 'ci/nx/task.mjs', 'ci/nx/package.json', 'ci/nx/bun.lock']) cpSync(join(root, file), join(dir, file))
+  write(dir, 'nx.json', JSON.stringify({ ...nxJson, namedInputs: { toolchain: nxJson.namedInputs.toolchain, demoInstalled: ['{workspaceRoot}/demo/package.json', { runtime: 'node ci/nx.mjs installed demo' }] } }, null, 2))
+  const target = (name, inputs) => ({ command: `node ci/nx/task.mjs demo node check.mjs ${name}`, cache: true, inputs: ['toolchain', '{workspaceRoot}/demo/**/*', ...inputs], outputs: [] })
+  write(dir, 'ci/nx/projects.json', JSON.stringify({ cacheEpoch: 1, projects: [{ name: 'demo', root: 'demo', implicitDependencies: [], targets: { check: target('check', ['demoInstalled']), dated: target('dated', [{ runtime: 'node ci/nx.mjs utc-date' }]) } }] }, null, 2))
+  write(dir, 'demo/check.mjs', DEMO_CHECK)
+  write(dir, 'demo/input.txt', 'a\n')
+  write(dir, 'demo/package.json', '{ "name": "demo" }\n')
+  write(dir, 'demo/node_modules/dep/package.json', JSON.stringify({ version: '1.0.0' }))
+  write(dir, '.gitignore', '/.nx/\nnode_modules\n')
+  write(dir, 'fake-tomorrow.mjs', FAKE_TOMORROW)
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' })
+  git('init', '-q', '-b', 'main')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'demo')
+  const linkNx = at => {
+    mkdirSync(join(at, '.nx'), { recursive: true })
+    symlinkSync(join(root, INSTALLATION), join(at, INSTALLATION))
+  }
+  linkNx(dir)
+  const logs = mkdtempSync(join(tmpdir(), 'legan-nx-runs-'))
+  t.after(() => rmSync(logs, { recursive: true, force: true }))
+  const runs = () => existsSync(join(logs, 'runs.log')) ? readFileSync(join(logs, 'runs.log'), 'utf8').trim().split('\n').length : 0
+  const env = extra => ({ ...process.env, TMPDIR: logs, ...extra })
+  return { dir, git, linkNx, runs, env }
+}
+
+const one = async (at, id, options) => (await runNxBatch(at, [id], options))[0]
+
+test('adversary: a cold miss, a warm hit, a miss on a changed input, a hit once it is changed back, and a stale node_modules misses', { timeout: 180_000 }, async t => {
+  ensureNx(root)
+  const { dir, runs, env } = demoWorkspace(t)
+  const isolatedDir = scratch(t)
+  const run = () => one(dir, 'demo:check', { isolatedDir, env: env() })
+  const cold = await run()
+  assert.deepEqual([cold.status, cold.cacheHit, cold.ok, runs()], ['success', false, true, 1])
+  const warm = await run()
+  assert.deepEqual([warm.status, warm.cacheHit, warm.ok, runs()], ['local-cache-kept-existing', true, true, 1])
+  writeFileSync(join(dir, 'demo/input.txt'), 'b\n')
+  const changed = await run()
+  assert.deepEqual([changed.cacheHit, changed.ok, runs()], [false, true, 2])
+  writeFileSync(join(dir, 'demo/input.txt'), 'a\n')
+  const back = await run()
+  assert.deepEqual([back.cacheHit, back.ok, runs()], [true, true, 2])
+  writeFileSync(join(dir, 'demo/node_modules/dep/package.json'), JSON.stringify({ version: '1.0.1' }))
+  const stale = await run()
+  assert.deepEqual([stale.cacheHit, stale.ok, runs()], [false, true, 3], 'node_modules is gitignored, so only the installed fingerprint can see the bump')
+  assert.equal(existsSync(join(dir, '.git', TELEMETRY)), false, 'a run in an isolated cache writes no telemetry')
+})
+
+test('adversary: a failing check is never cached, and --fresh runs live without writing or replacing a cache entry', { timeout: 180_000 }, async t => {
+  ensureNx(root)
+  const { dir, runs, env } = demoWorkspace(t)
+  const isolatedDir = scratch(t)
+  const run = (options = {}) => one(dir, 'demo:check', { isolatedDir, env: env(), ...options })
+  writeFileSync(join(dir, 'demo/input.txt'), 'fail\n')
+  const failed = await run()
+  assert.deepEqual([failed.status, failed.code, failed.ok, failed.cacheHit, runs()], ['failure', 1, false, false, 1])
+  const again = await run()
+  assert.deepEqual([again.status, again.code, again.cacheHit, runs()], ['failure', 1, false, 2], 'the identical tree runs the failing check again')
+  writeFileSync(join(dir, 'demo/input.txt'), 'c\n')
+  const fresh = await run({ fresh: true })
+  assert.deepEqual([fresh.status, fresh.ok, fresh.cacheHit, runs()], ['success', true, false, 3])
+  const afterFresh = await run()
+  assert.deepEqual([afterFresh.cacheHit, runs()], [false, 4], '--skip-nx-cache wrote nothing, so the next run still misses')
+  const hit = await run()
+  assert.deepEqual([hit.cacheHit, runs()], [true, 4])
+  const freshAgain = await run({ fresh: true })
+  assert.deepEqual([freshAgain.cacheHit, runs()], [false, 5])
+  const kept = await run()
+  assert.deepEqual([kept.cacheHit, runs()], [true, 5], 'a fresh run leaves the cached entry as it was')
+})
+
+test('adversary: the same source on the next UTC day misses for a check with the utc-date input', { timeout: 180_000 }, async t => {
+  ensureNx(root)
+  const { dir, runs, env } = demoWorkspace(t)
+  const isolatedDir = scratch(t)
+  const tomorrow = { NODE_OPTIONS: `--import=${pathToFileURL(join(dir, 'fake-tomorrow.mjs')).href}` }
+  assert.equal(spawnSync(process.execPath, [join(dir, 'ci/nx.mjs'), 'utc-date'], { env: { ...process.env, ...tomorrow }, encoding: 'utf8' }).stdout.trim(), utcDate(new Date(Date.now() + 86_400_000)))
+  const run = extra => one(dir, 'demo:dated', { isolatedDir, env: env(extra) })
+  assert.deepEqual([(await run()).cacheHit, runs()], [false, 1])
+  assert.deepEqual([(await run()).cacheHit, runs()], [true, 1])
+  const nextDay = await run(tomorrow)
+  assert.deepEqual([nextDay.cacheHit, nextDay.ok, runs()], [false, true, 2])
+  assert.deepEqual([(await run(tomorrow)).cacheHit, runs()], [true, 2])
+  const check = await one(dir, 'demo:check', { isolatedDir, env: env() })
+  const checkTomorrow = await one(dir, 'demo:check', { isolatedDir, env: env(tomorrow) })
+  assert.deepEqual([check.cacheHit, checkTomorrow.cacheHit], [false, true], 'a check without the utc-date input keeps its entry across days')
+  const harness = registry.projects.find(p => p.name === 'app').targets.harness
+  assert.ok(harness.cache && harness.inputs.some(input => input.runtime === 'node ci/nx.mjs utc-date'), 'app:harness carries the utc-date input')
+})
+
+test('adversary: a second worktree of the same repo replays every entry the first one cached, through the shared ~/.nx pool', { timeout: 180_000 }, async t => {
+  ensureNx(root)
+  const { dir, git, linkNx, runs, env } = demoWorkspace(t)
+  const other = `${dir}-b`
+  t.after(() => rmSync(other, { recursive: true, force: true }))
+  git('worktree', 'add', '-q', other)
+  linkNx(other)
+  mkdirSync(join(root, '.nx'), { recursive: true })
+  const home = mkdtempSync(join(root, '.nx', 'adversary-home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const ids = ['demo:check', 'demo:dated']
+  const first = await runNxBatch(dir, ids, { env: env({ HOME: home }) })
+  assert.deepEqual(first.map(task => task.cacheHit), [false, false])
+  assert.equal(runs(), 2)
+  const uninstalled = await one(other, 'demo:check', { env: env({ HOME: home }) })
+  assert.deepEqual([uninstalled.cacheHit, runs()], [false, 3], 'a worktree with no node_modules has another installed fingerprint, so it runs')
+  cpSync(join(dir, 'demo/node_modules'), join(other, 'demo/node_modules'), { recursive: true })
+  const second = await runNxBatch(other, ids, { env: env({ HOME: home }) })
+  assert.deepEqual(second.map(task => [task.id, task.cacheHit, task.ok]), [['demo:check', true, true], ['demo:dated', true, true]], '100% of the installed second worktree hits')
+  assert.equal(runs(), 3)
+  assert.ok(readdirSync(join(home, '.nx')).length > 0, 'the cache lives in the shared home pool, not in either worktree')
+  const telemetry = readFileSync(join(dir, '.git', TELEMETRY), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(telemetry.map(r => [r.worktree, r.id, r.cacheHit]), [[dir, 'demo:check', false], [dir, 'demo:dated', false], [other, 'demo:check', false], [other, 'demo:check', true], [other, 'demo:dated', true]])
 })

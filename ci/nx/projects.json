@@ -14,37 +14,37 @@
       "targets": {
         "tokens": {
           "command": "node ci/nx/task.mjs app bun run --silent check:tokens",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled"],
           "outputs": []
         },
         "icons": {
           "command": "node ci/nx/task.mjs app bun run --silent check:icons",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled"],
           "outputs": []
         },
         "lint": {
           "command": "node ci/nx/task.mjs app bun run --silent lint",
-          "cache": false,
-          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled", { "env": "OUTTRUE_BASELINE" }],
+          "cache": true,
+          "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/.gitignore", "appInstalled", { "env": "OUTTRUE_BASELINE" }],
           "outputs": []
         },
         "typecheck": {
           "command": "node ci/nx/task.mjs app bun run --silent typecheck",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/shared/**/*", "appInstalled"],
           "outputs": []
         },
         "harness": {
           "command": "node ci/nx/task.mjs app bun run --silent check:harness",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "appInstalled", { "runtime": "node ci/nx.mjs utc-date" }],
           "outputs": []
         },
         "ds-audit": {
           "command": "node ci/nx/task.mjs . node cli/legan-ds.js audit app/src/pages --quiet",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/cli/**/*", "appInstalled"],
           "outputs": []
         },
@@ -63,14 +63,14 @@
       "targets": {
         "typecheck": {
           "command": "node ci/nx/task.mjs server bun run --silent typecheck",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/server/**/*", "{workspaceRoot}/shared/**/*", "serverInstalled"],
           "outputs": []
         },
         "lint": {
           "command": "node ci/nx/task.mjs server bun run --silent lint",
-          "cache": false,
-          "inputs": ["toolchain", "{workspaceRoot}/server/**/*", "{workspaceRoot}/runner/**/*", "serverInstalled", { "env": "OUTTRUE_BASELINE" }],
+          "cache": true,
+          "inputs": ["toolchain", "{workspaceRoot}/server/**/*", "{workspaceRoot}/runner/**/*", "{workspaceRoot}/.gitignore", "serverInstalled", { "env": "OUTTRUE_BASELINE" }],
           "outputs": []
         },
         "test": {
@@ -127,7 +127,7 @@
       "targets": {
         "typecheck": {
           "command": "node ci/nx/task.mjs .railway bun run --silent typecheck",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/.railway/**/*", "railwayInstalled"],
           "outputs": []
         }
@@ -139,8 +139,8 @@
       "implicitDependencies": ["app", "runner", "site"],
       "targets": {
         "boundaries": {
-          "command": "node ci/nx/task.mjs app bun run --silent check:boundaries",
-          "cache": false,
+          "command": "node ci/nx/task.mjs . node ci/nx/boundaries.mjs",
+          "cache": true,
           "inputs": ["toolchain", "packs"],
           "outputs": []
         },
