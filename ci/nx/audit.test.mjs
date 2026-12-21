@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
-import { GIT_IGNORE_RULES, auditTarget, cachedTargets, decodeString, freshCompare, globRegex, inputPatterns, main, repoFiles, splitArgs, tracedPaths, undeclaredAccesses } from './audit.mjs'
+import { GIT_IGNORE_RULES, auditTarget, cachedTargets, decodeString, freshCompare, globRegex, inputPatterns, isGitFileList, main, repoFiles, splitArgs, tracedPaths, undeclaredAccesses } from './audit.mjs'
 import { batchPlan } from '../nx.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -123,6 +123,33 @@ test('an undeclared read fails, an existence check is only counted, and node_mod
   assert.deepEqual(found.gitRules, ['.git/info/exclude'])
   assert.deepEqual(GIT_IGNORE_RULES, ['.git', '.git/info/exclude'])
   assert.deepEqual(undeclaredAccesses(accesses, { root: dir, files, include: ['app/**/*', 'secret.txt'], exclude: ['app/a.ts'], outputs: ['app/dist'] }).reads, ['.git/HEAD', 'app/.env', 'app/a.ts'], 'an excluded glob does not cover its file')
+})
+
+test('only read-only git file-listing child processes may read .git metadata, while git rev-parse HEAD or direct .git reads still fail', t => {
+  assert.equal(isGitFileList(['/usr/bin/git', '-C', '/r', 'ls-files', '-co', '--exclude-standard', '-z']), true)
+  assert.equal(isGitFileList(['git', '-C', '/r', 'rev-parse', '--show-toplevel']), true)
+  assert.equal(isGitFileList(['git', '-C', '/r', 'check-ignore', '-q', '.']), true)
+  assert.equal(isGitFileList(['git', '-C', '/r', 'rev-parse', 'HEAD']), false)
+  assert.equal(isGitFileList(['git', 'status', '--porcelain']), false)
+  assert.equal(isGitFileList(['node', 'ci/checks.mjs']), false)
+  const dir = scratch(t)
+  for (const file of ['.git/HEAD', '.git/config', '.git/index', 'app/a.ts']) write(dir, file, 'x')
+  const files = new Set(['app/a.ts'])
+  const lsTrace = [
+    `execve("/usr/bin/git", ["git", "-C", "${dir}", "ls-files", "-co", "--exclude-standard", "-z"], 0x1) = 0`,
+    `openat(AT_FDCWD<${dir}>, ".git/HEAD", O_RDONLY) = 3`,
+    `openat(AT_FDCWD<${dir}>, ".git/config", O_RDONLY) = 3`,
+    `openat(AT_FDCWD<${dir}>, ".git/index", O_RDONLY) = 3`,
+  ].join('\n')
+  const headTrace = [
+    `execve("/usr/bin/git", ["git", "-C", "${dir}", "rev-parse", "HEAD"], 0x1) = 0`,
+    `openat(AT_FDCWD<${dir}>, ".git/HEAD", O_RDONLY) = 3`,
+  ].join('\n')
+  const listed = undeclaredAccesses(tracedPaths(lsTrace, { cwd: dir }), { root: dir, files, include: ['app/**/*'] })
+  assert.deepEqual(listed.reads, [])
+  assert.deepEqual(listed.gitRules, ['.git/HEAD', '.git/config', '.git/index'])
+  const revParsed = undeclaredAccesses(tracedPaths(headTrace, { cwd: dir }), { root: dir, files, include: ['app/**/*'] })
+  assert.deepEqual(revParsed.reads, ['.git/HEAD'])
 })
 
 test('the audit refuses an unknown target and a bad flag before it traces anything', async () => {

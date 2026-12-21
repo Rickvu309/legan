@@ -137,14 +137,32 @@ export function splitArgs(text) {
   return args
 }
 
+const execArgv = arg => {
+  if (!arg?.startsWith('[') || !arg.endsWith(']')) return null
+  return splitArgs(arg.slice(1, -1)).map(decodeString).filter(value => value !== null)
+}
+
+export function isGitFileList(argv) {
+  const bin = argv?.[0] ?? ''
+  if (!(bin === 'git' || bin.endsWith('/git'))) return false
+  let i = 1
+  while (i < argv.length && argv[i] === '-C') i += 2
+  const rest = argv.slice(i)
+  return (rest.length === 2 && rest[0] === 'rev-parse' && rest[1] === '--show-toplevel')
+    || (rest.length === 3 && rest[0] === 'check-ignore' && rest[1] === '-q' && rest[2] === '.')
+    || (rest[0] === 'ls-files' && rest.slice(1).every(flag => ['-c', '-o', '-co', '-z', '--cached', '--others', '--exclude-standard'].includes(flag)))
+}
+
 export function tracedPaths(text, { cwd }) {
   const accesses = []
   let here = cwd
+  let gitFileList = false
   for (const line of text.split('\n')) {
     const call = /^(?:\d+ +)?(\w+)\((.*)$/.exec(line)
     if (!call) continue
     const [, name, rest] = call
     const args = splitArgs(rest)
+    if (name === 'execve' && / = 0$/.test(line)) gitFileList = isGitFileList(execArgv(args[1]))
     for (const arg of args) {
       const at = /^AT_FDCWD<([\s\S]*)>$/.exec(arg)
       if (at) here = at[1]
@@ -154,8 +172,10 @@ export function tracedPaths(text, { cwd }) {
       const value = decodeString(arg)
       if (value === null) return
       const fd = i > 0 ? FD.exec(args[i - 1]) : null
-      if (fd) accesses.push({ path: value === '' ? fd[1] : resolve(fd[1], value), read })
-      else if (i === 0 && value !== '') accesses.push({ path: resolve(here, value), read })
+      const entry = fd
+        ? { path: value === '' ? fd[1] : resolve(fd[1], value), read }
+        : i === 0 && value !== '' ? { path: resolve(here, value), read } : null
+      if (entry) accesses.push(gitFileList ? { ...entry, gitFileList: true } : entry)
     })
     if (name === 'chdir' && / = 0$/.test(line)) {
       const target = decodeString(args[0] ?? '')
@@ -188,11 +208,11 @@ export function undeclaredAccesses(accesses, { root, files, include, exclude = [
   const probes = new Set()
   const touched = new Set()
   const gitRules = new Set()
-  for (const { path, read } of accesses) {
+  for (const { path, read, gitFileList } of accesses) {
     const file = repoFile(root, path)
     if (!file || written.some(re => re.test(file))) continue
     touched.add(file)
-    if (GIT_IGNORE_RULES.includes(file)) {
+    if (GIT_IGNORE_RULES.includes(file) || (gitFileList && /^\.git(\/|$)/.test(file))) {
       gitRules.add(file)
       continue
     }
