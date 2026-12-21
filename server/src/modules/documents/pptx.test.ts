@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import JSZip from 'jszip'
 import type { Deck } from './model.ts'
 import { BODY_FLOOR_PT, exportPptx } from './pptx.ts'
 import { chartValueFormat } from './chartValues.ts'
@@ -337,4 +338,15 @@ test('a body too long for the floor size keeps every word at the floor and leave
   assert.match(frame, /<a:normAutofit\b/)
   assert.deepEqual([...new Set([...frame.matchAll(/<a:rPr\b[^>]* sz="(\d+)"/g)].map(m => Number(m[1])))], [BODY_FLOOR_PT * 100])
   assert.deepEqual(texts(frame), body.split('\n'))
+})
+
+test('the wall clock never reaches a PowerPoint export: the same date gives the same bytes, and every part carries that date', async t => {
+  const slides = SAMPLE.slides.filter(s => s.layout !== 'chart')
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-03-01T10:00:00Z') })
+  const first = await exportPptx({ title: 'Kế hoạch', slides }, { at: AT })
+  t.mock.timers.tick(7_000)
+  const second = await exportPptx({ title: 'Kế hoạch', slides }, { at: AT })
+  assert.deepEqual(second.bytes, first.bytes)
+  const zip = await JSZip.loadAsync(second.bytes)
+  for (const file of Object.values(zip.files)) assert.equal(file.date.toISOString(), '2026-12-16T09:00:00.000Z', file.name)
 })

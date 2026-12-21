@@ -6,7 +6,7 @@ import JSZip from 'jszip'
 import { blockRuns, isWebHref, nfc, withoutControls, type Run } from './inline.ts'
 import { half, layoutFor, mmToTwips, textWidth, type DocxTemplate } from './docxLayout.ts'
 import type { DocumentBody } from './model.ts'
-import { fileNameFor, setCoreDates, type ExportedFile, type ExportOptions } from './files.ts'
+import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDocument = { title: string; body: DocumentBody; template?: DocxTemplate | null }
 
@@ -220,7 +220,7 @@ export async function exportDocx(document: ExportableDocument, options: ExportOp
   let bytes: Uint8Array = new Uint8Array(await Packer.toBuffer(build(document)))
   if (options.at) {
     const zip = await JSZip.loadAsync(bytes)
-    await setCoreDates(zip, options.at)
+    await setDates(zip, options.at)
     bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: DOCX_TYPE })
   }
   return { fileName: fileNameFor(document.title, 'Untitled', 'docx'), contentType: DOCX_TYPE, bytes }
