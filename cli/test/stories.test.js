@@ -15,8 +15,8 @@ test('all 6 generated templates work together in the real shell and Storybook', 
     ['qa-board', '--template', 'board'],
   ]
   for (const args of examples) json(root, 'create', ...args)
-  appendFileSync(join(pages, 'qa-collection/Feature.stories.jsx'), `
-export const FromSidebar = {
+  appendFileSync(join(pages, 'qa-collection/Feature.stories.tsx'), `
+export const FromSidebar: Story = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -25,7 +25,7 @@ export const FromSidebar = {
     await userEvent.click(link)
     await expect(await canvas.findByRole('textbox', { name: 'Filter by name' })).toBeVisible()
     await expect(link).toHaveAttribute('aria-current', 'page')
-    const sidebar = link.closest('aside')
+    const sidebar = link.closest('aside')!
     await expect(sidebar.scrollWidth).toBeLessThanOrEqual(sidebar.clientWidth)
   },
 }

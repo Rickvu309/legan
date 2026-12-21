@@ -193,7 +193,7 @@ function narrowHint(hits) {
 }
 
 async function answerRoute(r, query, opts) {
-  const routes = (await r.grep(['-E', "['\"]/[^'\"]*['\"]"], ['index.tsx', 'index.jsx'], ['app/src/pages']))
+  const routes = (await r.grep(['-E', "['\"]/[^'\"]*['\"]"], ['index.tsx'], ['app/src/pages']))
     .flatMap(h => [...h.text.matchAll(/(?:path:\s*|route\(\s*)['"](\/[^'"]*)['"]/g)].map(m => ({ ...h, path: m[1], component: h.text.match(/Component:\s*([A-Z]\w*)/)?.[1] })))
   const bare = query.split('?')[0].replace(/\/$/, '') || '/'
   const matches = p => new RegExp('^' + p.replace(/\/$/, '').split('/').map(s => s.startsWith(':') ? '[^/]+' : escapeRe(s)).join('/') + '$').test(bare)

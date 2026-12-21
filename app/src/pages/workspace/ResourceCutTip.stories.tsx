@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
 const meta = {

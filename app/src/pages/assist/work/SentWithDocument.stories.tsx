@@ -4,7 +4,7 @@ import { update } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
 import type { Issue } from '../../../../../shared/index.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
-import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.ts'
 
@@ -112,10 +112,10 @@ export const SentWithChipRoomLong: Story = { ...page('/workbench', { now: atCloc
 const rowAt320 = async (canvasElement: HTMLElement, base: string) => {
   const { doc } = await frameReady(canvasElement, base, (found: Document) => !!found.querySelector('.ses-sent'))
   return waitFor(() => {
-    const row = [...doc.querySelectorAll('[role="group"][aria-label="Sent with"]')].find(g => g.closest('.ses-prompt')?.textContent.includes(ROOM_ASK))
+    const row = [...doc.querySelectorAll<HTMLElement>('[role="group"][aria-label="Sent with"]')].find(g => g.closest('.ses-prompt')?.textContent.includes(ROOM_ASK))
     expect(row, 'the Sent with row under the request').toBeTruthy()
-    expect(row.querySelector('.ses-sent-name'), 'the document chip').toBeTruthy()
-    return row
+    expect(row!.querySelector('.ses-sent-name'), 'the document chip').toBeTruthy()
+    return row!
   })
 }
 
@@ -134,7 +134,7 @@ export const SentWithChipRoomAt320: Story = {
   name: 'Sent with at 320 shows a short document name whole',
   play: async ({ canvasElement }) => {
     const row = await rowAt320(canvasElement, 'pages--sent-with-chip-room')
-    const name = row.querySelector('.ses-sent-name')
+    const name = row.querySelector<HTMLElement>('.ses-sent-name')!
     await expect(name.textContent).toBe('Summary')
     await expect(name.scrollWidth, 'Summary is not cut').toBeLessThanOrEqual(name.clientWidth)
     await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
@@ -148,7 +148,7 @@ export const SentWithChipRoomLongAt320: Story = {
   name: 'Sent with at 320 ends a long document name in an ellipsis and keeps the file count',
   play: async ({ canvasElement }) => {
     const row = await rowAt320(canvasElement, 'pages--sent-with-chip-room-long')
-    const name = row.querySelector('.ses-sent-name')
+    const name = row.querySelector<HTMLElement>('.ses-sent-name')!
     await expect(name.textContent).toBe(LONG_NAME)
     await expect(name.scrollWidth, 'the long name is cut').toBeGreaterThan(name.clientWidth)
     await expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
@@ -201,10 +201,10 @@ export const SentWithRunCardLong: Story = { ...page('/issue/HAR-2', { setup: run
 const cardRowAt320 = async (canvasElement: HTMLElement, id: string) => {
   const { doc } = await frameReady(canvasElement, id, (found: Document) => !!found.querySelector('li.ses-card'))
   return waitFor(() => {
-    const row = doc.querySelector('li.ses-card [role="group"][aria-label="Sent with"]')
+    const row = doc.querySelector<HTMLElement>('li.ses-card [role="group"][aria-label="Sent with"]')
     expect(row, 'the Sent with row on the run card').toBeTruthy()
-    expect(within(row).getByRole('link', { name: 'HAR-2' }), 'the issue chip').toBeTruthy()
-    return row
+    expect(within(row!).getByRole('link', { name: 'HAR-2' }), 'the issue chip').toBeTruthy()
+    return row!
   })
 }
 
@@ -267,7 +267,7 @@ export const SentWithRunCardFootAt320: Story = {
   name: 'Run card at 320 shows HAR-2 and Summary whole and 3 files, with no chip alone on a line that had room for it',
   play: async ({ canvasElement }) => {
     const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card')
-    const name = row.querySelector('.ses-sent-name')
+    const name = row.querySelector<HTMLElement>('.ses-sent-name')!
     await expect(name.textContent).toBe('Summary')
     await expect(name.scrollWidth, 'Summary is not cut').toBeLessThanOrEqual(name.clientWidth)
     await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
@@ -290,7 +290,7 @@ export const SentWithRunCardLongAt320: Story = {
   name: 'Run card at 320 shows at least 8 characters of a long document name and 3 files, with no chip alone on a line that had room for it',
   play: async ({ canvasElement }) => {
     const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card-long')
-    await eightShown(row.querySelector('.ses-sent-name'))
+    await eightShown(row.querySelector<HTMLElement>('.ses-sent-name')!)
     await expect(within(row).getByRole('button', { name: '3 files' })).toBeVisible()
     await fitsCard(row)
     await noLonelyChip(row)
@@ -304,7 +304,7 @@ export const SentWithRunCardLongAt390: Story = {
     const row = await cardRowAt320(canvasElement, 'pages--sent-with-run-card-long')
     const lines = linesOf(row)
     await expect(lines.map(l => l.chips.map(c => c.textContent.trim())), 'one row').toHaveLength(1)
-    await eightShown(row.querySelector('.ses-sent-name'))
+    await eightShown(row.querySelector<HTMLElement>('.ses-sent-name')!)
     await fitsCard(row)
   },
 }

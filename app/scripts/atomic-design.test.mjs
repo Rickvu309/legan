@@ -10,7 +10,7 @@ const template = ds + '/templates/Frame'
 
 function inspectTree(changes = {}) {
   const tree = {
-    [ds + '/index.js']: "export { Input } from './components/forms/Input/Input.jsx'",
+    [ds + '/index.ts']: "export { Input } from './components/forms/Input/Input.jsx'",
     [atom + '/Input.jsx']: 'export const Input = () => <input />',
     [atom + '/Input.stories.jsx']: "export default { title: 'Atoms/Forms/Input' }",
     [peer + '/Toggle.jsx']: "import { Input } from '../Input/Input'",
@@ -31,7 +31,7 @@ const check = changes => inspectTree(changes).issues
 
 test('documentation follows public names and direct runtime imports only', () => {
   const { parts } = inspectTree({
-    [ds + '/index.js']: "export { Input, Textarea as Multiline } from './components/forms/Input/Input.jsx'",
+    [ds + '/index.ts']: "export { Input, Textarea as Multiline } from './components/forms/Input/Input.jsx'",
     [atom + '/Input.stories.jsx']: "import '../Field/Field'; export default { title: 'Atoms/Forms/Input', id: 'input-old' }",
   })
   assert.deepEqual(parts['Atoms/Forms/Input'], {

@@ -20,7 +20,7 @@ const FILES = {
   'app/src/design-system/Widget/Widget.stories.jsx': "import { Widget } from './Widget.jsx'\n\nexport default {\n  title: 'Atoms/Widget',\n  component: Widget,\n}\n\nexport const Playground = {}\nexport const WithLongName2 = {}\n",
   'app/src/design-system/Widget/widget.test.mjs': "import { Widget } from './Widget.jsx'\nWidget()\n",
   'app/src/pages/home/pack.yml': 'metadata:\n  purpose: The home page.\nlayer: feature\ndependencies:\n  - app/src/design-system\n',
-  'app/src/pages/home/index.jsx': "import { Home } from './Home.jsx'\n\nexport const routes = [\n  { path: '/home', area: 'home', layout: 'home', Component: Home },\n  { path: '/home/:id', area: 'home', layout: 'home', Component: Home },\n]\n",
+  'app/src/pages/home/index.tsx': "import { Home } from './Home.jsx'\n\nexport const routes = [\n  { path: '/home', area: 'home', layout: 'home', Component: Home },\n  { path: '/home/:id', area: 'home', layout: 'home', Component: Home },\n]\n",
   'app/src/pages/home/Home.jsx': "import { Widget } from '../../design-system/Widget/Widget.jsx'\n\nexport function Home() {\n  return <section className=\"home-page\"><Widget label=\"Nothing to do yet\" /></section>\n}\n",
   'app/src/pages/home/home.css': '.home-page { padding: 13px; }\n',
   'app/scripts/linear-roles.json': JSON.stringify({ checks: { height: 'rendered height' }, roles: [{ selector: '.widget', check: 'height', scope: 'part', part: 'Widget', use: 'the widget body', witness: 'atoms-widget--playground', role: 'row.height' }] }),
@@ -86,7 +86,7 @@ test('words on screen name the line that draws them and the component around it'
 
 test('a route names its line, area and the screen it draws, with the journeys that open it', async () => {
   const { text } = await ask('/home/42')
-  assert.match(text, /^\/home\/42 {2}route \/home\/:id at app\/src\/pages\/home\/index\.jsx:5, area home, layout home, draws Home/)
+  assert.match(text, /^\/home\/42 {2}route \/home\/:id at app\/src\/pages\/home\/index\.tsx:5, area home, layout home, draws Home/)
   assert.match(text, /Home {2}component at app\/src\/pages\/home\/Home\.jsx:3/)
   const exact = await ask('/home')
   assert.match(exact.text, /journeys ci\/verify\/journeys\/home\.steps:1/)

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { getState, update } from '../../../lib/store.ts'
 import type { Block, BlockType, DocumentVersion } from '../../../../../shared/index.ts'
 
@@ -49,16 +49,16 @@ export const DocumentColumnIndentAt320: Story = {
   name: 'Document at 320px lines its text up with the panel title and keeps every overhang inside',
   play: async ({ canvasElement }) => {
     const { doc, win } = await frameReady(canvasElement, PAGE, (found: Document) => !!found.querySelector('.ws-editor [data-changed]') && found.querySelectorAll('.ws-editor .wx-num').length === STEPS.length)
-    const panel = doc.querySelector('.ws-doc-panel').getBoundingClientRect()
-    const body = doc.querySelector('.panel-body')
+    const panel = doc.querySelector('.ws-doc-panel')!.getBoundingClientRect()
+    const body = doc.querySelector('.panel-body')!
     await expect(body.scrollWidth - body.clientWidth, 'the panel does not scroll sideways').toBe(0)
-    const text = [...doc.querySelectorAll('.ws-editor [data-block]')].filter(el => el.textContent.includes(CHANGED)).at(-1)
+    const text = [...doc.querySelectorAll('.ws-editor [data-block]')].filter(el => el.textContent.includes(CHANGED)).at(-1)!
     await expect(text.getBoundingClientRect().left - panel.left, 'body text starts 18px in, with the panel title').toBeLessThanOrEqual(18.5)
-    const changed = await waitFor(() => { const found = doc.querySelector('.ws-editor [data-changed]'); expect(found).not.toBeNull(); return found })
+    const changed = await waitFor(() => { const found = doc.querySelector('.ws-editor [data-changed]'); expect(found).not.toBeNull(); return found! })
     const marker = changed.getBoundingClientRect().left + parseFloat(win.getComputedStyle(changed, '::after').left)
     await expect(marker, 'the changed-block marker stays inside the panel').toBeGreaterThanOrEqual(panel.left)
     const numbers = [...doc.querySelectorAll('.ws-editor .wx-num')]
-    await expect(numbers.at(-1).textContent.trim()).toBe('10.')
+    await expect(numbers.at(-1)!.textContent.trim()).toBe('10.')
     for (const number of numbers) await expect(number.getBoundingClientRect().left, number.textContent + ' stays inside the panel').toBeGreaterThanOrEqual(panel.left)
     const edges = [...doc.querySelectorAll('.ws-doc-icon, .ws-doc-titlerow, .ws-doc-titlerow > *, .ws-doc-page, .ws-doc-metarow, .ws-doc-meta')].filter(el => el.getBoundingClientRect().width > 0)
     await expect(edges.length).toBeGreaterThan(2)

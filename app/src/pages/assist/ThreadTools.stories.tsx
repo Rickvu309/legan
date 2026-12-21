@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { newRun, patchRun } from './runs.ts'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 import type { ChatMessage } from '../../../../shared/index.ts'
 
 type Fixture = Omit<ChatMessage, 'steps'> & { steps?: { id?: string; tool?: string; title: string; detail?: string; status?: string }[] }

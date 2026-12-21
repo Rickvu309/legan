@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.jsx'
+import { page, pageParameters } from '../StoryPage.tsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.ts'
 import { update } from '../../lib/store.ts'
 import type { ProjectFile } from '../../../../shared/index.ts'

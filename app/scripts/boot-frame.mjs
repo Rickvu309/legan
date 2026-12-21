@@ -2,14 +2,14 @@ import { join } from 'node:path'
 import { rolldown } from 'rolldown'
 import { readPageRoutes, ROUTES_MODULE } from './page-routes.mjs'
 
-export const BOOT_SCRIPT = '<script src="./src/boot.js"></script>'
+export const BOOT_SCRIPT = '<script src="./src/boot.ts"></script>'
 export const BOOT_FILE = 'boot.js'
 
 export async function bundleBoot(appDir) {
   const routes = readPageRoutes(appDir).map(({ path, layout }) => ({ path, layout }))
   const table = '\0' + ROUTES_MODULE
   const bundle = await rolldown({
-    input: join(appDir, 'src/boot.js'),
+    input: join(appDir, 'src/boot.ts'),
     plugins: [{
       name: 'legan-boot-routes',
       resolveId: source => source === ROUTES_MODULE ? table : null,

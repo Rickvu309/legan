@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../src/lib/store.ts'
 import { fakeSaveState, showSaveState } from '../../src/lib/remote/testing/saveState.ts'
-import { page } from '../../src/pages/StoryPage.jsx'
+import { page } from '../../src/pages/StoryPage.tsx'
 
 export default { title: 'Checks/Offline line', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 

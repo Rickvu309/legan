@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.ts'
-import { page } from '../../src/pages/StoryPage.jsx'
+import { page } from '../../src/pages/StoryPage.tsx'
 
 export default { title: 'Checks/Reviews', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 

@@ -1,10 +1,10 @@
 include:
-  - "app/src/**/*.{ts,tsx,js,jsx,mjs}"
+  - "app/src/**/*.{ts,tsx}"
   - "app/src/pages/*/feature.json"
   - "server/src/**/*.{ts,mts,cts,js,mjs,cjs}"
   - "shared/**/*.ts"
 exclude:
-  - "**/*.stories.{ts,tsx,js,jsx}"
+  - "**/*.stories.{ts,tsx}"
   - "app/src/design-system/docs/Guide.tsx"
   - "app/src/design-system/docs/withTestClipboard.ts"
 tests: true

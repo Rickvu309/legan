@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { getRoute } from '../../../lib/router.ts'
-import { page, pageParameters } from '../../StoryPage.jsx'
+import { page, pageParameters } from '../../StoryPage.tsx'
 import { addCongVan, addServerDocuments } from './storySetups.ts'
 import type { AgentSession } from '../../../../../shared/index.ts'
 

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor } from 'storybook/test'
-import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
   title: 'Pages/Agent sheet',
@@ -41,21 +41,21 @@ const atWidth = (base: string, what: string, width: number): Story => ({
   name: 'Agent at ' + width + 'px covers the ' + what + ' edge to edge, the ' + what + ' behind is inert, and Escape hands focus back',
   play: async ({ canvasElement }) => {
     const { frame, doc, win } = await frameReady(canvasElement, sheetBase(base), (found: Document) => !!found.querySelector('.app main.panel'))
-    const app = doc.querySelector('.app')
+    const app = doc.querySelector<HTMLElement>('.app')!
     const button = await waitFor(() => {
-      const found = [...doc.querySelectorAll('button[aria-label="Agent"]')].find(b => b.checkVisibility())
+      const found = [...doc.querySelectorAll<HTMLButtonElement>('button[aria-label="Agent"]')].find(b => b.checkVisibility())
       expect(found, 'the Agent button shows').toBeTruthy()
-      return found
+      return found!
     }, { timeout: 5000 })
     const open = async () => {
       button.click()
       const found = await waitFor(() => {
         const el = doc.getElementById('legan-agent')
         expect(el).toBeTruthy()
-        expect(el.closest('.ap-motion')).not.toHaveAttribute('data-leaving')
-        return el
+        expect(el!.closest('.ap-motion')).not.toHaveAttribute('data-leaving')
+        return el!
       }, { timeout: 3000 })
-      await waitFor(() => expect(getComputedStyle(found.closest('.ap-motion')).opacity).toBe('1'), { timeout: 3000 })
+      await waitFor(() => expect(getComputedStyle(found.closest('.ap-motion')!).opacity).toBe('1'), { timeout: 3000 })
       return found
     }
     const gone = () => waitFor(() => expect(doc.getElementById('legan-agent')).toBeNull(), { timeout: 3000 })
@@ -71,18 +71,18 @@ const atWidth = (base: string, what: string, width: number): Story => ({
       expect(sheet.contains(hit), 'the sheet is on top at ' + x + ',' + y).toBe(true)
     }
     expect(app, 'the page behind is inert').toHaveAttribute('inert')
-    const behind = [...app.querySelectorAll(FOCUSABLE)]
+    const behind = [...app.querySelectorAll<HTMLElement>(FOCUSABLE)]
     expect(behind.length).toBeGreaterThan(0)
     for (const el of behind) {
       el.focus()
       expect(doc.activeElement, 'focus stays off ' + (el.getAttribute('aria-label') || el.textContent.trim().slice(0, 30))).not.toBe(el)
     }
     await waitFor(() => expect(sheet.contains(doc.activeElement)).toBe(true))
-    expectSafeArea(doc, win, sheet.querySelector('.ap-head'), ['top', 'left', 'right'])
-    expectSafeArea(doc, win, sheet.querySelector('.ap-foot'), ['bottom', 'left', 'right'])
-    expect(getComputedStyle(sheet.querySelector('.ap-foot')).paddingBottom).toBe('16px')
+    expectSafeArea(doc, win, sheet.querySelector('.ap-head')!, ['top', 'left', 'right'])
+    expectSafeArea(doc, win, sheet.querySelector('.ap-foot')!, ['bottom', 'left', 'right'])
+    expect(getComputedStyle(sheet.querySelector('.ap-foot')!).paddingBottom).toBe('16px')
 
-    doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    doc.activeElement!.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await gone()
     expect(app, 'the page is live after Escape').not.toHaveAttribute('inert')
     await waitFor(() => expect(doc.activeElement, 'focus is back on the Agent button').toBe(button))
@@ -98,7 +98,7 @@ const atWidth = (base: string, what: string, width: number): Story => ({
     frame.style.width = width + 'px'
     await waitFor(() => expect(app, 'inert again once narrow').toHaveAttribute('inert'), { timeout: 3000 })
 
-    sheet.querySelector('[aria-label="Open in Work"]').click()
+    sheet.querySelector<HTMLElement>('[aria-label="Open in Work"]')!.click()
     await gone()
     await waitFor(() => expect(doc.querySelector('.app'), 'the page is live after the sheet leaves for Work').not.toHaveAttribute('inert'))
   },
@@ -133,9 +133,9 @@ const slidesAt = (width: number): Story => ({
     const { doc, win } = await frameReady(canvasElement, sheetBase('issue'), (found: Document) => !!found.querySelector('.app main.panel'))
     const reduce = win.matchMedia('(prefers-reduced-motion: reduce)').matches
     const button = await waitFor(() => {
-      const found = [...doc.querySelectorAll('button[aria-label="Agent"]')].find(b => b.checkVisibility())
+      const found = [...doc.querySelectorAll<HTMLButtonElement>('button[aria-label="Agent"]')].find(b => b.checkVisibility())
       expect(found, 'the Agent button shows').toBeTruthy()
-      return found
+      return found!
     }, { timeout: 5000 })
     const w = win.innerWidth
     const h = win.innerHeight
@@ -143,7 +143,7 @@ const slidesAt = (width: number): Story => ({
       const sheet = doc.getElementById('legan-agent')
       if (!sheet) return null
       const box = sheet.getBoundingClientRect()
-      const style = win.getComputedStyle(sheet.closest('.ap-motion'))
+      const style = win.getComputedStyle(sheet.closest('.ap-motion')!)
       return { left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), opacity: Number(style.opacity), scale: scaleOf(style.transform) }
     }
     const expectEdges = (seen: Frame[], phase: string) => {
@@ -165,7 +165,7 @@ const slidesAt = (width: number): Story => ({
       expect(opening[0]!.top, 'it starts low').toBeGreaterThan(h / 2)
       opening.slice(1).forEach((f, i) => expect(f.top).toBeLessThanOrEqual(opening[i]!.top))
     }
-    doc.getElementById('legan-agent').querySelector('[aria-label="Close agent"]').click()
+    doc.getElementById('legan-agent')!.querySelector<HTMLElement>('[aria-label="Close agent"]')!.click()
     const closing = (await frames(win, read, 300)).filter((f): f is Frame => !!f)
     expectEdges(closing, 'exit')
     if (reduce) closing.forEach(f => expect(f.top).toBe(0))

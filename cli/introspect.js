@@ -401,7 +401,12 @@ function extractObjectPatternProps(pattern, source, program) {
   return props
 }
 
-function unwrapComponentFn(expr) {
+function factoryResult(name, program) {
+  const factory = program?.body.find(node => node.type === 'FunctionDeclaration' && node.id?.name === name)
+  return factory?.body.body.find(statement => statement.type === 'ReturnStatement')?.argument ?? null
+}
+
+function unwrapComponentFn(expr, program) {
   if (!expr) return null
   if (expr.type === 'FunctionExpression' || expr.type === 'ArrowFunctionExpression') return expr
   if (expr.type === 'CallExpression') {
@@ -410,6 +415,7 @@ function unwrapComponentFn(expr) {
     if (calleeName === 'forwardRef' || calleeName === 'memo' || calleeName === 'assign') {
       return unwrapComponentFn(expr.arguments[0])
     }
+    if (expr.callee.type === 'Identifier') return unwrapComponentFn(factoryResult(calleeName, program))
   }
   return null
 }
@@ -425,7 +431,7 @@ function extractComponentProps(source, filePath, parse) {
     } else if (decl.type === 'VariableDeclaration') {
       for (const item of decl.declarations) {
         if (item.id.type !== 'Identifier') continue
-        const fn = unwrapComponentFn(item.init)
+        const fn = unwrapComponentFn(item.init, program)
         if (fn) map.set(item.id.name, extractObjectPatternProps(fn.params[0], source, program))
       }
     }

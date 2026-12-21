@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
-import { frameReady, inFrame, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
 import { atClock } from '../../design-system/testing/clock.ts'
 import { reset } from '../../lib/store.ts'
 import { standInChannels } from '../../lib/remote/testing/channels.ts'
@@ -116,7 +116,7 @@ export const SenderLongAddressAt320: Story = {
   name: 'At 320 a long sender address breaks before + - _ . or after its @, keeps its domain whole, beside Allowed and its menu',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-remote-email--sender-long-address', (found: Document) => [...found.querySelectorAll('.setlist-label')].some(el => el.textContent === LONG_SENDER))
-    const label = [...doc.querySelectorAll('.setlist-label')].find(el => el.textContent === LONG_SENDER)
+    const label = [...doc.querySelectorAll('.setlist-label')].find(el => el.textContent === LONG_SENDER)!
     await expect(label.textContent).toBe(LONG_SENDER)
     const breaks = breaksIn(label)
     await expect(breaks.length, 'the address wraps at 320').toBeGreaterThan(0)
@@ -125,7 +125,7 @@ export const SenderLongAddressAt320: Story = {
       await expect(before.length, 'the domain after the @ stays whole').toBeLessThanOrEqual(LONG_SENDER.indexOf('@') + 1)
       await expect(Math.abs(left - label.getBoundingClientRect().left), `the line after "${before.slice(-12)}" starts at the address's left edge`).toBeLessThanOrEqual(1)
     }
-    const row = label.closest('.setlist-row')
+    const row = label.closest<HTMLElement>('.setlist-row')!
     const right = label.getBoundingClientRect().right
     for (const el of [within(row).getByText('Allowed'), within(row).getByRole('button', { name: `Actions for ${LONG_SENDER}` })]) {
       await expect(el.getBoundingClientRect().left, `${el.textContent || el.getAttribute('aria-label')} stays beside the address`).toBeGreaterThanOrEqual(right - 1)

@@ -1,7 +1,7 @@
 metadata:
   purpose: The design system page.
 layer: feature
-public: [Styleguide.jsx]
+public: [Styleguide.tsx]
 dependencies:
   - app/src/design-system#docs
   - app/src/design-system#runtime
