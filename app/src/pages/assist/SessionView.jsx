@@ -434,7 +434,7 @@ export function SessionSources({ session }) {
     <section className="ses-files" aria-label="Sources">
       <div className="ses-label">Sources <span>{items.length}</span></div>
       <div className="ses-file-list">
-        {items.map(x => <ResourceLink key={x.id} icon={x.icon} title={x.title} onClick={() => navigate(x.to)} />)}
+        {items.map(x => <ResourceLink key={x.id} block icon={x.icon} title={x.title} onClick={() => navigate(x.to)} />)}
       </div>
     </section>
   )
@@ -550,7 +550,7 @@ export function SessionFiles({ session }) {
     <section className="ses-files" aria-label="Files">
       <div className="ses-label">Files <span>{files.length}</span></div>
       <div className="ses-file-list">
-        {files.map(f => <ResourceLink key={f.name} icon="file" title={f.name} subtitle={fileSize(f.size)} onClick={() => openSessionFile(session, f.name)} />)}
+        {files.map(f => <ResourceLink key={f.name} block icon="file" title={f.name} subtitle={fileSize(f.size)} onClick={() => openSessionFile(session, f.name)} />)}
       </div>
     </section>
   )

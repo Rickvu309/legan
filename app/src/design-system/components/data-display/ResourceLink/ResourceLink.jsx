@@ -6,7 +6,7 @@ import './ResourceLink.css'
 
 const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 'Pending', error: 'Failed' }
 
-export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, to, onClick, onRemove, className = '', ...props }) {
+export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', block = false, href, to, onClick, onRemove, className = '', ...props }) {
   const { routeHref } = useDesignSystem()
   const [titleRef, cut] = useCut()
   const body = (
@@ -18,7 +18,7 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
     </>
   )
   return (
-    <span className={`reslink${variant === 'plain' ? ' is-plain' : ''}${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
+    <span className={`reslink${variant === 'plain' ? ' is-plain' : ''}${block ? ' is-block' : ''}${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
       <Tooltip label={cut ? title : ''}>
         {to != null && href == null
           ? <a className="reslink-main" {...props} href={routeHref(to)} onClick={onClick}>{body}</a>
