@@ -4,50 +4,50 @@ app/src/pages/issue:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
 app/src/pages/issues-list:
   app/src/pages/issues-list/Board.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
   app/src/pages/issues-list/DisplayMenu.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
   app/src/pages/issues-list/Parts.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
   app/src/pages/issues-list/SidePanels.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectPage.jsx
+      - app/src/pages/workspace/ProjectPage.tsx
   app/src/pages/issues-list/icons.js:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
   app/src/pages/issues-list/issues-list.css:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
   app/src/pages/issues-list/model.js:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/ProjectIssues.jsx
+      - app/src/pages/workspace/ProjectIssues.tsx
 app/src/pages/org:
   app/src/pages/org/TeamHome.jsx:
     violations:

@@ -1,5 +1,5 @@
 import { canAssign, agentIssue, agentDocument } from './access.js'
-import { projectsWithProgress } from '../workspace/projectProgress.js'
+import { projectsWithProgress } from '../workspace/projectProgress.ts'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 import { statusLabel } from '../../design-system'
 import { available, hiddenPath } from '../../lib/available.ts'

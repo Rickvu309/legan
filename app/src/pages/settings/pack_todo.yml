@@ -26,7 +26,7 @@ app/src/pages/reviews:
     files:
       - app/src/pages/settings/connections.jsx
 app/src/pages/workspace:
-  app/src/pages/workspace/common.jsx:
+  app/src/pages/workspace/common.tsx:
     violations:
       - dependency
       - privacy

@@ -1,7 +1,7 @@
 import { Avatar, HealthBadge, StatusIcon, STATUSES, PRIORITIES } from '../../design-system'
 import { available } from '../../lib/available.ts'
 import { availableTeam } from '../../lib/teamState.ts'
-import { HEALTH, PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.jsx'
+import { HEALTH, PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
 import { applyFilters, valueLabel, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS } from './model.js'
 
 const REVIEW_FIELDS = ['prepared', 'review']

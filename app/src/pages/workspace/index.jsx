@@ -8,11 +8,11 @@ import { getRoute, navigate } from '../../lib/router.ts'
 import { DocPage as DocPageBase } from './documents/index.js'
 import { DeletedDocuments, Documents } from './documents/pages.js'
 import { WorkspaceHome } from './Home.jsx'
-import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.jsx'
-import { Initiatives } from './Initiatives.jsx'
-import { Projects, openNewProject } from './Projects.jsx'
-import { InitiativePage } from './Detail.jsx'
-import { ProjectPage } from './ProjectPage.jsx'
+import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.tsx'
+import { Initiatives } from './Initiatives.tsx'
+import { Projects, openNewProject } from './Projects.tsx'
+import { InitiativePage } from './Detail.tsx'
+import { ProjectPage } from './ProjectPage.tsx'
 
 function DocPage(props) {
   const { id } = props.params

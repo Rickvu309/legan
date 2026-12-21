@@ -31,13 +31,13 @@ app/src/pages/reviews:
     files:
       - app/src/pages/org/automationModel.js
 app/src/pages/workspace:
-  app/src/pages/workspace/WorkspaceMenu.jsx:
+  app/src/pages/workspace/WorkspaceMenu.tsx:
     violations:
       - dependency
       - privacy
     files:
       - app/src/pages/org/index.jsx
-  app/src/pages/workspace/common.jsx:
+  app/src/pages/workspace/common.tsx:
     violations:
       - dependency
       - privacy
@@ -49,7 +49,7 @@ app/src/pages/workspace:
       - privacy
     files:
       - app/src/pages/org/TeamHome.jsx
-  app/src/pages/workspace/home/Section.jsx:
+  app/src/pages/workspace/home/Section.tsx:
     violations:
       - dependency
       - privacy
