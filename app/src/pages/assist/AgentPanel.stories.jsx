@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
 import { demoComputer } from '../../lib/agent/computer.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { STORY_NOW, atClock } from '../../design-system/testing/clock.js'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {

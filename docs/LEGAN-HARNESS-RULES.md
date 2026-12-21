@@ -24,7 +24,7 @@ These scripts read source text. Run them before the build. They need no browser.
 
 An undefined custom property renders nothing, and the browser gives no warning. The script collects every definition (`--name:` in CSS, `'--name':` in a style object, `setProperty('--name')`) and every `var(--name)` use, then lists each use that has no definition. Design system references need a definition inside the system. The theme check also reports cyclic aliases and differences between light and dark color roles.
 
-[Text and surface roles](../app/src/design-system/tokens/contrast.js) list the pairs for regular text. The script resolves aliases in each theme and tests opaque six-digit colors against a 4.5:1 minimum before rounding. The Contrast story in Foundations → Color uses the same pairs and reads the active theme from the browser. Check overlays, imagery and user content separately.
+[Text and surface roles](../app/src/design-system/tokens/contrast.ts) list the pairs for regular text. The script resolves aliases in each theme and tests opaque six-digit colors against a 4.5:1 minimum before rounding. The Contrast story in Foundations → Color uses the same pairs and reads the active theme from the browser. Check overlays, imagery and user content separately.
 
 ```css
 /* Bad: --hover-a was renamed, so this background renders nothing */
@@ -38,7 +38,7 @@ An undefined custom property renders nothing, and the browser gives no warning. 
 
 **Rule: one drawing has one name, and one name has one drawing.**
 
-The script reads `src/design-system/icons/icons.js` and every `registerIcons({...})` call. It fails if one name is defined twice, or if two names draw the same SVG. An icon two areas use lives in `icons.js` under a plain name (`file`, `teams`). A page registers only its own icons, with its page prefix (`il`, `org`, `s`).
+The script reads `src/design-system/icons/icons.ts` and every `registerIcons({...})` call. It fails if one name is defined twice, or if two names draw the same SVG. An icon two areas use lives in `icons.js` under a plain name (`file`, `teams`). A page registers only its own icons, with its page prefix (`il`, `org`, `s`).
 
 ```js
 // Bad: a page re-registers the shared mail glyph under a new name
@@ -112,7 +112,7 @@ Keep sentences short. Separate related metadata with layout spacing, use commas 
 
 ```js
 // Bad
-import { Menu } from '../../design-system/overlays/Menu/Menu.jsx'
+import { Menu } from '../../design-system/overlays/Menu/Menu.tsx'
 // Good
 import { Menu } from '../../design-system'
 ```
@@ -125,7 +125,7 @@ import { Menu } from '../../design-system'
 // Bad (inside src/design-system/)
 import { useStore } from '../../../../lib/store.js'
 // Good
-import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
+import { useDesignSystem } from '../../../provider/DesignSystemProvider.tsx'
 ```
 
 #### `ds/atomic-layers` (error)
@@ -162,11 +162,11 @@ The shared Input and Textarea implementations live together with their styles an
 
 #### `ds/exported-from-index` (error)
 
-**Why:** pages can't use a part that `src/design-system/index.js` does not export. That part also drifts out of the styleguide. Every non-story `.jsx`/`.js` in a part folder must be referenced from `index.js`. In a CSS-only part, the entry must import the CSS.
+**Why:** pages can't use a part that `src/design-system/index.ts` does not export. That part also drifts out of the styleguide. Every non-story `.jsx`/`.js` in a part folder must be referenced from `index.js`. In a CSS-only part, the entry must import the CSS.
 
 ```js
 // index.js
-export { Banner } from './components/feedback/Banner/Banner.jsx'
+export { Banner } from './components/feedback/Banner/Banner.tsx'
 import './components/forms/Input/Input.css'   // CSS-only part
 ```
 
@@ -200,7 +200,7 @@ A story named `Empty` (`export const Empty = { args: { data: [] } }`) is the emp
 
 #### `css/no-bare-focus-outline` (error)
 
-**Why:** the focus ring is 1px and shows only after Tab or arrow-key navigation, never on click. `overlays/modality.js` sets `html[data-focus=key]` on navigation keys and clears it on `pointerdown`. A plain `:focus { outline }` flashes a ring on every click. The rule flags a selector with `:focus` (not `:focus-visible` or `:focus-within`) that sets a visible outline without `[data-focus=key]`.
+**Why:** the focus ring is 1px and shows only after Tab or arrow-key navigation, never on click. `overlays/modality.ts` sets `html[data-focus=key]` on navigation keys and clears it on `pointerdown`. A plain `:focus { outline }` flashes a ring on every click. The rule flags a selector with `:focus` (not `:focus-visible` or `:focus-within`) that sets a visible outline without `[data-focus=key]`.
 
 Input fields may show a focus state on click (`.input:focus { box-shadow: inset 0 0 0 1px var(--accent) }`). That is a field edge, not an outline, so the rule allows it.
 
@@ -227,7 +227,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 
 #### Motion rules with a list that can only shrink (error)
 
-**Why:** motion reads from the tokens (`--duration-*`, `--speed-*`, `--ease-*`, and `design-system/foundations/motion.js` in JS), names its curve, lights a highlight at once, never animates layout, and plays an entrance only for what arrives. These rules came after many raw values were already on main. Each hit already there sits in `app/scripts/motion-todo.txt`, one line per hit, `<rule> | <file> | <what>`, sorted. A new hit fails at once. A listed hit that is fixed does not fail: `check:harness` prints one `stale` line per entry and a count, and `npm --prefix app run check:harness -- --prune` rewrites the list without them, so PRs that fix hits in parallel never turn main red. `scripts/motion-rules.test.mjs` caps each rule's count at its first size, so a new hit cannot be listed instead of fixed, and a line added to the list shows in the diff. An entry is keyed on the file and the offending value only: the declaration (`transition: background .12s`), the `@keyframes` name, or the matched JS fragment (`keys="Ctrl F"`, `useExit(160)`, `cubic-bezier(.23, 1, .32, 1)`). Renaming a selector or a label next to it neither frees the entry nor flags it again. Two equal hits in one file are two equal lines. Changing the offending value without fixing it changes its key, and it fails as new.
+**Why:** motion reads from the tokens (`--duration-*`, `--speed-*`, `--ease-*`, and `design-system/foundations/motion.ts` in JS), names its curve, lights a highlight at once, never animates layout, and plays an entrance only for what arrives. These rules came after many raw values were already on main. Each hit already there sits in `app/scripts/motion-todo.txt`, one line per hit, `<rule> | <file> | <what>`, sorted. A new hit fails at once. A listed hit that is fixed does not fail: `check:harness` prints one `stale` line per entry and a count, and `npm --prefix app run check:harness -- --prune` rewrites the list without them, so PRs that fix hits in parallel never turn main red. `scripts/motion-rules.test.mjs` caps each rule's count at its first size, so a new hit cannot be listed instead of fixed, and a line added to the list shows in the diff. An entry is keyed on the file and the offending value only: the declaration (`transition: background .12s`), the `@keyframes` name, or the matched JS fragment (`keys="Ctrl F"`, `useExit(160)`, `cubic-bezier(.23, 1, .32, 1)`). Renaming a selector or a label next to it neither frees the entry nor flags it again. Two equal hits in one file are two equal lines. Changing the offending value without fixing it changes its key, and it fails as new.
 
 `check-harness.mjs` runs them over design-system, page and shell code with the showcase exemptions of `css/motion-duration-cap` (`docs/`, `foundations/MotionLab.*`). `legan-ds audit` runs the per-declaration ones on the files it is given, and skips listed hits.
 
@@ -244,7 +244,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 | `css/reduced-motion-opacity-only` | under `prefers-reduced-motion: reduce`, a transition or a time-based animation on anything but `opacity`, `color` or `background-color`. Scroll-driven animations are exempt |
 | `css/entrance-on-arrival` | in `pages/`, an `as-enter`, `enter`, `rise`, `pop` or `fade` animation on a selector without `.arrived`, a `*-new` class or an overlay class |
 | `css/shimmer-owner` | outside `design-system/foundations/`, `background-clip: text` with an animation |
-| `js/motion-token-only` | a number as `duration` or `delay` in `.animate(`, `useExit(`, `exitGhost(` or `useFlip(`, a number as their default duration, or a `cubic-bezier(` string, outside `foundations/motion.js` |
+| `js/motion-token-only` | a number as `duration` or `delay` in `.animate(`, `useExit(`, `exitGhost(` or `useFlip(`, a number as their default duration, or a `cubic-bezier(` string, outside `foundations/motion.ts` |
 | `js/thread-scroll-owner` | `scrollIntoView(` or `scrollTop =` in `pages/assist/chat.jsx`, `SessionView.jsx`, `AgentPanel.jsx`, `work/SessionPage.jsx` or `work/ChatPage.jsx`, outside `useFollow` |
 | `js/keys-use-mod` | a `keys` prop that starts with `Ctrl` |
 | `js/status-stable-key` | in `pages/assist`, an element with `role="status"` and a `key` |
@@ -302,7 +302,7 @@ The rule reads every CSS file in `src/` except the owner and `docs/`. It flags a
 
 #### `icons/valid-icon-references` (error)
 
-**Why:** an icon name nothing defines renders an empty box. Design system parts must use only shared icons. The rule collects names from `icons/icons.js` and from any `registerIcons` call in the design system. It then checks every static reference in design system code: `<Icon name="x" />`, `icon="x"`, and `icon: 'x'` or `fieldIcon: 'x'` in data tables and story args. Code in `src/pages/` and `src/shell/` is checked the same way, and may also use any name a page registers with `registerIcons` (`sOverview`, `ilBoardCaret`). Dynamic names such as `name={s.icon}` are covered through their data tables, and `check:ui` missing-icon catches the rest at runtime.
+**Why:** an icon name nothing defines renders an empty box. Design system parts must use only shared icons. The rule collects names from `icons/icons.ts` and from any `registerIcons` call in the design system. It then checks every static reference in design system code: `<Icon name="x" />`, `icon="x"`, and `icon: 'x'` or `fieldIcon: 'x'` in data tables and story args. Code in `src/pages/` and `src/shell/` is checked the same way, and may also use any name a page registers with `registerIcons` (`sOverview`, `ilBoardCaret`). Dynamic names such as `name={s.icon}` are covered through their data tables, and `check:ui` missing-icon catches the rest at runtime.
 
 ```jsx
 // Bad: page-only icon used inside a shared part
@@ -414,7 +414,7 @@ This script builds the app to `/tmp/legan-check-ui` and opens every main route s
 **Linear behaviour the runtime layer guards:**
 
 - **Keyboard modality.** `html[data-focus=key]` exists only after Tab or arrow keys. `html[data-input=key|pointer]` tracks the last input. A layer opened from the keyboard renders with `data-instant` and skips its entrance animation (Popover, Dialog, CommandMenu, ShortcutSheet). Pointer presses never show the focus ring.
-- **Popover anchoring.** `place()` in `overlays/Popover/Popover.jsx` aligns the popover edge to its trigger with a **4px gap** (`gap = 4`). It flips above the trigger when there's no room below, and it keeps 8px from the viewport edge.
+- **Popover anchoring.** `place()` in `overlays/Popover/Popover.tsx` aligns the popover edge to its trigger with a **4px gap** (`gap = 4`). It flips above the trigger when there's no room below, and it keeps 8px from the viewport edge.
 - **Menus.** Rows are 32px, typing filters the list, Esc closes the top layer, Enter confirms and arrow keys move.
 - **Layout.** At 1440×900 the frame is Rail (48px) + Sidebar (244px default, resizable, hideable with `[`) + Panel (8px inset, `--r-panel` 12px). Compare positions, sizes, type and colors against `app/scripts/linear-spec.json` (classes in `app/scripts/linear-roles.json`) and `docs/LINEAR-GRID-AND-RATIOS.md`.
 

@@ -6,7 +6,7 @@ import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { retryStart, runAgain } from './sessions.js'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
-import { STORY_NOW, atClock } from '../../design-system/testing/clock.js'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { DURATION, toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
 import { requestReview } from '../workspace/documents/index.js'
@@ -15,7 +15,7 @@ import { saveDraft } from './drafts.js'
 import { SessionActivities } from './SessionView.jsx'
 import { openAgentPanel } from './AgentPanel.jsx'
 import { applyEvent } from '../../lib/agent/agentSession.js'
-import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.js'
+import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.ts'
 
 const leadLine = text => (_, el) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent))
 const leadState = lead => {

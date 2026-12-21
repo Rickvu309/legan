@@ -10,7 +10,7 @@ import { api } from '../../../lib/remote/index.ts'
 import { WorkFiles } from '../workFiles.jsx'
 import '../assist.css'
 import { saveDraft } from '../drafts.js'
-import { settled } from '../../../design-system/testing/motion.js'
+import { settled } from '../../../design-system/testing/motion.ts'
 import { holdAnswers } from '../chat.jsx'
 
 export default {

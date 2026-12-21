@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { loadAllPresets, resolvePackageDir } from 'storybook/internal/common'
-import { vesselBody, vesselRing } from '../src/design-system/foundations/brand.js'
+import { vesselBody, vesselRing } from '../src/design-system/foundations/brand.ts'
 
 const appDir = fileURLToPath(new URL('..', import.meta.url))
 const configDir = join(appDir, '.storybook')

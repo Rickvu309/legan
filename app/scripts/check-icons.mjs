@@ -7,7 +7,7 @@ const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isD
 const DEF = /^\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*:\s*(['"`])(<svg.*?)\2\s*,?\s*$/gm
 
 const byName = new Map(), bySvg = new Map(), fixedColors = []
-const shared = join(root, 'design-system', 'icons', 'icons.js')
+const shared = join(root, 'design-system', 'icons', 'icons.ts')
 const files = walk(root).filter(f => /\.[jt]sx?$/.test(f))
 const packOf = f => {
   const [top, pack] = relative(root, f).split(sep)
@@ -16,7 +16,7 @@ const packOf = f => {
 const owners = new Map()
 for (const f of files) {
   const text = readFileSync(f, 'utf8')
-  if (!f.endsWith('icons.js') && !text.includes('registerIcons(')) continue
+  if (!/icons\.[jt]s$/.test(f) && !text.includes('registerIcons(')) continue
   for (const m of text.matchAll(DEF)) {
     const at = relative(root, f), svg = m[3].replace(/\\"/g, '"').replace(/\s+/g, ' ')
     if (f === shared && /(?:fill|stroke)="(?:#|rgba?\(|hsla?\(|white|black)/i.test(svg)) fixedColors.push(m[1])
@@ -43,7 +43,7 @@ if (twice.length || same.length || fixedColors.length || elsewhere.size) {
   for (const [n, at] of twice) console.error(`  defined twice: ${n} in ${at.join(', ')}`)
   for (const names of same) console.error(`  same drawing: ${names.join(', ')}`)
   for (const [use, from] of elsewhere) console.error(`  ${use}: registered only by ${from}, which loads lazily, so the icon draws nothing until that page has opened`)
-  console.error(`\nReuse one name. A glyph more than one page needs goes in src/design-system/icons/icons.js under a plain name.`)
+  console.error(`\nReuse one name. A glyph more than one page needs goes in src/design-system/icons/icons.ts under a plain name.`)
   process.exit(1)
 }
 console.log(`check-icons: ok (${byName.size} icons)`)

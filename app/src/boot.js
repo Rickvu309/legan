@@ -1,5 +1,5 @@
 import routes from 'virtual:legan-page-routes'
-import { storedSidebarWidth } from './design-system/frameSizes.js'
+import { storedSidebarWidth } from './design-system/frameSizes.ts'
 import { pageResolver } from './lib/routeMatch.js'
 import { HOME_SIDEBAR } from './shell/home.js'
 

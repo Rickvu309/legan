@@ -188,7 +188,7 @@ test('renaming a name or a selector next to a listed hit neither frees its entry
     cpSync(join(APP, 'src'), join(root, 'src'), { recursive: true })
     mkdirSync(join(root, 'scripts'))
     cpSync(join(APP, TODO_FILE), join(root, TODO_FILE))
-    const sidebar = join(root, 'src', 'design-system', 'layout', 'Sidebar', 'Sidebar.jsx')
+    const sidebar = join(root, 'src', 'design-system', 'layout', 'Sidebar', 'Sidebar.tsx')
     const before = readFileSync(sidebar, 'utf8')
     assert.match(before, /const exit = useExit\(/)
     writeFileSync(sidebar, before.replace('const exit = useExit(', 'const leave = useExit('))

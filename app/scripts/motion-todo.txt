@@ -141,8 +141,8 @@ css/no-layout-transition | src/pages/workspace/ws.css | transition: width .15s l
 css/no-layout-transition | src/pages/workspace/ws.css | transition: width .3s var(--ease-out)
 css/shimmer-owner | src/pages/assist/assist.css | background-clip: text with an animation
 css/shimmer-owner | src/pages/assist/session.css | background-clip: text with an animation
-js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.jsx | useFlip(duration: 200)
-js/motion-token-only | src/design-system/layout/Sidebar/Sidebar.jsx | useExit(160)
+js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.tsx | useFlip(duration: 200)
+js/motion-token-only | src/design-system/layout/Sidebar/Sidebar.tsx | useExit(160)
 js/motion-token-only | src/pages/issue/LinkPreview.jsx | useExit(150)
 js/motion-token-only | src/pages/issues-list/Board.jsx | .animate(duration: 260)
 js/motion-token-only | src/pages/issues-list/Board.jsx | cubic-bezier(.77, 0, .175, 1)

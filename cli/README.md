@@ -58,7 +58,7 @@ node cli recipe filterable-list
 node cli routes team
 ```
 
-`list` indexes all 144 public exports from `app/src/design-system/index.js` (Atoms, Molecules, Organisms, Templates, Hooks and Utilities) plus CSS utility classes (`.type-title`, `.type-reading`, `.spacer`, `.sr-only`, `.halo`). Pass `--for <intent>` to search by UI goal (`kanban`, `modal`, `dropdown`, `bulk`, `inspector`, `toast`, `loading`, `hotkey`, `table`, `empty`, `search`, `confirm delete`, `more menu`, `detail page inspector`). The best match comes first.
+`list` indexes all 144 public exports from `app/src/design-system/index.ts` (Atoms, Molecules, Organisms, Templates, Hooks and Utilities) plus CSS utility classes (`.type-title`, `.type-reading`, `.spacer`, `.sr-only`, `.halo`). Pass `--for <intent>` to search by UI goal (`kanban`, `modal`, `dropdown`, `bulk`, `inspector`, `toast`, `loading`, `hotkey`, `table`, `empty`, `search`, `confirm delete`, `more menu`, `detail page inspector`). The best match comes first.
 
 `show` extracts descriptions, exact import lines, props merged from source and story `argTypes`, named stories, dependency and reverse-dependency graphs, real `app/src/pages/` usages and copy-ready example code.
 

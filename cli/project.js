@@ -91,7 +91,7 @@ export function ownsPath(pattern, path) {
 }
 
 export async function icons(app) {
-  const { icons } = await load(app, 'src/design-system/icons/icons.js')
+  const { icons } = await load(app, 'src/design-system/icons/icons.ts')
   return Object.keys(icons).sort()
 }
 

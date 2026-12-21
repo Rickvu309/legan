@@ -706,7 +706,7 @@ sidebars · `1`–`9` rail item. Shift letters edit secondary properties: `Shift
 
 ## Legan mapping
 
-Legan's `useHotkey` (`app/src/design-system/hooks/useHotkey.js`) already uses the same 1,200 ms sequence window and
+Legan's `useHotkey` (`app/src/design-system/hooks/useHotkey.ts`) already uses the same 1,200 ms sequence window and
 reads letters from `event.code`. Product rule: **Linear's Workbench is Legan's Work.** Use "Work" in every label,
 tooltip and modal row, as enforced by `brand/no-workbench-copy` in
 [LEGAN-HARNESS-RULES.md](LEGAN-HARNESS-RULES.md). The route `/workbench` and the icon `railWorkbench` stay as they are.

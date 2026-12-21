@@ -149,9 +149,9 @@ Every core technique above is now shipped directly in `app/src/design-system/`:
 | **Speed & Easing tokens** (`--speed-highlight-in: 0s`, `--speed-highlight-out: 150ms`, `--ease-out`, `--ease-quad-out`, `--ease-cubic-out`, `--ease-quart-out`, `--ease-expo-out`, `--ease-list-shift`, `--ease-drawer`, `--ease-spring-gentle`) | `tokens/tokens.css` |
 | **Asymmetric 0ms-in / 150ms-out hover** | `List.css`, `Sidebar.css`, `Menu.css`, `CommandMenu.css`, `Button.css`, `IconButton.css`, `Tabs.css`, `SegmentedControl.css`, `Composer.css` |
 | **Sliding pill indicator (`layoutId` feel)** | `SegmentedControl.jsx/.css`, `Composer.jsx/.css` |
-| **WAAPI FLIP shift & clip-path row insert** (`useFlip` hook with `composite: 'add'`, off-viewport culling, reduced-motion guard) | `hooks/useFlip.js`, wired into `FilterBar.jsx` & `MotionLab.jsx` |
-| **Anti-flicker delayed loader** (`useDelayedPending(active, { delay: 100, minDuration: 500 })`) | `hooks/useDelayedPending.js`, showcased in `MotionLab.jsx` |
-| **Origin-aware Popover & detached exit ghost** | `overlays/Popover/Popover.jsx`, `overlays/exit.js` |
-| **SVG stroke-draw checkmark** (`pathLength="1"` + `check-draw`) | `components/forms/Checkbox/Checkbox.jsx/.css` |
-| **Keyboard-instant layers & reduced-motion net** | `overlays/modality.js`, `foundations/motion.css`, `foundations/interaction.css` |
-| **Interactive Storybook Lab** (`Foundations/Motion lab`) | `foundations/MotionLab.jsx/.css/.stories.jsx` |
+| **WAAPI FLIP shift & clip-path row insert** (`useFlip` hook with `composite: 'add'`, off-viewport culling, reduced-motion guard) | `hooks/useFlip.ts`, wired into `FilterBar.jsx` & `MotionLab.jsx` |
+| **Anti-flicker delayed loader** (`useDelayedPending(active, { delay: 100, minDuration: 500 })`) | `hooks/useDelayedPending.ts`, showcased in `MotionLab.jsx` |
+| **Origin-aware Popover & detached exit ghost** | `overlays/Popover/Popover.tsx`, `overlays/exit.ts` |
+| **SVG stroke-draw checkmark** (`pathLength="1"` + `check-draw`) | `components/forms/Checkbox/Checkbox.tsx/.css` |
+| **Keyboard-instant layers & reduced-motion net** | `overlays/modality.ts`, `foundations/motion.css`, `foundations/interaction.css` |
+| **Interactive Storybook Lab** (`Foundations/Motion lab`) | `foundations/MotionLab.tsx/.css/.stories.jsx` |
