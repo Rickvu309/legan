@@ -1661,7 +1661,7 @@ export const DeckChartValueUnit = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const values = [...c.getByRole('img', { name: 'Chart' }).querySelectorAll('.dk-chart-value')].map(v => v.textContent)
-    await expect(values).toEqual([expect.stringMatching(/^131[.,]2\u00a0million VND$/), '140\u00a0million VND', expect.stringMatching(/^152[.,]5\u00a0million VND$/)])
+    await expect(values).toEqual([expect.stringMatching(/^131[.,]2\smillion VND$/), expect.stringMatching(/^140\smillion VND$/), expect.stringMatching(/^152[.,]5\smillion VND$/)])
     await expect(c.getByRole('img', { name: 'Two columns' }).textContent).toContain('January: 131,2\u00a0million VND')
     await expect(c.getByRole('img', { name: 'Two columns' })).not.toHaveTextContent(/\dmillion/)
   },
@@ -1682,6 +1682,117 @@ export const DeckChartValueVectors = {
     const cells = [...canvasElement.querySelectorAll('[data-expected]')]
     await expect(cells).toHaveLength(chartValueVectors.vectors.length)
     await expect(cells.filter(cell => cell.textContent !== cell.dataset.expected).map(cell => cell.dataset.expected)).toEqual([])
+  },
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const fitChart = (id, title, unit, series) => slideFrom({ layout: 'chart', title, body: 'Orders rose in every season, and the slowest month still beat last year', chart: { label: title, unit, series } }, id)
+const fitCharts = () => [
+  fitChart('fit-24', 'Orders a month, two years', '', Array.from({ length: 24 }, (_, i) => ({ label: `${MONTHS[i % 12]} ${2025 + Math.floor(i / 12)}`, value: 800 + ((i * 37) % 300) + (i === 17 ? 600 : 0) }))),
+  fitChart('fit-wide', 'Revenue by kiosk', 'million VND', [1240.5, 980, 1130.25, 760, 1405.75, 1010].map((value, i) => ({ label: `Kiosk ${i + 1}`, value }))),
+  fitChart('fit-one', 'Revenue so far', 'million VND', [{ label: 'January', value: 131.2 }]),
+  fitChart('fit-12', 'Orders a month', '', MONTHS.map((label, i) => ({ label: label.slice(0, 3), value: 800 + i * 40 }))),
+]
+const labelShown = el => getComputedStyle(el).visibility !== 'hidden' && el.textContent.trim() !== ''
+const ink = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+const apart = async (what, rects) => {
+  for (let i = 1; i < rects.length; i++) await expect(rects[i].left, what).toBeGreaterThanOrEqual(rects[i - 1].right - 0.5)
+}
+export const DeckChartFit = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, a chart with many points, wide values or one point fits its slide, still',
+  render: () => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24, padding: 24 }}>
+      {fitCharts().map((s, i) => <SlideView key={s.id} slide={s} number={i + 1} label={s.chart.label} />)}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const s of fitCharts()) {
+      const slide = c.getByRole('img', { name: s.chart.label })
+      const frame = slide.getBoundingClientRect()
+      const takeaway = slide.querySelector('.dk-slide-takeaway').getBoundingClientRect()
+      await expect(takeaway.right, `${s.chart.label}: the takeaway stays on the slide`).toBeLessThanOrEqual(frame.right + 0.5)
+      await expect(takeaway.width, `${s.chart.label}: the takeaway keeps its column`).toBeGreaterThan(frame.width * 0.2)
+      await expect(slide.querySelector('.dk-chart').getBoundingClientRect().right, `${s.chart.label}: the chart stops before the takeaway`).toBeLessThanOrEqual(takeaway.left + 0.5)
+      const bars = [...slide.querySelectorAll('.dk-chart-bar')].map(b => b.getBoundingClientRect())
+      await expect(bars).toHaveLength(s.chart.series.length)
+      await apart(`${s.chart.label}: bars`, bars)
+      const values = [...slide.querySelectorAll('.dk-chart-value')]
+      await apart(`${s.chart.label}: values`, values.filter(labelShown).map(ink))
+      const axis = [...slide.querySelectorAll('.dk-chart-axis span')]
+      await apart(`${s.chart.label}: axis labels`, axis.filter(labelShown).map(ink))
+      for (const [i, label] of axis.entries()) {
+        await expect(label).toHaveAttribute('title', s.chart.series[i].label)
+        await expect(label.getBoundingClientRect().height, `${s.chart.label}: an axis label stops at two lines`).toBeLessThanOrEqual(parseFloat(getComputedStyle(label).lineHeight) * 2 * (label.getBoundingClientRect().height / label.offsetHeight || 1) + 1)
+      }
+    }
+    const many = c.getByRole('img', { name: 'Orders a month, two years' })
+    const shown = [...many.querySelectorAll('.dk-chart-value')].map(labelShown)
+    await expect(shown.filter(Boolean).length, 'many points thin their values').toBeLessThanOrEqual(13)
+    for (const i of [23, 17]) await expect(shown[i], `point ${i + 1} keeps its value`).toBe(true)
+    const step = Number(many.querySelector('.dk-chart').style.getPropertyValue('--step'))
+    const axisAt = [...many.querySelectorAll('.dk-chart-axis span')].flatMap((el, i) => labelShown(el) ? [i] : [])
+    await expect(axisAt.at(-1), 'the latest month keeps its label').toBe(23)
+    await expect(axisAt.slice(1).map((at, i) => at - axisAt[i]), 'axis labels are evenly spaced in time').toEqual(axisAt.slice(1).map(() => step))
+    await expect(axisAt[0], 'the axis grid starts within one step of the first month').toBeLessThan(step)
+    const twelve = c.getByRole('img', { name: 'Orders a month' })
+    await expect([...twelve.querySelectorAll('.dk-chart-value')].every(labelShown), 'twelve points keep every value').toBe(true)
+    for (const label of twelve.querySelectorAll('.dk-chart-axis span')) await expect(label.scrollWidth, `${label.title} is not cut at the sides`).toBeLessThanOrEqual(label.clientWidth)
+    const wide = c.getByRole('img', { name: 'Revenue by kiosk' })
+    const cols = [...wide.querySelectorAll('.dk-chart-col')]
+    const half = (cols[1].getBoundingClientRect().left - cols[0].getBoundingClientRect().right) / 2
+    for (const col of cols) {
+      const value = ink(col.querySelector('.dk-chart-value'))
+      const box = col.getBoundingClientRect()
+      await expect(value.left, 'a wide value wraps inside its column and half the gap').toBeGreaterThanOrEqual(box.left - half - 0.5)
+      await expect(value.right, 'a wide value wraps inside its column and half the gap').toBeLessThanOrEqual(box.right + half + 0.5)
+      const text = col.querySelector('.dk-chart-value')
+      const line = parseFloat(getComputedStyle(text).lineHeight) * (text.getBoundingClientRect().height / text.offsetHeight || 1)
+      await expect(value.height, 'a wide value takes at most two lines').toBeLessThanOrEqual(line * 2 + 1)
+    }
+    const units = []
+    for (const value of wide.querySelectorAll('.dk-chart-value')) {
+      const unit = value.querySelector('.dk-chart-unit')
+      const number = document.createRange()
+      number.setStart(value.firstChild, 0)
+      number.setEnd(value.firstChild, value.firstChild.length)
+      const numberTops = new Set([...number.getClientRects()].filter(r => r.width).map(r => Math.round(r.top)))
+      const unitRects = [...(() => { const r = document.createRange(); r.selectNodeContents(unit); return r.getClientRects() })()].filter(r => r.width)
+      await expect(numberTops.size, `${value.textContent}: the number stays whole`).toBe(1)
+      await expect(Math.abs([...numberTops][0] - ink(value).top), `${value.textContent}: the number is on the first line`).toBeLessThanOrEqual(1)
+      await expect(new Set(unitRects.map(r => Math.round(r.top))).size, `${value.textContent}: the unit stays whole`).toBe(1)
+      units.push(unitRects[0].top - ink(value).top)
+    }
+    await expect(Math.max(...units) - Math.min(...units), 'every unit in the chart starts on the same line of its value').toBeLessThanOrEqual(1)
+    const one = c.getByRole('img', { name: 'Revenue so far' })
+    const bar = one.querySelector('.dk-chart-bar').getBoundingClientRect()
+    const plot = one.querySelector('.dk-chart-plot').getBoundingClientRect()
+    const width = one.getBoundingClientRect().width
+    await expect(bar.width, 'one point is a bar, not a wall').toBeLessThanOrEqual(width * 0.12 + 1)
+    await expect(Math.abs((bar.left + bar.right) / 2 - (plot.left + plot.right) / 2), 'one point sits in the middle').toBeLessThan(2)
+  },
+}
+const offGridPeak = () => fitChart('fit-off', 'Orders a month, peak off the grid', '', Array.from({ length: 24 }, (_, i) => ({ label: `${MONTHS[i % 12]} ${2025 + Math.floor(i / 12)}`, value: 800 + ((i * 37) % 300) + (i === 21 ? 600 : 0) })))
+export const DeckChartOffGridPeak = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, a thinned chart prints its largest value when it falls between the axis labels, still',
+  render: () => <div style={{ padding: 24, maxWidth: 900 }}><SlideView slide={offGridPeak()} number={1} label="Peak off the grid" /></div>,
+  play: async ({ canvasElement }) => {
+    const slide = within(canvasElement).getByRole('img', { name: 'Peak off the grid' })
+    const series = offGridPeak().chart.series
+    const n = series.length
+    const peak = series.reduce((best, p, i) => p.value > series[best].value ? i : best, 0)
+    const step = Number(slide.querySelector('.dk-chart').style.getPropertyValue('--step'))
+    await expect(step, 'the chart is thinned').toBeGreaterThan(1)
+    await expect((n - 1 - peak) % step, 'the peak falls between the axis labels').not.toBe(0)
+    const values = [...slide.querySelectorAll('.dk-chart-value')].map(labelShown)
+    await expect(values[peak], 'the largest value is printed').toBe(true)
+    for (const [i, shown] of values.entries()) {
+      if (i !== peak && Math.abs(i - peak) < step) await expect(shown, `point ${i + 1}, within one step of the peak, gives way`).toBe(false)
+    }
+    await expect(values.filter(Boolean).length, 'values beyond the peak keep the grid').toBeGreaterThan(1)
+    const axisAt = [...slide.querySelectorAll('.dk-chart-axis span')].flatMap((el, i) => labelShown(el) ? [i] : [])
+    await expect(axisAt.at(-1), 'the axis ends on the last point').toBe(n - 1)
+    await expect(axisAt.slice(1).map((at, i) => at - axisAt[i]), 'the axis stays even').toEqual(axisAt.slice(1).map(() => step))
+    await apart('values', [...slide.querySelectorAll('.dk-chart-value')].filter(labelShown).map(ink))
   },
 }
 const signedChart = (id, title, series) => slideFrom({ layout: 'chart', title, body: '', chart: { label: title, unit: '', series } }, id)
