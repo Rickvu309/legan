@@ -43,6 +43,15 @@ const shows = (title, count) => whole(title) || textWidth(title, count) + ellips
 const LINE = 360
 const middle = el => { const r = box(el); return (r.top + r.bottom) / 2 }
 
+const columnsOf = rows => {
+  const columns = new Map()
+  for (const row of rows) {
+    const x = Math.round(box(row).left)
+    columns.set(x, [...(columns.get(x) || []), row])
+  }
+  return [...columns.values()].map(column => column.sort((a, b) => box(a).top - box(b).top))
+}
+
 const namesAt = (width, stacked) => ({
   ...inFrame(BASE, width, 'Project resource names at ' + width + 'px'),
   name: 'Project resource names at ' + width + 'px show at least 12 letters, with the note ' + (stacked ? 'under' : 'beside') + ' the name',
@@ -51,8 +60,6 @@ const namesAt = (width, stacked) => ({
     await waitFor(() => expect(SAMPLES.concat(LONG).every(name => rowOf(doc, name)), 'every sample file has a row').toBe(true))
     const list = doc.querySelector('.ws-resdocs')
     const body = doc.querySelector('.panel-body')
-    const listWidth = box(list).width
-    await expect(listWidth < LINE, 'the list is ' + listWidth.toFixed(1) + 'px with a ' + (body.offsetWidth - body.clientWidth) + 'px scrollbar').toBe(stacked)
     await expect(body.scrollWidth - body.clientWidth, 'the panel does not scroll sideways').toBe(0)
     const files = SAMPLES.concat(LONG).map(name => rowOf(doc, name))
     for (const [i, row] of files.entries()) {
@@ -60,6 +67,7 @@ const namesAt = (width, stacked) => ({
       const title = row.querySelector('.reslink-title')
       const sub = row.querySelector('.reslink-sub')
       const main = row.querySelector('.reslink-main')
+      await expect(box(row).width < LINE, name + ': its row is ' + box(row).width.toFixed(1) + 'px in a ' + box(list).width.toFixed(1) + 'px list').toBe(stacked)
       await expect(box(row).right, name + ' ends inside the list').toBeLessThanOrEqual(box(list).right + 0.5)
       await expect(main.scrollWidth, name + ' does not overflow its row').toBeLessThanOrEqual(main.clientWidth)
       await expect(sub.scrollWidth, name + ': its note is whole').toBeLessThanOrEqual(sub.clientWidth)
@@ -68,24 +76,36 @@ const namesAt = (width, stacked) => ({
       else await expect(box(sub).top, name + ': its note sits beside the name').toBeLessThan(box(title).bottom - 1)
     }
     if (!stacked) return
-    const inside = files.map(row => box(row.querySelector('.reslink-sub')).top - box(row.querySelector('.reslink-title')).bottom)
-    const between = files.slice(1).map((row, i) => box(row.querySelector('.reslink-title')).top - box(files[i].querySelector('.reslink-sub')).bottom)
-    await expect(Math.min(...between) >= 2 * Math.max(...inside), 'a note sits ' + inside.map(v => v.toFixed(1)).join('/') + 'px under its name and ' + between.map(v => v.toFixed(1)).join('/') + 'px over the next name').toBe(true)
     const docs = [...list.querySelectorAll('.reslink:not(.file-row)')]
-    const lastDoc = docs.at(-1).querySelector('.reslink-title')
-    const fromDoc = box(files[0].querySelector('.reslink-title')).top - box(lastDoc).bottom
-    await expect(Math.abs(fromDoc - between[0]), 'a document row steps ' + fromDoc.toFixed(1) + 'px to the first file, two files step ' + between[0].toFixed(1) + 'px').toBeLessThanOrEqual(1)
+    const titleOf = row => row.querySelector('.reslink-title')
+    const lowest = row => row.classList.contains('file-row') ? row.querySelector('.reslink-sub') : titleOf(row)
+    const inside = files.map(row => box(row.querySelector('.reslink-sub')).top - box(titleOf(row)).bottom)
+    const fileSteps = []
+    const docSteps = []
+    for (const column of columnsOf(docs.concat(files))) {
+      column.slice(1).forEach((row, i) => {
+        if (!row.classList.contains('file-row')) return
+        const above = column[i]
+        const step = box(titleOf(row)).top - box(lowest(above)).bottom
+        if (above.classList.contains('file-row')) fileSteps.push(step)
+        else docSteps.push(step)
+      })
+      const xs = column.map(row => box(row.querySelector('.reslink-remove')).left)
+      await expect(Math.max(...xs) - Math.min(...xs), 'every × in a column shares one x: ' + xs.map(v => v.toFixed(1)).join('/')).toBeLessThanOrEqual(1)
+    }
+    await expect(Math.min(...fileSteps) >= 2 * Math.max(...inside), 'a note sits ' + inside.map(v => v.toFixed(1)).join('/') + 'px under its name and ' + fileSteps.map(v => v.toFixed(1)).join('/') + 'px over the next name').toBe(true)
+    for (const step of docSteps) await expect(Math.abs(step - fileSteps[0]), 'a document row steps ' + step.toFixed(1) + 'px to the first file, two files step ' + fileSteps[0].toFixed(1) + 'px').toBeLessThanOrEqual(1)
     for (const [i, row] of files.entries()) {
       const remove = row.querySelector('.reslink-remove')
-      await expect(Math.abs(middle(remove) - middle(row.querySelector('.reslink-title'))), SAMPLES.concat(LONG)[i] + ': its × sits on the name line, ' + (middle(remove) - middle(row.querySelector('.reslink-title'))).toFixed(1) + 'px off').toBeLessThanOrEqual(1)
+      const firstLine = box(titleOf(row)).top + parseFloat(doc.defaultView.getComputedStyle(titleOf(row)).lineHeight) / 2
+      await expect(Math.abs(middle(remove) - firstLine), SAMPLES.concat(LONG)[i] + ': its × sits on the name\'s first line, ' + (middle(remove) - firstLine).toFixed(1) + 'px off').toBeLessThanOrEqual(1)
     }
-    const xs = docs.concat(files).map(row => box(row.querySelector('.reslink-remove')).left)
-    await expect(Math.max(...xs) - Math.min(...xs), 'every × shares one x: ' + xs.map(v => v.toFixed(1)).join('/')).toBeLessThanOrEqual(1)
   },
 })
 
 export const ProjectResourceNamesAt320 = namesAt(320, true)
 export const ProjectResourceNamesAt390 = namesAt(390, true)
 export const ProjectResourceNamesAt430 = namesAt(430, true)
-export const ProjectResourceNamesAt768 = namesAt(768, false)
+export const ProjectResourceNamesAt768 = namesAt(768, true)
+export const ProjectResourceNamesAt800 = namesAt(800, true)
 export const ProjectResourceNamesAt1440 = namesAt(1440, false)

@@ -724,13 +724,34 @@ const rowsInside = (root, what) => {
   const slide = root.querySelector('.dk-slide').getBoundingClientRect()
   for (const tr of root.querySelectorAll('.dk-slide-table tr')) expect(tr.getBoundingClientRect().bottom, what + ': a row ends inside the slide').toBeLessThanOrEqual(slide.bottom + 1)
 }
-const moreRows = (root, what) => {
+const moreRows = (root, what, total = 16) => {
   const more = root.querySelector('.dk-slide-more')
   expect(more, what + ' says how many rows are left out').not.toBeNull()
+  expect(more.closest('tfoot'), what + ': +N rows is a note under the table, not a data row').not.toBeNull()
   const n = Number(more.textContent.match(/^\+(\d+) rows?$/)?.[1])
-  expect(n + root.querySelectorAll('.dk-slide-table tbody tr:not(.dk-slide-more)').length, what + ': shown rows and +N add up').toBe(16)
+  expect(n + root.querySelectorAll('.dk-slide-table tbody tr').length, what + ': shown rows and +N add up').toBe(total)
   rowsInside(root, what)
+  return n
 }
+const offCount = root => Number(root.querySelector('.dk-off caption .dk-off-count')?.textContent.match(/^(\d+) rows?$/)?.[1] || 0)
+const panelCount = root => Number(root.querySelector('.dk-data-over')?.textContent.match(/^(\d+) rows? (?:aren’t|isn’t) on this slide/)?.[1] || 0)
+const card = root => root.querySelector('.dk-canvas')
+const sameCount = (root, total, what) => {
+  const n = moreRows(card(root), what + ', the Layout card', total)
+  expect({ block: offCount(root), panel: panelCount(root), blockRows: root.querySelectorAll('.dk-off tbody tr').length }, what + ': one count in three places').toEqual({ block: n, panel: n, blockRows: n })
+  return n
+}
+const slideStill = (root, titleTop, what) => {
+  for (const q of ['.dk-slide', '.dk-slide-canvas', '.dk-slide-page']) expect(card(root).querySelector(q).scrollTop, `${what}: ${q} never scrolls`).toBe(0)
+  expect(Math.round(card(root).querySelector('.dk-slide-title').getBoundingClientRect().top - titleTop), what + ': the title keeps its top').toBe(0)
+}
+const inWrapView = (field, what, withLabel = false) => {
+  const view = field.closest('.dk-canvas-wrap').getBoundingClientRect(), row = field.closest('tr').getBoundingClientRect()
+  expect(row.top, what + ': the row is on screen').toBeGreaterThanOrEqual(view.top - 1)
+  expect(row.bottom, what + ': the row is on screen').toBeLessThanOrEqual(view.bottom + 1)
+  if (withLabel) expect(field.closest('table').caption.getBoundingClientRect().top, what + ': the block label is on screen').toBeGreaterThanOrEqual(view.top - 1)
+}
+const focused = name => expect(document.activeElement.getAttribute('aria-label')).toBe(name)
 const DeckTableShrinksBase = page('/document/market-entry-deck', { setup: rowsDeck(10) })
 export const DeckTableShrinksToFit = {
   ...DeckTableShrinksBase, name: 'Deck, a table with ten rows shrinks its type to fit the slide',
@@ -763,23 +784,236 @@ export const DeckTableLineAppearsPastFloor = {
       await userEvent.click(c.getByRole('button', { name: 'Add row' }))
       await c.findByRole('textbox', { name: `Row ${n}, Item` })
     }
-    await waitFor(() => expect(status.textContent).toMatch(/^\d+ rows? (don’t|doesn’t) fit on this slide\./))
+    await waitFor(() => expect(status.textContent).toMatch(/^\d+ rows? (aren’t|isn’t) on this slide\./))
     await expect(canvasElement.querySelector('.dk-data-over[role=status]'), 'the same status line holds the text').toBe(status)
   },
 }
 const DeckTableRowsPastSlideBase = page('/document/market-entry-deck', { setup: rowsDeck(16) })
 export const DeckTableRowsPastSlide = {
-  ...DeckTableRowsPastSlideBase, name: 'Deck, table rows past the slide bottom show as +N rows and a line for the author',
+  ...DeckTableRowsPastSlideBase, name: 'Deck, table rows past the slide bottom wait under the card in Not on the slide',
   render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('textbox', { name: 'Row 16, Item' })
     await waitFor(() => expect(Math.abs(tableType(canvasElement.querySelector('.dk-canvas')) - FLOOR_TYPE), 'the table type is at the floor').toBeLessThanOrEqual(.1))
     await waitFor(() => expect(canvasElement.querySelector('.dk-data-over')).not.toBeNull())
-    await expect(canvasElement.querySelector('.dk-data-over').textContent).toMatch(/^\d+ rows don’t fit on this slide\. Remove some, or move them to a new slide\.$/)
-    await waitFor(() => moreRows(canvasElement.querySelector('.dk-thumb[aria-selected=true]'), 'the strip thumbnail'))
+    await expect(canvasElement.querySelector('.dk-data-over').textContent).toMatch(/^\d+ rows aren’t on this slide\. Remove some, or move them to a new slide\.$/)
+    await waitFor(() => {
+      const n = sameCount(canvasElement, 16, '16 rows')
+      expect(moreRows(canvasElement.querySelector('.dk-thumb[aria-selected=true]'), 'the strip thumbnail'), 'the thumbnail leaves out as many rows').toBe(n)
+    })
+    const slide = card(canvasElement).querySelector('.dk-slide').getBoundingClientRect()
+    const foot = card(canvasElement).querySelector('.dk-slide-foot').getBoundingClientRect()
+    await expect(foot.bottom, 'the footer sits inside the card').toBeLessThanOrEqual(slide.bottom + 1)
+    for (const tr of card(canvasElement).querySelectorAll('.dk-slide-table tr')) await expect(tr.getBoundingClientRect().bottom, 'every card row ends above the footer').toBeLessThanOrEqual(foot.top + 1)
+    const source = c.getByRole('textbox', { name: 'Source' })
+    const at = source.getBoundingClientRect()
+    await expect(document.elementFromPoint(at.left + 4, at.top + at.height / 2), 'the footnote can be clicked').toBe(source)
+    await expect(canvasElement.querySelector('.dk-off caption').textContent).toMatch(/^Not on the slide \d+ rows$/)
+    await expect(c.getByRole('table', { name: /^Not on the slide \d+ rows$/ }), 'the block’s caption names its table').toBe(canvasElement.querySelector('.dk-off table'))
+    await expect(canvasElement.querySelector('.dk-canvas-wrap').scrollTop, 'at rest the canvas is not scrolled').toBe(0)
+    await expect(JSON.stringify(lastRowLook(card(canvasElement).querySelector('.dk-slide-table'))), 'the last filled row on the card keeps its rule').toBe(RULED)
   },
 }
+const pickers = root => [...root.querySelectorAll('.dk-data-bar button')].map(b => b.textContent.trim().match(/^(Row \d+|Heading row|Column \d+)/)?.[1]).filter(Boolean)
+export const DeckTablePickersFollowBlock = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, the Row and Column pickers follow a cell in Not on the slide as they do on the card',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Row 16, Item' })
+    await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
+    c.getByRole('textbox', { name: 'Row 2, Plan' }).focus()
+    await waitFor(() => expect(JSON.stringify(pickers(canvasElement)), 'a card cell sets the pickers').toBe(JSON.stringify(['Row 2', 'Column 2'])))
+    c.getByRole('textbox', { name: 'Row 14, Actual' }).focus()
+    await expect(document.activeElement.closest('.dk-off'), 'Row 14 is in the block').not.toBeNull()
+    await waitFor(() => expect(JSON.stringify(pickers(canvasElement)), 'a block cell sets the pickers').toBe(JSON.stringify(['Row 14', 'Column 3'])))
+    c.getByRole('textbox', { name: 'Row 16, Item' }).focus()
+    await waitFor(() => expect(JSON.stringify(pickers(canvasElement)), 'the last block row sets the pickers').toBe(JSON.stringify(['Row 16', 'Column 1'])))
+  },
+}
+const rgb = text => text.match(/[\d.]+/g).slice(0, 4).map(Number)
+const luminance = ([r, g, b]) => [r, g, b].map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+const backdrop = node => {
+  for (let at = node; at; at = at.parentElement) {
+    const bg = rgb(getComputedStyle(at).backgroundColor)
+    if (bg.length < 4 || bg[3] > 0) return bg
+  }
+  return [255, 255, 255]
+}
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return Math.round((hi + .05) / (lo + .05) * 100) / 100
+}
+const tokenColor = (node, name) => {
+  const probe = node.ownerDocument.createElement('span')
+  probe.style.color = `var(${name})`
+  node.appendChild(probe)
+  const color = getComputedStyle(probe).color
+  probe.remove()
+  return color
+}
+const blockQuiet = async canvasElement => {
+  await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
+  await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
+  const block = canvasElement.querySelector('.dk-off')
+  const muted = tokenColor(block, '--muted')
+  const fields = [...block.querySelectorAll('tbody td textarea')]
+  const looks = [...new Set(fields.map(f => `${getComputedStyle(f).fontWeight} ${getComputedStyle(f).color}`))]
+  const ratio = contrast(rgb(muted), backdrop(block))
+  await expect(JSON.stringify({ looks, ratio: ratio >= 4.5 }), `block cells are regular weight in --muted, which measures ${ratio}:1 on the block`).toBe(JSON.stringify({ looks: [`400 ${muted}`], ratio: true }))
+  await expect(getComputedStyle(block.querySelector('caption')).color, 'the caption keeps its colour').toBe(muted)
+}
+export const DeckTableBlockQuiet = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Not on the slide sets its rows in regular weight and muted text so the card reads first',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => blockQuiet(canvasElement),
+}
+export const DeckTableBlockQuietDark = { ...DeckTableBlockQuiet, name: 'Deck, Not on the slide sets its rows in regular weight and muted text, dark', globals: { theme: 'dark' } }
+const atFloor = async canvasElement => {
+  await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
+  await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
+  return card(canvasElement).querySelector('.dk-slide-title').getBoundingClientRect().top
+}
+const lastCardRow = root => card(root).querySelectorAll('.dk-slide-table tbody tr').length
+export const DeckTableTabIntoBlock = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Tab runs from the card’s last row through the footnote into Not on the slide and back',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const titleTop = await atFloor(canvasElement)
+    const wrap = canvasElement.querySelector('.dk-canvas-wrap')
+    const k = lastCardRow(canvasElement)
+    c.getByRole('textbox', { name: `Row ${k}, Actual` }).focus()
+    await userEvent.tab()
+    focused('Source')
+    await userEvent.tab()
+    focused(`Row ${k + 1}, Item`)
+    await expect(document.activeElement.closest('.dk-off'), 'the next row is in the block').not.toBeNull()
+    await userEvent.tab({ shift: true })
+    focused('Source')
+    await userEvent.tab({ shift: true })
+    focused(`Row ${k}, Actual`)
+    await userEvent.tab()
+    await userEvent.tab()
+    focused(`Row ${k + 1}, Item`)
+    await waitFor(() => inWrapView(document.activeElement, `Row ${k + 1}`, true))
+    await expect(wrap.scrollTop, 'the canvas scrolled to show the row').toBeGreaterThan(0)
+    slideStill(canvasElement, titleTop - wrap.scrollTop, 'after Tab into the block')
+  },
+}
+export const DeckTableTabIntoClippedRow = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, tabbing to row 15 scrolls the canvas and never the slide',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const titleTop = await atFloor(canvasElement)
+    const wrap = canvasElement.querySelector('.dk-canvas-wrap')
+    c.getByRole('textbox', { name: 'Row 13, Item' }).focus()
+    for (let i = 0; i < 6; i++) await userEvent.tab()
+    focused('Row 15, Item')
+    await waitFor(() => inWrapView(document.activeElement, 'Row 15'))
+    slideStill(canvasElement, titleTop - wrap.scrollTop, 'after Tab to row 15')
+  },
+}
+export const DeckTableTabAddsRowInBlock = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Tab at the last cell adds a row in Not on the slide',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await atFloor(canvasElement)
+    c.getByRole('textbox', { name: 'Row 16, Actual' }).focus()
+    await userEvent.tab()
+    await waitFor(() => focused('Row 17, Item'))
+    await expect(document.activeElement.closest('.dk-off'), 'the new row is in the block').not.toBeNull()
+    await waitFor(() => sameCount(canvasElement, 17, '17 rows'))
+    await waitFor(() => inWrapView(document.activeElement, 'Row 17'))
+  },
+}
+export const DeckTableAltMovesAcross = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Alt and the arrows move a row between the card and Not on the slide',
+  render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await atFloor(canvasElement)
+    const k = lastCardRow(canvasElement)
+    const n = sameCount(canvasElement, 16, 'before')
+    c.getByRole('textbox', { name: `Row ${k}, Item` }).focus()
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await waitFor(() => focused(`Row ${k + 1}, Item`))
+    await expect(document.activeElement).toHaveValue(`Quận ${k}`)
+    await expect(document.activeElement.closest('.dk-off'), 'the row moved into the block').not.toBeNull()
+    await waitFor(() => expect(sameCount(canvasElement, 16, 'after Alt and down')).toBe(n))
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await waitFor(() => focused(`Row ${k}, Item`))
+    await expect(document.activeElement).toHaveValue(`Quận ${k}`)
+    await expect(document.activeElement.closest('.dk-canvas'), 'the row is back on the card').not.toBeNull()
+    await waitFor(() => expect(sameCount(canvasElement, 16, 'after Alt and up')).toBe(n))
+  },
+}
+const FITS_WHOLE = 11
+const DeckTableTipBase = page('/document/market-entry-deck', { setup: rowsDeck(FITS_WHOLE) })
+const tips = async (canvasElement, add) => {
+  const c = within(canvasElement)
+  await c.findByRole('textbox', { name: `Row ${FITS_WHOLE}, Item` })
+  await waitFor(() => expect(lastCardRow(canvasElement), `${FITS_WHOLE} rows fit whole`).toBe(FITS_WHOLE))
+  await expect(card(canvasElement).querySelector('.dk-slide-more')).toBeNull()
+  await expect(canvasElement.querySelector('.dk-off')).toBeNull()
+  await add(c)
+  await waitFor(() => focused(`Row ${FITS_WHOLE + 1}, Item`))
+  await expect(document.activeElement.closest('.dk-off'), 'the new row is in the block').not.toBeNull()
+  await waitFor(() => expect(sameCount(canvasElement, FITS_WHOLE + 1, 'one row past'), 'the card gives up a row for its line').toBe(2))
+  await expect(canvasElement.querySelector('.dk-off tbody tr textarea')).toHaveValue(`Quận ${FITS_WHOLE}`)
+  await waitFor(() => inWrapView(document.activeElement, 'the new row', true))
+}
+export const DeckTableTipsByAddRow = {
+  ...DeckTableTipBase, name: 'Deck, adding one row past a full table shows the block label and the new row',
+  render: (...args) => <>{DeckTableTipBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: ({ canvasElement }) => tips(canvasElement, c => userEvent.click(c.getByRole('button', { name: 'Add row' }))),
+}
+export const DeckTableTipsByTab = {
+  ...DeckTableTipBase, name: 'Deck, Tab at the last cell of a full table shows the block label and the new row',
+  render: (...args) => <>{DeckTableTipBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: ({ canvasElement }) => tips(canvasElement, async c => {
+    c.getByRole('textbox', { name: `Row ${FITS_WHOLE}, Actual` }).focus()
+    await userEvent.tab()
+  }),
+}
+const fitSeen = doc => {
+  const limitOf = root => {
+    const box = root.getBoundingClientRect(), foot = root.querySelector('.dk-slide-foot')
+    const scale = box.height / root.offsetHeight || 1
+    return box.bottom - parseFloat(getComputedStyle(root).paddingBottom) * scale - (foot ? foot.getBoundingClientRect().height : 0)
+  }
+  const page = doc.querySelector('.dk-canvas .dk-slide-page'), thumb = doc.querySelector('.dk-thumb[aria-selected=true] .dk-slide-page')
+  const cutIn = root => [...root.querySelectorAll('.dk-slide-table tr')].filter(tr => tr.getBoundingClientRect().bottom > limitOf(root) + 1).length
+  const more = root => Number(root.querySelector('.dk-slide-more')?.textContent.match(/\d+/)?.[0] || 0)
+  return {
+    cardCut: cutIn(page), thumbCut: cutIn(thumb),
+    cardMore: more(page), thumbMore: more(thumb), panel: panelCount(doc), block: offCount(doc),
+    cardRows: page.querySelectorAll('.dk-slide-table tbody tr').length + more(page),
+  }
+}
+const fitRows = n => {
+  const base = page('/document/market-entry-deck', { setup: rowsDeck(n) })
+  return { ...base, name: `Deck, a ${n}-row table`, render: (...args) => <>{base.render(...args)}<Then run={pickSlide2} /></> }
+}
+export const DeckTableFits8 = fitRows(8)
+export const DeckTableFits11 = fitRows(11)
+const fitThroughResize = (id, n) => ({
+  ...inFrame(id, 1440, `Deck with a ${n}-row table`),
+  name: `Deck, a ${n}-row table keeps its fit from 1440 to 390 and back`,
+  play: async ({ canvasElement }) => {
+    const { frame, doc } = await frameReady(canvasElement, id, found => found.querySelector('.dk-thumb[aria-selected=true] .dk-slide-table') && found.querySelectorAll('.dk-canvas .dk-slide-table tbody tr').length === n)
+    for (const width of [1440, 390, 1440]) {
+      frame.style.width = width + 'px'
+      await new Promise(done => setTimeout(done, 800))
+      await waitFor(() => expect(JSON.stringify({ width, ...fitSeen(doc) })).toBe(JSON.stringify({ width, cardCut: 0, thumbCut: 0, cardMore: 0, thumbMore: 0, panel: 0, block: 0, cardRows: n })), { timeout: 3000 })
+    }
+  },
+})
+export const DeckTableFits8ThroughResize = fitThroughResize('pages--deck-table-fits-8', 8)
+export const DeckTableFits11ThroughResize = fitThroughResize('pages--deck-table-fits-11', 11)
 export const DeckTableRowsPastSlideInPresent = {
   ...DeckTableRowsPastSlideBase, name: 'Deck, Present ends a table that does not fit with +N rows',
   render: (...args) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
@@ -789,6 +1023,53 @@ export const DeckTableRowsPastSlideInPresent = {
     await userEvent.click(c.getByRole('button', { name: 'Present' }))
     const stage = await screen.findByRole('dialog', { name: 'Presenting' })
     await waitFor(() => moreRows(stage, 'Present'))
+    await expect(JSON.stringify(lastRowLook(stage.querySelector('.dk-slide-table'))), 'the last filled row in Present keeps its rule').toBe(RULED)
+  },
+}
+const EMPTY_ROWS = [...tableRows(4), ...Array.from({ length: 12 }, () => ['', '', ''])]
+const emptyRowsDeck = () => {
+  tableDeck()
+  const deck = getDeck('market-entry-deck')
+  setSlides(deck.id, deck.slides.map((s, i) => i === 1 ? { ...s, table: { ...s.table, rows: EMPTY_ROWS } } : s))
+}
+const leftOut = root => Number(root?.querySelector('.dk-slide-more')?.textContent.match(/\d+/)?.[0] || 0)
+const saysOff = root => Number(root.querySelector('.dk-data-over')?.textContent.match(/^(\d+) rows? (?:aren’t on|isn’t on|don’t fit on|doesn’t fit on) this slide/)?.[1] || 0)
+const shownRows = root => root.querySelectorAll('.dk-slide-table tbody tr:not(.dk-slide-more)').length
+const lastRowLook = table => {
+  const rows = [...table.querySelectorAll('tbody tr')]
+  const last = rows.at(-1)
+  const gap = Math.round(last.getBoundingClientRect().height - rows[0].getBoundingClientRect().height)
+  return { rule: [...last.cells].every(td => parseFloat(getComputedStyle(td).borderBottomWidth) > 0), height: Math.abs(gap) <= 1 ? 0 : gap }
+}
+const RULED = JSON.stringify({ rule: true, height: 0 })
+const DeckTableEmptyRowsBase = page('/document/market-entry-deck', { setup: emptyRowsDeck })
+const emptyRowsLayout = async canvasElement => {
+  await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
+  await new Promise(done => setTimeout(done, 500))
+  const thumb = canvasElement.querySelector('.dk-thumb[aria-selected=true]')
+  return { layout: saysOff(canvasElement), thumb: leftOut(thumb), thumbShown: shownRows(thumb) }
+}
+export const DeckTableEmptyRowsInLayout = {
+  ...DeckTableEmptyRowsBase, name: 'Deck, a table of four filled and twelve empty rows fits the same in Layout and the strip',
+  render: (...args) => <>{DeckTableEmptyRowsBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const seen = await emptyRowsLayout(canvasElement)
+    await waitFor(() => sameCount(canvasElement, 16, 'four filled and twelve empty'))
+    await expect(JSON.stringify(seen), 'Layout and the strip agree on the rows left out').toBe(JSON.stringify({ layout: seen.thumb, thumb: seen.thumb, thumbShown: 16 - seen.thumb }))
+    await expect(JSON.stringify(lastRowLook(card(canvasElement).querySelector('.dk-slide-table'))), 'the last empty row on the card keeps its rule and a filled row’s height').toBe(RULED)
+  },
+}
+export const DeckTableEmptyRowsInPresent = {
+  ...DeckTableEmptyRowsBase, name: 'Deck, Present shows a table of four filled and twelve empty rows as Layout does',
+  render: (...args) => <>{DeckTableEmptyRowsBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const seen = await emptyRowsLayout(canvasElement)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await new Promise(done => setTimeout(done, 500))
+    const present = { left: leftOut(stage), shown: shownRows(stage) }
+    await expect(JSON.stringify({ ...seen, present }), 'Present leaves out what Layout says').toBe(JSON.stringify({ ...seen, present: { left: seen.layout, shown: 16 - seen.layout } }))
+    await expect(JSON.stringify(lastRowLook(stage.querySelector('.dk-slide-table'))), 'the last empty row in Present keeps its rule and a filled row’s height').toBe(RULED)
   },
 }
 const STRIP_TITLES = ['Ba thị trường thử', 'Giá thuê theo quận', 'Kênh bán hàng', 'Đối thủ chính', 'Chi phí mở điểm', 'Lộ trình 18 tháng', 'Rủi ro pháp lý']
@@ -1213,6 +1494,8 @@ export const DeckSectionSlidePaper = {
     await expect(appColor(frame, '--accent'), 'the slide frame keeps the app accent for rings drawn on it').toBe(appColor(canvasElement, '--accent'))
     const bar = canvasElement.querySelector('.dk-chart-bar:not(.estimate)')
     await expect(getComputedStyle(bar).backgroundColor, 'chart bars fill with the paper accent').toBe(PAPER_ACCENT)
+    const kicker = canvasElement.querySelector('.dk-slide-kicker')
+    await expect(getComputedStyle(kicker).color, 'the small takeaway kicker uses the paper accent text colour').toBe(PAPER_ACCENT_TEXT)
   },
 }
 export const DeckSectionSlidePaperDark = { ...DeckSectionSlidePaper, name: 'Deck, a section slide keeps its printed accent in every theme, dark', globals: { theme: 'dark' } }
