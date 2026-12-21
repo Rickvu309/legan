@@ -30,29 +30,55 @@ function isCut(el) {
   return textWidth(el, scale) - room(el, style, scale) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
 }
 
+const watched = new Map()
+let resize = null
+
+function measureAll() {
+  for (const measure of watched.values()) measure()
+}
+
+function start() {
+  resize = new ResizeObserver(entries => {
+    for (const entry of entries) watched.get(entry.target)?.()
+  })
+  const fonts = document.fonts
+  fonts?.addEventListener?.('loadingdone', measureAll)
+  fonts?.ready.then(measureAll)
+}
+
+function stop() {
+  resize.disconnect()
+  resize = null
+  document.fonts?.removeEventListener?.('loadingdone', measureAll)
+}
+
+function watch(el, measure) {
+  if (!watched.size) start()
+  watched.set(el, measure)
+  resize.observe(el)
+  const mutation = new MutationObserver(measure)
+  mutation.observe(el, { characterData: true, childList: true, subtree: true })
+  return () => {
+    mutation.disconnect()
+    if (watched.get(el) !== measure) return
+    watched.delete(el)
+    resize.unobserve(el)
+    if (!watched.size) stop()
+  }
+}
+
+export const watchedCount = () => watched.size
+
 export function useCut() {
   const [cut, setCut] = useState(false)
-  const stop = useRef(null)
+  const unwatch = useRef(null)
   const ref = useCallback(el => {
-    stop.current?.()
-    stop.current = null
+    unwatch.current?.()
+    unwatch.current = null
     if (!el) { setCut(false); return }
     const measure = () => setCut(isCut(el))
     measure()
-    const resize = new ResizeObserver(measure)
-    resize.observe(el)
-    const mutation = new MutationObserver(measure)
-    mutation.observe(el, { characterData: true, childList: true, subtree: true })
-    const fonts = document.fonts
-    let live = true
-    fonts?.ready.then(() => { if (live) measure() })
-    fonts?.addEventListener?.('loadingdone', measure)
-    stop.current = () => {
-      live = false
-      resize.disconnect()
-      mutation.disconnect()
-      fonts?.removeEventListener?.('loadingdone', measure)
-    }
+    unwatch.current = watch(el, measure)
   }, [])
   return [ref, cut]
 }
