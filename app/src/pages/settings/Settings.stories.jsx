@@ -400,6 +400,7 @@ const heldPhrases = (doc, note) => {
   return out
 }
 const HELD_ID = 'pages--settings-email-held-mail'
+const spacedNote = note => expect(note.textContent, 'the sender, time and reason read as separate words').toBe([...note.querySelectorAll('.ch-held-part')].map(part => part.textContent).join(' '))
 export const SettingsEmailHeldMail = {
   ...page('/settings/connections/email'),
   name: 'Email, the Held mail rows',
@@ -416,6 +417,7 @@ const heldMetaWhole = (width, oneLine) => ({
     await waitFor(() => {
       const notes = [...sectionIn(doc, 'Held mail').querySelectorAll('.setlist-note')]
       for (const note of notes) {
+        spacedNote(note)
         const phrases = heldPhrases(doc, note).map(node => ({ text: node.textContent, ...phraseLines(doc, note, node) }))
         expect(phrases.map(p => p.text).join(' | ')).toMatch(/.+ \| .+ \| .+/)
         for (const p of phrases) expect(p.lines === 1 || Math.abs(p.left) <= 1, `"${p.text}" breaks over ${p.lines} lines starting ${p.left}px from the line start`).toBe(true)
@@ -476,6 +478,9 @@ export const SettingsEmailHeldLongSenderAt320 = {
       await expect(before.length, 'the domain after the @ stays whole').toBeLessThanOrEqual(LONG_HELD.indexOf('@') + 1)
       await expect(Math.abs(left - part.getBoundingClientRect().left), `the line after "${before.slice(-12)}" starts at the sender's left edge`).toBeLessThanOrEqual(1)
     }
+    spacedNote(part.closest('.setlist-note'))
+    const card = part.closest('.setlist-card')
+    await expect(card.scrollWidth, 'the held mail card does not scroll sideways').toBeLessThanOrEqual(card.clientWidth)
   },
 }
 
