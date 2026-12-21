@@ -545,7 +545,7 @@ test('remote --prune --delete keeps a branch that moves while its runs are read'
   const { s, head } = pruneSetup()
   const origin = join(s.work, '..', 'remote.git')
   s.setRules([
-    RUNS_ON('remote/old/site', [runOf(2, head, 'completed', 30)], { shell: `cd '${origin}' && git update-ref refs/heads/remote/old/site $(git commit-tree 'HEAD^{tree}' -p HEAD -m moved)` }),
+    RUNS_ON('remote/old/site', [runOf(2, head, 'completed', 30)], { shell: `cd '${origin}' && git update-ref refs/heads/remote/old/site $(git -c user.email=moved@example.com -c user.name=Moved commit-tree 'HEAD^{tree}' -p HEAD -m moved)` }),
     RUNS_ON('remote/busy/site', [runOf(3, head, 'completed', 26)]),
     { args: 'api repos/{owner}/{repo}/actions/runs?branch=', stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }) },
   ])
