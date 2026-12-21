@@ -1,7 +1,9 @@
+import { parse as parseBabel } from '@babel/parser'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkLayers, inspectModule, localPath, partDirectories } from './atomic-design.mjs'
+import { validateExceptions } from './exceptions.mjs'
 import { declarationProblems, pruneTodo, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
 
 const rootArg = process.argv.indexOf('--root')
@@ -517,6 +519,105 @@ rule('routing/no-raw-hash-links', 'error', "Links go through the router so they 
   }
 })
 
+const ALLOC_METHODS = new Set(['filter', 'map', 'slice', 'concat', 'flatMap', 'toSorted', 'toReversed', 'entries', 'keys', 'values'])
+const PRIMITIVE_METHODS = new Set(['join', 'some', 'every', 'includes', 'find', 'findIndex', 'indexOf', 'lastIndexOf', 'reduce'])
+
+function walkAst(node, visit) {
+  if (!node || typeof node !== 'object') return
+  visit(node)
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'loc' || k === 'start' || k === 'end' || k === 'tokens' || k === 'comments') continue
+    if (Array.isArray(v)) for (const item of v) walkAst(item, visit)
+    else if (v && typeof v === 'object' && 'type' in v) walkAst(v, visit)
+  }
+}
+
+function allocatesRef(expr) {
+  if (!expr) return false
+  if (expr.type === 'ParenthesizedExpression' || expr.type === 'TSAsExpression' || expr.type === 'TSSatisfiesExpression' || expr.type === 'TSNonNullExpression') {
+    return allocatesRef(expr.expression)
+  }
+  if (expr.type === 'ArrayExpression' || expr.type === 'ObjectExpression') return true
+  if (expr.type === 'ConditionalExpression') return allocatesRef(expr.consequent) || allocatesRef(expr.alternate)
+  if (expr.type === 'LogicalExpression') return allocatesRef(expr.left) || allocatesRef(expr.right)
+  if ((expr.type === 'CallExpression' || expr.type === 'OptionalCallExpression')
+    && (expr.callee?.type === 'MemberExpression' || expr.callee?.type === 'OptionalMemberExpression')
+    && expr.callee.property?.type === 'Identifier') {
+    const name = expr.callee.property.name
+    if (PRIMITIVE_METHODS.has(name)) return false
+    if (ALLOC_METHODS.has(name)) return true
+  }
+  return false
+}
+
+const NESTED_FN = new Set(['FunctionExpression', 'ArrowFunctionExpression', 'FunctionDeclaration', 'ObjectMethod', 'ClassMethod', 'ClassPrivateMethod'])
+
+function collectReturns(node, out) {
+  if (!node || typeof node !== 'object') return
+  if (NESTED_FN.has(node.type)) return
+  if (node.type === 'ReturnStatement' && node.argument) out.push(node.argument)
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'loc' || k === 'start' || k === 'end' || k === 'tokens' || k === 'comments') continue
+    if (Array.isArray(v)) for (const item of v) collectReturns(item, out)
+    else if (v && typeof v === 'object' && 'type' in v) collectReturns(v, out)
+  }
+}
+
+function returnedExprs(fn) {
+  if (!fn) return []
+  if (fn.body?.type !== 'BlockStatement') return [fn.body]
+  const out = []
+  collectReturns(fn.body, out)
+  return out
+}
+
+const astCache = new Map()
+function parseProduct(f) {
+  if (!astCache.has(f)) {
+    const plugins = ['jsx', ...(f.endsWith('.ts') || f.endsWith('.tsx') ? ['typescript'] : [])]
+    try {
+      astCache.set(f, parseBabel(read(f), { sourceType: 'module', plugins }))
+    } catch {
+      astCache.set(f, null)
+    }
+  }
+  return astCache.get(f)
+}
+
+rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
+  for (const f of productCode) {
+    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
+    const ast = parseProduct(f)
+    if (!ast) continue
+    walkAst(ast.program, node => {
+      if (node.type !== 'CallExpression' || node.callee?.type !== 'Identifier' || node.callee.name !== 'useStore') return
+      const fn = node.arguments?.[0]
+      if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) return
+      if (returnedExprs(fn).some(allocatesRef)) {
+        report(f, node.loc?.start.line ?? 0, 'useStore selector allocates a new array or object reference; select the raw slice and derive with useMemo')
+      }
+    })
+  }
+})
+
+rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
+  for (const f of productCode) {
+    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
+    const ast = parseProduct(f)
+    if (!ast) continue
+    walkAst(ast.program, node => {
+      if (node.type !== 'JSXOpeningElement' || node.name?.type !== 'JSXIdentifier' || node.name.name !== 'Select') return
+      for (const attr of node.attributes ?? []) {
+        if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier' || attr.name.name !== 'value') continue
+        const expr = attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : null
+        if (expr?.type === 'NullLiteral' || (expr?.type === 'Identifier' && expr.name === 'undefined')) {
+          report(f, attr.loc?.start.line ?? 0, 'Select passed null or undefined value; use an explicit string sentinel value instead')
+        }
+      }
+    })
+  }
+})
+
 const SOURCE_OWNER = join(SRC, 'lib', 'triage.ts')
 rule('channels/source-lookup', 'error', 'A request’s channel is data. Its label, icon, noun and via come from sourceOf(kind) in src/lib/triage.ts, which also reads right for a channel this build does not know. Code elsewhere never compares a kind or channel to a channel id, and never indexes SOURCES.', report => {
   const owner = stripJsComments(read(SOURCE_OWNER))
@@ -604,15 +705,15 @@ for (const r of RULES.filter(r => !only.length || only.includes(r.id))) {
     findings.push({ rule: r.id, severity: strict ? 'error' : severity, file: fileKey(file), line, message })
   })
 }
-EXCEPTIONS.forEach((e, i) => {
-  const at = `scripts/check-harness.mjs`
-  const missing = ['rule', 'file', 'reason', 'expires', 'approvedBy'].filter(k => !e[k])
-  if (missing.length) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception #${i + 1} is missing ${missing.join(', ')}` })
-  else if (!/^\d{4}-\d{2}-\d{2}$/.test(e.expires)) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception #${i + 1} expires "${e.expires}"; use YYYY-MM-DD` })
-  else if (e.expires < TODAY) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception for ${e.rule} in ${e.file} expired on ${e.expires}; fix the code or renew it with a new approval` })
-  else if (!RULES.some(r => r.id === e.rule)) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception #${i + 1} names unknown rule ${e.rule}` })
-  else if (!used.has(i) && (!only.length || only.includes(e.rule))) findings.push({ rule: 'harness/exception-registry', severity: strict ? 'error' : 'warning', file: at, line: 0, message: `exception for ${e.rule} in ${e.file} matches nothing; remove it` })
-})
+findings.push(...validateExceptions(EXCEPTIONS, {
+  today: TODAY,
+  required: ['rule', 'file', 'reason', 'expires', 'approvedBy'],
+  file: 'scripts/check-harness.mjs',
+  knownRules: new Set(RULES.map(r => r.id)),
+  used,
+  only,
+  strict,
+}))
 
 findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule))
 const errors = findings.filter(f => f.severity === 'error'), warnings = findings.filter(f => f.severity === 'warning')
@@ -631,7 +732,7 @@ if (json) {
   if (findings.length) {
     console.log(`\nBy rule:`)
     for (const [id, n] of Object.entries(byRule).sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(4)}  ${id}`)
-    console.log(`\nRules and examples: docs/LEGAN-HARNESS-RULES.md. A justified exception goes in EXCEPTIONS in scripts/check-harness.mjs with reason, expires and approvedBy.`)
+    console.log(`\nRun npm run check:harness -- --list to see every rule. A justified exception goes in EXCEPTIONS in scripts/check-harness.mjs with reason, expires (<= 92d) and approvedBy.`)
   }
   console.log(`\ncheck-harness: ${errors.length ? 'failed' : 'ok'} (${ran.length} rules, ${errors.length} error(s), ${warnings.length} warning(s)${strict ? ', strict' : ''}${EXCEPTIONS.length ? `, ${used.size}/${EXCEPTIONS.length} exceptions used` : ''})`)
 }
