@@ -20,7 +20,7 @@ function runRule(ruleId, code) {
     mkdirSync(join(root, 'src', 'design-system', 'icons'), { recursive: true })
     writeFileSync(join(root, 'src', 'design-system', 'icons', 'icons.js'), 'export const ICONS = {}\n')
     mkdirSync(join(root, 'src', 'lib'), { recursive: true })
-    writeFileSync(join(root, 'src', 'lib', 'triage.js'), 'export const SOURCES = { email: { label: "Email", icon: "mail", noun: "email", via: "by email" } }\n')
+    writeFileSync(join(root, 'src', 'lib', 'triage.ts'), 'export const SOURCES = { email: { label: "Email", icon: "mail", noun: "email", via: "by email" } }\n')
     writeFileSync(join(root, 'src', 'pages', 'demo', 'Demo.jsx'), code)
     let out
     try {
