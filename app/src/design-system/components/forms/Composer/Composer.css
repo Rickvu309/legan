@@ -21,6 +21,7 @@
 .composer-send-tip > .keys { justify-self: end; }
 .composer-send[aria-busy=true] .ico { animation: composer-busy 1s var(--ease-in-out) infinite alternate; }
 @keyframes composer-busy { to { opacity: .3; transform: translateY(-2px); } }
+.composer:is(.comment, .reply) { container: composer / inline-size; }
 .composer:is(.comment, .reply) .composer-card { flex-flow: row wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding: 11px var(--space-3) 11px var(--space-4); }
 .composer:is(.comment, .reply) .composer-lead { display: inline-flex; align-items: center; align-self: flex-start; height: var(--control-sm); }
 .composer:is(.comment, .reply) .composer-input { flex: 1 1 0; min-width: 0; font: var(--type-reading); line-height: 24px; }
@@ -33,3 +34,7 @@
 
 .composer[data-disabled] .composer-card { background: var(--panel); cursor: default; }
 .composer.reply[data-disabled] .composer-card { background: none; }
+
+@container composer (width < 280px) {
+  .composer:is(.comment, .reply) .composer-lead { display: none; }
+}
