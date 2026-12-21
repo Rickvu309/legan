@@ -198,6 +198,7 @@ test('a second land with --body-file checks the body and updates it on the open 
   const s = setup({
     rules: [
       { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
+      { args: 'api repos/{owner}/{repo}/pulls/7', stdout: JSON.stringify({ title: 't', body: 'old' }) },
       { args: 'api -X PATCH repos/{owner}/{repo}/pulls/7', stdout: '' },
       MERGE,
     ],
@@ -484,7 +485,7 @@ function onGitHub(s, { rival = '' } = {}) {
   writeFileSync(s.rulesFile, JSON.stringify([
     { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
     { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged}` },
-    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: 'false\n' },
+    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: '[]' },
     { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `sh ${update} ${s.remote} '${rival}'` },
     { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
   ]))
@@ -586,10 +587,10 @@ test('land turns GitHub auto-merge off, so GitHub never merges a head that misse
   const r = await s.land([])
   assert.equal(r.code, 0, r.text)
   assert.deepEqual(s.ghCalls().at(-1), ['pr', 'merge', '7', '--disable-auto'])
-  assert.match(r.text, /turned GitHub auto-merge off/)
+  assert.match(r.text, /turned GitHub auto-merge off: land merges only/)
 })
 
-const RULES = queue => ({ args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: `${queue}\n` })
+const RULES = queue => ({ args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: JSON.stringify(queue ? [{ type: 'pull_request' }, { type: 'merge_queue' }] : [{ type: 'pull_request' }]) })
 const queueView = (state, entry, removed = null) => ({
   args: 'api graphql -F number=7',
   once: true,
@@ -601,7 +602,7 @@ function onQueue(s, rules, { base = '' } = {}) {
   const view = join(s.dir, 'view.mjs')
   writeFileSync(view, GITHUB_VIEW)
   writeFileSync(s.rulesFile, JSON.stringify([
-    { args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7' }) },
+    { args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', headRefOid: s.git('rev-parse', 'HEAD') }) },
     { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
     { args: 'pr view 7', run: `node ${view} ${s.remote} ${join(s.dir, 'never')} ${base}` },
     ...rules,
@@ -677,7 +678,7 @@ test('land --follow only follows: it runs no check, pushes nothing, and resumes 
 test('a PR stacked on another branch is never merged: land names its base and how to point it at main', async () => {
   const s = setup()
   onQueue(s, [
-    { args: 'api repos/{owner}/{repo}/rules/branches/feat%2Fbase', stdout: 'false\n' },
+    { args: 'api repos/{owner}/{repo}/rules/branches/feat%2Fbase', stdout: '[]' },
     { args: 'pr merge 7 --squash --match-head-commit', stdout: '' },
   ], { base: 'feat/base' })
   const r = await s.land(['--follow'], {}, { follow: true })
@@ -778,7 +779,7 @@ function redOnMain(s, mainRuns) {
   writeFileSync(s.rulesFile, JSON.stringify([
     { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
     { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged} ${red}` },
-    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: 'false\n' },
+    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: '[]' },
     { args: 'api repos/{owner}/{repo}/actions/jobs/5/logs', stdout: NOT_YOURS_LOG },
     ...mainRuns.map(stdout => ({ args: 'api repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main', once: true, stdout })),
     { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `rm ${red} && sh ${update} ${s.remote} ''` },
@@ -1045,7 +1046,7 @@ test('sweepTrees deletes only land tree folders older than a day', () => {
 async function followerKilledBy(signal) {
   const s = setup(HOME)
   ciStartsLate(s, { views: Infinity })
-  writeFileSync(s.rulesFile, JSON.stringify([{ args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7' }) }, ...JSON.parse(readFileSync(s.rulesFile, 'utf8'))]))
+  writeFileSync(s.rulesFile, JSON.stringify([{ args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', headRefOid: s.git('rev-parse', 'HEAD') }) }, ...JSON.parse(readFileSync(s.rulesFile, 'utf8'))]))
   mainGains(s, 'app/src/pages/search/Search.jsx', 'fix(app): search spacing (#302)')
   const temp = mkdtempSync(join(scratch, 'temp-'))
   const stale = agedFolder(temp, `${TREE_PREFIX}stale`, 2 * DAY)
@@ -1077,4 +1078,300 @@ test('a follower stopped by SIGINT removes its tree folder', async () => {
   assert.equal(r.seen.length, 1, r.output)
   assert.deepEqual(r.left, [], r.output)
   assert.equal(r.code, 130)
+})
+
+const LIMITED = (args, seconds, extra = {}) => ({
+  args,
+  once: true,
+  status: 1,
+  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
+  stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
+  ...extra,
+})
+const limitFirst = (s, rule) => writeFileSync(s.rulesFile, JSON.stringify([rule, ...JSON.parse(readFileSync(s.rulesFile, 'utf8'))]))
+
+test('when reading the rules of main meets GitHub\'s API limit, land says until when, waits for the reset, and merges', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  limitFirst(s, LIMITED('api repos/{owner}/{repo}/rules/branches/main', 2))
+  const began = Date.now()
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 1, r.text)
+  assert.ok(Date.now() - began >= 1000)
+  assert.ok(!r.text.includes('Could not read the rules'))
+  assert.ok(mergeCall(s))
+})
+
+test('a limit that resets past the 65 minute cap stops land with a clear line and a non-zero code, without merging', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  limitFirst(s, LIMITED('api repos/{owner}/{repo}/rules/branches/main', 70 * 60))
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 2, r.text)
+  assert.match(r.text, /GitHub's API limit is reached until \d\d:\d\d:\d\dZ, past the 65 min this command waits for it\. Stopped\. Run the command again once the limit resets\./)
+  assert.equal(mergeCall(s), undefined)
+})
+
+const LIMITED_HEAD = seconds => `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: ${Math.ceil(Date.now() / 1000) + seconds}\r\n\r\n{"message":"API rate limit exceeded"}`
+
+const STRANGER = `#!/bin/sh
+set -e
+tmp=$(mktemp -d)
+git clone -q "$1" "$tmp/c" >/dev/null 2>&1
+cd "$tmp/c"
+git checkout -q feat/land
+date +%s%N > stranger.txt
+git add -A
+git -c user.email=s@example.com -c user.name=Stranger commit -q -m "a commit land never saw"
+git push -q origin feat/land >/dev/null 2>&1
+rm -rf "$tmp"
+`
+
+test('when the last rules read before the squash meets the limit, land reads the PR and main again, and updates for what main gained during the wait', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const first = s.git('rev-parse', 'HEAD')
+  const gain = join(s.dir, 'gain.sh')
+  writeFileSync(gain, `#!/bin/sh
+set -e
+tmp=$(mktemp -d)
+git clone -q "${s.remote}" "$tmp/c" >/dev/null 2>&1
+cd "$tmp/c"
+mkdir -p app/src/pages/work
+echo changed > app/src/pages/work/Work.jsx
+git add -A
+git -c user.email=m@example.com -c user.name=Main commit -q -m "perf(app): main moved during the wait (#126)"
+git push -q origin main >/dev/null 2>&1
+rm -rf "$tmp"
+`)
+  limitFirst(s, LIMITED('api repos/{owner}/{repo}/rules/branches/main', 2, { run: `sh ${gain}` }))
+  limitFirst(s, { args: 'api repos/{owner}/{repo}/rules/branches/main', once: true, stdout: '[]' })
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(r.lines.some(l => /^update {2}main gained [0-9a-f]{7} perf\(app\): main moved during the wait/.test(l)), r.text)
+  const head = s.remoteHead('feat/land')
+  assert.notEqual(head, first)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+})
+
+test('the rules read fails closed on an empty or unexpected answer, and reads a list that comes after a header block', async () => {
+  for (const stdout of ['', 'HTTP/2.0 200 OK\r\n\r\n', '{"message":"odd"}', '[1,2]']) {
+    const s = setup(HOME)
+    onGitHub(s)
+    limitFirst(s, { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout })
+    const r = await s.land([], {}, { follow: true })
+    assert.equal(r.code, 2, `${JSON.stringify(stdout)}: ${r.text}`)
+    assert.match(r.lines.at(-1), /^Could not read the rules of main: GitHub's answer was not a list of rules/)
+    assert.equal(mergeCall(s), undefined)
+  }
+  const s = setup()
+  const head = s.git('rev-parse', 'HEAD')
+  onQueue(s, [
+    { args: 'api repos/{owner}/{repo}/rules/branches/main', stdout: `HTTP/2.0 200 OK\r\nEtag: W/"r"\r\n\r\n${JSON.stringify([{ type: 'pull_request' }, { type: 'merge_queue' }])}` },
+    queueView('OPEN', null),
+    enqueued(s, head),
+    queueView('MERGED', null),
+  ])
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.match(r.lines.at(-1), /^Merged #7 through the merge queue/)
+})
+
+test('a GraphQL error from gh pr create looks for an open PR before it tries the REST API', async () => {
+  const open = { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }
+  const s = setup({ rules: [{ ...NO_PR, once: true }, { args: 'pr create', status: 1, stderr: 'GraphQL: Something went wrong while executing your query. (createPullRequest)\n' }, open] })
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 0, r.text)
+  assert.ok(!s.ghCalls().some(c => c[0] === 'api' && c[1] === 'repos/{owner}/{repo}/pulls'))
+  assert.match(r.text, /opened #7 through gh pr create, found open after a GraphQL error/)
+})
+
+test('--status on a green PR stops on the limit cap instead of reading the queue as empty', async () => {
+  const s = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)]), { args: 'api graphql -F number=7', status: 1, stdout: LIMITED_HEAD(70 * 60), stderr: 'gh: API rate limit exceeded (HTTP 403)\n' }] })
+  const r = await s.land(['--status'])
+  assert.equal(r.code, 2, r.text)
+  assert.match(r.text, /GitHub's API limit is reached until \d\d:\d\d:\d\dZ, past the 65 min this command waits for it/)
+  assert.doesNotMatch(r.text, /Every check passed/)
+})
+
+const AGAIN = /Run the same command again after \d\d:\d\d UTC\.$/
+const limitedRule = (args, extra = {}) => ({ args, once: true, status: 1, stdout: LIMITED_HEAD(2), stderr: 'gh: API rate limit exceeded (HTTP 403)\n', ...extra })
+
+test('a write other than squash or update that meets the limit is not sent again: land stops at once and says what was and was not done', async () => {
+  const create = setup({ rules: [NO_PR, limitedRule('pr create'), OPENED] })
+  const c = await create.land(['--body-file', create.body])
+  assert.equal(c.code, 2, c.text)
+  assert.match(c.lines.at(-1), /^Pushed [0-9a-f]{7} to feat\/land\. Opening its pull request met GitHub's API limit, so whether it opened is unknown; nothing else was done\. Run the same command again after \d\d:\d\d UTC\. A second run finds an open pull request for feat\/land and does not open another\.$/)
+  assert.equal(create.ghCalls().filter(c => c[1] === 'create').length, 1)
+  assert.equal(create.remoteHead('feat/land'), create.git('rev-parse', 'HEAD'))
+  const open = { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }
+  const edit = setup({ rules: [open, limitedRule('api -X PATCH repos/{owner}/{repo}/pulls/7'), { args: 'api -X PATCH', stdout: '' }, MERGE] })
+  const e = await edit.land(['--body-file', edit.body])
+  assert.equal(e.code, 2, e.text)
+  assert.match(e.lines.at(-1), /^Pushed [0-9a-f]{7} to #7\. The edit of its body met GitHub's API limit, so whether it applied is unknown\. land stopped there\. /)
+  assert.match(e.lines.at(-1), AGAIN)
+  assert.equal(edit.ghCalls().filter(c => c.includes('PATCH')).length, 1)
+  const q = setup()
+  const head = q.git('rev-parse', 'HEAD')
+  onQueue(q, [RULES(true), queueView('OPEN', null), limitedRule(`api graphql -f id=PR_7 -f head=${head}`), enqueued(q, head)])
+  const r = await q.land([], {}, { follow: true })
+  assert.equal(r.code, 2, r.text)
+  assert.match(r.lines.at(-1), /^#7 is green at [0-9a-f]{7}\. Handing it to the merge queue met GitHub's API limit, so whether it is queued is unknown\. land stopped there\. /)
+  assert.equal(q.ghCalls().filter(c => c.includes('id=PR_7')).length, 1)
+})
+
+const AUTO_ON = { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }
+
+test('land pushes before it turns auto-merge off, as main does: a refused push leaves the PR alone, and a limit on turning it off says auto-merge may still be on', async () => {
+  const refused = setup({ rules: [AUTO_ON, { args: 'pr merge 7 --disable-auto', stdout: '' }] })
+  refused.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
+  refused.git('commit', '-q', '--amend', '-m', 'feat(ci): rewritten')
+  const no = await refused.land([])
+  assert.equal(no.code, 1, no.text)
+  assert.match(no.text, /land never force-pushes/)
+  assert.ok(!refused.ghCalls().some(c => c.includes('--disable-auto')))
+  const s = setup({ rules: [AUTO_ON, limitedRule('pr merge 7 --disable-auto'), { args: 'pr merge 7 --disable-auto', stdout: '' }] })
+  const head = s.git('rev-parse', 'HEAD')
+  const r = await s.land([])
+  assert.equal(r.code, 2, r.text)
+  assert.equal(s.remoteHead('feat/land'), head)
+  assert.match(r.lines.at(-1), new RegExp(`^Pushed ${head.slice(0, 7)} to #7\\. Turning auto-merge off met GitHub's API limit\\. ${MAY_BE_ON} Or run the same command again after \\d\\d:\\d\\d UTC\\.$`))
+  assert.doesNotMatch(r.text, /still ON/)
+  assert.equal(s.ghCalls().filter(c => c.includes('--disable-auto')).length, 1)
+  const edit = setup({ rules: [AUTO_ON, limitedRule('api -X PATCH repos/{owner}/{repo}/pulls/7'), { args: 'pr merge 7 --disable-auto', stdout: '' }] })
+  const e = await edit.land(['--body-file', edit.body])
+  assert.equal(e.code, 2, e.text)
+  assert.match(e.lines.at(-1), new RegExp(`^Pushed [0-9a-f]{7} to #7\\. ${MAY_BE_ON} The edit of its body met GitHub's API limit`))
+  assert.ok(!edit.ghCalls().some(c => c.includes('--disable-auto')))
+})
+
+const MAY_BE_ON = 'Auto-merge may still be on for #7: check it with gh pr view 7 --json state,headRefOid,autoMergeRequest before acting, and if it is on, turn it off with gh pr merge 7 --disable-auto\\.'
+
+const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+
+test('land pushes the commit it checked, never HEAD: a commit made between the check and the push does not reach origin', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const checked = s.git('rev-parse', 'HEAD')
+  const shim = join(s.dir, 'shim')
+  mkdirSync(shim)
+  writeFileSync(join(shim, 'git'), `#!/bin/sh
+if [ "$1" = push ] && [ ! -e "${join(s.dir, 'moved')}" ]; then touch "${join(s.dir, 'moved')}"; "${realGit}" commit -q --allow-empty -m moved; fi
+exec "${realGit}" "$@"
+`)
+  chmodSync(join(shim, 'git'), 0o755)
+  const r = await s.land(['--body-file', s.body], { PATH: shim + delimiter + s.env.PATH })
+  assert.notEqual(s.git('rev-parse', 'HEAD'), checked)
+  assert.equal(r.code, 0, r.text)
+  assert.equal(s.remoteHead('feat/land'), checked, r.text)
+  assert.equal(s.git('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/land')
+})
+
+test('a push that lands while local tracking cannot be set says so and does not fail the land', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const checked = s.git('rev-parse', 'HEAD')
+  const shim = join(s.dir, 'shim')
+  mkdirSync(shim)
+  writeFileSync(join(shim, 'git'), `#!/bin/sh\nif [ "$1" = config ]; then case "$2" in branch.*) echo "error: could not lock config file .git/config: File exists" >&2; exit 255;; esac; fi\nexec "${realGit}" "$@"\n`)
+  chmodSync(join(shim, 'git'), 0o755)
+  const r = await s.land(['--body-file', s.body], { PATH: shim + delimiter + s.env.PATH })
+  assert.equal(r.code, 0, r.text)
+  assert.equal(s.remoteHead('feat/land'), checked)
+  assert.ok(r.lines.includes(`track   ${checked.slice(0, 7)} is published on origin/feat/land, but local tracking of it may be incomplete: error: could not lock config file .git/config: File exists`), r.text)
+})
+
+test('land stops before the push when HEAD moved during the checks, and names both commits', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  writeFileSync(join(s.work, 'ci/run.mjs'), `import { execFileSync } from 'node:child_process'\nexecFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'during'])\n`)
+  s.git('commit', '-q', '-am', 'feat(ci): a check that commits')
+  const before = s.git('rev-parse', 'HEAD')
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 1, r.text)
+  const now = s.git('rev-parse', 'HEAD')
+  assert.notEqual(now, before)
+  assert.match(r.lines.at(-1), new RegExp(`${before.slice(0, 7)}.*${now.slice(0, 7)}.*nothing was pushed`))
+  assert.equal(s.remoteHead('feat/land'), '')
+})
+
+test('land stops when it cannot read the commit HEAD points at, and --follow stops when the PR gives no head commit to trust', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  s.git('switch', '-q', '--orphan', 'feat/empty')
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.lines.at(-1), /^Could not read the commit HEAD points at/)
+  assert.equal(s.ghCalls().length, 0)
+  const f = setup({ rules: [{ args: 'pr view feat/land', stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7' }) }] })
+  const followed = await f.land(['--follow'], {}, { follow: true })
+  assert.equal(followed.code, 1, followed.text)
+  assert.match(followed.lines.at(-1), /^gh pr view gave no head commit for #7, so land has none to trust and does not merge it/)
+  assert.equal(mergeCall(f), undefined)
+})
+
+const UPDATE_SHAPES = {
+  altered: `git -c user.email=g@example.com -c user.name=GitHub merge -q --no-edit origin/main
+date +%s%N > extra.txt
+git add -A
+git -c user.email=g@example.com -c user.name=GitHub commit -q --amend --no-edit
+git push -q origin feat/land >/dev/null 2>&1`,
+  octopus: `tree=$(git merge-tree --write-tree feat/land origin/main)
+made=$(git -c user.email=g@example.com -c user.name=GitHub commit-tree "$tree" -p feat/land -p origin/main -p origin/main~1 -m "Merge main")
+git push -q origin "$made:refs/heads/feat/land" >/dev/null 2>&1`,
+}
+
+test('land trusts no head but the one it checked and its own clean update: an altered or three-parent update stops it', async () => {
+  for (const [shape, script] of Object.entries(UPDATE_SHAPES)) {
+    const s = setup(HOME)
+    onGitHub(s)
+    mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+    const update = join(s.dir, 'odd-update.sh')
+    writeFileSync(update, `#!/bin/sh\nset -e\ntmp=$(mktemp -d)\ngit clone -q "$1" "$tmp/c" >/dev/null 2>&1\ncd "$tmp/c"\ngit checkout -q feat/land\n${script}\nrm -rf "$tmp"\n`)
+    limitFirst(s, { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `sh ${update} ${s.remote}` })
+    const first = s.git('rev-parse', 'HEAD')
+    const r = await s.land([], {}, { follow: true })
+    assert.equal(r.code, 1, `${shape}: ${r.text}`)
+    assert.match(r.lines.at(-1), new RegExp(`^#7's head is [0-9a-f]{7}, not ${first.slice(0, 7)}, the commit land checked or made by updating the branch, so land does not merge it\\.`), shape)
+    assert.equal(mergeCall(s), undefined, shape)
+  }
+})
+
+test('a push to the PR while land follows stops it, with or without any limit, and names both commits', async () => {
+  const plain = setup(HOME)
+  onGitHub(plain)
+  const stranger = join(plain.dir, 'stranger.sh')
+  writeFileSync(stranger, STRANGER)
+  limitFirst(plain, { args: 'pr view 7', once: true, run: `sh ${stranger} ${plain.remote} && node ${join(plain.dir, 'view.mjs')} ${plain.remote} ${join(plain.dir, 'merged')}` })
+  const first = plain.git('rev-parse', 'HEAD')
+  const r = await plain.land([], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.lines.at(-1), new RegExp(`^#7's head is ${plain.remoteHead('feat/land').slice(0, 7)}, not ${first.slice(0, 7)}, the commit land checked`))
+  assert.equal(mergeCall(plain), undefined)
+  const waited = setup({ ...HOME })
+  onGitHub(waited)
+  const script = join(waited.dir, 'stranger.sh')
+  writeFileSync(script, STRANGER)
+  const rules = JSON.parse(readFileSync(waited.rulesFile, 'utf8'))
+  writeFileSync(waited.rulesFile, JSON.stringify([
+    { ...NO_PR, once: true },
+    { args: 'pr create', status: 1, stderr: 'GraphQL: Something went wrong while executing your query. (createPullRequest)\n' },
+    limitedRule('pr list', { run: `sh ${script} ${waited.remote}` }),
+    ...rules,
+  ]))
+  waited.git('push', '-q', 'origin', '--delete', 'feat/land')
+  const w = await waited.land(['--body-file', waited.body], {}, { follow: true })
+  assert.equal(w.code, 1, w.text)
+  assert.match(w.text, /GitHub's API limit is reached\. Waiting until/)
+  assert.match(w.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)
+  assert.equal(mergeCall(waited), undefined)
+})
+
+test('a squash that meets the limit goes back to the top, and a head land did not check found there stops it', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const stranger = join(s.dir, 'stranger.sh')
+  writeFileSync(stranger, STRANGER)
+  limitFirst(s, LIMITED('pr merge 7 --squash', 2, { run: `sh ${stranger} ${s.remote}` }))
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 1, r.text)
+  assert.match(r.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)
+  assert.equal(s.ghCalls().filter(c => c[0] === 'pr' && c[1] === 'merge').length, 1)
 })

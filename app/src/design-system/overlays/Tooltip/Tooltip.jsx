@@ -6,6 +6,10 @@ import { focusMovedByKey } from '../modality.js'
 import './Tooltip.css'
 
 let tipClosedAt = 0
+let touchedAt = 0
+const PRESS = 500
+const SLOP = 10
+const afterTouch = () => Date.now() - touchedAt < 1000
 const clamp = (v, max) => Math.max(8, Math.min(v, max - 8))
 
 export function Tooltip({ label, keys, children, side = 'bottom', align = 'center' }) {
@@ -14,11 +18,55 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
   const id = useId()
   const ref = useRef(null)
   const timer = useRef(0)
+  const press = useRef(null)
   function hide() {
     clearTimeout(timer.current)
     if (tip) tipClosedAt = Date.now()
     setTip(null)
     setPos(null)
+  }
+  function release() {
+    const held = press.current
+    if (!held) return
+    clearTimeout(held.timer)
+    held.target.removeAttribute('data-tip-press')
+    press.current = null
+    if (!held.shown) return
+    const swallow = e => {
+      if (!held.target.contains(e.target)) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('click', swallow, true)
+    setTimeout(() => window.removeEventListener('click', swallow, true), 600)
+  }
+  function pressStart(e) {
+    if (e.pointerType !== 'touch') return
+    touchedAt = Date.now()
+    release()
+    const target = e.currentTarget.firstElementChild
+    if (!target || !label || tip) return
+    target.setAttribute('data-tip-press', '')
+    const held = { target, x: e.clientX, y: e.clientY, shown: false }
+    held.timer = setTimeout(() => {
+      if (!target.isConnected || target.getAttribute('aria-expanded') === 'true') return
+      held.shown = true
+      clearTimeout(timer.current)
+      setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true })
+    }, PRESS)
+    press.current = held
+  }
+  function pressMove(e) {
+    const held = press.current
+    if (held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > SLOP) cancelPress()
+  }
+  function cancelPress() {
+    const held = press.current
+    if (!held) return
+    clearTimeout(held.timer)
+    held.target.removeAttribute('data-tip-press')
+    press.current = null
+    if (held.shown) hide()
   }
   function show(target, keyboard) {
     if (!target || tip || !label) return
@@ -30,20 +78,25 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       }
     }, instant ? 0 : 500)
   }
-  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(press.current?.timer) }, [])
   useLayoutEffect(() => {
     if (!tip || !ref.current) return
     const { rect } = tip
     const { offsetWidth: w, offsetHeight: h } = ref.current
     let left = align === 'start' ? rect.left - 7 : rect.left + (rect.width - w) / 2
     let top = rect.bottom + 8
-    if (side === 'right') {
-      left = rect.right + 8 + w <= innerWidth - 8 ? rect.right + 8 : rect.left - w - 8
+    let at = null
+    const fitsRight = rect.right + 8 + w <= innerWidth - 8
+    const fitsLeft = rect.left - w - 8 >= 8
+    if (side === 'right' || (tip.touch && rect.top < h + 16 && (fitsRight || fitsLeft))) {
+      left = fitsRight ? rect.right + 8 : rect.left - w - 8
       top = rect.top + (rect.height - h) / 2
-    } else if ((side === 'top' && rect.top >= h + 16) || top + h > innerHeight - 8) {
+      at = left > rect.left ? 'tip-right' : 'tip-left'
+    } else if (((side === 'top' || tip.touch) && rect.top >= h + 16) || top + h > innerHeight - 8) {
       top = rect.top - h - 8
+      at = 'up'
     }
-    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h) })
+    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h), at })
     const key = e => {
       if (e.key !== 'Escape') return
       hide()
@@ -51,14 +104,17 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       e.preventDefault()
       e.stopPropagation()
     }
-    const scroll = e => { if (e.target.contains?.(tip.target)) hide() }
+    const scroll = e => { if (tip.touch || e.target.contains?.(tip.target)) hide() }
+    const touch = e => { if (e.pointerType === 'touch') hide() }
     window.addEventListener('keydown', key, true)
     window.addEventListener('scroll', scroll, true)
     window.addEventListener('resize', hide)
+    if (tip.touch) window.addEventListener('pointerdown', touch, true)
     return () => {
       window.removeEventListener('keydown', key, true)
       window.removeEventListener('scroll', scroll, true)
       window.removeEventListener('resize', hide)
+      window.removeEventListener('pointerdown', touch, true)
     }
   }, [tip, side, align])
 
@@ -68,13 +124,16 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     : children
   return (
     <span style={{ display: 'contents' }}
-      onMouseEnter={e => show(e.currentTarget.firstElementChild, false)}
+      onMouseEnter={e => { if (!afterTouch()) show(e.currentTarget.firstElementChild, false) }}
       onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
-      onMouseLeave={hide} onMouseDown={hide} onBlur={hide}>
+      onMouseLeave={() => { if (!afterTouch()) hide() }} onMouseDown={() => { if (!afterTouch()) hide() }}
+      onBlur={() => { if (!tip?.touch) hide() }}
+      onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={release} onPointerCancel={cancelPress}
+      onContextMenu={e => { const menu = e.nativeEvent; setTimeout(() => { if (menu.defaultPrevented) cancelPress() }) }}>
       {child}
       {tip && createPortal(
-        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'top' ? ' up' : side === 'right' ? ' tip-right' : '')}
-          data-instant={tip.instant || undefined} style={pos || { visibility: 'hidden' }}>
+        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (pos?.at ? ' ' + pos.at : '')}
+          data-instant={tip.instant || undefined} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
           {label}{keys && <Keys keys={keys} />}
         </div>, document.body)}
     </span>

@@ -23,4 +23,5 @@
 
 .txt-mono { font-family: var(--font-mono); }
 .txt-tabular { font-variant-numeric: tabular-nums; }
+.txt-glue { white-space: nowrap; }
 .txt-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
