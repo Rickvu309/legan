@@ -138,7 +138,7 @@ const fontFile = file => {
 }
 
 const sourceFiles = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
-  .filter(entry => entry.isFile() && /\.(jsx?|mjs|css)$/.test(entry.name))
+  .filter(entry => entry.isFile() && /\.(?:[cm]?[jt]sx?|css)$/.test(entry.name))
   .map(entry => readFileSync(`${entry.parentPath}/${entry.name}`, 'utf8'))
 
 const VARIANT_FEATURES = {
