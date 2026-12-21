@@ -41,6 +41,15 @@ test('a ci file runs its own test and the tests of every file that imports or na
   assert.deepEqual(pick(at('ci/ops', 'release/harness.mjs')).tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), [])
 })
 
+test('a change to the Nx config, tools, registry, plugin, launcher, adapter or check runs both Nx tests', () => {
+  for (const path of ['nx.json', 'ci/nx/bun.lock', 'ci/nx/package.json', at('ci/nx', 'projects.json'), 'ci/nx/plugin.cjs', at('ci/nx', 'task.mjs'), at('ci', 'nx.mjs'), at('ci/checks', 'nx.mjs')]) {
+    const { tests, why } = pick(path)
+    assert.deepEqual(why, [], path)
+    assert.ok(tests.includes(at('ci', 'nx.test.mjs')), `${path}: ${tests.join(' ')}`)
+    assert.ok(tests.includes(at('ci/checks', 'nx.test.mjs')), `${path}: ${tests.join(' ')}`)
+  }
+})
+
 test('a ci or skill file that no test maps runs that whole group and says why', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ci-tests-'))
   try {

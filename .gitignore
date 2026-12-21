@@ -16,3 +16,4 @@ coverage/
 .wrangler/
 acceptance-out/
 .legan/
+/.nx/

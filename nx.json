@@ -1,0 +1,68 @@
+{
+  "$schema": "./.nx/installation/node_modules/nx/schemas/nx-schema.json",
+  "useDaemonProcess": false,
+  "neverConnectToCloud": true,
+  "analytics": false,
+  "useInferencePlugins": false,
+  "tui": { "enabled": false },
+  "defaultBase": "origin/main",
+  "maxCacheSize": "2GB",
+  "plugins": ["./ci/nx/plugin.cjs"],
+  "pluginsConfig": {
+    "@nx/js": {
+      "analyzeSourceFiles": false,
+      "analyzeLockfile": false,
+      "analyzePackageJson": false
+    }
+  },
+  "namedInputs": {
+    "toolchain": [
+      "{workspaceRoot}/.node-version",
+      "{workspaceRoot}/.bun-version",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/ci/nx/*",
+      "{workspaceRoot}/ci/nx.mjs",
+      { "runtime": "node ci/nx.mjs toolchain" },
+      { "env": "CI" },
+      { "env": "TZ" },
+      { "env": "LANG" },
+      { "env": "LC_ALL" }
+    ],
+    "appInstalled": [
+      "{workspaceRoot}/app/package.json",
+      "{workspaceRoot}/app/bun.lock",
+      { "runtime": "node ci/nx.mjs installed app" }
+    ],
+    "serverInstalled": [
+      "{workspaceRoot}/server/package.json",
+      "{workspaceRoot}/server/bun.lock",
+      { "runtime": "node ci/nx.mjs installed server" }
+    ],
+    "railwayInstalled": [
+      "{workspaceRoot}/.railway/package.json",
+      "{workspaceRoot}/.railway/bun.lock",
+      { "runtime": "node ci/nx.mjs installed .railway" }
+    ],
+    "packs": [
+      "{workspaceRoot}/packwerk.yml",
+      "{workspaceRoot}/**/pack.yml",
+      "{workspaceRoot}/**/pack_todo.yml",
+      "{workspaceRoot}/app/src/**/*",
+      "{workspaceRoot}/app/tsconfig.json",
+      "{workspaceRoot}/server/src/**/*",
+      "{workspaceRoot}/server/tsconfig.json",
+      "{workspaceRoot}/shared/**/*",
+      { "runtime": "node ci/nx.mjs packwerk-version" }
+    ],
+    "appTestReads": [
+      "{workspaceRoot}/cli/test/stories.test.js",
+      "{workspaceRoot}/server/src/modules/runs/states.ts",
+      "{workspaceRoot}/server/src/modules/channels/index.ts"
+    ]
+  },
+  "targetDefaults": {
+    "build": { "cache": false },
+    "deploy": { "cache": false },
+    "checks": { "cache": false }
+  }
+}
