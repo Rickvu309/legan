@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, usePopover } from '../../../design-system'
+import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { holdComposer } from './newChat.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -64,6 +64,7 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
   const menu = usePopover()
   const chip = useRef(null)
   const folded = useFolds(chip, !chosen)
+  const [nameRef, cut] = useCut()
   const setRef = el => {
     menu.ref.current = el
     chip.current = el
@@ -72,7 +73,7 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
   const offline = !!chosen && !checking && chosen.status !== 'online'
   const state = !chosen ? null : checking ? 'checking' : offline ? 'offline' : null
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
-  const tip = folded ? 'Add computer' : ''
+  const tip = chosen ? (cut ? chosen.name : '') : folded ? 'Add computer' : ''
   const className = chosen ? 'as-computer' : 'as-computer is-add' + (folded ? ' is-folded' : '')
   const label = chosen ? `Computer: ${chosen.name}${state ? `, ${state}` : ''}` : folded ? 'Add computer' : undefined
   return <>
@@ -80,7 +81,7 @@ function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
       <Button ref={setRef} kind="ghost" size="sm" icon="server" className={className} aria-label={label}
         aria-haspopup={chosen ? 'menu' : undefined} aria-expanded={chosen ? menu.open : undefined} onClick={chosen ? menu.toggle : onAdd}>
         {chosen ? <>
-          <span className="as-computer-name">{chosen.name}</span>
+          <span ref={nameRef} className="as-computer-name">{chosen.name}</span>
           {state && <span className="as-computer-dot" data-state={state} aria-hidden="true" />}
         </> : <span className="as-computer-label">Add computer</span>}
       </Button>

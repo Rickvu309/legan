@@ -2,6 +2,7 @@ import { expect, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
 import { getState } from '../../lib/store.js'
 import { receiveMessage } from './triageActions.js'
+import { settled } from '../../design-system/testing/motion.js'
 
 export default {
   title: 'Pages/Selection bar place',
@@ -39,7 +40,7 @@ const placeAt = (id, width, what) => ({
     const { doc, win } = await frameReady(canvasElement, id, found => found.querySelector('.app .panel .tri-row, .app .panel input[type=checkbox], .app .panel [role=checkbox]'))
     await pickTwo(doc)
     const bar = await waitFor(() => { const found = doc.querySelector('.selbar'); expect(found, 'the selection bar shows').toBeTruthy(); return found }, { timeout: 4000 })
-    await Promise.all(bar.getAnimations().map(a => a.finished))
+    await settled(bar)
     const r = bar.getBoundingClientRect()
     const holder = bar.offsetParent ? bar.offsetParent.getBoundingClientRect() : { left: 0, right: win.innerWidth, bottom: win.innerHeight }
     const gap = parseFloat(win.getComputedStyle(bar).bottom)
