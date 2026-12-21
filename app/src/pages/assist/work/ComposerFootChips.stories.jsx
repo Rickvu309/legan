@@ -109,3 +109,23 @@ export const ComposerFootAt320 = shortAt(320)
 export const ComposerFootAt390 = shortAt(390)
 export const ComposerFootLongAt320 = longAt(320)
 export const ComposerFootLongAt390 = longAt(390)
+
+const noModel = () => update(s => ({ computers: [], computer: { ...s.computer, models: {} } }))
+export const ComposerFootChipsAgent = { ...page('/workbench', { setup: noModel }), name: 'Composer foot chips, Code naming the agent' }
+const AGENT = 'pages--composer-foot-chips-agent'
+
+const agentAt = width => ({
+  ...inFrame(AGENT, width, 'Composer foot naming the agent at ' + width + 'px'),
+  name: 'The agent name "Claude Code" at ' + width + 'px shows whole, and the chips wrap whole when they do not fit',
+  play: async context => {
+    const { doc } = await frameReady(context.canvasElement, AGENT, found => ready(found) && !!within(found.body).queryByRole('radio', { name: 'Code' }))
+    await userEvent.click(within(doc.body).getByRole('radio', { name: 'Code' }))
+    await waitFor(() => expect(chipsOf(doc)[0].querySelector('.as-model-name').textContent).toBe('Claude Code'))
+    const { chips, where } = await footAt(width, AGENT)(context)
+    const label = chips[0].querySelector('.as-model-name')
+    await expect(label.scrollWidth, 'Claude Code shows whole, ' + where).toBeLessThanOrEqual(label.clientWidth)
+  },
+})
+
+export const ComposerFootAgentAt390 = agentAt(390)
+export const ComposerFootAgentAt320 = agentAt(320)
