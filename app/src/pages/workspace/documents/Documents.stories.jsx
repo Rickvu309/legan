@@ -788,6 +788,12 @@ export const DeckTableLineAppearsPastFloor = {
     await expect(canvasElement.querySelector('.dk-data-over[role=status]'), 'the same status line holds the text').toBe(status)
   },
 }
+const narrowFields = block => [...block.querySelectorAll('tbody td')].flatMap(td => {
+  const field = td.querySelector('textarea'), look = getComputedStyle(td)
+  const room = td.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight)
+  const width = field.getBoundingClientRect().width
+  return Math.abs(width - room) <= 1 ? [] : [`${field.getAttribute('aria-label')}: ${Math.round(width)} of ${Math.round(room)}`]
+})
 const DeckTableRowsPastSlideBase = page('/document/market-entry-deck', { setup: rowsDeck(16) })
 export const DeckTableRowsPastSlide = {
   ...DeckTableRowsPastSlideBase, name: 'Deck, table rows past the slide bottom wait under the card in Not on the slide',
@@ -813,6 +819,7 @@ export const DeckTableRowsPastSlide = {
     await expect(c.getByRole('table', { name: /^Not on the slide \d+ rows$/ }), 'the block’s caption names its table').toBe(canvasElement.querySelector('.dk-off table'))
     await expect(canvasElement.querySelector('.dk-canvas-wrap').scrollTop, 'at rest the canvas is not scrolled').toBe(0)
     await expect(JSON.stringify(lastRowLook(card(canvasElement).querySelector('.dk-slide-table'))), 'the last filled row on the card keeps its rule').toBe(RULED)
+    await expect(JSON.stringify(narrowFields(canvasElement.querySelector('.dk-off'))), 'every field in Not on the slide spans its cell at 1440').toBe('[]')
   },
 }
 const pickers = root => [...root.querySelectorAll('.dk-data-bar button')].map(b => b.textContent.trim().match(/^(Row \d+|Heading row|Column \d+)/)?.[1]).filter(Boolean)
