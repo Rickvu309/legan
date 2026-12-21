@@ -5,7 +5,8 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { retryStart, runAgain } from './sessions.js'
-import { STORY_NOW, atClock, frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.js'
 import { DURATION, toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
 import { requestReview } from '../workspace/documents/index.js'
@@ -284,7 +285,7 @@ const LAST_THOUGHT = 'The section is called **Appearance** now, as on the other 
 const playRun = (...events) => update(s => ({
   agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? events.reduce((next, event) => applyEvent(next, 'run-story-2', event), x) : x),
 }))
-const settled = el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running')
+const stillRunning = el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running')
   .map(a => `${a.effect.target.className} ${a.animationName ?? a.transitionProperty} ${a.playState} ${Math.round(a.currentTime)}`)
 
 export const SessionRunningThenDone = {
@@ -298,7 +299,7 @@ export const SessionRunningThenDone = {
       expect(found).toBeTruthy()
       return found
     })
-    await waitFor(() => expect(settled(thought)).toEqual([]))
+    await waitFor(() => expect(stillRunning(thought)).toEqual([]))
     await expectNoReplay(thought, async () => {
       playRun({ type: 'done', text: LAST_THOUGHT })
       await waitFor(() => expect(thought).toHaveClass('ses-response'))
@@ -308,7 +309,7 @@ export const SessionRunningThenDone = {
     await expectMotion(fold.querySelector('.collapse'), { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
     await expect(canvasElement.querySelector('.ses-status:not(.exit-ghost)')).toBeNull()
     await waitFor(() => expect(within(fold).getByRole('button', { name: /^Worked for/ })).toHaveAttribute('aria-expanded', 'false'))
-    await waitFor(() => expect(settled(canvasElement)).toEqual([]))
+    await waitFor(() => expect(stillRunning(canvasElement)).toEqual([]))
     await waitFor(() => expect(canvasElement.querySelector('.exit-ghost')).toBeNull())
     await expect(getComputedStyle(within(fold).getByRole('button', { name: /^Worked for/ })).opacity).toBe('1')
     await expect(thought).not.toHaveClass('ses-late')
@@ -446,7 +447,7 @@ export const SessionRerunRunningStill = {
 export const SessionRerunRunningStillDark = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRerunRunningStill = {
-  ...page('/workbench', { now: STORY_NOW, setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
+  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
   name: 'Issue session ran again, running, still',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
@@ -492,7 +493,7 @@ const recoveredRuns = () => getState().agentSessions.find(x => x.id === 'story-r
 const noFailure = scope => expect(within(scope).queryByText(/Legan couldn’t finish|could not be written|Lost contact with/)).toBeNull()
 
 export const SessionRecovered = {
-  ...page('/workbench', { now: STORY_NOW, setup: () => recovered() }),
+  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => recovered() }),
   name: 'Session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
@@ -508,7 +509,7 @@ export const SessionRecovered = {
 export const SessionRecoveredDark = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered = {
-  ...page('/workbench', { now: STORY_NOW, setup: () => recovered({ issue: 'MKT-84' }) }),
+  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => recovered({ issue: 'MKT-84' }) }),
   name: 'Issue session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1620,6 +1621,8 @@ const opensElsewhere = async link => {
 
 export const SessionDetailsFull = {
   ...page('/workbench', {
+    now: atClock(STORY_NOW),
+    beforeEach: forgetSplit,
     setup: () => {
       docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'MKT-84' })
       update(s => ({ computers: [{ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' }], agentRuns: [{ id: 'run-story-2', machine: 'm-desk', state: 'done' }] }))
@@ -1627,7 +1630,6 @@ export const SessionDetailsFull = {
     },
   }),
   name: 'Session details, everything filled',
-  beforeEach: [atClock(STORY_NOW), forgetSplit],
   play: async () => {
     const p = await detailsPane()
     await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true'))
@@ -1653,9 +1655,8 @@ export const SessionDetailsFull = {
 export const SessionDetailsFullDark = { ...SessionDetailsFull, name: 'Session details, everything filled, dark', globals: { theme: 'dark' }, play: async () => { await waitFor(async () => expect((await detailsPane()).getByText('Bàn làm việc')).toBeVisible()) } }
 
 export const SessionDetailsBare = {
-  ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
+  ...page('/workbench', { now: atClock(STORY_NOW), beforeEach: forgetSplit, setup: () => codeSession() + '?pane=details' }),
   name: 'Session details, bare thread',
-  beforeEach: [atClock(STORY_NOW), forgetSplit],
   play: async () => {
     const p = await detailsPane()
     const session = themeSession()

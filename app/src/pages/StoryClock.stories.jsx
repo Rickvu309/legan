@@ -1,5 +1,6 @@
 import { expect } from 'storybook/test'
-import { STORY_NOW, page, pageParameters, realClock } from './StoryPage.jsx'
+import { page, pageParameters } from './StoryPage.jsx'
+import { STORY_NOW, atClock, realClock } from '../design-system/testing/clock.js'
 
 export default {
   title: 'Pages/Story clock',
@@ -12,7 +13,7 @@ const pinned = Date.parse(STORY_NOW)
 const near = (at, to) => Math.abs(at - to) < 60000
 
 export const Pinned = {
-  ...page('/workbench', { now: STORY_NOW }),
+  ...page('/workbench', { now: atClock(STORY_NOW) }),
   name: 'A pinned clock starts at its time, moves on, and leaves other dates alone',
   play: async () => {
     await expect(realClock(), 'the page runs on the pinned clock').toBe(false)
@@ -32,9 +33,20 @@ export const Pinned = {
 
 export const RealAfterPinned = {
   ...page('/workbench'),
-  name: 'A page after a pinned one runs on the real Date',
+  name: 'Smoke check: a page that runs after a pinned one is on the real Date',
   play: async () => {
     await expect(realClock(), 'the real Date is back once the pinned story ends').toBe(true)
+  },
+}
+
+let stepSaw = null
+export const PinnedWithItsOwnStep = {
+  ...page('/workbench', { now: atClock(STORY_NOW), beforeEach: () => { stepSaw = realClock() ? 'the real Date' : 'the pin' } }),
+  name: 'A page with a pinned clock and its own beforeEach runs both, pin first',
+  play: async () => {
+    await expect(realClock(), 'the page runs on the pinned clock').toBe(false)
+    await expect(near(Date.now(), pinned), 'Date.now() starts near the pinned time').toBe(true)
+    await expect(stepSaw, 'the story’s own beforeEach ran after the pin').toBe('the pin')
   },
 }
 
@@ -47,11 +59,39 @@ export const PinGivesBackRealDate = {
       await expect(realClock()).toBe(false)
       await expect(near(Date.now(), pinned)).toBe(true)
     } finally {
-      restore()
+      await restore()
     }
     await expect(realClock(), 'cleanup puts the real Date back').toBe(true)
+
     const again = await Pinned.beforeEach()
-    await expect(() => { try { throw new Error('a play that fails') } finally { again() } }).toThrow('a play that fails')
+    await expect((async () => { try { throw new Error('a play that fails') } finally { await again() } })()).rejects.toThrow('a play that fails')
     await expect(realClock(), 'cleanup still runs after a failing play').toBe(true)
+
+    const order = []
+    const composed = page('/workbench', { now: atClock(STORY_NOW), beforeEach: [
+      () => { order.push('first step on ' + (realClock() ? 'the real Date' : 'the pin')); return () => order.push('first step undone on ' + (realClock() ? 'the real Date' : 'the pin')) },
+      () => { order.push('second step'); return () => order.push('second step undone') },
+    ] })
+    const undo = await composed.beforeEach({})
+    await expect(realClock(), 'a composed beforeEach pins the clock').toBe(false)
+    await undo()
+    await expect(order, 'steps run after the pin and are undone in reverse, before the pin is').toEqual(['first step on the pin', 'second step', 'second step undone', 'first step undone on the pin'])
+    await expect(realClock(), 'one cleanup undoes the steps and the pin').toBe(true)
+
+    const failing = page('/workbench', { now: atClock(STORY_NOW), beforeEach: () => { throw new Error('a step that fails') } })
+    await expect(failing.beforeEach({})).rejects.toThrow('a step that fails')
+    await expect(realClock(), 'a step that fails still gives the real Date back').toBe(true)
+
+    await expect(() => failing.render(), 'a pinned page whose steps failed does not render').toThrow('did not run')
+
+    const overridden = { ...page('/workbench', { now: atClock(STORY_NOW) }), beforeEach: () => {} }
+    await overridden.beforeEach({})
+    await expect(realClock(), 'a beforeEach set after page() drops the pin').toBe(true)
+    await expect(() => overridden.render(), 'so the page refuses to render').toThrow('did not run')
+
+    const kept = page('/workbench', { now: atClock(STORY_NOW) })
+    const done = await kept.beforeEach({})
+    await done()
+    await expect(() => kept.render(), 'a pinned page whose cleanup ran does not render on the real Date').toThrow('did not run')
   },
 }
