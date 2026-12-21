@@ -2137,6 +2137,43 @@ export const DeckEmptyColumnHeadingNoRule = {
     await userEvent.keyboard('{Escape}')
   },
 }
+const headedSlide = (id, first, second) => slideFrom({
+  layout: 'twoColumn', title: 'What we keep and what we watch',
+  columns: [{ heading: first, text: 'Two kiosks stay open\nThe app keeps its prices' }, { heading: second, text: 'Rent may rise in May\nOne supplier for cups' }],
+}, id)
+const HEADED = [['One heading', '', 'Risks'], ['No headings', '', ''], ['Two headings', 'Keep', 'Risks']]
+const columnRhythm = slide => {
+  const frame = slide.getBoundingClientRect()
+  const at = y => ((y - frame.top) / frame.width) * 100
+  return [...slide.querySelectorAll('.dk-slide-column')].map(col => {
+    const head = col.querySelector('.dk-slide-colhead').getBoundingClientRect()
+    return { top: at(head.top), rule: at(head.bottom), point: at(col.querySelector('li').getBoundingClientRect().top) }
+  })
+}
+export const DeckColumnHeadingPresentMatchesLayout = {
+  parameters: { layout: 'fullscreen' }, name: 'Deck, a column heading sits the same in Present as in Layout, still',
+  render: () => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24, padding: 24, alignItems: 'start' }}>
+      {HEADED.flatMap(([name, first, second]) => [
+        <SlideView key={name + ' Layout'} slide={headedSlide(name, first, second)} number={1} label={`${name}, Layout`} onChange={() => {}} />,
+        <SlideView key={name + ' Present'} slide={headedSlide(name, first, second)} number={1} label={`${name}, Present`} />,
+      ])}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const [name] of HEADED) {
+      const layout = c.getByRole('group', { name: `${name}, Layout` })
+      const present = columnRhythm(c.getByRole('img', { name: `${name}, Present` }))
+      const tolerance = (1 / layout.getBoundingClientRect().width) * 100
+      for (const [i, col] of columnRhythm(layout).entries()) {
+        for (const part of ['top', 'rule', 'point']) {
+          await expect(Math.abs(present[i][part] - col[part]), `${name}, column ${i + 1}: the ${part} sits where Layout puts it`).toBeLessThanOrEqual(tolerance)
+        }
+      }
+    }
+  },
+}
 export const DeckReadingNewSlidesReadOnly = {
   ...reading, name: 'Deck, reading, read-only new slides draw none of our words',
   render: () => <div style={column}><DeckReading slides={newSlides()} /></div>,
