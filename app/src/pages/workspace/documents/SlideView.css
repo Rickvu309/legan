@@ -28,20 +28,25 @@
 .dk-slide-section-no { font-size: 7cqw; line-height: 1; font-weight: var(--weight-semibold); color: var(--accent-text); letter-spacing: -.03em; margin-bottom: 2cqw; font-feature-settings: var(--features-id); }
 .dk-slide .dk-slide-section-title { font-size: 3.6cqw; line-height: 1.2; }
 .dk-slide-section .dk-slide-subtitle { margin-top: 1.6cqw; }
-.dk-slide-chartrow { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 28%; gap: 4cqw; }
-.dk-chart { display: flex; flex-direction: column; min-height: 0; }
+.dk-slide-chartrow { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 28%; gap: 4cqw; }
+.dk-chart { --gap: clamp(.5cqw, 36cqw / var(--n, 1), 3cqw); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .dk-chart-label { font-size: 1.2cqw; color: var(--paper-caption); margin-bottom: 1.6cqw; }
-.dk-chart-plot { flex: 1; min-height: 0; display: flex; align-items: flex-end; gap: 3cqw; border-bottom: max(1px, .12cqw) solid var(--paper-ink); padding: 3cqw 1.5cqw 0; }
-.dk-chart-col { flex: 1; height: 100%; position: relative; }
+.dk-chart-plot { flex: 1; min-height: 0; display: flex; align-items: flex-end; gap: var(--gap); border-bottom: max(1px, .12cqw) solid var(--paper-ink); padding: 3cqw 1.5cqw 0; }
+.dk-chart-col { flex: 1; min-width: 0; height: 100%; position: relative; }
 .dk-chart-bar { position: absolute; left: 0; right: 0; bottom: calc(var(--zero, 0) * 100%); display: block; background: var(--accent); min-height: .3cqw; }
 .dk-chart-bar.estimate { background: color-mix(in srgb, var(--accent) 45%, var(--paper)); }
 .dk-chart-bar.below { bottom: auto; top: calc((1 - var(--zero, 0)) * 100%); }
 .dk-chart-bar.below .dk-chart-value { bottom: auto; top: 100%; padding-bottom: 0; padding-top: .7cqw; }
 .dk-chart-plot[data-below] { position: relative; border-bottom: 0; margin-bottom: 3cqw; }
 .dk-chart-plot[data-below]::after { content: ''; position: absolute; left: 0; right: 0; bottom: calc((100% - 3cqw) * var(--zero)); height: max(1px, .12cqw); translate: 0 100%; background: var(--paper-ink); }
-.dk-chart-value { position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: .7cqw; text-align: center; font-size: 1.45cqw; font-weight: var(--weight-semibold); color: var(--paper-ink); font-feature-settings: var(--features-id); }
-.dk-chart-axis { display: flex; gap: 3cqw; padding: .9cqw 1.5cqw 0; font-size: 1.25cqw; color: var(--paper-caption); }
-.dk-chart-axis span { flex: 1; text-align: center; }
+.dk-chart-value { position: absolute; left: calc(var(--gap) / -2); right: calc(var(--gap) / -2); bottom: 100%; padding-bottom: .7cqw; text-align: center; font-size: 1.45cqw; line-height: 1.25; font-weight: var(--weight-semibold); color: var(--paper-ink); font-feature-settings: var(--features-id); text-wrap: balance; }
+.dk-chart-axis { display: flex; gap: var(--gap); padding: .9cqw 1.5cqw 0; font-size: 1.25cqw; color: var(--paper-caption); }
+.dk-chart-axis span { flex: 1; min-width: 0; margin-inline: calc(var(--gap) / -2); text-align: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dk-chart [data-thin] { visibility: hidden; }
+.dk-chart[data-step] .dk-chart-value { left: 50%; right: auto; width: calc(var(--step) * 100%); translate: -50% 0; }
+.dk-chart[data-step] .dk-chart-axis { position: relative; display: block; height: calc(.9cqw + 2lh); }
+.dk-chart[data-step] .dk-chart-axis span { position: absolute; top: .9cqw; left: calc(1.5cqw + (var(--i) + .5) * (100% - 3cqw + var(--gap)) / var(--n) - var(--gap) / 2); width: calc(var(--step) * (100% - 3cqw) / var(--n)); translate: -50% 0; }
+.dk-chart[data-single] :is(.dk-chart-col, .dk-chart-axis span) { flex: 0 1 12cqw; margin-inline: auto; }
 .dk-slide-takeaway { align-self: center; border-left: .4cqw solid var(--accent); padding: .6cqw 0 .6cqw 2cqw; }
 .dk-slide-kicker { display: block; font-size: 1.1cqw; font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--accent-text); margin-bottom: 1cqw; }
 .dk-slide-takeaway-text { font-size: 1.75cqw; line-height: 1.4; font-weight: var(--weight-medium); }
