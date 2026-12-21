@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { Button, Icon, Menu, usePopover } from '../../design-system'
+import { Button, Icon, Menu, Tooltip, useCut, usePopover } from '../../design-system'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { api } from '../../lib/remote/index.js'
@@ -107,6 +107,15 @@ function FileCount({ files, menuLabel }) {
   )
 }
 
+function DocChip({ doc }) {
+  const [nameRef, cut] = useCut()
+  return (
+    <Tooltip label={cut ? doc.title : ''}>
+      <Button size="sm" variant="ghost" className="ses-sent-doc" icon={documentMark(doc)} to={'/document/' + doc.id}><span ref={nameRef} className="ses-sent-name">{doc.title}</span></Button>
+    </Tooltip>
+  )
+}
+
 function SentRow({ sent, label, menuLabel, lead = false }) {
   const id = useId()
   const chips = (
@@ -114,12 +123,8 @@ function SentRow({ sent, label, menuLabel, lead = false }) {
       {sent.issue && (
         <Button size="sm" variant="ghost" icon="issues" to={'/issue/' + sent.issue.id} title={sent.issue.title}>{sent.issue.id}</Button>
       )}
-      {sent.docs.slice(0, SHOWN_DOCS).map(d => (
-        <Button key={d.id} size="sm" variant="ghost" className="ses-sent-doc" icon={documentMark(d)} to={'/document/' + d.id}><span className="ses-sent-name">{d.title}</span></Button>
-      ))}
-      {sent.docs.length > SHOWN_DOCS && (lead
-        ? <div className="ses-sent-more"><MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} /></div>
-        : <MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} />)}
+      {sent.docs.slice(0, SHOWN_DOCS).map(d => <DocChip key={d.id} doc={d} />)}
+      {sent.docs.length > SHOWN_DOCS && <MoreDocs docs={sent.docs.slice(SHOWN_DOCS)} />}
       {sent.files.length > 0 && <FileCount files={sent.files} menuLabel={menuLabel} />}
     </>
   )
