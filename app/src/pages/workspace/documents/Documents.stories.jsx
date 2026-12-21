@@ -9,6 +9,7 @@ import { LAYOUTS, getDeck, makeSlide, restoreVersion, saveVersion, setSlides } f
 import chartValueVectors from './chartValues.json'
 import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
+import { narrowToolbar } from '../../../design-system/testing/toolbar.js'
 
 export default {
   title: 'Pages/Documents',
@@ -17,6 +18,11 @@ export default {
   parameters: pageParameters,
 }
 
+export const DocumentsHeaderNarrow = {
+  ...page('/documents'),
+  name: 'Recent, the header holds one row at 390',
+  play: async ({ canvasElement }) => narrowToolbar(canvasElement, 390),
+}
 export const Documents = { ...page('/documents'), name: 'Recent' }
 export const MyDocuments = { ...page('/documents?tab=mine'), name: 'My documents' }
 export const SharedWithMe = { ...page('/documents?tab=shared'), name: 'Shared with me' }

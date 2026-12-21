@@ -10,6 +10,7 @@ import { navigate } from '../../lib/router.js'
 import { listedView, setFilters } from './model.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { STATE_LABEL } from '../../lib/agent/agentSession.js'
+import { narrowToolbar } from '../../design-system/testing/toolbar.js'
 
 export default {
   title: 'Pages/Issues',
@@ -18,6 +19,11 @@ export default {
   parameters: pageParameters,
 }
 
+export const IssuesHeaderNarrow = {
+  ...page('/issues'),
+  name: 'My issues, the header holds one row at 320',
+  play: async ({ canvasElement }) => narrowToolbar(canvasElement, 320),
+}
 export const MyIssues = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues = { ...page('/team/mkt/issues'), name: 'Team issues' }
 export const ChildrenAcrossGroups = {
