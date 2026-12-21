@@ -32,9 +32,18 @@ const REUSE_CLASSES = new Map(Object.entries({
   checkbox: 'Checkbox', toggle: 'Toggle', fld: 'Field', sel: 'Select', row: 'Row', 'group-head': 'GroupHead',
   app: 'Frame', rail: 'Rail', side: 'Sidebar', panel: 'Panel', dialog: 'Dialog', popover: 'Popover', 'menu-item': 'Menu', 'menu-search': 'Menu', dtable: 'DataTable',
 }))
+const DS_ENTRIES = ['index.ts', 'index', 'signin.ts']
 const NATIVE_INPUTS = new Set(['file', 'color', 'range', 'hidden'])
 
-function staticClassNames(expr) {
+const TYPE_WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression', 'ParenthesizedExpression'])
+
+function bare(node) {
+  while (node && TYPE_WRAPPERS.has(node.type)) node = node.expression
+  return node
+}
+
+function staticClassNames(node) {
+  const expr = bare(node)
   if (!expr) return []
   switch (expr.type) {
     case 'StringLiteral': return expr.value.split(/\s+/)
@@ -46,7 +55,8 @@ function staticClassNames(expr) {
   }
 }
 
-function staticLiteral(node) {
+function staticLiteral(raw) {
+  const node = bare(raw)
   if (node?.type === 'StringLiteral') return node.value
   if (node?.type === 'TemplateLiteral' && !node.expressions.length) return node.quasis[0].value.cooked
   return undefined
@@ -257,7 +267,8 @@ function durationMs(token, durations) {
   return num ? parseFloat(num[1]) * (num[2] === 's' ? 1000 : 1) : null
 }
 
-function startsWithHashRoute(expr) {
+function startsWithHashRoute(node) {
+  const expr = bare(node)
   if (!expr) return null
   if (expr.type === 'StringLiteral' && expr.value.startsWith('#/')) return expr.value
   if (expr.type === 'TemplateLiteral' && expr.quasis[0]?.value?.cooked?.startsWith('#/')) return expr.quasis[0].value.cooked
@@ -296,7 +307,8 @@ function jsxName(node) {
   return null
 }
 
-function propKeyName(node) {
+function propKeyName(raw) {
+  const node = bare(raw)
   if (!node) return null
   if (node.type === 'Identifier') return node.name
   if (node.type === 'StringLiteral') return node.value
@@ -510,8 +522,8 @@ export async function audit(app, targets = [], options = {}) {
       }
     }
 
-    if (isJs && (ext === 'js' || ext === 'jsx' || ext === 'mjs') && parsedAst) {
-      for (const m of uncommented.matchAll(/<Icon\b[^>]*?\bname=(?:"([^"]+)"|'([^']+)'|\{\s*['"]([^'"]+)['"]\s*\})/g)) {
+    if (isJs && parsedAst) {
+      for (const m of uncommented.matchAll(/<Icon\b[^>]*?\bname=(?:"([^"]+)"|'([^']+)'|\{[\s(]*['"]([^'"]+)['"](?:\s*\)|\s*!|\s+(?:as|satisfies)\s+[\w.]+)*\s*\})/g)) {
         const iconName = m[1] || m[2] || m[3]
         if (!validIcons.has(iconName)) {
           add(file, lineAt(uncommented, m.index), 'error', 'icons/valid-icon-references', `Unknown icon "${iconName}".`, 'Choose a valid icon name with legan-ds icons.')
@@ -524,7 +536,7 @@ export async function audit(app, targets = [], options = {}) {
       const checkDeepImport = (spec, line) => {
         if (!inSrc || isDs || !spec) return
         const target = localPath(file, spec, srcDir)
-        if (!target || !under(target, dsDir) || target === join(dsDir, 'index.ts') || target === join(dsDir, 'index')) return
+        if (!target || !under(target, dsDir) || DS_ENTRIES.some(name => target === join(dsDir, name))) return
         if (under(file, join(srcDir, 'styleguide')) && under(target, join(dsDir, 'docs'))) return
         if (/\.stories\.[jt]sx?$/.test(file) && under(target, join(dsDir, 'testing'))) return
         add(file, line, 'error', 'ds/entry-only-imports', `Deep import '${spec}' bypasses the design system entry.`, `Import from '${relative(dirname(file), dsDir).split(sep).join('/')}'.`)
@@ -571,19 +583,21 @@ export async function audit(app, targets = [], options = {}) {
         if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type) && node.source) {
           checkDeepImport(staticLiteral(node.source), node.loc.start.line)
         }
-        if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') {
+        if (node.type === 'CallExpression' && bare(node.callee).type === 'Identifier' && bare(node.callee).name === 'require') {
           checkDeepImport(staticLiteral(node.arguments[0]), node.loc.start.line)
         }
 
-        if (node.type === 'JSXText' && /\bWorkbench\b/.test(node.value)) {
-          add(file, node.loc.start.line, 'error', 'brand/no-workbench-copy', `Visible copy says "Workbench": "${node.value.trim().slice(0, 50)}".`, 'Use the product name "Work" in user-facing copy.')
+        const visibleCopy = node.type === 'JSXText' ? node.value : node.type === 'JSXExpressionContainer' ? staticLiteral(node.expression) : undefined
+        if (visibleCopy && /\bWorkbench\b/.test(visibleCopy)) {
+          add(file, node.loc.start.line, 'error', 'brand/no-workbench-copy', `Visible copy says "Workbench": "${visibleCopy.trim().slice(0, 50)}".`, 'Use the product name "Work" in user-facing copy.')
         }
 
-        if (node.type === 'CallExpression') {
-          if (node.callee.type === 'Identifier' && storeMutators.has(node.callee.name)) {
+        if (node.type === 'CallExpression' || node.type === 'OptionalCallExpression') {
+          const callee = bare(node.callee)
+          if (callee.type === 'Identifier' && storeMutators.has(callee.name)) {
             mutatesStore = true
           }
-          if (inJsxExpr && node.callee.type === 'MemberExpression' && node.callee.property?.name === 'map') {
+          if (inJsxExpr && (callee.type === 'MemberExpression' || callee.type === 'OptionalMemberExpression') && propKeyName(callee.property) === 'map') {
             rendersListOrCollection = true
           }
         }
@@ -666,7 +680,7 @@ export async function audit(app, targets = [], options = {}) {
             usesDataTableEmpty = true
           }
 
-          if (!isDs && !isStory && !actionMenuDepth && dsComponent === 'IconButton' && staticLiteral(getAttr('icon')?.value) === 'more'
+          if (!isDs && !isStory && !actionMenuDepth && dsComponent === 'IconButton' && attrValue(attrs, 'icon') === 'more'
             && (getAttr('aria-haspopup') || getAttr('aria-expanded'))) {
             add(file, line, 'error', 'craft/hand-rolled-menu', 'Hand-rolled more menu: IconButton icon="more" wired to a popover by hand.', 'Use <ActionMenu items={...} label="..."> from ../../design-system. It sets the ARIA state, returns focus and stops row clicks.')
           }
@@ -681,11 +695,12 @@ export async function audit(app, targets = [], options = {}) {
           }
 
           const styleAttr = getAttr('style')
-          if (!isDs && !isStory && styleAttr?.value?.type === 'JSXExpressionContainer' && styleAttr.value.expression.type === 'ObjectExpression') {
-            for (const prop of styleAttr.value.expression.properties) {
+          const styleExpr = styleAttr?.value?.type === 'JSXExpressionContainer' ? bare(styleAttr.value.expression) : null
+          if (!isDs && !isStory && styleExpr?.type === 'ObjectExpression') {
+            for (const prop of styleExpr.properties) {
               if (prop.type !== 'ObjectProperty' || prop.computed) continue
               const key = propKeyName(prop.key)
-              const val = prop.value
+              const val = bare(prop.value)
               const isNum = val.type === 'NumericLiteral' && val.value !== 0
               const isStr = val.type === 'StringLiteral'
               if (INLINE_COLOR_PROPS.has(key) && isStr && COLOR_LITERAL_TEST.test(val.value)) {

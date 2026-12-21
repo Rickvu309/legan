@@ -129,6 +129,44 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
   assert.deepEqual(fine.findings.filter(f => f.rule.startsWith('craft/hand-rolled')), [])
 })
 
+test('audit runs the code rules on .tsx and sees through as, ! and satisfies', t => {
+  const { root, pages } = checkout(t)
+  const dir = join(pages, 'qa-typed-rules')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'Typed.tsx'), [
+    "import type { CSSProperties } from 'react'",
+    "import { Icon } from '../../design-system'",
+    "import { Button } from '../../design-system/components/actions/Button/Button.tsx'",
+    'export function Typed({ items }: { items?: string[] }) {',
+    '  return (',
+    "    <div style={{ padding: 8 } as CSSProperties}>",
+    '      <Icon name="qaMissingIcon" />',
+    "      <Icon name={'qaCastIcon' as const} />",
+    "      <Icon name={'qaBangIcon'!} />",
+    '      <Icon name="issues" />',
+    '      <p>Open Workbench</p>',
+    "      <p>{'Back to Workbench' satisfies string}</p>",
+    '      {items!.map(item => <Button key={item}>{item}</Button>)}',
+    '    </div>',
+    '  )',
+    '}',
+  ].join('\n') + '\n')
+
+  const result = run(root, 'audit', join(dir, 'Typed.tsx'), '--json')
+  assert.equal(result.status, 1)
+  const { findings } = JSON.parse(result.stdout)
+  const messages = rule => findings.filter(f => f.rule === rule).map(f => f.message)
+  assert.deepEqual(messages('icons/valid-icon-references'), ['Unknown icon "qaMissingIcon".', 'Unknown icon "qaCastIcon".', 'Unknown icon "qaBangIcon".'])
+  assert.deepEqual(messages('ds/entry-only-imports'), ["Deep import '../../design-system/components/actions/Button/Button.tsx' bypasses the design system entry."])
+  assert.deepEqual(messages('brand/no-workbench-copy'), ['Visible copy says "Workbench": "Open Workbench".', 'Visible copy says "Workbench": "Back to Workbench".'])
+  assert.deepEqual(messages('ds/inline-style'), ['Inline style sets literal spacing padding.'])
+  assert.ok([...messages('icons/valid-icon-references'), ...messages('ds/entry-only-imports'), ...messages('brand/no-workbench-copy')]
+    .every(message => findings.find(f => f.message === message).severity === 'error'))
+
+  writeFileSync(join(dir, 'Entry.tsx'), "import { Button } from '../../design-system/signin.ts'\nexport const Entry = () => <Button>Go</Button>\n")
+  assert.deepEqual(json(root, 'audit', join(dir, 'Entry.tsx')).findings.filter(f => f.rule === 'ds/entry-only-imports'), [])
+})
+
 test('audit counts a token set only from a .tsx or .ts style object as defined', t => {
   const { root, pages } = checkout(t)
   const dir = join(pages, 'qa-typed-tokens')
