@@ -1,16 +1,24 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
-export const FAST_MS = 2000
-export const RAMP = 10
+export const NEAR_MS = 30000
+export const FAR_MS = 180000
+export const LATE_MS = 60000
+export const NEAR_AT = 0.9
+export const RAMP = 4
 
-export function delayAfter(waited, { every, fast = FAST_MS, quiet = 0 }) {
-  if (waited < quiet) return quiet - waited
-  return Math.round(Math.min(every, Math.max(Math.min(fast, every), (waited - quiet) / RAMP)))
+const between = (low, value, high) => Math.round(Math.min(high, Math.max(low, value)))
+
+export function delayAfter(waited, { usual = 0, near = NEAR_MS, far = FAR_MS, late = LATE_MS } = {}) {
+  const slow = Math.max(near, late)
+  if (!(usual > 0)) return between(near, waited / RAMP, slow)
+  const left = usual * NEAR_AT - waited
+  if (left > near) return Math.round(left / Math.ceil(left / Math.max(far, near)))
+  return between(near, near + (waited - usual) / RAMP, slow)
 }
 
-export function pacer({ every, knob, fast, quiet, since = Date.now(), clock = Date.now, pause = sleep }) {
+export function pacer({ knob, since = Date.now(), clock = Date.now, pause = sleep, ...plan }) {
   const fixed = knob === undefined || knob === '' ? null : Number(knob)
-  return () => pause(fixed ?? delayAfter(clock() - since, { every, fast, quiet }))
+  return () => pause(fixed ?? delayAfter(clock() - since, plan))
 }
 
 const HEAD_END = /\r?\n\r?\n/

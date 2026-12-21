@@ -12,8 +12,7 @@ import { conditionalReader, pacer } from './poll.mjs'
 export const summary = 'Check, push, open the PR, and merge it: through the merge queue when its base has one, else by updating it when main moves in its area; --follow only follows, --status only reads'
 
 const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --follow [--pr <n>] | land --status [--wait] [--pr <n>] [--json]'
-const POLL_MS = 20000
-const QUEUE = { quiet: 160000, fast: 3000 }
+const QUEUE = { usual: 180000 }
 export const MAX_UPDATES = 10
 export const REQUIRED_CHECK = 'ci'
 const CHECK_START_MS = 10 * 60 * 1000
@@ -222,7 +221,7 @@ async function queued(io, gh, pull, head) {
     since = entry?.enqueuedAt ?? new Date().toISOString()
     io.out(`queue   handed ${head.slice(0, 7)} to the merge queue of ${base} at position ${entry?.position ?? '?'}: GitHub tests it on top of ${base} and the PRs ahead of it, and merges it when that is green`)
   } else if (state.entry) io.out(`queue   #${number} is already in the merge queue of ${base}`)
-  const wait = pacer({ every: POLL_MS, ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now() })
+  const wait = pacer({ ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now() })
   let last = ''
   let missing = 0
   let merging = 0
@@ -295,7 +294,7 @@ async function follow(io, { root, git, gh }, number) {
 }
 
 async function following(io, { git, gh, trees }, number) {
-  const wait = pacer({ every: POLL_MS, fast: POLL_MS, knob: io.env.LEGAN_LAND_POLL_MS })
+  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
   const read = (...args) => git(...args).stdout.trim()
   let updates = 0
   let refusals = 0
@@ -311,7 +310,7 @@ async function following(io, { git, gh, trees }, number) {
   let rerunUntil = 0
   let unstarted = { head: null, since: 0 }
   const knob = io.env.LEGAN_LAND_POLL_MS
-  const mainPause = pacer({ every: MAIN_POLL_MS, fast: MAIN_POLL_MS, knob })
+  const mainPause = pacer({ near: MAIN_POLL_MS, late: MAIN_POLL_MS, knob })
   const mainLimit = Number(io.env.LEGAN_LAND_MAIN_WAIT_MS ?? MAIN_WAIT_MS)
   for (;;) {
     const viewed = gh('pr', 'view', String(number), '--json', FOLLOW_FIELDS)
@@ -498,7 +497,7 @@ function report(io, values, pull, checks, verdict, failures, shaky = []) {
 async function status(values, io) {
   const { git, gh } = tools(io)
   const target = values.pr ?? branchOf(git)
-  const wait = pacer({ every: POLL_MS, fast: POLL_MS, knob: io.env.LEGAN_LAND_POLL_MS })
+  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
   let last = ''
   for (;;) {
     const r = gh('pr', 'view', target, '--json', FIELDS)

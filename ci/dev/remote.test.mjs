@@ -4,8 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
-import { FAST_MS, conditionalReader, delayAfter, pacer, splitResponse } from './poll.mjs'
-import { UNREACHABLE, findRun, quietFor, run, taskFromArgs, verdictOf } from './remote.mjs'
+import { UNREACHABLE, findRun, historyOf, run, taskFromArgs, usualFor, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
@@ -292,53 +291,33 @@ test('ui --only names a ui test, and a pattern that names none is refused with t
   assert.throws(() => taskFromArgs(['ui'], { only: 'no such film' }), /No ui test is named like "no such film"[^]*a film draws a persistent entrance/)
 })
 
-test('the wait sleeps through the quiet time in one go, then reads fast and slows to the cap as the run overstays', () => {
-  const plan = { every: 15000, quiet: 40000 }
-  assert.equal(delayAfter(0, plan), 40000)
-  assert.equal(delayAfter(25000, plan), 15000)
-  assert.equal(delayAfter(40000, plan), FAST_MS)
-  assert.equal(delayAfter(70000, plan), 3000)
-  assert.equal(delayAfter(400000, plan), 15000)
-  assert.equal(delayAfter(0, { every: 20000, fast: 20000 }), 20000)
-  assert.equal(delayAfter(0, { every: 500 }), 500)
-})
-
-test('a poll knob in the environment is a fixed interval, and without one the pacer follows the plan from when the run started', async () => {
-  const slept = []
-  const pause = async ms => { slept.push(ms) }
-  await pacer({ every: 15000, knob: '7', quiet: 40000, pause })()
-  await pacer({ every: 15000, quiet: 40000, since: 1000, clock: () => 11000, pause })()
-  await pacer({ every: 15000, since: 1000, clock: () => 61000, pause })()
-  assert.deepEqual(slept, [7, 30000, 6000])
-})
-
-test('the quiet time is seven tenths of the fastest of the last five green runs with the same label, or 20 seconds with none', () => {
+test('the usual time is the median of the last five green runs with the same label, else of the same task, else unknown', () => {
   const records = [
+    { label: 'stories --only button', conclusion: 'success', seconds: 900 },
     { label: 'stories --only button', conclusion: 'success', seconds: 30 },
     { label: 'stories --only button', conclusion: 'success', seconds: 50 },
+    { label: 'stories --only button', conclusion: 'success', seconds: 40 },
     { label: 'stories --only button', conclusion: 'failure', seconds: 10 },
-    { label: 'stories', conclusion: 'success', seconds: 5 },
+    { label: 'stories --only button', conclusion: 'success', seconds: 70 },
+    { label: 'stories --only button', conclusion: 'success', seconds: 60 },
+    { label: 'stories', conclusion: 'success', seconds: 300 },
     { label: 'stories --only button', conclusion: 'success' },
   ]
-  assert.equal(quietFor(records, { label: 'stories --only button' }), 21000)
-  assert.equal(quietFor(records, { label: 'a11y' }), 20000)
+  assert.equal(usualFor(records, { label: 'stories --only button' }), 50000)
+  assert.equal(usualFor(records, { label: 'stories --only card' }), 60000)
+  assert.equal(usualFor(records, { label: 'a11y' }), 0)
 })
 
-test('a conditional read sends the last ETag and answers a 304 with the body it already has', () => {
-  const sent = []
-  const answers = [
-    { ok: true, stdout: 'HTTP/2.0 200 OK\r\nEtag: W/"one"\r\n\r\n{"status":"queued"}', stderr: '' },
-    { ok: false, stdout: 'HTTP/2.0 304 Not Modified\r\nEtag: W/"one"\r\n\r\n', stderr: 'gh: HTTP 304' },
-    { ok: true, stdout: 'HTTP/2.0 200 OK\r\nEtag: W/"two"\r\n\r\n{"status":"completed"}', stderr: '' },
-    { ok: false, stdout: 'HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}', stderr: 'gh: Not Found (HTTP 404)' },
-  ]
-  const read = conditionalReader((...args) => { sent.push(args); return answers.shift() })
-  assert.deepEqual(read('runs/1'), { ok: true, stdout: '{"status":"queued"}', stderr: '', counted: true })
-  assert.deepEqual(read('runs/1'), { ok: true, stdout: '{"status":"queued"}', stderr: '', counted: false })
-  assert.equal(read('runs/1').stdout, '{"status":"completed"}')
-  assert.equal(read('runs/1').ok, false)
-  assert.deepEqual(sent.map(a => a.join(' ')), ['runs/1 -i', 'runs/1 -i -H If-None-Match: W/"one"', 'runs/1 -i -H If-None-Match: W/"one"', 'runs/1 -i -H If-None-Match: W/"two"'])
-  assert.deepEqual(splitResponse('{"plain":true}'), { status: 0, etag: null, body: '{"plain":true}' })
+test('the run history is read from every worktree, once per run, oldest first, and a broken file is skipped', () => {
+  const roots = ['a', 'b', 'c'].map(name => join(scratch, `history-${name}`))
+  const write = (root, records) => {
+    mkdirSync(join(root, '.legan', 'remote'), { recursive: true })
+    writeFileSync(join(root, '.legan', 'remote', 'runs.json'), typeof records === 'string' ? records : JSON.stringify(records))
+  }
+  write(roots[0], [{ id: 2, started: '2026-12-20T10:00:00Z', label: 'site' }, { id: 1, started: '2026-12-20T09:00:00Z', label: 'site' }])
+  write(roots[1], [{ id: 2, started: '2026-12-20T10:00:00Z', label: 'site' }, { id: 3, started: '2026-12-20T09:30:00Z', label: 'site' }])
+  write(roots[2], '{ not json')
+  assert.deepEqual(historyOf([...roots, roots[0], join(scratch, 'history-none')]).map(r => r.id), [1, 3, 2])
 })
 
 test('the command asks GitHub for the run id when it starts the workflow, and follows the run through 304 answers to its verdict', async () => {
