@@ -1,6 +1,11 @@
 import { vesselRing, vesselBody } from '../../../foundations/brand.js'
 
-export function LeganLogo({ size = 18, color = 'var(--ink)' }) {
+export interface LeganLogoProps {
+  size?: number
+  color?: string
+}
+
+export function LeganLogo({ size = 18, color = 'var(--ink)' }: LeganLogoProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="Legan" style={{ flex: 'none' }}>
       <path fill={color} fillRule="evenodd" d={vesselRing} />

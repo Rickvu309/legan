@@ -1,4 +1,4 @@
-import { newRequestId, refusedForNow } from './api.js'
+import { newRequestId, refusedForNow } from './api.ts'
 import { same } from './records.js'
 
 const COLLECTION = 'documents'

@@ -22,15 +22,15 @@ const lineAt = (text, i) => { let n = 1; for (let k = 0; k < i && k < text.lengt
 
 const dsFiles = all.filter(f => under(f, DS))
 const dsCss = dsFiles.filter(f => f.endsWith('.css'))
-const dsCode = dsFiles.filter(f => /\.jsx?$/.test(f))
-const stories = dsFiles.filter(f => f.endsWith('.stories.jsx'))
+const dsCode = dsFiles.filter(f => /\.[jt]sx?$/.test(f))
+const stories = dsFiles.filter(f => /\.stories\.[jt]sx?$/.test(f))
 const pagesDir = join(SRC, 'pages')
-const pageCode = all.filter(f => under(f, pagesDir) && /\.jsx?$/.test(f))
-const appChromeCode = all.filter(f => (under(f, join(SRC, 'shell')) || under(f, join(SRC, 'styleguide'))) && /\.jsx?$/.test(f))
+const pageCode = all.filter(f => under(f, pagesDir) && /\.[jt]sx?$/.test(f))
+const appChromeCode = all.filter(f => (under(f, join(SRC, 'shell')) || under(f, join(SRC, 'styleguide'))) && /\.[jt]sx?$/.test(f))
 const shellDir = join(SRC, 'shell')
 const productFiles = all.filter(f => under(f, pagesDir) || under(f, shellDir))
 const productCss = productFiles.filter(f => f.endsWith('.css'))
-const productCode = productFiles.filter(f => /\.jsx?$/.test(f))
+const productCode = productFiles.filter(f => /\.[jt]sx?$/.test(f))
 
 function stripJsComments(src) {
   let out = '', i = 0, quote = null
@@ -87,7 +87,7 @@ const rule = (id, severity, why, run) => RULES.push({ id, severity, why, run })
 
 const LINEAR_BLUE = /#(?:5e6ad2|5e6bd2|6e7bf2|4e5ac0)\b|rgba?\(\s*94\s*,\s*106\s*,\s*210\b/gi
 rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan's single accent is Legan Green, var(--accent) (#288164).", report => {
-  for (const f of all.filter(f => /\.(css|jsx?|mdx|html)$/.test(f))) {
+  for (const f of all.filter(f => /\.(css|[jt]sx?|mdx|html)$/.test(f))) {
     if (f.endsWith(`docs${sep}DomainModel.mdx`)) continue
     const text = read(f)
     for (const m of text.matchAll(LINEAR_BLUE)) {
@@ -103,7 +103,7 @@ rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Wor
     const code = stripJsComments(read(f))
     for (const frag of copyFragments(code)) {
       if (!/\bWorkbench\b/.test(frag.text)) continue
-      if (frag.kind === 'string' && /^[./@]|\.jsx?$|^\/|^[a-z][\w-]*$/.test(frag.text)) continue
+      if (frag.kind === 'string' && /^[./@]|\.[jt]sx?$|^\/|^[a-z][\w-]*$/.test(frag.text)) continue
       for (const m of frag.text.matchAll(/\bWorkbench\b/g)) report(f, lineAt(code, frag.index + m.index), `visible copy "${frag.text.trim().slice(0, 60)}" says Workbench; say Work`)
     }
   }
@@ -111,12 +111,12 @@ rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Wor
 
 const storybook = join(APP, '.storybook')
 const copyFiles = [...all, ...(existsSync(storybook) ? walk(storybook) : []), join(APP, 'index.html')]
-  .filter(f => /\.(css|[cm]?jsx?|mdx|html)$/.test(f) && existsSync(f))
+  .filter(f => /\.(css|[cm]?[jt]sx?|mdx|html)$/.test(f) && existsSync(f))
 
 function checkPunctuation(pattern, mark, report) {
   for (const f of copyFiles) {
     const source = read(f)
-    const code = /\.[cm]?jsx?$/.test(f) ? stripJsComments(source) : source
+    const code = /\.[cm]?[jt]sx?$/.test(f) ? stripJsComments(source) : source
     for (const match of code.matchAll(pattern)) {
       report(f, lineAt(code, match.index), 'Remove the ' + mark + '. Use natural wording or separate metadata with spacing.')
     }
@@ -131,10 +131,10 @@ rule('copy/no-middle-dot', 'error', 'Keep middle dots out of product copy and St
   checkPunctuation(/\u00b7|&(?:middot|#0*183|#x0*b7);|\\(?:xB7|u(?:00B7|\{0*B7\}))/gi, 'middle dot', report)
 })
 
-const appCode = all.filter(f => !under(f, DS) && /\.jsx?$/.test(f))
+const appCode = all.filter(f => !under(f, DS) && /\.[jt]sx?$/.test(f))
 const moduleCache = new Map()
 const inspect = f => {
-  if (!moduleCache.has(f)) moduleCache.set(f, inspectModule(read(f)))
+  if (!moduleCache.has(f)) moduleCache.set(f, inspectModule(read(f), f))
   return moduleCache.get(f)
 }
 
@@ -146,7 +146,7 @@ rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through
       if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
       if (target === join(DS, 'signin.js') && under(f, join(SRC, 'auth'))) continue
       if (target === join(DS, 'frameSizes.js') && f === join(SRC, 'boot.js')) continue
-      if (/\.stories\.jsx?$/.test(f) && under(target, join(DS, 'testing'))) continue
+      if (/\.stories\.[jt]sx?$/.test(f) && under(target, join(DS, 'testing'))) continue
       report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)
     }
   }
@@ -190,20 +190,20 @@ rule('ds/atomic-layers', 'error', 'Runtime parts may compose lower layers and ac
 const classesIn = text => new Set([...stripCssComments(text).matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(m => m[1]))
 const dsClasses = new Set(dsCss.flatMap(f => [...classesIn(read(f))]))
 
-rule('ds/complete-part-trio', 'error', 'A part is Name.jsx + Name.css + Name.stories.jsx in one folder (README "Adding a part"), so it is styled, documented and tested.', report => {
+rule('ds/complete-part-trio', 'error', 'A part is Name.tsx + Name.css + Name.stories.tsx in one folder (README "Adding a part"), so it is styled, documented and tested.', report => {
   for (const d of partDirs) {
     const name = basename(d), files = readdirSync(d)
-    const jsx = files.find(n => n === `${name}.jsx`) || files.find(n => n.endsWith('.jsx') && !n.endsWith('.stories.jsx'))
+    const jsx = files.find(n => n === `${name}.tsx` || n === `${name}.jsx`) || files.find(n => /\.[jt]sx$/.test(n) && !/\.stories\.[jt]sx?$/.test(n))
     const css = files.find(n => n === `${name}.css`) || files.find(n => n.endsWith('.css'))
-    if (!jsx && !css) { report(d, 0, `part folder ${name}/ has neither ${name}.jsx nor ${name}.css`); continue }
-    if (!files.some(n => n.endsWith('.stories.jsx'))) report(d, 0, `${name}/ has no stories; add ${name}.stories.jsx with a Playground`)
+    if (!jsx && !css) { report(d, 0, `part folder ${name}/ has neither ${name}.tsx nor ${name}.css`); continue }
+    if (!files.some(n => /\.stories\.[jt]sx?$/.test(n))) report(d, 0, `${name}/ has no stories; add ${name}.stories.tsx with a Playground`)
     if (jsx && !css) {
       const code = stripJsComments(read(join(d, jsx)))
       const used = [...code.matchAll(/className=(?:"([^"]+)"|'([^']+)'|\{`([^`]+)`\})/g)].flatMap(m => (m[1] || m[2] || m[3]).replace(/\$\{[^}]*\}/g, ' ').split(/\s+/)).filter(c => /^[a-z][\w-]*$/.test(c))
       const missing = [...new Set(used)].filter(c => !dsClasses.has(c))
       if (missing.length) report(join(d, jsx), 0, `${name}/ has no ${name}.css but uses classes no design-system CSS defines: ${missing.map(c => '.' + c).join(', ')}`)
     }
-    for (const n of files.filter(n => /\.jsx$/.test(n))) {
+    for (const n of files.filter(n => /\.[jt]sx?$/.test(n))) {
       const code = stripJsComments(read(join(d, n)))
       for (const m of code.matchAll(/import\s+['"]\.\/([^'"]+\.css)['"]/g)) if (!files.includes(m[1])) report(join(d, n), lineAt(code, m.index), `imports ./${m[1]}, which does not exist`)
     }
@@ -215,7 +215,7 @@ rule('ds/exported-from-index', 'error', 'A part the entry does not export cannot
   const referenced = new Set([...index.matchAll(/['"](\.\/[^'"]+)['"]/g)].map(m => join(DS, m[1])))
   for (const d of partDirs) {
     const files = readdirSync(d)
-    const modules = files.filter(n => /\.jsx?$/.test(n) && !n.endsWith('.stories.jsx'))
+    const modules = files.filter(n => /\.[jt]sx?$/.test(n) && !/\.stories\.[jt]sx?$/.test(n))
     if (modules.length) {
       for (const n of modules) if (!referenced.has(join(d, n))) report(join(d, n), 0, `${rel(join(d, n))} is not exported from src/design-system/index.js`)
     } else {
@@ -229,7 +229,7 @@ rule('ds/glossary-names', 'error', 'GLOSSARY.md fixes the names: Tooltip not Tip
   const names = OLD_NAMES.join('|')
   for (const f of [...dsCode, ...pageCode]) {
     const code = stripJsComments(read(f))
-    const isStory = f.endsWith('.stories.jsx')
+    const isStory = /\.stories\.[jt]sx?$/.test(f)
     if (!isStory) {
       for (const m of code.matchAll(new RegExp(`export\\s+(?:default\\s+)?(?:const|let|function|class)\\s+(${names})\\b`, 'g'))) report(f, lineAt(code, m.index), `exports ${m[1]}; the glossary name is ${{ Tip: 'Tooltip', Empty: 'EmptyState', Vessel: 'LeganLogo' }[m[1]]}`)
       for (const m of code.matchAll(/export\s*\{([^}]*)\}/g)) for (const n of m[1].split(',').map(s => s.trim().split(/\s+as\s+/).pop())) if (OLD_NAMES.includes(n)) report(f, lineAt(code, m.index), `exports ${n}; use the glossary name`)
@@ -239,7 +239,7 @@ rule('ds/glossary-names', 'error', 'GLOSSARY.md fixes the names: Tooltip not Tip
       for (const n of m[1].split(',').map(s => s.trim().split(/\s+as\s+/)[0])) if (OLD_NAMES.includes(n)) report(f, lineAt(code, m.index), `imports ${n} from '${m[2]}'; use the glossary name`)
     }
   }
-  for (const f of dsFiles.filter(f => /\.(css|jsx?|mdx)$/.test(f))) {
+  for (const f of dsFiles.filter(f => /\.(css|[jt]sx?|mdx)$/.test(f))) {
     const text = f.endsWith('.css') ? stripCssComments(read(f)) : f.endsWith('.mdx') ? read(f) : stripJsComments(read(f))
     for (const m of text.matchAll(/--hover-[ab](?![\w-])/g)) report(f, lineAt(text, m.index), `${m[0]} was renamed; use --hover-row or --hover-control`)
   }
@@ -308,7 +308,7 @@ for (const f of allCss) for (const r of cssRules(read(f))) {
 const shown = selector => selector.replace(/\s+/g, ' ')
 const OVERLAYS = ['popover', 'hcard', 'dialog', 'ap', 'side-peek', 'cmdm', 'selbar']
 const ENTRANCES = new Set(['as-enter', 'enter', 'rise', 'pop', 'fade'])
-const motionCode = [...dsCode, ...productCode].filter(f => !/\.(?:stories|test)\.jsx?$/.test(f) && f !== join(DS, 'foundations', 'motion.js') && f !== join(DS, 'foundations', 'MotionLab.jsx') && !under(f, join(DS, 'docs')))
+const motionCode = [...dsCode, ...productCode].filter(f => !/\.(?:stories|test)\.[jt]sx?$/.test(f) && f !== join(DS, 'foundations', 'motion.js') && f !== join(DS, 'foundations', 'MotionLab.jsx') && !under(f, join(DS, 'docs')))
 const lineText = (code, index) => code.slice(code.lastIndexOf('\n', index) + 1, (code.indexOf('\n', index) + 1 || code.length + 1) - 1).trim()
 const callArgs = (code, open) => { let depth = 0; for (let j = open; j < code.length; j++) { if (code[j] === '(') depth++; else if (code[j] === ')' && !--depth) return code.slice(open + 1, j) } return code.slice(open + 1) }
 
@@ -356,7 +356,7 @@ const motionFindings = (() => {
         if (!animated) continue
         for (const o of OVERLAYS) {
           if (!splitTop(r.selector).some(s => new RegExp(`^\\.${o}(?:\\[[^\\]]*\\]|:{1,2}[\\w-]+)*$`).test(s))) continue
-          const jsx = readdirSync(dirname(f)).filter(n => /\.jsx?$/.test(n) && !/\.(?:stories|test)\.jsx?$/.test(n)).map(n => join(dirname(f), n))
+          const jsx = readdirSync(dirname(f)).filter(n => /\.[jt]sx?$/.test(n) && !/\.(?:stories|test)\.[jt]sx?$/.test(n)).map(n => join(dirname(f), n))
           if (!jsx.some(j => /\b(?:useExit|exitGhost)\(/.test(stripJsComments(read(j))))) add('css/enter-needs-exit', f, r.line, `.${o} { animation }`, `.${o} animates in, but no part beside it calls useExit, so it vanishes in one frame; call useExit in its component`)
         }
       }
@@ -374,7 +374,7 @@ const motionFindings = (() => {
       if (!/^animation(?:-name)?$/.test(d.prop)) continue
       for (const item of splitTop(d.value)) for (const t of splitTop(item, ' ')) used.add(t)
     }
-    const jsText = all.filter(f => /\.jsx?$/.test(f)).map(f => stripJsComments(read(f))).join('\n')
+    const jsText = all.filter(f => /\.[jt]sx?$/.test(f)).map(f => stripJsComments(read(f))).join('\n')
     const bodies = new Map()
     for (const [name, entries] of [...defined].sort((a, b) => a[0].localeCompare(b[0]))) {
       for (const e of entries) {
@@ -408,7 +408,7 @@ const motionFindings = (() => {
         }
       }
       for (const m of code.matchAll(/\bkeys=(?:\{\s*\[?\s*)?(['"`])Ctrl[ +][^'"`\n]*\1/g)) add('js/keys-use-mod', f, lineAt(code, m.index), m[0], 'keys spells Ctrl, which is wrong on a Mac; write Mod and let Kbd show ⌘ or Ctrl')
-      if (under(f, join(pagesDir, 'assist')) && f.endsWith('.jsx')) {
+      if (under(f, join(pagesDir, 'assist')) && /\.[jt]sx$/.test(f)) {
         for (const m of code.matchAll(/<[A-Za-z][\w.]*\b/g)) {
           let depth = 0, j = m.index + 1
           for (; j < code.length; j++) { const c = code[j]; if (c === '{') depth++; else if (c === '}') depth--; else if (c === '>' && !depth) break }
@@ -495,7 +495,7 @@ rule('icons/valid-icon-references', 'error', 'An icon name nothing defines rende
     return names
   }
   const dsDefined = registered(dsCode)
-  const productDefined = registered(all.filter(f => !under(f, DS) && /\.jsx?$/.test(f)))
+  const productDefined = registered(all.filter(f => !under(f, DS) && /\.[jt]sx?$/.test(f)))
   for (const f of [...dsCode, ...productCode]) {
     const defined = under(f, DS) ? dsDefined : productDefined
     const code = stripJsComments(read(f))
@@ -526,7 +526,7 @@ rule('channels/source-lookup', 'error', 'A request’s channel is data. Its labe
   const compare = new RegExp(`${subject}\\s*[!=]==?\\s*${id}|${id}\\s*[!=]==?\\s*${subject}`, 'g')
   const second = new RegExp(`(?<![\\w$.])['"]?(${known.join('|')})['"]?\\s*:\\s*\\{[^{}]*?\\b(label|icon|noun|via)\\s*:`, 'g')
   const fix = 'read the words from sourceOf(kind) in src/lib/triage.js (label, icon, noun, via); per-channel setup goes in a table keyed by kind'
-  for (const f of appCode.filter(f => f !== SOURCE_OWNER && !/\.(?:stories|test)\.jsx?$/.test(f))) {
+  for (const f of appCode.filter(f => f !== SOURCE_OWNER && !/\.(?:stories|test)\.[jt]sx?$/.test(f))) {
     const code = stripJsComments(read(f))
     for (const m of code.matchAll(compare)) report(f, lineAt(code, m.index), `${m[0].replace(/\s+/g, ' ')} picks behaviour or words by channel id; ${fix}`)
     for (const m of code.matchAll(second)) report(f, lineAt(code, m.index), `${m[1]}: { ${m[2]}: … } is a second channel descriptor map; ${fix}`)
@@ -563,7 +563,7 @@ rule('stories/accessible-queries', 'warning', 'play tests query like a user: by 
 })
 
 const flowsDir = join(APP, 'scripts', 'flows')
-const storyFiles = [...all, ...(existsSync(flowsDir) ? walk(flowsDir) : [])].filter(f => f.endsWith('.stories.jsx'))
+const storyFiles = [...all, ...(existsSync(flowsDir) ? walk(flowsDir) : [])].filter(f => /\.stories\.[jt]sx?$/.test(f))
 rule('stories/overlay-visible-waits', 'error', 'a play test waits for overlay content to be visible. Menus, popovers, dialogs and toasts fade in from opacity 0, and under load a check made the moment the part appears can land on that first frame.', report => {
   for (const f of storyFiles) {
     const code = stripJsComments(read(f))

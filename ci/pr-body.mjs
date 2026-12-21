@@ -10,7 +10,7 @@ const TEMPLATE = join(root, '.github/pull_request_template.md')
 const MIN_REASON = 12
 
 const testFile = /\.(test|spec)\.[cm]?[jt]sx?$/
-const shownInApp = /\.(jsx|css|html|mdx|svg|png|webp)$/
+const shownInApp = /\.(jsx|tsx|css|html|mdx|svg|png|webp)$/
 
 export function seen(path) {
   if (testFile.test(path)) return false

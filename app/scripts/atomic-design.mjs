@@ -34,9 +34,23 @@ function classNames(expr) {
   }
 }
 
-export function inspectModule(source) {
-  const program = parse(source, { sourceType: 'module', plugins: ['jsx'], createImportExpressions: true }).program
-  const meta = program.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration
+export const CODE = /\.[jt]sx?$/
+export const STORY = /\.stories\.[jt]sx?$/
+export const syntaxOf = file => /\.tsx$/.test(file) ? ['jsx', 'typescript'] : /\.[cm]?ts$/.test(file) ? ['typescript'] : ['jsx']
+const TYPED = new Set(['TSSatisfiesExpression', 'TSAsExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ParenthesizedExpression'])
+const untyped = node => TYPED.has(node?.type) ? untyped(node.expression) : node
+
+export function storyMeta(program) {
+  const declared = untyped(program.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration)
+  if (declared?.type !== 'Identifier') return declared
+  const bound = program.body.flatMap(node => node.type === 'VariableDeclaration' ? node.declarations : [])
+    .find(node => node.id?.type === 'Identifier' && node.id.name === declared.name)
+  return untyped(bound?.init)
+}
+
+export function inspectModule(source, file = '') {
+  const program = parse(source, { sourceType: 'module', plugins: syntaxOf(file), createImportExpressions: true }).program
+  const meta = storyMeta(program)
   const field = name => literal(meta?.properties?.find(p => !p.computed && (p.key?.name || p.key?.value) === name)?.value)
   const imports = [], controls = [], reexports = [], bindings = []
   function visit(node) {
@@ -85,13 +99,13 @@ export function localPath(file, specifier, src) {
   if (path?.startsWith('/')) return resolve(path)
 }
 
-export function checkLayers({ ds, files, parts, read, report, inspect = f => inspectModule(read(f)) }) {
+export function checkLayers({ ds, files, parts, read, report, inspect = f => inspectModule(read(f), f) }) {
   const entry = join(ds, 'index.js')
   const entries = new Set([entry, join(ds, 'signin.js')])
   const layerOf = new Map()
   const catalog = new Map()
   for (const dir of parts) {
-    const stories = files.filter(f => dirname(f) === dir && f.endsWith('.stories.jsx')).map(inspect)
+    const stories = files.filter(f => dirname(f) === dir && STORY.test(f)).map(inspect)
     const names = new Set(stories.map(s => s.storyTitle?.match(/^([^/]+)\/.+/)?.[1]))
     const [name] = names
     if (names.size !== 1 || !layers.slice(1).includes(name)) {
@@ -111,7 +125,7 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
   const owner = file => parts.find(dir => under(file, dir))
   const part = file => layerOf.get(owner(file)) || 'Foundations'
   for (const file of files) {
-    if (!/\.jsx?$/.test(file) || file.endsWith('.stories.jsx') || entries.has(file) || under(file, join(ds, 'docs')) || file.endsWith('/MotionLab.jsx')) continue
+    if (!CODE.test(file) || STORY.test(file) || entries.has(file) || under(file, join(ds, 'docs')) || file.endsWith('/MotionLab.jsx')) continue
     const edges = []
     for (const dep of inspect(file).imports) {
       if (!dep.path) {
@@ -120,12 +134,12 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
       }
       const path = localPath(file, dep.path, dirname(ds))
       if (!path || (path !== ds && !under(path, ds))) continue
-      const target = [path, path + '.js', path + '.jsx', join(path, 'index.js')].find(f => known.has(f))
+      const target = [path, ...['.ts', '.tsx', '.js', '.jsx'].map(ext => path + ext), join(path, 'index.ts'), join(path, 'index.js')].find(f => known.has(f))
       if (!target) {
         report(file, dep.line, 'No module found for ' + dep.path)
         continue
       }
-      if (entries.has(target) || under(target, join(ds, 'docs')) || target.endsWith('.stories.jsx') || target.endsWith('/MotionLab.jsx')) {
+      if (entries.has(target) || under(target, join(ds, 'docs')) || STORY.test(target) || target.endsWith('/MotionLab.jsx')) {
         report(file, dep.line, 'Runtime parts must import the implementation directly, never the public entry or a specimen')
       } else if (layers.indexOf(part(target)) > layers.indexOf(part(file))) {
         report(file, dep.line, `${part(file)} cannot import ${part(target)} (${dep.path}). Pass content through a slot or move the composition up.`)
@@ -174,10 +188,10 @@ export function attachExamples(catalog, examples) {
   const unused = new Set(examples.keys())
   const entry = '../../src/design-system'
   for (const [title, part] of Object.entries(catalog)) {
-    const matches = part.exports.map(name => name + '.jsx').filter(file => examples.has(file))
+    const matches = part.exports.flatMap(name => [name + '.tsx', name + '.jsx']).filter(file => examples.has(file))
     if (matches.length !== 1) throw new Error(`${title} needs one example in .storybook/examples. Found ${matches.length}.`)
     const file = matches[0]
-    const { imports, bindings, hasDefault } = inspectModule(examples.get(file))
+    const { imports, bindings, hasDefault } = inspectModule(examples.get(file), file)
     if (!hasDefault) throw new Error(`${file} needs a default export`)
     if (imports.some(dep => dep.path !== entry && dep.path !== 'react')) {
       throw new Error(`${file} must be usable from a page with only React and the design system`)

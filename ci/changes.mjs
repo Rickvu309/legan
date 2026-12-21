@@ -66,7 +66,7 @@ const ROWS = [
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
   {
     name: 'app',
-    match: p => /^app\/src\/(pages|lib)\//.test(p) || p === 'app/src/App.jsx',
+    match: p => /^app\/src\/(pages|lib)\//.test(p) || /^app\/src\/App\.[jt]sx$/.test(p),
     selects: { lanes: [...APP_BASE_LANES, 'site', 'journeys'], stories: 'affected' },
   },
   { name: 'app scripts', match: p => p.startsWith('app/scripts/') && !p.startsWith('app/scripts/flows/'), selects: appEverything },

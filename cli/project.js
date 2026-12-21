@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   createParser,
@@ -49,14 +49,17 @@ function features(app) {
     })
 }
 
+export const pageEntry = (pages, area) => ['index.tsx', 'index.jsx'].map(name => join(pages, area, name)).find(file => existsSync(file))
+const untypedList = node => ['TSSatisfiesExpression', 'TSAsExpression'].includes(node?.type) ? untypedList(node.expression) : node
+
 export function routes(app, manifests = features(app)) {
   const parse = createParser(app)
   const registered = new Map(manifests.map(feature => [feature.key, feature.to]))
   const pages = join(app, 'src/pages')
   const result = []
   for (const dir of readdirSync(pages, { withFileTypes: true })) {
-    const file = join(pages, dir.name, 'index.jsx')
-    if (!dir.isDirectory() || !existsSync(file)) continue
+    const file = dir.isDirectory() && pageEntry(pages, dir.name)
+    if (!file) continue
     let program
     try {
       program = parse(read(file), file)
@@ -66,15 +69,16 @@ export function routes(app, manifests = features(app)) {
     const declaration = program.body.flatMap(node => node.declaration?.declarations || [])
       .find(node => node.id.name === 'routes')
     if (!declaration) continue
-    if (declaration.init?.type !== 'ArrayExpression') throw new Error(`Cannot read routes in ${file}.`)
-    for (const item of declaration.init.elements) {
+    const list = untypedList(declaration.init)
+    if (list?.type !== 'ArrayExpression') throw new Error(`Cannot read routes in ${file}.`)
+    for (const item of list.elements) {
       const path = item?.type === 'CallExpression' ? item.arguments[0]
         : item?.properties?.find(p => (p.key?.name ?? p.key?.value) === 'path')?.value
       const route = path?.type === 'StringLiteral' ? path.value
         : path?.type === 'MemberExpression' && path.object.name === 'feature' && path.property.name === 'to'
           ? registered.get(dir.name) : null
       if (!route) throw new Error(`Cannot read route in ${file} at line ${item?.loc.start.line}.`)
-      result.push({ path: route, area: dir.name })
+      result.push({ path: route, area: dir.name, entry: basename(file) })
     }
   }
   return result.sort((a, b) => a.path.localeCompare(b.path))

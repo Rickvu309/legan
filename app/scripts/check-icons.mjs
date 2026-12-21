@@ -8,7 +8,7 @@ const DEF = /^\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*:\s*(['"`])(<svg.*?)\2\s*,
 
 const byName = new Map(), bySvg = new Map(), fixedColors = []
 const shared = join(root, 'design-system', 'icons', 'icons.js')
-const files = walk(root).filter(f => /\.jsx?$/.test(f))
+const files = walk(root).filter(f => /\.[jt]sx?$/.test(f))
 const packOf = f => {
   const [top, pack] = relative(root, f).split(sep)
   return top === 'pages' ? `pages/${pack}` : top
@@ -27,7 +27,7 @@ for (const f of files) {
 }
 const ALWAYS = new Set(['design-system', 'shell'])
 const elsewhere = new Map()
-for (const f of files.filter(f => !/\.(stories|test)\.jsx?$/.test(f))) {
+for (const f of files.filter(f => !/\.(stories|test)\.[jt]sx?$/.test(f))) {
   const pack = packOf(f)
   for (const [, name] of readFileSync(f, 'utf8').matchAll(/['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g)) {
     const from = owners.get(name)

@@ -281,8 +281,14 @@ const ICON_TAGS = {
 export function createParser(app) {
   const require = createRequire(join(app, 'package.json'))
   const { parse } = require('@babel/parser')
-  return (code, sourceFilename) => parse(code, { sourceType: 'module', plugins: ['jsx'], sourceFilename }).program
+  return (code, sourceFilename) => parse(code, { sourceType: 'module', plugins: syntaxOf(sourceFilename), sourceFilename }).program
 }
+
+const CODE = /\.[jt]sx?$/
+const STORY = /\.stories\.[jt]sx?$/
+const syntaxOf = file => /\.tsx$/.test(file ?? '') ? ['jsx', 'typescript'] : /\.[cm]?ts$/.test(file ?? '') ? ['typescript'] : ['jsx']
+const TYPED = new Set(['TSSatisfiesExpression', 'TSAsExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ParenthesizedExpression'])
+const untyped = node => TYPED.has(node?.type) ? untyped(node.expression) : node
 
 function walkFiles(dir) {
   if (!existsSync(dir)) return []
@@ -353,8 +359,21 @@ function inferType(name, defaultNode) {
   return 'any'
 }
 
-function extractObjectPatternProps(pattern, source) {
+function declaredMembers(annotation, program) {
+  let type = annotation?.typeAnnotation
+  if (type?.type === 'TSTypeReference' && type.typeName?.type === 'Identifier') {
+    const name = type.typeName.name
+    const found = program.body.map(node => node.type === 'ExportNamedDeclaration' && node.declaration ? node.declaration : node)
+      .find(node => (node.type === 'TSInterfaceDeclaration' || node.type === 'TSTypeAliasDeclaration') && node.id?.name === name)
+    type = found?.type === 'TSInterfaceDeclaration' ? found.body : found?.typeAnnotation
+  }
+  const members = type?.type === 'TSTypeLiteral' ? type.members : type?.type === 'TSInterfaceBody' ? type.body : []
+  return new Map(members.filter(m => m.type === 'TSPropertySignature' && m.typeAnnotation).map(m => [propKey(m.key), m]))
+}
+
+function extractObjectPatternProps(pattern, source, program) {
   if (!pattern || pattern.type !== 'ObjectPattern') return []
+  const declared = program ? declaredMembers(pattern.typeAnnotation, program) : new Map()
   const props = []
   for (const item of pattern.properties) {
     if (item.type !== 'ObjectProperty') continue
@@ -362,11 +381,13 @@ function extractObjectPatternProps(pattern, source) {
     if (!name) continue
     let defaultNode = null
     if (item.value.type === 'AssignmentPattern') defaultNode = item.value.right
+    const member = declared.get(name)
+    const written = member?.typeAnnotation.typeAnnotation
     props.push({
       name,
-      type: inferType(name, defaultNode),
+      type: written ? source.slice(written.start, written.end) : inferType(name, defaultNode),
       default: defaultNode ? formatDefault(defaultNode, source) : undefined,
-      required: false,
+      required: member ? !member.optional && !defaultNode : false,
       description: '',
     })
   }
@@ -393,12 +414,12 @@ function extractComponentProps(source, filePath, parse) {
     if (node.type !== 'ExportNamedDeclaration' || !node.declaration) continue
     const decl = node.declaration
     if (decl.type === 'FunctionDeclaration' && decl.id) {
-      map.set(decl.id.name, extractObjectPatternProps(decl.params[0], source))
+      map.set(decl.id.name, extractObjectPatternProps(decl.params[0], source, program))
     } else if (decl.type === 'VariableDeclaration') {
       for (const item of decl.declarations) {
         if (item.id.type !== 'Identifier') continue
         const fn = unwrapComponentFn(item.init)
-        if (fn) map.set(item.id.name, extractObjectPatternProps(fn.params[0], source))
+        if (fn) map.set(item.id.name, extractObjectPatternProps(fn.params[0], source, program))
       }
     }
   }
@@ -413,12 +434,13 @@ function extractStoryMeta(source, filePath, parse) {
   for (const node of program.body) {
     if (node.type === 'VariableDeclaration') {
       for (const d of node.declarations) {
-        if (d.id.type === 'Identifier' && d.init?.type === 'ObjectExpression') decls.set(d.id.name, d.init)
+        if (d.id.type === 'Identifier' && untyped(d.init)?.type === 'ObjectExpression') decls.set(d.id.name, untyped(d.init))
       }
     }
     if (node.type === 'ExportDefaultDeclaration') {
-      metaObj = node.declaration.type === 'ObjectExpression' ? node.declaration
-        : node.declaration.type === 'Identifier' ? decls.get(node.declaration.name) : null
+      const declared = untyped(node.declaration)
+      metaObj = declared.type === 'ObjectExpression' ? declared
+        : declared.type === 'Identifier' ? decls.get(declared.name) : null
     }
     if (node.type === 'ExportNamedDeclaration') {
       if (node.declaration?.type === 'VariableDeclaration') {
@@ -537,7 +559,7 @@ export async function readFullCatalog(app, readParts) {
     const dir = primaryFile ? join(ds, dirname(primaryFile)) : null
     let storyMeta = { description: '', component: null, argTypes: {}, stories: [] }
     if (dir && existsSync(dir)) {
-      const storyFile = readdirSync(dir).find(f => f.endsWith('.stories.jsx'))
+      const storyFile = readdirSync(dir).find(f => STORY.test(f))
       if (storyFile) {
         const fullStory = join(dir, storyFile)
         const storySrc = read(fullStory)
@@ -617,7 +639,7 @@ export function findProductUsages(app, targetExports, parse, limit = 3) {
   const pagesDir = join(app, 'src/pages')
   const wanted = new Set(targetExports)
   const files = walkFiles(pagesDir)
-    .filter(f => /\.jsx?$/.test(f) && !f.endsWith('.stories.jsx'))
+    .filter(f => CODE.test(f) && !STORY.test(f))
     .sort()
   const usages = []
   for (const file of files) {
@@ -707,13 +729,13 @@ export function introspectPart(app, part, requestedName) {
   let sourceProps = []
   if (sourcePath && existsSync(sourcePath)) {
     const dir = dirname(sourcePath)
-    const storyFile = readdirSync(dir).find(f => f.endsWith('.stories.jsx'))
+    const storyFile = readdirSync(dir).find(f => STORY.test(f))
     if (storyFile) {
       const fullStory = join(dir, storyFile)
       storyMeta = extractStoryMeta(read(fullStory), fullStory, parse)
     }
     const allComponentProps = new Map()
-    for (const file of readdirSync(dir).filter(f => /\.jsx?$/.test(f) && !f.endsWith('.stories.jsx'))) {
+    for (const file of readdirSync(dir).filter(f => CODE.test(f) && !STORY.test(f))) {
       const full = join(dir, file)
       try {
         for (const [k, v] of extractComponentProps(read(full), full, parse)) allComponentProps.set(k, v)

@@ -49,7 +49,7 @@ function appLink(a, b, graph) {
   return null
 }
 
-const isCode = path => /\.(m?js|jsx?)$/.test(path)
+const isCode = path => /\.(m?js|jsx?|tsx?)$/.test(path)
 
 function groupLink(a, b, { tests, codeFolderOf, toolReach }) {
   for (const p of [a, b]) if (under(p, REPOSITORY_CHECKS)) return `${p} checks every file`

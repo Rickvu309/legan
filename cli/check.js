@@ -31,7 +31,7 @@ export async function check(app, slugs, progress, options = {}) {
     if (feature) {
       validateFeature(project, feature)
       if (!project.routes.some(r => r.path === feature.to && r.area === slug)) {
-        throw new Error(`Missing route ${feature.to} in src/pages/${slug}/index.jsx.`)
+        throw new Error(`Missing route ${feature.to} in the routes of src/pages/${slug}.`)
       }
       targets.push({ slug, kind: 'feature', feature })
       continue
