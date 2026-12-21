@@ -49,7 +49,7 @@
 .ws-b.wx-code { padding: 6px 16px 12px 0; white-space: pre; word-break: normal; overflow-x: auto; min-height: 20px; font: inherit; tab-size: 2; color: var(--body); }
 .ed-table-wrap { position: relative; }
 .ed-table-scroll { overflow-x: auto; }
-.ed-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--rule); border-radius: 10px; }
+.ed-table { width: 100%; table-layout: auto; border-collapse: separate; border-spacing: 0; border: 1px solid var(--rule); border-radius: 10px; }
 .ed-table td { padding: 0; vertical-align: top; }
 .ed-table td + td { border-left: 1px solid var(--rule); }
 .ed-table tr + tr td { border-top: 1px solid var(--rule); }
