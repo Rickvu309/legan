@@ -1188,6 +1188,25 @@ const withLongActivity = () => update(s => ({
   },
 }))
 
+const DATED_CODE = 'BIENBANDOICHIEUQ4NORTHWIND24'
+const withDatedActivity = () => {
+  withLongActivity()
+  update(s => ({ activity: { ...s.activity, 'MKT-1': [...s.activity['MKT-1'], { id: 'wc-e2', kind: 'event', who: 'wc-long', text: 'đã gửi biên bản ' + DATED_CODE, time: 'Mar 3, 2024' }] } }))
+}
+
+export const IssueLongActivityDated = {
+  ...page('/issue/MKT-1', { setup: withDatedActivity }),
+  name: 'Activity whose last event ends in a long code, so its date has no room beside it',
+  play: async () => {
+    const event = await waitFor(() => {
+      const found = [...document.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(DATED_CODE))
+      expect(found).toBeTruthy()
+      return found
+    })
+    event.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const IssueLongActivity = {
   ...page('/issue/MKT-1', { setup: withLongActivity }),
   name: 'Activity from a person with a long name about a long file',
@@ -1233,6 +1252,47 @@ export const IssueLongActivityAt320 = {
     expect(Math.abs((box(glyph).top + box(glyph).bottom) / 2 - (box(actor).top + box(actor).bottom) / 2), 'the name stays on the avatar\'s row').toBeLessThanOrEqual(2)
   },
 }
+
+const breaksIn = el => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, 4)
+  const chars = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement.closest('time')) continue
+    for (let i = 0; i < node.length; i++) {
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      chars.push({ ch: node.data[i], top: range.getClientRects()[0]?.top ?? null })
+    }
+  }
+  const breaks = []
+  let last = null
+  chars.forEach((c, i) => {
+    if (c.top == null) return
+    if (last != null && c.top > last + 2) breaks.push({ before: chars.slice(0, i).map(x => x.ch).join(''), next: c.ch })
+    last = c.top
+  })
+  return breaks
+}
+
+const fileBreaks = width => ({
+  ...inFrame('pages--issue-long-activity', width, `Long file name at ${width}px`),
+  name: `At ${width}px a long file name in an activity line breaks only before its underscores, never inside a word, and reads the same`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const text = [...doc.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text')
+    expect(text.textContent).toContain('đã liên kết tài liệu ' + LONG_FILE)
+    const from = text.textContent.indexOf(LONG_FILE)
+    const breaks = breaksIn(text)
+    for (const { before, next } of breaks) expect(/[\s-]$/.test(before) || '_-./'.includes(next), `the line breaks between "${before.slice(-24)}" and "${next}"`).toBe(true)
+    const inFile = breaks.filter(({ before }) => before.length > from && before.length < from + LONG_FILE.length)
+    expect(inFile.length, 'the file name wraps').toBeGreaterThan(0)
+    for (const { before, next } of inFile) expect(next, `the file name's line after "${before.slice(-16)}" starts with _`).toBe('_')
+  },
+})
+export const IssueLongFileBreaksAt320 = fileBreaks(320)
+export const IssueLongFileBreaksAt390 = fileBreaks(390)
 
 export const IssueLongActivityGlyphAt320 = {
   ...inFrame('pages--issue-long-activity', 320, 'Long activity glyph at 320px'),
@@ -1339,20 +1399,20 @@ const textBefore = date => {
 }
 
 export const IssueLongActivityDateAt390 = {
-  ...inFrame('pages--issue-long-activity', 390, 'Long activity dates at 390px'),
+  ...inFrame('pages--issue-long-activity-dated', 390, 'Long activity dates at 390px'),
   name: 'At 390px an activity date follows a real space, starts its own line flush when it wraps, and keeps its gap on a shared line',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(LONG_FILE)))
+    const { doc } = await frameReady(canvasElement, 'pages--issue-long-activity-dated', found => [...found.querySelectorAll('.actfeed-event')].some(el => el.textContent.includes(DATED_CODE)))
     const events = [...doc.querySelectorAll('.actfeed-event')]
-    const long = events.find(el => el.textContent.includes(LONG_FILE))
+    expect(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-text').textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
+    const long = events.find(el => el.textContent.includes(DATED_CODE))
     const text = long.querySelector('.actfeed-text')
-    expect(text.textContent, 'a space comes before the date').toContain(LONG_FILE + ' Mar 1, 2024')
     const date = long.querySelector('.actfeed-time')
     const before = textBefore(date)
     expect(box(date).top, 'the date wraps onto its own line').toBeGreaterThan(before.top + 4)
     expect(Math.abs(box(date).left - box(text).left), 'a wrapped date starts at the line\'s left edge').toBeLessThanOrEqual(.5)
     const shared = events.map(el => el.querySelector('.actfeed-time')).filter(Boolean).filter(d => Math.abs(textBefore(d).top - box(d).top) < 4)
-    expect(shared.length, 'some dates share a line with their text').toBeGreaterThan(0)
+    expect(shared, 'the file name\'s date fits beside its last line').toContain(events.find(el => el.textContent.includes(LONG_FILE)).querySelector('.actfeed-time'))
     for (const d of shared) {
       const gap = box(d).left - textBefore(d).right
       expect(gap, d.textContent + ' keeps its gap').toBeGreaterThanOrEqual(7)

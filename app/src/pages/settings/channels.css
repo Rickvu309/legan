@@ -9,4 +9,5 @@
 }
 .ch-held-empty { padding-inline: var(--space-4); }
 .ch-held-part { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.setlist-note .ch-held-part + .s-meta-gap { margin: 0; word-spacing: 18px; }
 .ch-muted { color: var(--muted); }
