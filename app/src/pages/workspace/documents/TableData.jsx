@@ -9,7 +9,7 @@ function useFocusedCell() {
   const [at, setAt] = useState({ row: 0, column: 0 })
   useEffect(() => {
     const seen = e => {
-      const key = e.target?.closest?.('.dk-canvas [data-cell]')?.dataset.cell
+      const key = e.target?.closest?.('.dk-canvas-wrap [data-cell]')?.dataset.cell
       if (!key) return
       const [row, column] = key.split(',').map(Number)
       setAt({ row, column })

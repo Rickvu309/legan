@@ -45,5 +45,5 @@ const tipAt = width => ({
   },
 })
 
-export const ResourceCutTipAt390 = tipAt(390)
+export const ResourceCutTipAt600 = tipAt(600)
 export const ResourceCutTipAt1440 = tipAt(1440)
