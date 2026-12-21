@@ -226,7 +226,9 @@ function ColumnsBody({ slide, editable, set }) {
             {editable
               ? <Input bare className="dk-slide-colhead" value={c.heading} aria-label={`Column ${i + 1} heading`} placeholder="Heading"
                 onChange={e => setColumn(i, { heading: e.target.value })} />
-              : <h3 className="dk-slide-colhead">{c.heading || (skeleton && <Bar className="dk-skel-short" />)}</h3>}
+              : c.heading
+                ? <h3 className="dk-slide-colhead">{c.heading}</h3>
+                : <div className="dk-slide-colhead">{skeleton && <Bar className="dk-skel-short" />}</div>}
             <Bullets text={c.text} editable={editable} label={`Column ${i + 1} point`} onChange={text => setColumn(i, { text })} />
           </section>
         ))}
