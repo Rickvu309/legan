@@ -56,7 +56,7 @@ app/src/pages/workspace:
     files:
       - app/src/pages/org/TeamHome.tsx
 app/src/pages/workspace/documents:
-  app/src/pages/workspace/documents/documentState.js:
+  app/src/pages/workspace/documents/documentState.ts:
     violations:
       - dependency
       - privacy

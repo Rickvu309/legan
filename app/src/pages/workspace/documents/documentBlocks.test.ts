@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { demoDocs, docTemplates } from './documentTemplates.ts'
+import { applyChanges, blockLines, diffHunks, leganChanges, lineDiff, sameBlocks } from './documentBlocks.ts'
+import { documentContent, types } from './documentPages.ts'
+import { toHtml } from './richText.ts'
+import type { DraftBlock } from './documentBlocks.ts'
+import type { Block, DocumentTemplate } from '../../../../../shared/index.ts'
+
+const docs = demoDocs(0)
+const byId = (id: string) => docs.find(d => d.id === id)!
+
+test('lineDiff lists removals before additions and keeps context', () => {
+  assert.deepEqual(lineDiff(['a', 'b', 'c'], ['a', 'x', 'c']).map(l => l.type), ['context', 'remove', 'add', 'context'])
+})
+
+test('diffHunks finds the risk table Legan added in version 3', () => {
+  const doc = byId('lease-memo')
+  const [v3, v2] = doc.versions
+  const added = diffHunks(v2!.blocks, v3!.blocks).flatMap(h => h.lines).filter(l => l.type === 'add').map(l => l.text)
+  assert.ok(added.includes('Rủi ro | Mức độ | Hành động | Hạn'))
+  assert.deepEqual(diffHunks(v3!.blocks, doc.blocks), [])
+})
+
+test('checking guidelines adds the confidentiality line, and applying it keeps the rest', () => {
+  const doc = byId('lease-memo')
+  const changes = leganChanges(doc, { scope: 'document', prompt: 'Check against guidelines' })
+  assert.equal(changes.length, 1)
+  assert.equal(changes[0]!.block.by, 'legan')
+  const next = applyChanges(doc.blocks, changes)
+  assert.equal(next[0]!.text, 'Bảo mật, đặc quyền luật sư và khách hàng.')
+  assert.ok(sameBlocks(next.slice(1), doc.blocks))
+})
+
+test('a selection edit only rewrites the selected words', () => {
+  const doc = byId('cong-van-gia-han')
+  const target = doc.blocks[3] as DraftBlock & { text: string }
+  const start = target.text.indexOf('Do cần thêm thời gian')
+  const end = target.text.indexOf(',', start)
+  const [change] = leganChanges(doc, { scope: 'selection', prompt: 'Viết ngắn gọn hơn', selection: { blockId: target.id, start, end, text: target.text.slice(start, end) } })
+  assert.equal(change!.target, target.id)
+  assert.ok(change!.block.text!.endsWith(target.text.slice(end)))
+  assert.notEqual(change!.block.text, target.text)
+})
+
+test('a selection edit keeps the bold and links outside the selection', () => {
+  const target = { id: 'b1', type: 'p' as const, text: 'Read the brief. Về cơ bản, we ship today.', html: 'Read <a href="https://x.dev">the brief</a>. Về cơ bản, we ship <b>today</b>.' }
+  const start = target.text.indexOf('Về'), end = target.text.indexOf(' today')
+  const [change] = leganChanges({ blocks: [target] }, { scope: 'selection', prompt: 'Viết ngắn gọn hơn', selection: { blockId: 'b1', start, end, text: target.text.slice(start, end) } })
+  assert.equal(change!.block.text, 'Read the brief. We ship today.')
+  assert.equal(change!.block.html, 'Read <a href="https://x.dev">the brief</a>. We ship <b>today</b>.')
+})
+
+test('Layout and Word get heading levels, quotes, callouts, code and marks as their own types', () => {
+  const doc = { title: 'T', body: [
+    { id: 'a', type: 'h', level: 1, text: 'One' }, { id: 'b', type: 'h', text: 'Two' }, { id: 'c', type: 'h', level: 3, text: 'Three' },
+    { id: 'd', type: 'p', text: 'Ship today', html: 'Ship <b>today</b>' }, { id: 'e', type: 'quote', text: 'Q' },
+    { id: 'f', type: 'callout', text: 'C' }, { id: 'g', type: 'code', text: 'a\n  b' }, { id: 'h', type: 'mystery', text: 'M' },
+  ] as Block[] }
+  const { blocks } = documentContent(doc, { workspace: { name: 'W' }, issues: [], documents: [] })
+  assert.deepEqual(blocks.map(b => b.type), ['title', 'h1', 'h', 'h3', 'p', 'quote', 'callout', 'code', 'p'])
+  assert.ok(blocks.every(b => types[b.type]))
+  assert.equal(toHtml(blocks[4]!.runs!), 'Ship <b>today</b>')
+  assert.deepEqual(blockLines(doc.body.slice(4, 7)), ['> Q', 'C', 'a', '  b'])
+})
+
+test('built-in template outlines are plain data, so the synced copy keeps them', () => {
+  const synced: DocumentTemplate[] = JSON.parse(JSON.stringify(docTemplates))
+  const memo = synced.find(t => t.id === 'legal-memo')
+  assert.deepEqual(memo!.blocks!.filter(b => b.type === 'h').map(b => b.text), ['I. Tóm tắt', 'II. Vấn đề pháp lý', 'III. Cơ sở pháp lý', 'IV. Khuyến nghị'])
+  for (const t of synced) assert.ok(t.blocks!.length > 0, t.id)
+})

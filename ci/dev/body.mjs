@@ -35,9 +35,10 @@ export function issueOf(branch) {
 const kebab = text => text.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
 export function storyIdOf(source) {
-  const start = source.search(/export\s+default\s*\{/)
+  const head = /export\s+default\s*\{|const\s+meta\s*(?::[^=]+)?=\s*\{/.exec(source)
+  const start = head ? head.index + head[0].length - 1 : -1
   const end = source.indexOf('\n}', start)
-  let meta = start === -1 ? '' : source.slice(source.indexOf('{', start) + 1, end === -1 ? source.indexOf('}\n', start) : end)
+  let meta = start === -1 ? '' : source.slice(start + 1, end === -1 ? source.indexOf('}\n', start) : end)
   while (/\{[^{}]*\}/.test(meta)) meta = meta.replace(/\{[^{}]*\}/g, '')
   const field = name => new RegExp(`(?:^|[\\s,])${name}:\\s*(['"\`])([^'"\`]+)\\1`).exec(meta)?.[2]
   const prefix = field('id') ?? field('title')

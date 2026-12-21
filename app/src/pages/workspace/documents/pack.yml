@@ -2,28 +2,28 @@ metadata:
   purpose: Documents and decks, with their editor, history, sharing, pins, Home lists and Word export.
 layer: feature
 public:
-  runtime: [index.js, pages.js, deckTemplates.js, documentTemplates.js]
-  site: [documentWord.js]
-  stories: [storySetups.js]
+  runtime: [index.ts, pages.ts, deckTemplates.ts, documentTemplates.ts]
+  site: [documentWord.ts]
+  stories: [storySetups.ts]
 door:
-  index.js:
-    Doc.jsx: [DocPage]
-    DocumentSurface.jsx: [DocumentSurface]
-    DocumentPins.jsx: [DocumentPinPicker]
-    Editor.jsx: [Editor, newBlock]
-    HomeDocuments.jsx: [NoDocuments, PinnedCard, RecentDocuments, useDocumentView, useHomeDocuments]
-    documentDates.js: [recentlyEdited]
-    documentPeople.js: [personOf]
-    documentState.js: [canEditDocument, canLinkFromHome, documentRole, documentsForTab]
-    documentWork.js: [createBlankDocument, openNew, placement]
-    openEdits.js: [flushOpenEdits]
-    documentMenu.js: [documentMenuItems]
-    documentRun.js: [documentRun]
-    documentView.js: [useSurfaceView]
-    runReview.js: [requestReview, useRunChangeCount]
-  pages.js:
-    Documents.jsx: [DeletedDocuments, Documents]
-    NewDocumentMenu.jsx: [useNewDocumentItems]
+  index.ts:
+    Doc.tsx: [DocPage]
+    DocumentSurface.tsx: [DocumentSurface]
+    DocumentPins.tsx: [DocumentPinPicker]
+    Editor.tsx: [Editor, newBlock]
+    HomeDocuments.tsx: [NoDocuments, PinnedCard, RecentDocuments, useDocumentView, useHomeDocuments]
+    documentDates.ts: [recentlyEdited]
+    documentPeople.ts: [personOf]
+    documentState.ts: [canEditDocument, canLinkFromHome, documentRole, documentsForTab]
+    documentWork.ts: [createBlankDocument, openNew, placement]
+    openEdits.ts: [flushOpenEdits]
+    documentMenu.ts: [documentMenuItems]
+    documentRun.ts: [documentRun]
+    documentView.ts: [useSurfaceView]
+    runReview.ts: [requestReview, useRunChangeCount]
+  pages.ts:
+    Documents.tsx: [DeletedDocuments, Documents]
+    NewDocumentMenu.tsx: [useNewDocumentItems]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib

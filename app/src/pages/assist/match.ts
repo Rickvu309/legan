@@ -2,7 +2,7 @@ import type { AgentSession, ChatCite, Doc, Issue, Project } from '../../../../sh
 import type { AppState } from '../../lib/store.ts'
 import { canAssign, agentIssue, agentDocument } from './access.ts'
 import { projectsWithProgress } from '../workspace/projectProgress.ts'
-import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
+import { documentRole, documentTeam } from '../workspace/documents/documentState.ts'
 import { statusLabel } from '../../design-system/index.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'

@@ -6,7 +6,7 @@ import type { Issue } from '../../../../../shared/index.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
-import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.js'
+import { addProjectFiles, addServerDocuments } from '../../workspace/documents/storySetups.ts'
 
 export default {
   title: 'Pages/Sent with a document',

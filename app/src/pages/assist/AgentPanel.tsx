@@ -21,7 +21,7 @@ import { blankDocument, documentSession, panelWork, suggestionsFor } from './pan
 import { panelHistory } from './panelHistory.ts'
 import { runModel } from './runModel.ts'
 import { AGENTS, workTarget } from '../../lib/agent/computer.ts'
-import { documentRun } from '../workspace/documents/index.js'
+import { documentRun } from '../workspace/documents/index.ts'
 import { useReplySources } from './replySources.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'

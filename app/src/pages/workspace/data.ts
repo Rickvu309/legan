@@ -1,8 +1,8 @@
 import type { Initiative, Project } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
-import { deckTemplates } from './documents/deckTemplates.js'
-import { docGuidelines, docTemplates } from './documents/documentTemplates.js'
+import { deckTemplates } from './documents/deckTemplates.ts'
+import { docGuidelines, docTemplates } from './documents/documentTemplates.ts'
 
 const b = (id: string, type: string, text: string, extra?: Record<string, unknown>) => ({ id, type, text, ...extra })
 const h = (id: string, text: string) => b(id, 'h', text)

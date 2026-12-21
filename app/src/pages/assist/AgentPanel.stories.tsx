@@ -6,7 +6,7 @@ import { getState, update } from '../../lib/store.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
-import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.js'
+import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.ts'
 
 export default {
   title: 'Pages/Agent panel',

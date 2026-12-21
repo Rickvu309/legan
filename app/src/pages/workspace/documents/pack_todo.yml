@@ -4,4 +4,4 @@ app/src/pages/org:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/documents/Doc.jsx
+      - app/src/pages/workspace/documents/Doc.tsx
