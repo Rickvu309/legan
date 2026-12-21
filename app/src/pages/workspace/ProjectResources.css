@@ -1,11 +1,2 @@
 .ws-resdocs > .ws-upload { grid-column: 1 / -1; width: auto; margin-inline: 0; padding-left: var(--space-2); }
 .ws-resdocs .reslink.file-row:has(.reslink-dot) { grid-column: 1 / -1; }
-.ws-resdocs .reslink { container: resrow / inline-size; height: auto; min-height: var(--control-lg); }
-.ws-resdocs .reslink .reslink-main { align-self: stretch; }
-@container resrow (width < 360px) {
-  .ws-resdocs .reslink .reslink-main { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-1-5); row-gap: 2px; align-items: start; align-content: start; align-self: flex-start; height: auto; padding-block: var(--space-1-5); }
-  .ws-resdocs .reslink .reslink-icon { margin-top: 3px; }
-  .ws-resdocs .reslink .reslink-title { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
-  .ws-resdocs .reslink .reslink-sub { grid-column: 2; max-width: none; font-size: var(--text-xs); line-height: 16px; }
-  .ws-resdocs .reslink .reslink-remove { align-self: flex-start; margin-top: var(--space-1-5); }
-}
