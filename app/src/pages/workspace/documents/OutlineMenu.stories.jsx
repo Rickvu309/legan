@@ -245,3 +245,40 @@ export const OutlineOneHeadingAt390 = {
   render: page(HEADINGS.slice(0, 1)),
   play: at(390, async ({ canvasElement }) => noOutline(canvasElement, 'one heading needs no outline')),
 }
+
+export const OutlineDrilledAt390 = {
+  name: 'Outline, on a 390px window, replaces Document options with a back row',
+  render: page(),
+  play: at(390, async ({ canvasElement }) => {
+    const own = Object.getOwnPropertyDescriptor(window, 'innerWidth')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 390 })
+    window.dispatchEvent(new Event('resize'))
+    try {
+      const trigger = within(canvasElement).getByRole('button', { name: 'Document options' })
+      const outline = await openOutline(canvasElement)
+      await expect(screen.queryByRole('menu', { name: 'Document options' }), 'the outline replaces Document options').toBeNull()
+      const back = within(outline).getByRole('menuitem', { name: 'Outline, back to Document options' })
+      await waitFor(() => expect(back).toBeVisible())
+      const items = within(outline).getAllByRole('menuitem').filter(item => item !== back)
+      await expect(items.map(item => item.textContent), 'the outline lists the headings in order').toEqual(HEADINGS)
+      await expect(outline).toHaveFocus()
+      await expect(outline).toHaveAttribute('aria-activedescendant', items[0].id)
+      await userEvent.click(items[2])
+      await waitFor(() => expect(screen.queryByRole('menu'), 'the menu closes').toBeNull())
+      await settle()
+      const heading = canvasElement.querySelector(`[data-block="${DOC}-${2 * (LINES.length + 1) + 1}"]`)
+      await expect(heading.textContent).toBe(HEADINGS[2])
+      await waitFor(() => expect(heading, 'focus moves to the heading, as the rail jump does').toHaveFocus())
+      await expect(trigger).toBeVisible()
+      const pane = scrollerOf(heading)
+      await expect(pane.scrollTop, 'the page scrolled to the heading').toBeGreaterThan(0)
+      await expect(heading.getBoundingClientRect().top - pane.getBoundingClientRect().top, 'the heading sits near the top').toBeLessThanOrEqual(80)
+      const again = await openOutline(canvasElement)
+      await waitFor(() => expect(within(again).getByRole('menuitem', { name: 'Outline, back to Document options' })).toBeVisible())
+    } finally {
+      if (own) Object.defineProperty(window, 'innerWidth', own)
+      else delete window.innerWidth
+      window.dispatchEvent(new Event('resize'))
+    }
+  }),
+}

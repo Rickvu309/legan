@@ -167,8 +167,8 @@
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 0; }
 .cm-head { display: flex; align-items: center; height: 18px; gap: 8px; }
-.cm-head b { font-size: 13px; font-weight: 500; color: var(--heading); }
-.cm-head > span:not(.avatar, .ses-state, .cm-head-end) { font-size: var(--text-sm); color: var(--caption); }
+.cm-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--heading); }
+.cm-head > span:not(.avatar, .ses-state, .cm-head-end) { flex: none; font-size: var(--text-sm); color: var(--caption); }
 .cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
 .rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
 .cm-head-end { margin-left: auto; }

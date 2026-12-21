@@ -1,6 +1,8 @@
 import { Icon } from '../../icons/Icon.jsx'
 import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.jsx'
+import { useCut } from '../../hooks/useCut.js'
 import './ActivityTimeline.css'
 
 export function ActivityTimeline({ title = 'Activity', actions, children, footer, className = '' }) {
@@ -20,6 +22,7 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
 export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, footer, className = '' }) {
   const person = usePerson(actor)
   const name = actorName ?? person?.name
+  const [nameRef, nameCut] = useCut()
   const lead = icon
     ? <span className="actfeed-glyph">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
     : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 18 : 14} /></span>
@@ -39,9 +42,10 @@ export function ActivityItem({ actor, actorName, icon, action, time, children, r
       <article className="actfeed-card" aria-label={name ? 'Comment by ' + name : 'Comment'}>
         <header className="actfeed-card-head">
           {lead}
-          {name && <span className="actfeed-actor">{name}</span>}
-          {action && <span className="actfeed-action">{action}</span>}
-          {time && <time className="actfeed-time">{time}</time>}
+          {(name || action || time) && <span className="actfeed-card-main">
+            {name && <Tooltip label={nameCut ? name : ''}><span ref={nameRef} className="actfeed-actor">{name}</span></Tooltip>}
+            {(action || time) && <span className="actfeed-card-meta">{action && <span className="actfeed-action">{action}</span>}{time && <time className="actfeed-time">{time}</time>}</span>}
+          </span>}
           <span className="spacer" />
           {actions && <div className="actfeed-card-actions">{actions}</div>}
         </header>

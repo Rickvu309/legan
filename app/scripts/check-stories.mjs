@@ -342,6 +342,7 @@ async function launchCdp() {
   let seq = 0
   const pending = new Map()
   const buckets = new Map()
+  const axReaders = new Map()
   ws.addEventListener('close', () => {
     for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
     pending.clear()
@@ -352,6 +353,8 @@ async function launchCdp() {
       const { ok, bad } = pending.get(m.id)
       pending.delete(m.id)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
+    } else if (m.method === 'Runtime.bindingCalled' && m.params.name === AX_BINDING && axReaders.has(m.sessionId)) {
+      axReaders.get(m.sessionId)(m.params)
     } else if (buckets.has(m.sessionId)) {
       const error = browserError(m)
       if (error) buckets.get(m.sessionId).push(error)
@@ -376,6 +379,10 @@ async function launchCdp() {
     await tabSend('Runtime.enable')
     await tabSend('Log.enable')
     await tabSend('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await tabSend('Runtime.addBinding', { name: AX_BINDING })
+    await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__leganAxReady = true' })
+    let axOn = null
+    axReaders.set(sessionId, call => readAx(tabSend, call, axOn ??= tabSend('Accessibility.enable')))
     await tabSend('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
     await tabSend('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
     if (axeSource) await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })
@@ -408,6 +415,26 @@ async function saveFailure(tab, name) {
 }
 
 const A11Y_WORLD = 'legan-accessibility'
+const AX_BINDING = '__leganAxRead'
+const AX_TEXT = new Set(['StaticText', 'LineBreak'])
+
+async function readAx(send, { payload, executionContextId: contextId }, enabled) {
+  const { id } = JSON.parse(payload)
+  const answer = value => send('Runtime.evaluate', { expression: `window.__leganAxAnswer(${id}, ${JSON.stringify(JSON.stringify(value))})`, contextId }).catch(() => {})
+  try {
+    await enabled
+    const { result } = await send('Runtime.evaluate', { expression: `window.__leganAxTargets.get(${id})`, contextId })
+    if (!result.objectId) throw new Error('the node to read is gone')
+    const { node } = await send('DOM.describeNode', { objectId: result.objectId })
+    const { nodes } = await send('Accessibility.getPartialAXTree', { backendNodeId: node.backendNodeId, fetchRelatives: false })
+    const own = nodes.find(n => !n.ignored) ?? nodes[0]
+    const { nodes: inside } = await send('Accessibility.queryAXTree', { backendNodeId: node.backendNodeId })
+    const leaves = inside.filter(n => !n.ignored && AX_TEXT.has(n.role?.value)).map(n => ({ role: n.role.value, name: String(n.name?.value ?? '') }))
+    await answer({ role: String(own?.role?.value ?? ''), name: String(own?.name?.value ?? ''), leaves })
+  } catch (error) {
+    await answer({ error: error.message })
+  }
+}
 let missNextSheet = false
 async function checkPreviewRetry(cdp, url) {
   const probe = new URL(url)
