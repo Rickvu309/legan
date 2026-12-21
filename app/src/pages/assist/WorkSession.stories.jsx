@@ -285,7 +285,7 @@ const LAST_THOUGHT = 'The section is called **Appearance** now, as on the other 
 const playRun = (...events) => update(s => ({
   agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? events.reduce((next, event) => applyEvent(next, 'run-story-2', event), x) : x),
 }))
-const settled = el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running')
+const stillRunning = el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running')
   .map(a => `${a.effect.target.className} ${a.animationName ?? a.transitionProperty} ${a.playState} ${Math.round(a.currentTime)}`)
 
 export const SessionRunningThenDone = {
@@ -299,7 +299,7 @@ export const SessionRunningThenDone = {
       expect(found).toBeTruthy()
       return found
     })
-    await waitFor(() => expect(settled(thought)).toEqual([]))
+    await waitFor(() => expect(stillRunning(thought)).toEqual([]))
     await expectNoReplay(thought, async () => {
       playRun({ type: 'done', text: LAST_THOUGHT })
       await waitFor(() => expect(thought).toHaveClass('ses-response'))
@@ -309,7 +309,7 @@ export const SessionRunningThenDone = {
     await expectMotion(fold.querySelector('.collapse'), { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
     await expect(canvasElement.querySelector('.ses-status:not(.exit-ghost)')).toBeNull()
     await waitFor(() => expect(within(fold).getByRole('button', { name: /^Worked for/ })).toHaveAttribute('aria-expanded', 'false'))
-    await waitFor(() => expect(settled(canvasElement)).toEqual([]))
+    await waitFor(() => expect(stillRunning(canvasElement)).toEqual([]))
     await waitFor(() => expect(canvasElement.querySelector('.exit-ghost')).toBeNull())
     await expect(getComputedStyle(within(fold).getByRole('button', { name: /^Worked for/ })).opacity).toBe('1')
     await expect(thought).not.toHaveClass('ses-late')
