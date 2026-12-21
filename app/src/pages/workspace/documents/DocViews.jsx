@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Input, Icon, IconButton, Menu, useHotkey, usePopover } from '../../../design-system'
 import { useStore } from '../../../lib/store.js'
@@ -42,12 +42,15 @@ export function restorePosition(root, pending) {
   }
 }
 
-export function DocRail({ blocks, root }) {
+const shows = el => (el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null || el.getClientRects().length > 0)
+
+export function DocRail({ blocks, root, ref }) {
   const headings = blocks.filter(b => b.type === 'h' && b.text.trim())
   const [active, setActive] = useState(headings[0]?.id)
   const [open, setOpen] = useState(false)
   const trigger = useRef(null)
   const nav = useRef(null)
+  const anchor = useRef(null)
   const jumped = useRef(null)
   useEffect(() => {
     const pane = scrollerOf(root.current)
@@ -76,7 +79,6 @@ export function DocRail({ blocks, root }) {
     setOpen(false)
     trigger.current.focus()
   }, { enabled: open, within: nav })
-  if (headings.length < 2) return null
   const jump = id => {
     const pane = scrollerOf(root.current)
     const target = [...root.current.querySelectorAll('[data-block]')].find(el => el.dataset.block === id)
@@ -88,9 +90,14 @@ export function DocRail({ blocks, root }) {
     setActive(id)
     setOpen(false)
   }
+  useImperativeHandle(ref, () => ({
+    outline: () => headings.length < 2 || !anchor.current || shows(anchor.current) ? null
+      : { headings: headings.map(b => ({ id: b.id, text: b.text, level: b.level || 2 })), jump },
+  }))
+  if (headings.length < 2) return null
   const ticks = headings.slice(0, 60)
   return (
-    <div className="dr-anchor">
+    <div ref={anchor} className="dr-anchor">
       <nav ref={nav} className={'dr-rail' + (open ? ' open' : '')} aria-label="Document outline" onMouseEnter={() => setOpen(true)}
         onMouseLeave={() => { if (!nav.current.contains(document.activeElement)) setOpen(false) }}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
