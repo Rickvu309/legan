@@ -139,39 +139,52 @@ test('server tests never mock modules with mock.module', () => {
   assert.deepEqual(found, [], 'Test server modules through index.ts or HTTP with real Postgres; do not mock own modules.')
 })
 
-const forbidIo = (name: string) => () => { throw new Error(`${name} was called during module start()`) }
+function forbidProxy<T extends object>(cap: string, allow: Record<string, unknown> = {}): T {
+  return new Proxy(allow as T, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && prop in target) return Reflect.get(target, prop, receiver)
+      return () => { throw new Error(`${cap}.${String(prop)} was called during module start()`) }
+    },
+  })
+}
 
 test('module start() performs no I/O', () => {
   const noIoPlatform = {
     ...platform,
-    outbox: { ...platform.outbox, on() {} },
-    db: { ...platform.db, query: forbidIo('db.query'), tx: forbidIo('db.tx'), listen: forbidIo('db.listen') },
-    mail: { ...platform.mail, send: forbidIo('mail.send') },
-    files: { ...platform.files, put: forbidIo('files.put'), open: forbidIo('files.open'), remove: forbidIo('files.remove'), head: forbidIo('files.head') },
+    outbox: forbidProxy<typeof platform.outbox>('outbox', { on() {} }),
+    db: forbidProxy<typeof platform.db>('db'),
+    mail: forbidProxy<typeof platform.mail>('mail'),
+    files: forbidProxy<typeof platform.files>('files'),
   }
   assert.doesNotThrow(() => startModules(modules, noIoPlatform))
 })
 
 const CONTEXT_ALLOWED = new Set(['identity:requireAccount', 'machines:requireMachine'])
 
+function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
+  const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)
+  if (!handleMatch) return []
+  const body = handleMatch[1] ?? ''
+  const baseIndex = handleMatch.index + handleMatch[0].indexOf('{') + 1
+  const out: string[] = []
+  for (const m of body.matchAll(/(\w+)\s*\(([^)]*)\)\s*:/g)) {
+    const method = m[1] ?? ''
+    const params = m[2] ?? ''
+    if (!/\bContext\b/.test(params)) continue
+    if (CONTEXT_ALLOWED.has(`${modName}:${method}`)) continue
+    out.push(`${fileLabel}:${lineOf(text, baseIndex + (m.index ?? 0))} ${modName}.${method} takes Hono Context`)
+  }
+  return out
+}
+
 test('module handle methods take typed ids, never a Hono Context outside auth guards', () => {
   const found = modules.flatMap(mod => {
     const file = join(SRC, 'modules', mod.name, 'index.ts')
-    const text = readFileSync(file, 'utf8')
-    const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)
-    if (!handleMatch) return []
-    const body = handleMatch[1] ?? ''
-    const baseLine = lineOf(text, handleMatch.index)
-    return body.split('\n').flatMap((line, idx) => {
-      const m = /^\s*(\w+)\s*\(([^)]*)\)/.exec(line)
-      if (!m) return []
-      const [, method, params] = m
-      if (!/\bContext\b/.test(params ?? '')) return []
-      if (CONTEXT_ALLOWED.has(`${mod.name}:${method}`)) return []
-      return [`${repo(file)}:${baseLine + idx} ${mod.name}.${method} takes Hono Context`]
-    })
+    return handleContextViolations(mod.name, repo(file), readFileSync(file, 'utf8'))
   })
   assert.deepEqual(found, [], 'Module handles take typed ids and return typed values; only auth guards accept Hono Context.')
+  const multiline = 'export type DemoHandle = {\n  bad(\n    c: Context<Env>,\n    id: string,\n  ): Promise<void>\n}\n'
+  assert.deepEqual(handleContextViolations('demo', 'demo/index.ts', multiline), ['demo/index.ts:2 demo.bad takes Hono Context'])
 })
 
 test('server modules do not use z.coerce.number() for query or body parsing', () => {

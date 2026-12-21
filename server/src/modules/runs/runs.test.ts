@@ -1311,3 +1311,19 @@ test('a run kept in time, one with no result files, and a failed, stopped or los
     assert.deepEqual(await savingState(s, run.accountId, run.runId, run.sessionId), { view: [false, false], record: [false, false], session: [null, null] }, run.runId)
   }
 })
+
+test('oversized or non-integer events cursor falls back to 0 instead of failing in Postgres', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const { token } = await s.pair(browser.accountId)
+  const run = await s.start(browser.accountId, { sessionId: 'ses-cursor' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  for (const cursor of ['999999999999999999999', '2147483648', '1e5', 'abc']) {
+    const res = await s.app.request(`/api/runs/${run.id}/events?after=${cursor}`, { headers: browser.headers })
+    assert.equal(res.status, 200, cursor)
+    const body = (await res.json()) as { events: Array<{ seq: number }> }
+    assert.equal(body.events.length, 1, cursor)
+  }
+})

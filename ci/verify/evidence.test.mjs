@@ -344,14 +344,15 @@ test('a drive keeps its downloads in the run scratch folder, outside the evidenc
   assert.doesNotMatch(downloadsFor({ run: null, root: target.root }, join(target.root, '01-drive')), /v-dddddd/)
 })
 
-test('every verify command that writes report.json or proof.md goes through core/evidence.mjs', () => {
+const DIRECT_EVIDENCE_WRITE = /\bwriteFile(?:Sync)?\s*\([^;\n]*(['"`])(?:[^'"`\n]*\/)?(?:proof\.md|report\.json)\1/
+
+test('no verify script outside core/evidence.mjs writes proof.md or report.json directly', () => {
   const verifyDir = join(import.meta.dirname)
   const files = readdirSync(verifyDir, { recursive: true, encoding: 'utf8' })
     .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f !== 'core/evidence.mjs')
-  const rogues = files.filter(f => {
-    const src = readFileSync(join(verifyDir, f), 'utf8')
-    const writesEvidence = /writeFileSync\([^)]*(?:proof\.md|report\.json)/.test(src)
-    return writesEvidence && !/from\s+['"][^'"]*evidence\.mjs['"]/.test(src)
-  })
+  const rogues = files.filter(f => DIRECT_EVIDENCE_WRITE.test(readFileSync(join(verifyDir, f), 'utf8')))
   assert.deepEqual(rogues, [], 'Call startEvidence/finish from ci/verify/core/evidence.mjs instead of writing proof.md or report.json directly.')
+  assert.equal(DIRECT_EVIDENCE_WRITE.test("writeFileSync(join(dir, 'proof.md'), text)"), true)
+  assert.equal(DIRECT_EVIDENCE_WRITE.test("await writeFile(join(dir, 'report.json'), data)"), true)
+  assert.equal(DIRECT_EVIDENCE_WRITE.test("appendFileSync(join(dir, '..', 'proof.md'), line)"), false)
 })

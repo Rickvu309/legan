@@ -1,3 +1,4 @@
+import { parse as parseBabel } from '@babel/parser'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -518,21 +519,89 @@ rule('routing/no-raw-hash-links', 'error', "Links go through the router so they 
   }
 })
 
-const ALLOC_SELECTOR = /\buseStore\(\s*\(?[A-Za-z_$][\w$]*\)?\s*=>\s*(?:\(\s*\{|\[\s*|[A-Za-z_$][\w$.?]*\.(?:filter|map|slice|concat)\([^)]*\)\s*\))/g
+const ALLOC_METHODS = new Set(['filter', 'map', 'slice', 'concat', 'flatMap', 'toSorted', 'toReversed', 'entries', 'keys', 'values'])
+const PRIMITIVE_METHODS = new Set(['join', 'some', 'every', 'includes', 'find', 'findIndex', 'indexOf', 'lastIndexOf', 'reduce'])
+
+function walkAst(node, visit) {
+  if (!node || typeof node !== 'object') return
+  visit(node)
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'loc' || k === 'start' || k === 'end' || k === 'tokens' || k === 'comments') continue
+    if (Array.isArray(v)) for (const item of v) walkAst(item, visit)
+    else if (v && typeof v === 'object' && 'type' in v) walkAst(v, visit)
+  }
+}
+
+function allocatesRef(expr) {
+  if (!expr) return false
+  if (expr.type === 'ParenthesizedExpression' || expr.type === 'TSAsExpression' || expr.type === 'TSSatisfiesExpression' || expr.type === 'TSNonNullExpression') {
+    return allocatesRef(expr.expression)
+  }
+  if (expr.type === 'ArrayExpression' || expr.type === 'ObjectExpression') return true
+  if (expr.type === 'ConditionalExpression') return allocatesRef(expr.consequent) || allocatesRef(expr.alternate)
+  if (expr.type === 'LogicalExpression') return allocatesRef(expr.left) || allocatesRef(expr.right)
+  if (expr.type === 'CallExpression' && expr.callee?.type === 'MemberExpression' && expr.callee.property?.type === 'Identifier') {
+    const name = expr.callee.property.name
+    if (PRIMITIVE_METHODS.has(name)) return false
+    if (ALLOC_METHODS.has(name)) return true
+  }
+  return false
+}
+
+function returnedExprs(fn) {
+  if (!fn) return []
+  if (fn.body?.type !== 'BlockStatement') return [fn.body]
+  const out = []
+  walkAst(fn.body, node => {
+    if (node.type === 'ReturnStatement' && node.argument) out.push(node.argument)
+  })
+  return out
+}
+
+const astCache = new Map()
+function parseProduct(f) {
+  if (!astCache.has(f)) {
+    const plugins = ['jsx', ...(f.endsWith('.ts') || f.endsWith('.tsx') ? ['typescript'] : [])]
+    try {
+      astCache.set(f, parseBabel(read(f), { sourceType: 'module', plugins }))
+    } catch {
+      astCache.set(f, null)
+    }
+  }
+  return astCache.get(f)
+}
+
 rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
   for (const f of productCode) {
     if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
-    const code = stripJsComments(read(f))
-    for (const m of code.matchAll(ALLOC_SELECTOR)) report(f, lineAt(code, m.index), `useStore selector allocates a new reference (${m[0].slice(0, 60)}); select the raw slice and derive with useMemo`)
+    const ast = parseProduct(f)
+    if (!ast) continue
+    walkAst(ast.program, node => {
+      if (node.type !== 'CallExpression' || node.callee?.type !== 'Identifier' || node.callee.name !== 'useStore') return
+      const fn = node.arguments?.[0]
+      if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) return
+      if (returnedExprs(fn).some(allocatesRef)) {
+        report(f, node.loc?.start.line ?? 0, 'useStore selector allocates a new array or object reference; select the raw slice and derive with useMemo')
+      }
+    })
   }
 })
 
-const SELECT_NULL_VALUE = /<Select\b[^>]*?\bvalue=\{\s*(?:null|undefined)\s*\}/g
 rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
   for (const f of productCode) {
     if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
-    const code = stripJsComments(read(f))
-    for (const m of code.matchAll(SELECT_NULL_VALUE)) report(f, lineAt(code, m.index), 'Select passed null or undefined value; use an explicit string sentinel value instead')
+    const ast = parseProduct(f)
+    if (!ast) continue
+    walkAst(ast.program, node => {
+      if (node.type !== 'JSXOpeningElement' || node.name?.type !== 'JSXIdentifier' || node.name.name !== 'Select') return
+      for (const attr of node.attributes ?? []) {
+        if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier' || attr.name.name !== 'value') continue
+        const expr = attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : null
+        if (expr?.type === 'NullLiteral' || (expr?.type === 'Identifier' && expr.name === 'undefined')) {
+          report(f, attr.loc?.start.line ?? 0, 'Select passed null or undefined value; use an explicit string sentinel value instead')
+        }
+      }
+    })
   }
 })
 

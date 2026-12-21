@@ -8,6 +8,12 @@ export function addDays(isoDate, days) {
   return dt.toISOString().slice(0, 10)
 }
 
+export function isRealDate(isoDate) {
+  if (!DATE.test(isoDate)) return false
+  const [y, m, d] = isoDate.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === isoDate
+}
+
 export function validateExceptions(entries, { today, required, file, knownRules = null, used = null, only = [], strict = false }) {
   const findings = []
   const maxDate = addDays(today, MAX_WINDOW_DAYS)
@@ -18,8 +24,8 @@ export function validateExceptions(entries, { today, required, file, knownRules 
       findings.push({ rule: 'harness/exception-registry', severity: 'error', file, line: 0, message: `exception #${i + 1} is missing ${missing.join(', ')}` })
       return
     }
-    if (!DATE.test(e.expires)) {
-      findings.push({ rule: 'harness/exception-registry', severity: 'error', file, line: 0, message: `exception #${i + 1} expires "${e.expires}"; use YYYY-MM-DD` })
+    if (!isRealDate(e.expires)) {
+      findings.push({ rule: 'harness/exception-registry', severity: 'error', file, line: 0, message: `exception #${i + 1} expires "${e.expires}"; use a valid YYYY-MM-DD date` })
       return
     }
     if (e.expires < today) {

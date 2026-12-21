@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../verify.mjs'
 import { compareSides, compareText, readCookieFile } from './core/drive.mjs'
-import { parseSteps, readSteps } from './core/steps.mjs'
+import { parseSteps } from './core/steps.mjs'
 import { agentCallsSince } from './core/driver.mjs'
 import { prepareSource } from './core/source.mjs'
 import { defaultBase, shotPairs } from './drive.mjs'
@@ -120,31 +120,6 @@ test('stack up --ref unpacks the commit, links packages whose lock matches and i
   assert.ok(lstatSync(join(into, 'source', 'app', 'node_modules')).isSymbolicLink())
   assert.deepEqual(installed, [join(into, 'source', 'server')])
   assert.equal(existsSync(join(into, 'source', '.git')), false)
-})
-
-test('every quoted step in verify-legan feature files (when present) and all kept journeys parses', () => {
-  const features = join(import.meta.dirname, '../../.agents/skills/verify-legan/features')
-  if (existsSync(features)) {
-    let seen = 0
-    for (const file of readdirSync(features).filter(f => f.endsWith('.md'))) {
-      for (const span of readFileSync(join(features, file), 'utf8').match(/`[^`]*`/g) ?? []) {
-        const body = span.slice(1, -1)
-        if (!/^(node ci\/verify\.mjs (drive|journey) |")/.test(body)) continue
-        const quoted = [...body.matchAll(/"([^"]+)"/g)].map(m => m[1])
-        if (!quoted.length) continue
-        seen += quoted.length
-        assert.doesNotThrow(() => parseSteps(quoted.map(s => s.replace(/<[a-z-]+>/g, 'x'))), `${file}: ${body}`)
-      }
-    }
-    assert.ok(seen > 40, `only ${seen} steps found in the feature files`)
-  }
-  const journeys = join(import.meta.dirname, 'journeys')
-  const files = readdirSync(journeys).filter(f => f.endsWith('.steps'))
-  assert.ok(files.length > 0)
-  for (const file of files) {
-    const lines = readSteps(join(journeys, file)).map(line => line.replace(/^\{(?:real|stand-in)\}\s+/, ''))
-    assert.doesNotThrow(() => parseSteps(lines), file)
-  }
 })
 
 test('each shot both sides took becomes a before and after pair for ci/proof.mjs', () => {

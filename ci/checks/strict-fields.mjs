@@ -1,5 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+
+const { parseSync } = createRequire(new URL('../../app/package.json', import.meta.url))('oxc-parser')
 
 export const summary = 'browser STRICT fields in app/src/lib/remote/keys.js match server strictFields policies'
 export const fix = 'keep STRICT in app/src/lib/remote/keys.js identical to the strictFields declared in server/src/modules/*/index.ts policy() calls.'
@@ -7,32 +10,97 @@ export const fix = 'keep STRICT in app/src/lib/remote/keys.js identical to the s
 const CLIENT_FILE = 'app/src/lib/remote/keys.js'
 const SERVER_MODULES = 'server/src/modules'
 
+function walk(node, visit) {
+  if (!node || typeof node !== 'object') return
+  visit(node)
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) for (const item of value) walk(item, visit)
+    else if (value && typeof value === 'object' && 'type' in value) walk(value, visit)
+  }
+}
+
+function stringValue(node, consts = {}) {
+  if (!node) return null
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value
+  if (node.type === 'TemplateLiteral' && !node.expressions.length) return node.quasis[0]?.value?.cooked ?? null
+  if (node.type === 'Identifier' && node.name in consts) return consts[node.name]
+  return null
+}
+
+function propName(prop) {
+  if (prop.key?.type === 'Identifier') return prop.key.name
+  if (prop.key?.type === 'Literal' && typeof prop.key.value === 'string') return prop.key.value
+  return null
+}
+
+function stringArray(node) {
+  if (node?.type !== 'ArrayExpression') return null
+  const items = []
+  for (const el of node.elements) {
+    const val = stringValue(el)
+    if (val === null) return null
+    items.push(val)
+  }
+  return items.sort()
+}
+
 export function clientStrict(src) {
-  const block = /export const STRICT\s*=\s*\{([\s\S]*?)\}/.exec(src)?.[1] ?? ''
+  const { program } = parseSync('keys.js', src)
   const out = {}
-  for (const m of block.matchAll(/(\w+)\s*:\s*\[([^\]]*)\]/g)) {
-    out[m[1]] = [...m[2].matchAll(/['"]([^'"]+)['"]/g)].map(x => x[1]).sort()
+  for (const stmt of program.body) {
+    const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
+    if (decl?.type !== 'VariableDeclaration') continue
+    for (const d of decl.declarations) {
+      if (d.id?.type !== 'Identifier' || d.id.name !== 'STRICT' || d.init?.type !== 'ObjectExpression') continue
+      for (const prop of d.init.properties) {
+        if (prop.type !== 'Property') continue
+        const key = propName(prop)
+        const vals = stringArray(prop.value)
+        if (key && vals) out[key] = vals
+      }
+    }
   }
   return out
 }
 
 export function serverStrict(moduleSources) {
   const out = {}
+  const unresolved = []
   for (const files of moduleSources) {
-    const joined = Array.isArray(files) ? files.join('\n') : files
-    const consts = Object.fromEntries([...joined.matchAll(/(?:export\s+)?const\s+([A-Z_]+)\s*=\s*['"]([^'"]+)['"]/g)].map(m => [m[1], m[2]]))
-    for (const m of joined.matchAll(/\.policy\(\s*(?:['"]([^'"]+)['"]|([A-Z_]+))\s*,\s*\{([\s\S]*?)\}\s*\)/g)) {
-      const collection = m[1] ?? consts[m[2]]
-      const fields = /strictFields\s*:\s*\[([^\]]*)\]/.exec(m[3])?.[1]
-      if (!collection || !fields) continue
-      out[collection] = [...fields.matchAll(/['"]([^'"]+)['"]/g)].map(x => x[1]).sort()
+    const list = Array.isArray(files) ? files : [files]
+    const asts = list.map((src, i) => parseSync(`mod_${i}.ts`, src).program)
+    const consts = {}
+    for (const ast of asts) {
+      walk(ast, node => {
+        if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier') {
+          const val = stringValue(node.init)
+          if (val !== null) consts[node.id.name] = val
+        }
+      })
+    }
+    for (const ast of asts) {
+      walk(ast, node => {
+        if (node.type !== 'CallExpression') return
+        if (node.callee?.type !== 'MemberExpression' || node.callee.property?.type !== 'Identifier' || node.callee.property.name !== 'policy') return
+        const [firstArg, secondArg] = node.arguments ?? []
+        if (secondArg?.type !== 'ObjectExpression') return
+        const strictProp = secondArg.properties.find(p => p.type === 'Property' && propName(p) === 'strictFields')
+        if (!strictProp) return
+        const collection = stringValue(firstArg, consts)
+        const fields = stringArray(strictProp.value)
+        if (!collection || !fields) {
+          unresolved.push('could not statically resolve strictFields in a policy() call')
+          return
+        }
+        out[collection] = fields
+      })
     }
   }
-  return out
+  return { strict: out, unresolved }
 }
 
-export function compareStrict(client, server) {
-  const problems = []
+export function compareStrict(client, server, unresolved = []) {
+  const problems = [...unresolved]
   const keys = [...new Set([...Object.keys(client), ...Object.keys(server)])].sort()
   for (const key of keys) {
     const c = client[key]
@@ -55,5 +123,6 @@ export function check({ root }) {
         .filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))
         .map(f => readFileSync(join(modDir, f), 'utf8'))
     })
-  return compareStrict(client, serverStrict(moduleSources))
+  const { strict, unresolved } = serverStrict(moduleSources)
+  return compareStrict(client, strict, unresolved)
 }

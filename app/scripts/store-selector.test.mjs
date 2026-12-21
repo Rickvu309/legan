@@ -34,38 +34,44 @@ function runRule(ruleId, code) {
   }
 }
 
-test('store/no-allocating-selector rejects allocating useStore selectors and allows raw slices', () => {
+test('store/no-allocating-selector rejects direct, chained, and block-return allocations and allows primitive chains', () => {
   const bad = runRule('store/no-allocating-selector', `
     export function Bad() {
       const a = useStore(s => s.issues.filter(i => i.open))
       const b = useStore(s => ({ a: s.a, b: s.b }))
       const c = useStore(s => [s.a, s.b])
-      return [a, b, c]
+      const d = useStore(s => s.items.filter(x => x.open).map(x => x.id))
+      const e = useStore(s => { return [] })
+      return [a, b, c, d, e]
     }
   `)
-  assert.equal(bad.errors, 3)
+  assert.equal(bad.errors, 5)
 
   const good = runRule('store/no-allocating-selector', `
     export function Good() {
       const a = useStore(s => s.issues)
       const b = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
-      return [a, b]
+      const c = useStore(s => s.issues.filter(i => i.open).length)
+      return [a, b, c]
     }
   `)
   assert.equal(good.errors, 0)
 })
 
-test('ds/select-no-null-value rejects null/undefined Select values and allows string sentinels', () => {
+test('ds/select-no-null-value catches value={null} after arrow props and ignores data-value={null}', () => {
   const bad = runRule('ds/select-no-null-value', `
     export function Bad() {
-      return <Select value={null} options={[{ value: 'all', label: 'All' }]} />
+      return <>
+        <Select value={null} options={[{ value: 'all', label: 'All' }]} />
+        <Select onChange={v => set(v)} value={null} options={[{ value: 'all', label: 'All' }]} />
+      </>
     }
   `)
-  assert.equal(bad.errors, 1)
+  assert.equal(bad.errors, 2)
 
   const good = runRule('ds/select-no-null-value', `
     export function Good() {
-      return <Select value="all" options={[{ value: 'all', label: 'All' }]} />
+      return <Select data-value={null} value="all" options={[{ value: 'all', label: 'All' }]} />
     }
   `)
   assert.equal(good.errors, 0)

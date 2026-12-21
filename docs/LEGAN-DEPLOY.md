@@ -37,10 +37,28 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `TASK_EMAIL_FROM` | Verified sender on `TASK_EMAIL_DOMAIN`, e.g. `Legan <task@in.legan.app>` | no |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Unset while using `/data/files`; set all five together when switching to Cloudflare R2 | yes |
 
-## Operational notes
+## 2. Deploy
 
-- Deploy settling waits across 24 checks / 2 minutes because Cloudflare edge PoPs serve old and new Worker assets briefly during rollout (`site/scripts/carry.mjs` preserves prior hashed assets).
-- Rollbacks fail closed if a destructive migration ran since the target commit; restore from backup instead.
+Run `node ci/ops.mjs deploy` from a clean checkout of `main`. Deploy settling waits across 24 checks / 2 minutes because Cloudflare edge PoPs serve old and new Worker assets briefly during rollout (`site/scripts/carry.mjs` preserves prior hashed assets). Add-only migrations stay safe across rolling deploys.
+
+## 3. Roll back
+
+Run `node ci/ops.mjs rollback <commit>`. Rollbacks fail closed if a destructive migration ran since the target commit; restore from backup instead (section 4.4).
+
+## 4. Back up and restore
+
+Run `node ci/ops.mjs backup` and `node ci/ops.mjs drill` (Railway Hobby has no automatic backups).
+
+### 4.4 Restore the database
+
+Overwrites the live database with the dump:
+
+1. Back up first (`node ci/ops.mjs backup`).
+2. Upload the dump if local: `railway volume files --volume postgres-volume upload ~/legan-backups/<name>.dump /legan-backups/<name>.dump`.
+3. Stop the backend: `railway down --service api --yes`.
+4. Restore (`pg_restore --clean --if-exists --single-transaction`):
+   `railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"`
+5. Redeploy the target commit (section 2) and run `node ci/smoke.mjs https://legan.app`.
 
 ## Drill log
 

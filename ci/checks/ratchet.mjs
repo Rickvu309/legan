@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+
+const { parseSync } = createRequire(new URL('../../app/package.json', import.meta.url))('oxc-parser')
 
 export const summary = 'baseline and allow-lists only shrink: outtrue-baseline.json, motion-todo.txt and SCALED_ALLOWED'
 export const fix = 'fix the new violation instead of raising a count in app/lint/outtrue-baseline.json, adding a line to app/scripts/motion-todo.txt, or adding a selector to SCALED_ALLOWED in app/scripts/scaled-text.mjs.'
@@ -32,16 +35,47 @@ export function baselineGrowth(beforeJson, afterJson) {
   return problems
 }
 
+function lineCounts(text) {
+  const counts = new Map()
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    counts.set(line, (counts.get(line) ?? 0) + 1)
+  }
+  return counts
+}
+
 export function todoGrowth(beforeText, afterText) {
-  const prev = new Set(beforeText.split('\n').map(l => l.trim()).filter(Boolean))
-  return afterText.split('\n').map(l => l.trim()).filter(l => l && !prev.has(l))
-    .map(line => `${FILES.motion}: added "${line}"`)
+  const before = lineCounts(beforeText)
+  const after = lineCounts(afterText)
+  const problems = []
+  for (const [line, count] of after) {
+    const prev = before.get(line) ?? 0
+    if (count > prev) {
+      problems.push(prev === 0
+        ? `${FILES.motion}: added "${line}"`
+        : `${FILES.motion}: "${line}" count grew from ${prev} to ${count}`)
+    }
+  }
+  return problems
 }
 
 export function scaledEntries(src) {
-  const match = /export const SCALED_ALLOWED\s*=\s*\[([\s\S]*?)\]/.exec(src)
-  if (!match) return []
-  return [...match[1].matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map(m => m[2])
+  const { program } = parseSync('scaled-text.mjs', src)
+  for (const stmt of program.body) {
+    const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
+    if (decl?.type !== 'VariableDeclaration') continue
+    for (const d of decl.declarations) {
+      if (d.id?.type !== 'Identifier' || d.id.name !== 'SCALED_ALLOWED') continue
+      if (d.init?.type !== 'ArrayExpression') return []
+      return d.init.elements.map(el => {
+        if (el?.type === 'Literal' && typeof el.value === 'string') return el.value
+        if (el?.type === 'TemplateLiteral' && !el.expressions.length) return el.quasis[0]?.value?.cooked ?? ''
+        return null
+      }).filter(v => v !== null)
+    }
+  }
+  return []
 }
 
 export function scaledGrowth(beforeSrc, afterSrc) {

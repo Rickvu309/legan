@@ -12,18 +12,19 @@ test('outtrue baseline may shrink or stay equal, never grow', () => {
   ])
 })
 
-test('motion-todo.txt may shrink, never gain lines', () => {
+test('motion-todo.txt may shrink, never gain lines or duplicates', () => {
   const before = 'rule-a | src/a.css | x\nrule-b | src/b.css | y\n'
   assert.deepEqual(todoGrowth(before, 'rule-a | src/a.css | x\n'), [])
-  assert.deepEqual(todoGrowth(before, `${before}rule-c | src/c.css | z\n`), [
+  assert.deepEqual(todoGrowth(before, `${before}rule-c | src/c.css | z\nrule-a | src/a.css | x\n`), [
+    'app/scripts/motion-todo.txt: "rule-a | src/a.css | x" count grew from 1 to 2',
     'app/scripts/motion-todo.txt: added "rule-c | src/c.css | z"',
   ])
 })
 
-test('SCALED_ALLOWED may shrink, never gain entries', () => {
+test('SCALED_ALLOWED may shrink, never gain entries including attribute selectors', () => {
   const before = "export const SCALED_ALLOWED = ['.old']\n"
   assert.deepEqual(scaledGrowth(before, 'export const SCALED_ALLOWED = []\n'), [])
-  assert.deepEqual(scaledGrowth(before, "export const SCALED_ALLOWED = ['.old', '.added']\n"), [
-    'app/scripts/scaled-text.mjs: added ".added" to SCALED_ALLOWED',
+  assert.deepEqual(scaledGrowth(before, "export const SCALED_ALLOWED = ['.old', '[role=option]']\n"), [
+    'app/scripts/scaled-text.mjs: added "[role=option]" to SCALED_ALLOWED',
   ])
 })
