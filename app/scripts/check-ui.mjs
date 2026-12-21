@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { validateExceptions } from './exceptions.mjs'
 import { settleVisuals } from './settle.mjs'
 
 const { values: { concurrency: concurrencyArg }, positionals } = parseArgs({
@@ -442,13 +443,26 @@ try {
   await browser.close()
 }
 
+const today = new Date().toISOString().slice(0, 10)
+const usedExceptions = new Set()
 const found = new Map()
 for (const [i, { violations }] of results.entries()) {
   for (const v of violations) {
     const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
-    if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
+    const hit = EXCEPTIONS.findIndex(x => x.check === v.check && key.includes(x.match) && x.expires >= today)
+    if (hit >= 0) { usedExceptions.add(hit); continue }
     if (!found.has(key)) found.set(key, { ...v, route: TASKS[i].route + ' at ' + TASKS[i].width + 'px' + (TASKS[i].dark ? ' in dark' : '') })
   }
+}
+const exceptionErrors = validateExceptions(EXCEPTIONS, {
+  today,
+  required: ['check', 'match', 'reason', 'expires', 'approvedBy'],
+  file: 'scripts/check-ui.mjs',
+  used: usedExceptions,
+  strict: true,
+})
+for (const e of exceptionErrors) {
+  found.set(`exception:${e.message}`, { check: e.rule, route: e.file, el: 'EXCEPTIONS', detail: e.message })
 }
 const problems = results.map(r => r.problem).filter(Boolean)
 if (problems.length) {

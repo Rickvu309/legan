@@ -12,7 +12,7 @@ export type Log = {
 
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
 
-const REDACTED_NAME = /^(code|token|cookie|cookies|password|secret|authorization|body|content|contents|text|slides|data)$|(Code|Token|Cookie|Secret|Password)$/
+const REDACTED_NAME = /^(code|token|cookie|cookies|password|secret|authorization|body|content|contents|text|slides|data|prompt|prompts)$|(Code|Token|Cookie|Secret|Password|Prompt)$/
 
 function clean(value: unknown, depth: number): unknown {
   if (value instanceof Secret) return '[secret]'

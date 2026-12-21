@@ -115,5 +115,61 @@ test('each module serves only the paths it owns', () => {
       .filter(route => !owned.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`)))
       .map(route => `${name} serves ${route.method} /api${route.path}`)
   })
-  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS and docs/LEGAN-BETA-ARCHITECTURE.md.')
+  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS.')
+})
+
+test('server has no pack_todo.yml files and no enforce_*: false in pack.yml', () => {
+  const allFiles = readdirSync(resolve(SRC, '..'), { recursive: true, encoding: 'utf8' })
+    .filter(path => !path.split('/').includes('node_modules'))
+  const todos = allFiles.filter(path => path === 'pack_todo.yml' || path.endsWith('/pack_todo.yml'))
+  assert.deepEqual(todos, [], 'Fix server boundary violations instead of recording them in pack_todo.yml.')
+  const disabled = allFiles
+    .filter(path => path === 'pack.yml' || path.endsWith('/pack.yml'))
+    .flatMap(path => {
+      const text = readFileSync(resolve(SRC, '..', path), 'utf8')
+      return findAll(/^\s*enforce_\w+\s*:\s*false\b/gm, text).map(({ line }) => `server/${path}:${line}`)
+    })
+  assert.deepEqual(disabled, [], 'Keep every packwerk check enabled under server/.')
+})
+
+test('server tests never mock modules with mock.module', () => {
+  const found = sources
+    .filter(file => /\.test\.[cm]?[jt]s$/.test(file))
+    .flatMap(file => findAll(/\bmock\.module\s*\(/g, readFileSync(file, 'utf8')).map(({ line }) => `${repo(file)}:${line}`))
+  assert.deepEqual(found, [], 'Test server modules through index.ts or HTTP with real Postgres; do not mock own modules.')
+})
+
+const forbidIo = (name: string) => () => { throw new Error(`${name} was called during module start()`) }
+
+test('module start() performs no I/O', () => {
+  const noIoPlatform = {
+    ...platform,
+    outbox: { ...platform.outbox, on() {} },
+    db: { ...platform.db, query: forbidIo('db.query'), tx: forbidIo('db.tx'), listen: forbidIo('db.listen') },
+    mail: { ...platform.mail, send: forbidIo('mail.send') },
+    files: { ...platform.files, put: forbidIo('files.put'), open: forbidIo('files.open'), remove: forbidIo('files.remove'), head: forbidIo('files.head') },
+  }
+  assert.doesNotThrow(() => startModules(modules, noIoPlatform))
+})
+
+const CONTEXT_ALLOWED = new Set(['identity:requireAccount', 'machines:requireMachine'])
+
+test('module handle methods take typed ids, never a Hono Context outside auth guards', () => {
+  const found = modules.flatMap(mod => {
+    const file = join(SRC, 'modules', mod.name, 'index.ts')
+    const text = readFileSync(file, 'utf8')
+    const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)
+    if (!handleMatch) return []
+    const body = handleMatch[1] ?? ''
+    const baseLine = lineOf(text, handleMatch.index)
+    return body.split('\n').flatMap((line, idx) => {
+      const m = /^\s*(\w+)\s*\(([^)]*)\)/.exec(line)
+      if (!m) return []
+      const [, method, params] = m
+      if (!/\bContext\b/.test(params ?? '')) return []
+      if (CONTEXT_ALLOWED.has(`${mod.name}:${method}`)) return []
+      return [`${repo(file)}:${baseLine + idx} ${mod.name}.${method} takes Hono Context`]
+    })
+  })
+  assert.deepEqual(found, [], 'Module handles take typed ids and return typed values; only auth guards accept Hono Context.')
 })

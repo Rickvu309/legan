@@ -343,3 +343,15 @@ test('a drive keeps its downloads in the run scratch folder, outside the evidenc
   assert.match(into, /legan-verify-scratch\/v-dddddd\/downloads\/03-drive-before$/)
   assert.doesNotMatch(downloadsFor({ run: null, root: target.root }, join(target.root, '01-drive')), /v-dddddd/)
 })
+
+test('every verify command that writes report.json or proof.md goes through core/evidence.mjs', () => {
+  const verifyDir = join(import.meta.dirname)
+  const files = readdirSync(verifyDir, { recursive: true, encoding: 'utf8' })
+    .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f !== 'core/evidence.mjs')
+  const rogues = files.filter(f => {
+    const src = readFileSync(join(verifyDir, f), 'utf8')
+    const writesEvidence = /writeFileSync\([^)]*(?:proof\.md|report\.json)/.test(src)
+    return writesEvidence && !/from\s+['"][^'"]*evidence\.mjs['"]/.test(src)
+  })
+  assert.deepEqual(rogues, [], 'Call startEvidence/finish from ci/verify/core/evidence.mjs instead of writing proof.md or report.json directly.')
+})

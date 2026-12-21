@@ -378,9 +378,11 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       }
       case 'mark':
       case 'point':
+        if (annotations.length >= 4) throw new Error('at most 4 annotations per shot; take a shot before adding more')
         annotations.push({ kind: step.verb, id: await onScreen(step.role, step.name, timeout, step.scope), target: { role: step.role, name: step.name }, note: step.note })
         return
       case 'arrow':
+        if (annotations.length >= 4) throw new Error('at most 4 annotations per shot; take a shot before adding more')
         annotations.push({ kind: 'arrow', id: await onScreen(step.role, step.name, timeout, step.scope), toId: await onScreen(step.to.role, step.to.name, timeout, step.scope), target: { role: step.role, name: step.name }, to: step.to, note: step.note })
         return
       case 'shot': return capture(step.name, step.targets)

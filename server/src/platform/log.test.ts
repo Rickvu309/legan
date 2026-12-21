@@ -29,12 +29,14 @@ test('a Secret never reaches a log line, however it is passed', () => {
   for (const line of lines) assert.doesNotThrow(() => JSON.parse(line), line)
 })
 
-test('codes, tokens, cookies and bodies print as [redacted] at any depth', () => {
+test('codes, tokens, cookies, bodies and prompts print as [redacted] at any depth', () => {
   const { lines, log } = capture()
-  log.info('auth.verify', { code: '123456', leaseToken: 'lt', request: { cookie: 'a=b', body: 'doc', headers: { authorization: 'Bearer x' } }, accountId: 'acct_1' })
+  log.info('auth.verify', { code: '123456', leaseToken: 'lt', prompt: 'secret user prompt', userPrompt: 'also hidden', request: { cookie: 'a=b', body: 'doc', headers: { authorization: 'Bearer x' } }, accountId: 'acct_1' })
   const line = JSON.parse(lines[0] ?? '') as Record<string, unknown>
   assert.deepEqual(line['code'], '[redacted]')
   assert.deepEqual(line['leaseToken'], '[redacted]')
+  assert.deepEqual(line['prompt'], '[redacted]')
+  assert.deepEqual(line['userPrompt'], '[redacted]')
   assert.deepEqual(line['request'], { cookie: '[redacted]', body: '[redacted]', headers: { authorization: '[redacted]' } })
   assert.equal(line['accountId'], 'acct_1')
   assert.equal(line['event'], 'auth.verify')

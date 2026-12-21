@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkLayers, inspectModule, localPath, partDirectories } from './atomic-design.mjs'
+import { validateExceptions } from './exceptions.mjs'
 import { declarationProblems, pruneTodo, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
 
 const rootArg = process.argv.indexOf('--root')
@@ -517,6 +518,15 @@ rule('routing/no-raw-hash-links', 'error', "Links go through the router so they 
   }
 })
 
+const ALLOC_SELECTOR = /\buseStore\(\s*\(?[A-Za-z_$][\w$]*\)?\s*=>\s*(?:\(\s*\{|\[\s*|[A-Za-z_$][\w$.?]*\.(?:filter|map|slice|concat)\([^)]*\)\s*\))/g
+rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
+  for (const f of productCode) {
+    if (/\.(?:stories|test)\.jsx?$/.test(f)) continue
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(ALLOC_SELECTOR)) report(f, lineAt(code, m.index), `useStore selector allocates a new reference (${m[0].slice(0, 60)}); select the raw slice and derive with useMemo`)
+  }
+})
+
 const SOURCE_OWNER = join(SRC, 'lib', 'triage.ts')
 rule('channels/source-lookup', 'error', 'A request’s channel is data. Its label, icon, noun and via come from sourceOf(kind) in src/lib/triage.ts, which also reads right for a channel this build does not know. Code elsewhere never compares a kind or channel to a channel id, and never indexes SOURCES.', report => {
   const owner = stripJsComments(read(SOURCE_OWNER))
@@ -604,15 +614,15 @@ for (const r of RULES.filter(r => !only.length || only.includes(r.id))) {
     findings.push({ rule: r.id, severity: strict ? 'error' : severity, file: fileKey(file), line, message })
   })
 }
-EXCEPTIONS.forEach((e, i) => {
-  const at = `scripts/check-harness.mjs`
-  const missing = ['rule', 'file', 'reason', 'expires', 'approvedBy'].filter(k => !e[k])
-  if (missing.length) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception #${i + 1} is missing ${missing.join(', ')}` })
-  else if (!/^\d{4}-\d{2}-\d{2}$/.test(e.expires)) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception #${i + 1} expires "${e.expires}"; use YYYY-MM-DD` })
-  else if (e.expires < TODAY) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception for ${e.rule} in ${e.file} expired on ${e.expires}; fix the code or renew it with a new approval` })
-  else if (!RULES.some(r => r.id === e.rule)) findings.push({ rule: 'harness/exception-registry', severity: 'error', file: at, line: 0, message: `exception #${i + 1} names unknown rule ${e.rule}` })
-  else if (!used.has(i) && (!only.length || only.includes(e.rule))) findings.push({ rule: 'harness/exception-registry', severity: strict ? 'error' : 'warning', file: at, line: 0, message: `exception for ${e.rule} in ${e.file} matches nothing; remove it` })
-})
+findings.push(...validateExceptions(EXCEPTIONS, {
+  today: TODAY,
+  required: ['rule', 'file', 'reason', 'expires', 'approvedBy'],
+  file: 'scripts/check-harness.mjs',
+  knownRules: new Set(RULES.map(r => r.id)),
+  used,
+  only,
+  strict,
+}))
 
 findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule))
 const errors = findings.filter(f => f.severity === 'error'), warnings = findings.filter(f => f.severity === 'warning')
@@ -631,7 +641,7 @@ if (json) {
   if (findings.length) {
     console.log(`\nBy rule:`)
     for (const [id, n] of Object.entries(byRule).sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(4)}  ${id}`)
-    console.log(`\nRules and examples: docs/LEGAN-HARNESS-RULES.md. A justified exception goes in EXCEPTIONS in scripts/check-harness.mjs with reason, expires and approvedBy.`)
+    console.log(`\nRun npm run check:harness -- --list to see every rule. A justified exception goes in EXCEPTIONS in scripts/check-harness.mjs with reason, expires (<= 92d) and approvedBy.`)
   }
   console.log(`\ncheck-harness: ${errors.length ? 'failed' : 'ok'} (${ran.length} rules, ${errors.length} error(s), ${warnings.length} warning(s)${strict ? ', strict' : ''}${EXCEPTIONS.length ? `, ${used.size}/${EXCEPTIONS.length} exceptions used` : ''})`)
 }

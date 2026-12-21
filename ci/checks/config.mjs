@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const summary = 'every variable config.ts reads is in .railway/railway.ts and the deploy table, and they name nothing else'
-export const fix = 'add the name to the schema in server/src/platform/config.ts, to env or variables.ignore in .railway/railway.ts, and as a row of the variable table in docs/LEGAN-DEPLOY.md, or remove it from all three.'
+export const summary = 'every variable config.ts reads is in .railway/railway.ts (and the deploy table when present), and they name nothing else'
+export const fix = 'add the name to the schema in server/src/platform/config.ts, to env or variables.ignore in .railway/railway.ts, and as a row of the variable table in docs/LEGAN-DEPLOY.md when present, or remove it from all of them.'
 
 export const FILES = { config: 'server/src/platform/config.ts', railway: '.railway/railway.ts', deploy: 'docs/LEGAN-DEPLOY.md' }
 const SET_BY_RAILWAY = ['PORT', 'RAILWAY_GIT_COMMIT_SHA']
@@ -37,18 +37,18 @@ export function deployNames(src) {
 
 const covers = (pattern, name) => pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : pattern === name
 
-export function compare({ config, railway, deploy }) {
+export function compare({ config, railway, deploy = null }) {
   const problems = []
   if (!config.length) problems.push(`${FILES.config} has no variables in its schema = z.object({ ... }). The check reads the keys there.`)
-  if (!deploy.length) problems.push(`${FILES.deploy} has no table that starts with "| Variable |".`)
+  if (deploy !== null && !deploy.length) problems.push(`${FILES.deploy} has no table that starts with "| Variable |".`)
   for (const name of config) {
     if (!SET_BY_RAILWAY.includes(name) && !railway.some(p => covers(p, name))) problems.push(`${name} is read by ${FILES.config} but missing from ${FILES.railway}.`)
-    if (!deploy.includes(name)) problems.push(`${name} is read by ${FILES.config} but has no row in the variable table of ${FILES.deploy}.`)
+    if (deploy !== null && !deploy.includes(name)) problems.push(`${name} is read by ${FILES.config} but has no row in the variable table of ${FILES.deploy}.`)
   }
   for (const pattern of railway) {
     if (!READ_BY_RAILWAY.includes(pattern) && !config.some(name => covers(pattern, name))) problems.push(`${pattern} is in ${FILES.railway} but ${FILES.config} does not read it.`)
   }
-  for (const name of deploy) {
+  for (const name of deploy ?? []) {
     if (!config.includes(name)) problems.push(`${name} has a row in ${FILES.deploy} but ${FILES.config} does not read it.`)
   }
   return problems
@@ -56,5 +56,10 @@ export function compare({ config, railway, deploy }) {
 
 export function check({ root }) {
   const read = file => readFileSync(join(root, file), 'utf8')
-  return compare({ config: configNames(read(FILES.config)), railway: railwayNames(read(FILES.railway)), deploy: deployNames(read(FILES.deploy)) })
+  const deployPath = join(root, FILES.deploy)
+  return compare({
+    config: configNames(read(FILES.config)),
+    railway: railwayNames(read(FILES.railway)),
+    deploy: existsSync(deployPath) ? deployNames(read(FILES.deploy)) : null,
+  })
 }
