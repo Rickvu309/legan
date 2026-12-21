@@ -1,5 +1,6 @@
 import { expect, userEvent, within } from 'storybook/test'
-import { atClock, pageParameters } from '../StoryPage.jsx'
+import { pageParameters } from '../StoryPage.jsx'
+import { atClock } from '../../design-system/testing/clock.js'
 import { reset } from '../../lib/store.js'
 import { standInChannels } from '../../lib/remote/testing/channels.js'
 import { RemoteEmail } from './remoteChannelPages.jsx'
