@@ -63,6 +63,7 @@ function useFolds(chip, on) {
 function useTabFold(chip, on, tabs) {
   const [folded, setFolded] = useState(false)
   const lead = useRef(0)
+  const padding = useRef(0)
   const shown = useRef(tabs)
   useLayoutEffect(() => {
     if (shown.current !== tabs) {
@@ -76,7 +77,10 @@ function useTabFold(chip, on, tabs) {
       const name = button.querySelector('.as-computer-name')
       if (!name) return
       const box = row.getBoundingClientRect()
+      const pad = parseFloat(getComputedStyle(row).paddingLeft)
       if (!folded) lead.current = button.getBoundingClientRect().left - box.left
+      else lead.current += pad - padding.current
+      padding.current = pad
       const whole = Math.min(parseFloat(getComputedStyle(button).maxWidth) || Infinity, button.offsetWidth - name.clientWidth + name.scrollWidth)
       const fits = box.width >= lead.current + whole
       if (fits === folded) setFolded(!fits)
