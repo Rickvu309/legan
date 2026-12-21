@@ -13,7 +13,7 @@
     "typecheck": "tsc -p .",
     "lint": "cd .. && server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts server runner",
     "check:boundaries": "cd .. && server/node_modules/.bin/ts-packwerk check",
-    "check": "npm run -s typecheck && npm run -s lint && npm run -s check:boundaries && npm test"
+    "check": "bun run --silent typecheck && bun run --silent lint && bun run --silent check:boundaries && bun run test"
   },
   "dependencies": {
     "@fastify/busboy": "3.2.7",
@@ -47,9 +47,16 @@
     "typescript": "7.1.2",
     "yaml": "2.9.1"
   },
-  "allowScripts": {
-    "@embedded-postgres/linux-x64@19.0.0-beta.20": true
-  },
+  "trustedDependencies": [
+    "@embedded-postgres/darwin-arm64",
+    "@embedded-postgres/darwin-x64",
+    "@embedded-postgres/linux-arm",
+    "@embedded-postgres/linux-arm64",
+    "@embedded-postgres/linux-ia32",
+    "@embedded-postgres/linux-ppc64",
+    "@embedded-postgres/linux-x64",
+    "@embedded-postgres/windows-x64"
+  ],
   "overrides": {
     "image-size": "2.4.0"
   }

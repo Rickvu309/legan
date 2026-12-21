@@ -9,7 +9,7 @@ test('the Storybook release builds under the guard with its own reason, and wait
   const walk = walkNpm(['run', 'deploy'], { cwd: app })
   assert.equal(walk.status, 0, walk.output)
   assert.deepEqual(walk.guarded.map(step => [step.label, step.status, step.reason, step.wait]), [
-    ['npm run build-storybook', 0, 'release build of the Storybook being shipped', '1800'],
+    ['bun run build-storybook', 0, 'release build of the Storybook being shipped', '1800'],
   ])
   assert.deepEqual(walk.granted.map(run => run.reason), ['release build of the Storybook being shipped'])
 })

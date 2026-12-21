@@ -249,7 +249,7 @@ try {
   await main()
 } catch (error) {
   const message = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND'].includes(error.code)
-    ? 'Install the app dependencies with npm ci --prefix app.\n' + error.message : error.message
+    ? 'Install the app dependencies with bun install --frozen-lockfile --cwd app.\n' + error.message : error.message
   console.error(process.argv.includes('--json') ? JSON.stringify({ error: message }) : 'legan-ds: ' + message)
   process.exitCode = 1
 }

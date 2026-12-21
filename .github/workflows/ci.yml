@@ -90,7 +90,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/package-lock.json', 'app/.storybook/**') }}
+          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
           restore-keys: |
             ${{ runner.os }}-storybook-
       - run: node ci/run.mjs storybook
@@ -260,11 +260,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci --prefix server
-      - if: hashFiles('runner/package-lock.json') != ''
-        run: npm ci --prefix runner
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-server-${{ hashFiles('server/bun.lock', 'runner/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-server-
+      - run: bun install --frozen-lockfile --cwd server
+      - if: hashFiles('runner/bun.lock') != ''
+        run: bun install --frozen-lockfile --cwd runner
       - run: node ci/run.mjs server
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -288,9 +295,10 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - if: hashFiles('site/package-lock.json') != ''
-        run: npm ci --prefix site
-      - run: npm ci --prefix server
+          cache-scope: app-server-site
+      - if: hashFiles('site/bun.lock') != ''
+        run: bun install --frozen-lockfile --cwd site
+      - run: bun install --frozen-lockfile --cwd server
       - run: node ci/run.mjs site
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -324,7 +332,8 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: npm ci --prefix server
+          cache-scope: app-server
+      - run: bun install --frozen-lockfile --cwd server
       - run: node ci/run.mjs journeys --only "$JOURNEY"
         env:
           JOURNEY: ${{ matrix.journey }}
@@ -348,9 +357,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: .railway/package-lock.json
-      - run: npm ci --prefix .railway
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-railway-${{ hashFiles('.railway/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-railway-
+      - run: bun install --frozen-lockfile --cwd .railway
       - run: node ci/run.mjs image
 
   install:
@@ -390,6 +406,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
       - run: node ci/run.mjs windows
 
   comments:

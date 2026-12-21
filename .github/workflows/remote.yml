@@ -71,11 +71,12 @@ jobs:
         with:
           browser: ${{ steps.plan.outputs.browser }}
           playwright-version: ${{ env.PLAYWRIGHT }}
+          cache-scope: ${{ contains(steps.plan.outputs.install, 'site') && 'app-server-site' || (contains(steps.plan.outputs.install, 'server') && 'app-server' || 'app') }}
       - if: contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/package-lock.json', 'app/.storybook/**') }}
+          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
           restore-keys: |
             ${{ runner.os }}-storybook-
       - if: steps.plan.outputs.install != ''
@@ -83,7 +84,7 @@ jobs:
           INSTALL: ${{ steps.plan.outputs.install }}
         run: |
           for dir in $INSTALL; do
-            if [ -f "$dir/package-lock.json" ]; then npm ci --prefix "$dir"; fi
+            if [ -f "$dir/bun.lock" ]; then bun install --frozen-lockfile --cwd "$dir"; fi
           done
       - run: node ci/remote.mjs run
       - if: always()

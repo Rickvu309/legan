@@ -12,15 +12,22 @@ export function resolveRef(repo, ref) {
 
 const sameFile = (a, b) => existsSync(a) && existsSync(b) && readFileSync(a).equals(readFileSync(b))
 
-export function prepareSource({ repo, commit, into, say = () => {}, install = dir => spawnSync('npm', ['ci', '--prefix', dir, '--no-audit', '--no-fund'], { encoding: 'utf8' }) }) {
+const LOCKS = ['bun.lock', 'package-lock.json']
+const lockNameOf = dir => LOCKS.find(name => existsSync(join(dir, name))) ?? null
+const defaultInstall = dir => existsSync(join(dir, 'bun.lock'))
+  ? spawnSync('bun', ['install', '--frozen-lockfile', '--cwd', dir], { encoding: 'utf8' })
+  : spawnSync('npm', ['ci', '--prefix', dir, '--no-audit', '--no-fund'], { encoding: 'utf8' })
+
+export function prepareSource({ repo, commit, into, say = () => {}, install = defaultInstall }) {
   mkdirSync(into, { recursive: true })
   execFileSync('sh', ['-c', 'git archive --format=tar "$1" | tar -x -C "$2"', 'archive', commit, into], { cwd: repo, stdio: ['ignore', 'ignore', 'pipe'] })
   const packages = {}
   for (const name of PACKAGES) {
-    const lock = join(into, name, 'package-lock.json')
-    if (!existsSync(lock)) continue
+    const lockName = lockNameOf(join(into, name))
+    if (!lockName) continue
+    const lock = join(into, name, lockName)
     const own = join(repo, name, 'node_modules')
-    if (sameFile(lock, join(repo, name, 'package-lock.json')) && existsSync(own)) {
+    if (sameFile(lock, join(repo, name, lockName)) && existsSync(own)) {
       symlinkSync(own, join(into, name, 'node_modules'), 'dir')
       packages[name] = 'linked'
       continue
@@ -29,9 +36,9 @@ export function prepareSource({ repo, commit, into, say = () => {}, install = di
       packages[name] = 'skipped'
       continue
     }
-    say(`installing ${name} for ${commit.slice(0, 7)}: its package-lock.json differs from this checkout`)
+    say(`installing ${name} for ${commit.slice(0, 7)}: its ${lockName} differs from this checkout`)
     const done = install(join(into, name))
-    if (done.status !== 0) throw new Error(`npm ci for ${name} at ${commit.slice(0, 7)} failed: ${String(done.stderr || done.stdout).trim().split('\n').slice(-3).join(' / ')}`)
+    if (done.status !== 0) throw new Error(`install for ${name} at ${commit.slice(0, 7)} failed: ${String(done.stderr || done.stdout).trim().split('\n').slice(-3).join(' / ')}`)
     packages[name] = 'installed'
   }
   return packages

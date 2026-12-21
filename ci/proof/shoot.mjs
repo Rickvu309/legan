@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, extname, join, resolve, sep } from 'node:path'
@@ -243,7 +243,8 @@ export async function shoot({ targets, root, out }) {
     const tree = join(scratch, 'base')
     const needs = { stories: pages.some(p => p.target.story), routes: pages.some(p => p.target.route) }
     await must('git worktree add', 'git', ['worktree', 'add', '--detach', tree, base], { cwd: root })
-    await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
+    if (existsSync(join(tree, 'app/bun.lock'))) await must('bun install of the base', 'bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')], { cwd: root })
+    else await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
     const sides = {
       before: await buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),

@@ -16,7 +16,7 @@ export const RUNS_EVERY_STORY = [
   { why: 'it is Storybook configuration', match: p => p.startsWith('app/.storybook/') },
   { why: 'it is a story check script', match: p => p.startsWith('app/scripts/') && !p.startsWith('app/scripts/flows/') },
   { why: 'Storybook serves it as a static file', match: p => p.startsWith('app/public/') || p.startsWith('app/src/design-system/fonts/') },
-  { why: 'it configures the build', match: p => /^app\/(package(-lock)?\.json|vite\.config\.js)$/.test(p) },
+  { why: 'it configures the build', match: p => /^app\/(package\.json|bun\.lock|vite\.config\.js)$/.test(p) },
   { why: 'it is CI code or configuration', match: p => p.startsWith('ci/') || p.startsWith('.github/') },
 ]
 export const INERT = [/\.test\.(m?js|jsx|ts|tsx)$/, /\.d\.ts$/, /\.md$/, /(^|\/)pack(_todo)?\.yml$/]

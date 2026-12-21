@@ -7,7 +7,7 @@
   "bin": { "legan-ds": "legan-ds.js" },
   "scripts": {
     "test": "node --test test/cli.test.js test/create.test.js test/templates.test.js",
-    "test:stories": "node ../app/scripts/heavy-slot.mjs 'npm --prefix cli run test:stories' -- node --test test/stories.test.js"
+    "test:stories": "node ../app/scripts/heavy-slot.mjs 'bun --cwd cli run test:stories' -- node --test test/stories.test.js"
   },
   "engines": { "node": ">=22.12.0" }
 }
