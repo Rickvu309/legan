@@ -5,11 +5,12 @@ import { join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { failuresOf } from './land.mjs'
+import { pacer } from './poll.mjs'
 
 export const summary = 'Walk legan.app signed in as the CI check account on a GitHub runner, and print pass or fail with the failing lines and pictures'
 
 export const WORKFLOW = 'live.yml'
-const POLL_MS = 30000
+const FIND_MS = 15000
 const FIND_TRIES = 20
 
 export const USAGE = `Usage:
@@ -125,7 +126,7 @@ function jobFailures(t, id) {
 }
 
 async function follow(t, io, values, record) {
-  const poll = Number(io.env.LEGAN_LIVE_POLL_MS ?? POLL_MS)
+  const wait = pacer({ knob: io.env.LEGAN_LIVE_POLL_MS })
   let last = ''
   for (;;) {
     const run = readRun(t, record.id)
@@ -133,7 +134,7 @@ async function follow(t, io, values, record) {
       const now = `wait    ${run.status.replace('_', ' ')}`
       if (now !== last && !values.json) io.out(now)
       last = now
-      await sleep(poll)
+      await wait()
       continue
     }
     const files = download(t, record.id)
@@ -181,9 +182,10 @@ export async function run(argv, io) {
     const { target, ref } = targetOf(values)
     const t = tools(io)
     const request = `l-${randomBytes(4).toString('hex')}`
-    const poll = Number(io.env.LEGAN_LIVE_POLL_MS ?? POLL_MS)
+    const knob = io.env.LEGAN_LIVE_POLL_MS
+    const poll = knob === undefined || knob === '' ? FIND_MS : Math.min(Number(knob), FIND_MS)
     if (!values.json) io.out(`live    ${target} from ${ref}`)
-    const found = dispatch(t, { ref, target, request }) ?? await locate(t, { ref, request }, Math.min(poll, 15000))
+    const found = dispatch(t, { ref, target, request }) ?? await locate(t, { ref, request }, poll)
     const url = found.url ?? readRun(t, found.id).html_url
     const record = { id: found.id, url, target, ref, request }
     if (values['no-wait']) {

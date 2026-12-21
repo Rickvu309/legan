@@ -2413,6 +2413,43 @@ export const DocumentKeptUseNoDuplicate = keptPage('doc-run-1', 'Document page, 
   await waitFor(() => expect(screen.getByText('Version 4 saved')).toBeVisible())
 }, () => editDoc('doc-run-1', d => ({ revisions: [{ n: 3, who: getState().session.me, date: 'Dec 17, 2026', body: structuredClone(d.body) }, ...d.revisions] })))
 
+function withRunThenKept() {
+  withRunBodies()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== 'doc-run-1') return d
+      const kept = d.body.map((b, i) => (i === 1 ? { ...b, text: 'Send the launch email to 300 recipients on Jan 15.' } : b))
+      return { ...d, revisions: [{ n: 3, who: 'legan', date: 'Dec 17, 2026', applied: false, body: kept }, ...d.revisions] }
+    }),
+    documentVersions: [...s.documentVersions, { ...s.documentVersions.find(v => v.id === 'ver_doc-run-1_2'), id: 'ver_doc-run-1_3', n: 3, run: 'run-story-3', rev: 3, at: ago(20), applied: false, reason: 'agent_not_applied', why: KEPT_WHY }],
+  }))
+}
+
+const shownLead = re => waitFor(() => expect(screen.getAllByText(re).filter(el => el.checkVisibility()), `exactly one lead sentence shows for ${re}`).toHaveLength(1))
+
+export const DocumentKeptDoneKeepsReviewOffer = {
+  ...page('/document/doc-run-1', { setup: () => { docSession(); withRunThenKept(); requestReview('doc-run-1', 3); return '/document/doc-run-1' } }),
+  name: 'Document page, Done on a kept compare leaves the offer to review the applied run',
+  beforeEach: () => localStorage.removeItem('legan.reviewed.doc-run-1'),
+  play: async () => {
+    const kept = await keptBar()
+    await shownLead(/^How Legan’s version 3 differs/)
+    await userEvent.click(within(kept).getByRole('button', { name: 'Done' }))
+    await noKeptBar()
+    const offer = await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
+    await expect(offer).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(offer)
+    const bar = await keptBar()
+    await shownLead(/^What Legan changed/)
+    await expect(within(bar).queryByRole('button', { name: 'Use Legan’s version' })).toBeNull()
+    await userEvent.click(screen.getByRole('radio', { name: 'Layout' }))
+    await noKeptBar()
+    await userEvent.click(screen.getByRole('radio', { name: 'Reading' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Reading' })).toBeChecked())
+    await expect(reviewBar()).toBeNull()
+  },
+}
+
 export const DocumentKeptDeckUse = keptPage('deck-run-1', 'Deck page, Use Legan’s version makes the kept slides current', async () => {
   await useLegans(2, 'The current text stays in version history as version 1.')
   const deck = docOf('deck-run-1')

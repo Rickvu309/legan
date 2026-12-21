@@ -206,7 +206,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
   if (!reviewing) return { active: false, marked: undefined, editing: () => {} }
 
   const finish = () => {
-    if (span) markReviewed(doc.id, span.after.n)
+    if (span && !span.kept) markReviewed(doc.id, span.after.n)
   }
   const done = () => {
     finish()

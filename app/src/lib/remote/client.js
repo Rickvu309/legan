@@ -674,7 +674,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const data = pendingView(k)
       if (!data) return
       const base = strictOf(collection, { ...data, ...shown })
-      pins.set(k, { base, madeOn: revHolding(k, collection, base), saw: held.get(k)?.hold ?? 0 })
+      const hold = held.get(k)
+      const shownHeld = hold && Object.entries(hold.fields).every(([f, value]) => !(shown && f in shown) || same(value, shown[f]))
+      pins.set(k, { base, madeOn: revHolding(k, collection, base), saw: shownHeld ? hold.hold : 0 })
     },
     arm(collection, id, fields) {
       const k = rk(collection, id)
