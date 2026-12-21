@@ -21,8 +21,9 @@ function fakeClient(records) {
     answering: () => false,
     held(collection, id) {
       const h = held.get(id)
-      return h ? { fields: { ...h.fields }, baseRev: h.baseRev, data: { ...records[id].data, ...h.fields } } : null
+      return h ? { fields: { ...h.fields }, baseRev: h.baseRev, data: { ...records[id].data, ...h.fields }, base: Object.fromEntries(Object.keys(h.fields).map(f => [f, records[id].data[f]])) } : null
     },
+    copy: (collection, id) => ({ data: { ...records[id].data }, rev: rev[id] }),
     current: (collection, id) => ({ data: { ...records[id].data, ...held.get(id)?.fields }, rev: rev[id] }),
     reached: async () => {},
     release(collection, id, sent, n) {
@@ -384,4 +385,46 @@ test('Save version gives up after a few tries without leaving the edit behind', 
   timers.clearTimer(1)
   await assert.rejects(saver.save('d', { newVersion: true }), error => error.status === 503)
   assert.equal(timers.size, 1, 'the edit goes back to the autosave, which keeps trying')
+})
+
+test('a draft too big to keep with the body it was typed on is still kept on the device, and comes back as a conflict version under a new request', async () => {
+  const typed = ['x'.repeat(3000)]
+  const storage = memoryStorage()
+  const setItem = storage.setItem
+  storage.setItem = (key, value) => {
+    if (String(value).length > 3500) throw new Error('quota')
+    setItem(key, value)
+  }
+  const big = { rev: 7, data: { id: 'd', title: 'Doc', body: ['y'.repeat(3000)] } }
+  const failing = { documents: { save: async () => { throw refused(500) } } }
+  const first = fakeClient({ d: structuredClone(big) })
+  const saver = createSaver({ client: first, api: failing, ...fakeTimers(), wait: () => new Promise(() => {}), storage, account: 'a1' })
+  first.edit('d', { body: typed })
+  void saver.save('d')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await saver.hide()
+  const kept = JSON.parse(storage.getItem('legan.drafts.documents.a1')).d
+  const calls = []
+  const answering = { documents: { save: async (id, input) => (calls.push(input), { status: 'conflict', rev: 7, version: { n: 2 } }) } }
+  const second = fakeClient({ d: structuredClone(big) })
+  const after = createSaver({ client: second, api: answering, ...fakeTimers(), storage, account: 'a1' })
+  await after.restore()
+  assert.deepEqual({ body: kept.content.body, base: kept.base, sent: calls.map(c => [c.requestId === kept.requestId, c.baseRev, c.body]) }, { body: typed, base: null, sent: [[false, 0, typed]] })
+})
+
+test('a draft kept on hiding the page after the document became a deck gets a request of its own, not the one its body was sent under', async () => {
+  const storage = memoryStorage()
+  const record = structuredClone(doc)
+  const client = fakeClient({ d: record })
+  const calls = []
+  const api = { documents: { save: (id, input) => (calls.push(input), new Promise(() => {})) } }
+  const saver = createSaver({ client, api, ...fakeTimers(), storage, account: 'a1' })
+  client.edit('d', { body: ['typed'] })
+  void saver.hide()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  Object.assign(record.data, { kind: 'deck', slides: ['s1'] })
+  void saver.hide()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const kept = JSON.parse(storage.getItem('legan.drafts.documents.a1')).d
+  assert.deepEqual({ sent: calls.map(c => 'body' in c), keptSlides: 'slides' in kept.content, sameRequest: kept.requestId === calls[0].requestId }, { sent: [true], keptSlides: true, sameRequest: false })
 })
