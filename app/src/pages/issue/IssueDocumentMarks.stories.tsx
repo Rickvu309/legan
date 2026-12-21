@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { addServerDocuments } from '../workspace/documents/storySetups.js'
+import { addServerDocuments } from '../workspace/documents/storySetups.ts'
 import { icons } from '../../design-system/index.ts'
 
 const meta = {

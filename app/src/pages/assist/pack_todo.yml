@@ -19,12 +19,12 @@ app/src/pages/workspace:
     files:
       - app/src/pages/assist/match.ts
 app/src/pages/workspace/documents:
-  app/src/pages/workspace/documents/documentBlocks.js:
+  app/src/pages/workspace/documents/documentBlocks.ts:
     violations:
       - privacy
     files:
       - app/src/pages/assist/sessions.ts
-  app/src/pages/workspace/documents/documentState.js:
+  app/src/pages/workspace/documents/documentState.ts:
     violations:
       - privacy
     files:

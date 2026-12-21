@@ -21,6 +21,8 @@ test('a story id is the kebab title and the first story export, as Storybook nam
   assert.equal(storyIdOf(source), 'pages-document-work--wide-identifier')
   assert.equal(storyIdOf('export const A = {}'), null)
   assert.equal(storyIdOf("export default {\n  title: 'Pages/Documents',\n  id: 'pages',\n}\nexport const Documents = { name: 'Recent' }\n"), 'pages--documents')
+  assert.equal(storyIdOf("const meta = {\n  title: 'Pages/Documents',\n  id: 'pages',\n} satisfies Meta\n\nexport default meta\n\ntype Story = StoryObj<typeof meta>\n\nexport const Documents: Story = { name: 'Recent' }\n"), 'pages--documents')
+  assert.equal(storyIdOf("const meta: Meta<typeof Editor> = {\n  title: 'Pages/Document editor',\n  component: Editor,\n}\n\nexport default meta\n\nexport const Empty: Story = {}\n"), 'pages-document-editor--empty')
 })
 
 test('stories next to the changed files a person sees are offered, and other files are not searched', t => {

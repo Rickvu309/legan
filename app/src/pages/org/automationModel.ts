@@ -1,6 +1,6 @@
 import type { Automation, AutomationRun, Doc, Issue, Label, Person, Project, Review, ReviewDigestCard, ReviewReviewer, Team, Update } from '../../../../shared/index.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
+import { documentRole, documentTeam } from '../workspace/documents/documentState.ts'
 import { pendingCount } from '../reviews/data.ts'
 
 type SourceOption = [string, string]

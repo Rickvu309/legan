@@ -45,7 +45,7 @@ app/src/pages/reviews:
     files:
       - app/src/pages/issue/lifecycle.ts
 app/src/pages/workspace/documents:
-  app/src/pages/workspace/documents/documentState.js:
+  app/src/pages/workspace/documents/documentState.ts:
     violations:
       - dependency
       - privacy

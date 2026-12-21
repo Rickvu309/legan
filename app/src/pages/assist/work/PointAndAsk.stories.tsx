@@ -7,7 +7,7 @@ import { getState, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
 import { navigate } from '../../../lib/router.ts'
 import { page, pageParameters } from '../../StoryPage.jsx'
-import { addServerDocuments } from '../../workspace/documents/storySetups.js'
+import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
 import { scriptRuns } from '../replies.ts'
 import { settled } from '../../../design-system/testing/motion.ts'
 

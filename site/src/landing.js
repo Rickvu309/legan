@@ -124,7 +124,7 @@ download.addEventListener('click', async () => {
   download.disabled = true
   download.setAttribute('aria-busy', 'true')
   try {
-    const { saveWord } = await import('../../app/src/pages/workspace/documents/documentWord.js')
+    const { saveWord } = await import('../../app/src/pages/workspace/documents/documentWord.ts')
     await saveWord({
       title, runningTitle: title, workspace: 'Lotus Hotels',
       blocks: [{ type: 'title', text: title }, ...paragraphs.map(text => ({ type: 'p', text }))],

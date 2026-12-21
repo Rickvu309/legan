@@ -2,7 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.ts'
 import { getState, update } from '../../src/lib/store.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
-import { addDeck } from '../../src/pages/workspace/documents/storySetups.js'
+import { addDeck } from '../../src/pages/workspace/documents/storySetups.ts'
 
 export default { title: 'Checks/Home', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 

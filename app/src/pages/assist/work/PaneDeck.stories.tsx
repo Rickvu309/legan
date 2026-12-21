@@ -3,8 +3,8 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { DocumentVersion, Slide } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.jsx'
-import { addServerDocuments } from '../../workspace/documents/storySetups.js'
-import { requestReview } from '../../workspace/documents/index.js'
+import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
+import { requestReview } from '../../workspace/documents/index.ts'
 
 export default {
   title: 'Pages/Pane deck',
