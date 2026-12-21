@@ -4,6 +4,7 @@
 .ws-b { outline: none; white-space: pre-wrap; word-break: break-word; min-width: 0; min-height: 1lh; color: var(--body); caret-color: var(--accent); }
 .ws-b:focus-visible { outline: none; }
 .ws-b:is(:empty, :has(> br:only-child))::before { content: attr(data-ph); color: var(--caption); pointer-events: none; }
+.ws-b[data-hint]:focus:is(:empty, :has(> br:only-child))::before { content: attr(data-hint); }
 .ws-b.wx-h { color: var(--heading); }
 .ws-b.wx-h1 { font: var(--weight-semibold) 22px/29.6px var(--font-sans); letter-spacing: -.07px; font-feature-settings: var(--features-prose); }
 .ws-b.wx-h3 { font: var(--weight-semibold) 17px/24px var(--font-sans); letter-spacing: .1px; font-feature-settings: var(--features-prose); }

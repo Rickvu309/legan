@@ -143,8 +143,9 @@ const tidy = el => !el.textContent.includes(' ') && [...el.querySelectorAll('*'
   TIDY.has(n.tagName) && n.attributes.length === (n.tagName === 'A' ? 1 : 0) && (n.tagName !== 'A' || n.hasAttribute('href')))
 
 const CHANGED = 'Changed by Legan'
+const LINE_HINT = 'Type / for commands'
 
-function Editable({ b, className, ph, label, reg, readOnly, on, plain, changed, outer }) {
+function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer }) {
   const ref = useRef(null)
   const html = plain ? null : blockHtml(b)
   useLayoutEffect(() => {
@@ -154,7 +155,7 @@ function Editable({ b, className, ph, label, reg, readOnly, on, plain, changed, 
     if (toHtml(parseInline(el.innerHTML)) !== html) el.innerHTML = html
   }, [html, plain, b.text])
   return (
-    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-block={b.id}
+    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-hint={readOnly ? undefined : hint} data-block={b.id}
       data-changed={changed && outer ? '' : undefined} aria-description={changed ? CHANGED : undefined}
       contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
       aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
@@ -575,7 +576,7 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, on
           <Editable {...common} label="Callout" className="type-reading wx-callout" />
         </div>
       )
-      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} className="type-reading p ed-text" />
+      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} hint={LINE_HINT} className="type-reading p ed-text" />
     }
   }
 
