@@ -1420,3 +1420,58 @@ export const IssueLongActivityDateAt390 = {
     }
   },
 }
+
+export const IssueCommentDraft = {
+  ...page('/issue/MKT-1'),
+  name: 'A comment reply links its draft and the compare view',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.rp-draft')).toBeTruthy())
+    canvasElement.querySelector('.rp-draft').closest('.rp').scrollIntoView({ block: 'center' })
+  },
+}
+
+const lineBoxes = el => {
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(el)
+  const rects = [...range.getClientRects()].filter(r => r.width > 0)
+  const first = rects.reduce((a, b) => (b.top < a.top - 1 || (Math.abs(b.top - a.top) <= 1 && b.left < a.left) ? b : a))
+  return { first, lines: new Set(rects.map(r => Math.round(r.top))).size }
+}
+const draftLinkWhole = (width, oneLine) => ({
+  ...inFrame('pages--issue-comment-draft', width, `Comment draft link at ${width}px`),
+  name: `A comment's draft link at ${width}px keeps "revision 2" and "Compare edits" whole${oneLine === true ? ' on one line' : oneLine === false ? ', moving Compare edits under the name' : ''}`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--issue-comment-draft', found => found.querySelectorAll('.rp-draft a').length === 2)
+    await waitFor(() => {
+      const draft = doc.querySelector('.rp-draft')
+      const [name, compare] = [...draft.querySelectorAll('a')]
+      expect(name.textContent).toBe('Q1 launch email, revision 2')
+      expect(compare.textContent).toBe('Compare edits')
+      expect(getComputedStyle(name).textOverflow, 'the name has no ellipsis').not.toBe('ellipsis')
+      expect(name.scrollWidth, 'the name shows whole').toBeLessThanOrEqual(name.clientWidth || name.scrollWidth)
+      const n = lineBoxes(name)
+      const c = lineBoxes(compare)
+      expect(c.lines, 'Compare edits stays on one line').toBe(1)
+      const beside = Math.abs(c.first.top - n.first.top) <= 1
+      const room = box(draft)
+      const seen = `reply ${Math.round(room.left)}-${Math.round(room.right)}, name ${Math.round(n.first.left)}-${Math.round(box(name).right)} on ${n.lines} lines, Compare edits ${Math.round(c.first.left)}-${Math.round(box(compare).right)} on ${c.lines} lines`
+      expect(box(compare).right, 'Compare edits ends inside the reply: ' + seen).toBeLessThanOrEqual(room.right + .5)
+      expect(box(name).right, 'the name ends inside the reply: ' + seen).toBeLessThanOrEqual(room.right + .5)
+      if (!beside) {
+        expect(c.first.top, 'Compare edits sits under the name').toBeGreaterThan(n.first.top)
+        expect(Math.abs(c.first.left - n.first.left), `Compare edits starts ${c.first.left - n.first.left}px from the name's left edge`).toBeLessThanOrEqual(1)
+        const apart = (box(compare).top + box(compare).bottom) / 2 - (box(name).top + box(name).bottom) / 2
+        expect(apart, `the stacked links' centres are ${apart}px apart, at least 24px for touch`).toBeGreaterThanOrEqual(24)
+      }
+      expect(n.lines === 1 || !beside, `the name breaks over ${n.lines} lines with Compare edits beside it`).toBe(true)
+      const icon = box(draft.querySelector('.ico')).top + box(draft.querySelector('.ico')).height / 2
+      const line = n.first.top + n.first.height / 2
+      expect(Math.abs(icon - line), `the mail icon's middle is ${icon - line}px from the first line's middle`).toBeLessThanOrEqual(1.5)
+      if (oneLine === true) expect(beside && n.lines === 1, 'name and Compare edits share one line').toBe(true)
+      if (oneLine === false) expect(beside, 'at this width Compare edits moves under the name: ' + seen).toBe(false)
+    })
+  },
+})
+export const IssueCommentDraftAt320 = draftLinkWhole(320, false)
+export const IssueCommentDraftAt390 = draftLinkWhole(390, null)
+export const IssueCommentDraftAt1440 = draftLinkWhole(1440, true)

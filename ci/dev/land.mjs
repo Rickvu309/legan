@@ -166,7 +166,7 @@ async function land(values, io) {
   }
   const untracked = [['remote', 'origin'], ['merge', `refs/heads/${branch}`]].map(([key, value]) => git('config', `branch.${branch}.${key}`, value)).find(r => !r.ok)
   io.out(`push    ${/Everything up-to-date/.test(pushed.stderr) ? 'origin already had this commit' : `pushed ${checked.slice(0, 7)}`}`)
-  if (untracked) io.out(`track   ${checked.slice(0, 7)} is published on origin/${branch}, but local tracking of it is not set: ${firstLine(untracked.stderr) || 'git config failed'}`)
+  if (untracked) io.out(`track   ${checked.slice(0, 7)} is published on origin/${branch}, but local tracking of it may be incomplete: ${firstLine(untracked.stderr) || 'git config failed'}`)
   const mayBeOn = number => `Auto-merge may still be on for #${number}: check it with gh pr view ${number} --json state,headRefOid,autoMergeRequest before acting, and if it is on, turn it off with gh pr merge ${number} --disable-auto.`
   const target = pull ?? await createPull(gh, { branch, title, bodyFile, pushed: checked.slice(0, 7) })
   if (!pull) io.out(`pr      opened #${target.number} through ${target.via}`)
