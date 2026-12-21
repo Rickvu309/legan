@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, Spinner, copyText, toast } from '../../design-system'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500

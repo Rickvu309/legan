@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
-import { available } from '../../../lib/available.js'
-import { getState, useStore } from '../../../lib/store.js'
+import { available } from '../../../lib/available.ts'
+import { getState, useStore } from '../../../lib/store.ts'
 import { versionsOf } from './deckSlides.js'
 import { versionKey, versionsFor } from './versionHistory.js'
 

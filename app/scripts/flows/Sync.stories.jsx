@@ -1,5 +1,5 @@
 import { expect, waitFor } from 'storybook/test'
-import { update } from '../../src/lib/store.js'
+import { update } from '../../src/lib/store.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Sync', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }

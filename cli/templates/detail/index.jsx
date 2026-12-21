@@ -5,7 +5,7 @@ import {
   StatusIcon, Text, Textarea, PRIORITIES, STATUSES, confirmDialog, copyWithToast,
   priorityLabel, statusLabel, toast,
 } from '../../design-system'
-import { uid, update, useStore } from '../../lib/store.js'
+import { uid, update, useStore } from '../../lib/store.ts'
 import { storeKey } from './data.js'
 import feature from './feature.json'
 

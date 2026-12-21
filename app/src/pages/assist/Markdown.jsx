@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Checkbox, CodeBlock } from '../../design-system'
-import { hrefTo } from '../../lib/router.js'
+import { hrefTo } from '../../lib/router.ts'
 
 export function Markdown({ text, breaks = false }) {
   return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>

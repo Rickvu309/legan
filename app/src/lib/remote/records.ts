@@ -1,5 +1,5 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
-import { fromServer } from '../feed.js'
+import { fromServer } from '../feed.ts'
 import { FOLDS, MIRRORS, NEWEST_FIRST, ORDER, SYNCED, VALUES } from './keys.ts'
 
 export type Data = Record<string, unknown>

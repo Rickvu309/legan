@@ -1,6 +1,6 @@
 import { expect, waitFor } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
-import { getState, update } from '../../../lib/store.js'
+import { getState, update } from '../../../lib/store.ts'
 
 export default {
   title: 'Pages/Document column indent',

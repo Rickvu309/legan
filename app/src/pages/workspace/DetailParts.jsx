@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Avatar, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system'
-import { useDisplayPeople } from '../../lib/presentation.js'
+import { useDisplayPeople } from '../../lib/presentation.ts'
 import { Health, PROJECT_COLORS } from './common.jsx'
 import { PickMenu, usePick } from './kit/pick.jsx'
 import { Editor, newBlock } from './documents/index.js'
-import { whenText } from '../../lib/when.js'
+import { whenText } from '../../lib/when.ts'
 
 export function Editable({ value, onChange, className, placeholder, multiline, label, required }) {
   return (

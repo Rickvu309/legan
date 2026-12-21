@@ -1,6 +1,6 @@
 import { expect, waitFor } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 
 export default {
   title: 'Pages/Project resource names',

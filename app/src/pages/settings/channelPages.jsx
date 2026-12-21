@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
-import { useStore } from '../../lib/store.js'
-import { navigate, hrefTo } from '../../lib/router.js'
+import { useStore } from '../../lib/store.ts'
+import { navigate, hrefTo } from '../../lib/router.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, openDialog, copyWithToast, toast, breakable } from '../../design-system'
 import { Page, Val, MenuRow, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import {
   CHANNELS, DEMO_CODE, EMAIL, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, heldMail, removeSender,
   sendTestMessage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
 } from './channels.js'
-import { triageTeam } from '../../lib/triage.js'
-import { available } from '../../lib/available.js'
+import { triageTeam } from '../../lib/triage.ts'
+import { available } from '../../lib/available.ts'
 import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, HeldNote, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import { confirmParts } from './remoteChannels.js'
 import './channels.css'

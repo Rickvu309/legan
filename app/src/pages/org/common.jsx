@@ -1,7 +1,7 @@
-import { useDisplayPeople } from '../../lib/presentation.js'
+import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useEffect, useRef } from 'react'
 import { Input, Icon, Avatar, LeganLogo, Button } from '../../design-system'
-import { useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.ts'
 
 export function Who({ id, size = 18, gap = 8, inset = 0 }) {
   const people = useDisplayPeople()

@@ -1,5 +1,5 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { update } from '../../src/lib/store.js'
+import { update } from '../../src/lib/store.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Inbox and search empty states', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }

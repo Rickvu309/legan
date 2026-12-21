@@ -1,4 +1,4 @@
-import { actions } from '../../shell/actions.js'
+import { actions } from '../../shell/actions.ts'
 import { IssueForm, openNewIssue } from './NewIssue.jsx'
 import { IssuePage } from './IssuePage.jsx'
 

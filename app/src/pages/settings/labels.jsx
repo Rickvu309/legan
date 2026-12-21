@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
+import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
 import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, openDialog, toast } from '../../design-system'
 import { Page, FilterSearch, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
-import { stamped, whenText } from '../../lib/when.js'
+import { stamped, whenText } from '../../lib/when.ts'
 import { newLabelId } from './labelIds.js'
 
 function usageOf(label, meta, issues) {

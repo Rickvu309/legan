@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, Textarea, copyWithToast } from '../../../design-system'
-import { hrefTo, navigate } from '../../../lib/router.js'
-import { uid, useStore } from '../../../lib/store.js'
+import { hrefTo, navigate } from '../../../lib/router.ts'
+import { uid, useStore } from '../../../lib/store.ts'
 import {
   ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,

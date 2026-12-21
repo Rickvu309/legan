@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useUploads } from '../../lib/uploads/uploads.js'
-import { latestRun } from '../../lib/agent/agentSession.js'
+import { useUploads } from '../../lib/uploads/uploads.ts'
+import { latestRun } from '../../lib/agent/agentSession.ts'
 import { hostedRuns } from './sessions.js'
 
 export function useReplySources(session) {

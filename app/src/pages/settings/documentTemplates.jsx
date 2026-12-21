@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { navigate, hrefTo } from '../../lib/router.js'
-import { update, uid, useStore } from '../../lib/store.js'
+import { navigate, hrefTo } from '../../lib/router.ts'
+import { update, uid, useStore } from '../../lib/store.ts'
 import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog } from './kit.jsx'
 

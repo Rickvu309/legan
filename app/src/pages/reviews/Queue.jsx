@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Icon, IconButton, Kbd, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
-import { navigate, hrefTo } from '../../lib/router.js'
-import { actions } from '../../shell/actions.js'
+import { navigate, hrefTo } from '../../lib/router.ts'
+import { actions } from '../../shell/actions.ts'
 import { useReviews, useAs, useUi, buildQueue, tabCount, iconOf, trailOf, ageLabel, setUi } from './model.js'
 
 export function Queue({ current, tab }) {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { useStore } from '../../lib/store.js'
-import { useRoute } from '../../lib/router.js'
+import { useStore } from '../../lib/store.ts'
+import { useRoute } from '../../lib/router.ts'
 import { setAs } from './model.js'
 import './icons.js'
 import './reviews.css'

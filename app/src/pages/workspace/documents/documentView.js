@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { update, useStore } from '../../../lib/store.js'
+import { update, useStore } from '../../../lib/store.ts'
 import { isDeck } from './deckModel.js'
 
 export const DECK_NARROW = 520

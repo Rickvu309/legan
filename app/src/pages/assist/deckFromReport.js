@@ -1,5 +1,5 @@
-import { getState } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { getState } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
 import { toast } from '../../design-system'
 import { agentDocument, agentIssue } from './access.js'
 import { followUp, startWork } from './sessions.js'

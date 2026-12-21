@@ -61,7 +61,7 @@
     "src/pages/workspace/Projects.jsx": 2,
     "src/pages/workspace/Updates.jsx": 1,
     "src/pages/workspace/WorkspaceMenu.jsx": 1,
-    "src/shell/Shell.jsx": 6,
+    "src/shell/Shell.tsx": 6,
     "src/styleguide/Styleguide.jsx": 3
   }
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system'
-import { useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.ts'
 import { NeedsInput, useNeedsInput } from './Parts.jsx'
 
 function GroupGlyph({ g }) {

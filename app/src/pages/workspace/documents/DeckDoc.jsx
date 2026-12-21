@@ -12,8 +12,8 @@ import { isAutosave, localDeckVersions, localVersions } from './historyRows.js'
 import { useServerVersions, useVersionContent } from './serverVersions.js'
 import { contentOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.js'
 import './DeckDoc.css'
-import { available } from '../../../lib/available.js'
-import { getState, patch } from '../../../lib/store.js'
+import { available } from '../../../lib/available.ts'
+import { getState, patch } from '../../../lib/store.ts'
 import { timeNow, todayLong } from './documentDates.js'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({

@@ -1,13 +1,13 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Button, Icon, Menu, Tooltip, useCut, usePopover } from '../../design-system'
-import { useStore } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { useStore } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
 import { api } from '../../lib/remote/index.ts'
 import { agentDocument, agentIssue } from './access.js'
 import { hostedRuns } from './sessions.js'
 import { knownFiles, sentDocuments, sentFiles } from './sentWith.js'
 import { buildSends } from './buildInputs.js'
-import { documentMark } from '../../lib/documentMark.js'
+import { documentMark } from '../../lib/documentMark.ts'
 
 const UNREAD_NOTE = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file' }
 

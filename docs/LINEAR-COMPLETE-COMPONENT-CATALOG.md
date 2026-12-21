@@ -179,7 +179,7 @@ Every interactive surface in Linear composes from a compact, strict primitive se
 
 | Component Group | Linear Chunks | Legan Status |
 | --- | --- | --- |
-| **App Frame** | `MainAppLayout`, `NavigationRailLayout`, `AuthGuardLayout`, `LoadApplicationLayout`, `DesktopNavigator`, `Footer` | **Shipped** (`Shell.jsx`, `Rail`, `Sidebar`, `Panel`, `Crumbs`) |
+| **App Frame** | `MainAppLayout`, `NavigationRailLayout`, `AuthGuardLayout`, `LoadApplicationLayout`, `DesktopNavigator`, `Footer` | **Shipped** (`Shell.tsx`, `Rail`, `Sidebar`, `Panel`, `Crumbs`) |
 | **Rail Hover Previews** | `SidebarRailPreview`, `InboxRailPreview`, `FavoritesRailPreview`, `CycleRailPreview`, `MyIssuesRailPreview`, `ReviewsRailPreview`, `TeamIssuesRailPreview`, `TriageRailPreview`, `WorkbenchRailPreview` | **Gap** (P1 — floating hover peek when hovering icons on the 48px rail!) |
 | **Workspace & Team Homes** | `WorkspaceHomePage`, `TeamHomePage`, `TeamHomeBanner`, `TeamPagesLayout` | **Shipped** (`pages/workspace/Home.jsx`, `pages/org/Teams.jsx`) |
 | **Internal / Easter-egg Panels** | `DeveloperToolbar`, `SimulatorPanel`, `SoundscapePanel`, `SoundscapeEngine`, `Arcade`, `HelpCenter`, `MemoryMonitor` | Informational only |
@@ -189,7 +189,7 @@ Every interactive surface in Linear composes from a compact, strict primitive se
 | Component Group | Linear Chunks | Legan Status |
 | --- | --- | --- |
 | **Settings Shell & Pages** | `MainSettingsLayout`, `TeamSettingsLayout`, `IntegrationsSettingsLayout`, `AccountProfileSettingsPage`, `AccountPreferencesSettingsPage`, `AccountSecuritySettingsPage`, `AccountConnectionsSettingsPage`, `AccountShortcutsSettingsPage`, `GeneralWorkspaceSettingsPage`, `WorkspaceMembersPage`, `WorkspaceTeamsSettingsPages`, `WorkspacePermissionsSettingsPage`, `WorkspaceSecuritySettingsPage`, `WorkspaceAuthenticationSettingsPage`, `AuditLogSettingsPage`, `BillingPage`, `BillingInvoicesPage`, `SpendLimitsPage`, `Plans`, `ImportExportSettingsPage`, `IssueLabelsPage`, `ProjectLabelsPage`, `InitiativeLabelsPage`, `EmojiSettingsPage`, `PublicLinksSettingsPage`, `WelcomeMessageSettingsPage`, `WorkspaceAnnouncementSettingsPage` | **Shipped** (`pages/settings/`, `SettingsSection`, `SettingsCard`, `SettingsRow`) |
-| **Auth & Onboarding** | `LoginView`, `AddAccountView`, `InviteAccept`, `InviteLinkAccept`, `JoinOrganization`, `Logout`, `Onboarding`, `MigrationAssistantPage`, OAuth callbacks (Google, GitHub, GitLab, Slack, Sentry, Figma, Intercom, Zendesk, Front, Jira, Discord, Gong, Salesforce, LaunchDarkly, PagerDuty, X, Anthropic) | **Shipped** (`src/auth/Auth.jsx`) |
+| **Auth & Onboarding** | `LoginView`, `AddAccountView`, `InviteAccept`, `InviteLinkAccept`, `JoinOrganization`, `Logout`, `Onboarding`, `MigrationAssistantPage`, OAuth callbacks (Google, GitHub, GitLab, Slack, Sentry, Figma, Intercom, Zendesk, Front, Jira, Discord, Gong, Salesforce, LaunchDarkly, PagerDuty, X, Anthropic) | **Shipped** (`src/auth/Auth.tsx`) |
 
 ### Layer 15 — All 34 Empty State Illustrations & Icon Libraries
 

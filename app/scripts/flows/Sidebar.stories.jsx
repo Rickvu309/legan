@@ -1,5 +1,5 @@
 import { expect, within } from 'storybook/test'
-import { getState } from '../../src/lib/store.js'
+import { getState } from '../../src/lib/store.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Sidebar', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }

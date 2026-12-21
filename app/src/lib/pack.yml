@@ -1,7 +1,7 @@
 metadata:
   purpose: The app store, router, the rules every area shares (teams, issue fields, triage, page links) and the engine that runs agents on this computer.
 layer: platform
-public: [address.js, available.js, agent/agentSession.js, agent/agentTransport.js, agent/computer.js, agent/computerLive.js, audit.js, documentMark.js, drafts.js, feed.js, inbox.js, issueFields.js, mode.js, pageLink.js, presentation.js, routeMatch.js, router.js, store.js, teamState.js, triage.js, when.js]
+public: [address.ts, available.ts, agent/agentSession.ts, agent/agentTransport.ts, agent/computer.ts, agent/computerLive.ts, audit.ts, documentMark.ts, drafts.ts, feed.ts, inbox.ts, issueFields.ts, mode.ts, pageLink.ts, presentation.ts, routeMatch.ts, router.ts, store.ts, teamState.ts, triage.ts, when.ts]
 dependencies:
   - app/src/data
-max_public_names: 149
+max_public_names: 150

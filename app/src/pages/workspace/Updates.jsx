@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, toast, usePopover } from '../../design-system'
-import { useTime } from '../../lib/presentation.js'
-import { actions } from '../../shell/actions.js'
-import { getRoute, hrefTo, navigate } from '../../lib/router.js'
-import { patch, uid, update, useStore } from '../../lib/store.js'
+import { useTime } from '../../lib/presentation.ts'
+import { actions } from '../../shell/actions.ts'
+import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
+import { patch, uid, update, useStore } from '../../lib/store.ts'
 import { HEALTH, Health, pctOf } from './common.jsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.js'
 import { PickButton } from './kit/pick.jsx'
-import { stamped, whenSort, whenText } from '../../lib/when.js'
-import { available } from '../../lib/available.js'
-import { documentMark } from '../../lib/documentMark.js'
+import { stamped, whenSort, whenText } from '../../lib/when.ts'
+import { available } from '../../lib/available.ts'
+import { documentMark } from '../../lib/documentMark.ts'
 
 export function addActivity(coll, id, text, who) {
   update(s => {

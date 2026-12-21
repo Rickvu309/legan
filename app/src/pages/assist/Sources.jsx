@@ -1,8 +1,8 @@
 import { useMemo, useRef } from 'react'
 import { IconButton, Menu, ResourceLink, usePopover } from '../../design-system'
 import { agentDocument, agentIssue } from './access.js'
-import { useStore } from '../../lib/store.js'
-import { documentMark } from '../../lib/documentMark.js'
+import { useStore } from '../../lib/store.ts'
+import { documentMark } from '../../lib/documentMark.ts'
 
 const PER_KIND = 30
 

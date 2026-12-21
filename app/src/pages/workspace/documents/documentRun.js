@@ -1,4 +1,4 @@
-import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 
 export function documentRun(state, documentId) {
   if (!documentId) return null

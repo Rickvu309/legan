@@ -1,5 +1,5 @@
-import { AGENTS, AGENT_IDS, modelOf, modelShortName } from '../../lib/agent/computer.js'
-import { latestRun } from '../../lib/agent/agentSession.js'
+import { AGENTS, AGENT_IDS, modelOf, modelShortName } from '../../lib/agent/computer.ts'
+import { latestRun } from '../../lib/agent/agentSession.ts'
 
 const known = (agent, value) => {
   if (!value) return null

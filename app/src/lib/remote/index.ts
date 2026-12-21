@@ -1,5 +1,9 @@
-import { freshState, getState, subscribe, update } from '../store.js'
-import { LOGIN, loginAddress, workspaceAddress } from '../address.js'
+import type { Workspace } from '../../../../shared/index.ts'
+import { freshState, getState, subscribe, update } from '../store.ts'
+import type { AppState } from '../store.ts'
+
+type Patch = Partial<AppState>
+import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi } from './api.ts'
@@ -11,7 +15,7 @@ import { createLive, liveSource, useLive } from './live.ts'
 import type { LiveSession } from './liveView.ts'
 import { createSaveState, showSaveState } from './saveState.ts'
 
-export { remoteMode } from '../mode.js'
+export { remoteMode } from '../mode.ts'
 export { ApiError, createApi, newRequestId } from './api.ts'
 export { followRun } from './follow.ts'
 export { same } from './records.ts'
@@ -25,13 +29,6 @@ interface Where {
   pathname: string
   search: string
   hash: string
-}
-
-interface Workspace {
-  name: string
-  slug: string
-  initials?: unknown
-  [field: string]: unknown
 }
 
 interface SessionAnswer {
@@ -179,11 +176,11 @@ export async function startRemote({
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
   update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false } })
-  keepDrafts({ store: { getState, update, subscribe }, storage, account: account.id })
+  keepDrafts({ store: { getState, update: drafts => update(drafts as Patch), subscribe }, storage, account: account.id })
   subscribe(() => {
     const shown = getState().workspace
     if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug)) return
-    update((s: { workspace: Workspace }) => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }))
+    update(s => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }))
   })
   saveNow = async changes => {
     let out
@@ -206,7 +203,7 @@ export async function startRemote({
     const next = (body as { workspace: { slug: string, name: string } }).workspace
     const initials = next.name === workspace!.name ? workspace!.initials : initialsOf(next.name)
     workspace = { ...workspace!, name: next.name, slug: next.slug, initials }
-    update((s: { workspace: Workspace }) => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials } }))
+    update(s => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials } }))
     moveTo(next.slug)
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
@@ -253,7 +250,7 @@ export async function startRemote({
   }
   subscribe(() => {
     if (getState().session.signedIn) return
-    update((s: { session: object }) => ({ session: { ...s.session, signedIn: true } }))
+    update(s => ({ session: { ...s.session, signedIn: true } }))
     void signOutNow()
   })
 

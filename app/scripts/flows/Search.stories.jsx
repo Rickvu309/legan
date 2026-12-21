@@ -1,6 +1,6 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { navigate } from '../../src/lib/router.js'
-import { getState, update } from '../../src/lib/store.js'
+import { navigate } from '../../src/lib/router.ts'
+import { getState, update } from '../../src/lib/store.ts'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Search', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }

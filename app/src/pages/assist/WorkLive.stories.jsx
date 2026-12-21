@@ -1,5 +1,5 @@
 import { expect, waitFor, within } from 'storybook/test'
-import { update } from '../../lib/store.js'
+import { update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
 import { foldEvents } from '../../lib/remote/testing/live.ts'
 import { expectNoReplay } from '../../design-system/testing/motion.ts'

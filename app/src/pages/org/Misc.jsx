@@ -1,10 +1,10 @@
 import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon } from '../../design-system'
-import { openContact } from '../../shell/HelpMenu.jsx'
-import { favoriteEntries } from '../../shell/Shell.jsx'
-import { navigate } from '../../lib/router.js'
-import { getState, useStore } from '../../lib/store.js'
+import { openContact } from '../../shell/HelpMenu.tsx'
+import { favoriteEntries } from '../../shell/Shell.tsx'
+import { navigate } from '../../lib/router.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { documentRole } from '../workspace/documents/documentState.js'
-import { available, hiddenPath } from '../../lib/available.js'
+import { available, hiddenPath } from '../../lib/available.ts'
 
 const at = to => () => !hiddenPath(to)
 

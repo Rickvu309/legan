@@ -1,7 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from './StoryPage.jsx'
-import { getState } from '../lib/store.js'
-import { getRoute } from '../lib/router.js'
+import { getState } from '../lib/store.ts'
+import { getRoute } from '../lib/router.ts'
 
 export default {
   title: 'Pages/Workflows',

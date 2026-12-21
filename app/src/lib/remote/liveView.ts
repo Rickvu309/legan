@@ -1,20 +1,14 @@
-import { applyEvent, isLive, latestRun } from '../agent/agentSession.js'
+import type { AgentSession, PlanItem, SessionActivity } from '../../../../shared/index.ts'
+import { applyEvent, isLive, latestRun } from '../agent/agentSession.ts'
 import type { RunEvent } from './follow.ts'
 
-export interface LiveActivity {
-  id: string
-  runId?: string
-  type: string
-  action?: { state?: string, [field: string]: unknown }
-  [field: string]: unknown
-}
+type Folding = Parameters<typeof applyEvent>[0]
 
-export interface LiveSession {
-  runs: { id: string, state?: string, [field: string]: unknown }[]
-  activities: LiveActivity[]
-  plan?: unknown
-  [field: string]: unknown
-}
+type AgentEvent = Parameters<typeof applyEvent>[2]
+
+export type LiveActivity = SessionActivity
+
+export type LiveSession = Pick<AgentSession, 'runs' | 'activities'> & Partial<AgentSession>
 
 export interface LiveSnapshot {
   runId: string | null
@@ -23,19 +17,12 @@ export interface LiveSnapshot {
 
 export interface FoldedEvents {
   activities: LiveActivity[]
-  plan: unknown
-}
-
-interface Scratch {
-  sessionId: string | null
-  activities: LiveActivity[]
-  plan: unknown
-  runs: { id: string, state: string }[]
+  plan: PlanItem[] | null | undefined
 }
 
 export function foldEvents(runId: string, events: readonly RunEvent[]): FoldedEvents {
-  let scratch: Scratch = { sessionId: null, activities: [], plan: undefined, runs: [{ id: runId, state: 'running' }] }
-  for (const event of events) scratch = applyEvent(scratch, runId, event, event.at)
+  let scratch: Folding = { sessionId: null, activities: [], plan: undefined, runs: [{ id: runId, state: 'running' }] }
+  for (const event of events) scratch = applyEvent(scratch, runId, event as RunEvent & AgentEvent, event.at)
   return { activities: scratch.activities, plan: scratch.plan }
 }
 

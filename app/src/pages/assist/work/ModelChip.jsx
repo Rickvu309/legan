@@ -1,11 +1,11 @@
 import { Button, Icon, Menu, ModelLogo, Tooltip, WorkSpinner, useCut, usePopover } from '../../../design-system'
 import { useMemo } from 'react'
-import { navigate } from '../../../lib/router.js'
-import { update, useStore } from '../../../lib/store.js'
-import { actions } from '../../../shell/actions.js'
+import { navigate } from '../../../lib/router.ts'
+import { update, useStore } from '../../../lib/store.ts'
+import { actions } from '../../../shell/actions.ts'
 import { MODELS } from '../data.js'
 import { COMPUTER_LINK } from '../sessions.js'
-import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, workTarget } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, workTarget } from '../../../lib/agent/computer.ts'
 import './ModelChip.css'
 
 export function DockChip({ label, icon, lead, aria, items, width = 240, search, chipRef }) {

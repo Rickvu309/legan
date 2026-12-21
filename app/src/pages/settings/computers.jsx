@@ -1,13 +1,13 @@
-import { useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system'
 import { Page, RowMenu, confirmDialog } from './kit.jsx'
-import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, setComputer, setDefaultAgent, setModel } from '../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, setComputer, setDefaultAgent, setModel } from '../../lib/agent/computer.ts'
 import { useDates } from './channels.js'
 import { openAddComputer } from './addComputer.jsx'
 import { Computer, Permissions } from './thisComputer.jsx'
 import { ComputerList, State, readiness } from './computerList.jsx'
-import { recentText } from '../../lib/when.js'
+import { recentText } from '../../lib/when.ts'
 import './computer.css'
 
 const NONE = []

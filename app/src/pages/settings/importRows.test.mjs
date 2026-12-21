@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canAgentRead } from '../../lib/issueFields.js'
+import { canAgentRead } from '../../lib/issueFields.ts'
 import { parseCsv, guessAll, mapRows, importedIssues } from './importRows.js'
 
 const session = { me: 'me' }

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../lib/store.js'
-import { getRoute, navigate } from '../../lib/router.js'
-import { emptyComputer } from '../../lib/agent/computer.js'
+import { getState, update } from '../../lib/store.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
+import { emptyComputer } from '../../lib/agent/computer.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.jsx'
-import { actions } from '../../shell/actions.js'
+import { actions } from '../../shell/actions.ts'
 import { api } from '../../lib/remote/index.ts'
 import { icons, toast } from '../../design-system'
-import { fileNote, fileSubtitle } from '../../lib/files/files.js'
+import { fileNote, fileSubtitle } from '../../lib/files/files.ts'
 
 const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
 const ring = el => el.getElementsByTagName('circle')[0]?.outerHTML

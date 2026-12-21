@@ -1,4 +1,4 @@
-import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from '../../lib/agent/agentSession.js'
+import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from '../../lib/agent/agentSession.ts'
 
 export const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
 const showStopFailed = () => import('../../design-system/index.ts').then(ds => ds.toast(STOP_FAILED))

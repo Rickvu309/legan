@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.ts'
 import {
   SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Spinner, Badge, toast,
 } from '../../design-system'
@@ -7,8 +7,8 @@ import { Page, Val, MetaGap } from './kit.jsx'
 import {
   AGENTS, AGENT_IDS, AGENT_STATE, agentOf, agentIssue, modelOf, isEnabled, setEnabled, switchTo, setDefaultAgent, setModel,
   checkAgent, computerOf,
-} from '../../lib/agent/computer.js'
-import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.js'
+} from '../../lib/agent/computer.ts'
+import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.ts'
 import './computer.css'
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms))

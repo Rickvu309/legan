@@ -25,7 +25,7 @@
 - A `pack.yml` or `pack_todo.yml` at any depth outside `server/` runs the static and cli-unit lanes. ts-packwerk reads them in static, and `cli test` (`cli-unit`) copies them and runs ts-packwerk over app/src with newly generated areas. Tightening the entry pack's dependencies passes static and fails `cli test`. check-harness reads only .js, .jsx and .css, and Vite and Storybook import no .yml.
 - A change under `cli/` runs the cli-unit and cli lanes.
 - A change under `app/src/design-system/` runs app affected.
-- A change to `app/src/data/seed.js` runs app affected. The preview imports it, so the story selection turns it into every story.
+- A change to `app/src/data/seed.ts` runs app affected. The preview imports it, so the story selection turns it into every story.
 - A change to `app/vite.config.js` runs app everything.
 - A change under `app/src/shell/` runs app affected. `cli/test/stories.test.js` mounts generated features in the real shell.
 - A change under `app/src/pages/` or `app/src/lib/`, or to `app/src/App.jsx`, runs static, ui, stories, a11y, parity, cli-unit, site and journeys, with the affected stories. `cli-unit` checks route parsing and strict harness checks without rebuilding Storybook for generated features.

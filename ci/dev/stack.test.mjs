@@ -105,8 +105,8 @@ test('dev up gives each worktree its own signed-in Legan with hot reload, and do
   const reload = new Promise(done => {
     socket.onmessage = message => JSON.parse(message.data).type === 'full-reload' && done()
   })
-  await fetch(`${first.site}/assets/app/src/lib/mode.js`)
-  const file = join(a, 'app/src/lib/mode.js')
+  await fetch(`${first.site}/assets/app/src/lib/mode.ts`)
+  const file = join(a, 'app/src/lib/mode.ts')
   writeFileSync(file, readFileSync(file, 'utf8') + '\n')
   await reload
   socket.close()

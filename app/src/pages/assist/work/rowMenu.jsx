@@ -1,9 +1,9 @@
 import { copyWithToast, openDialog } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
-import { pageLink } from '../../../lib/pageLink.js'
-import { getState } from '../../../lib/store.js'
+import { navigate } from '../../../lib/router.ts'
+import { pageLink } from '../../../lib/pageLink.ts'
+import { getState } from '../../../lib/store.ts'
 import { canAssign } from '../access.js'
-import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { RenameChat } from '../AgentPanel.jsx'
 import { runAgain, stopWork } from '../sessions.js'
 import { itemFor, projectNames } from '../workList.js'
@@ -11,7 +11,7 @@ import { pendingRerun } from '../rerun.js'
 import {
   archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
-import { documentMark } from '../../../lib/documentMark.js'
+import { documentMark } from '../../../lib/documentMark.ts'
 
 export const openRename = id => {
   const x = itemOf(getState(), id)

@@ -3,7 +3,7 @@ import {
   EmptyState, Panel, Select, SettingsCard, SettingsPage, SettingsRow,
   SettingsSection, Stack, Toggle, toast,
 } from '../../design-system'
-import { update, useStore } from '../../lib/store.js'
+import { update, useStore } from '../../lib/store.ts'
 import { storeKey } from './data.js'
 import feature from './feature.json'
 

@@ -7,7 +7,7 @@ import { CURRENT_STORY_WAS_SET, GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/i
 import './preview.css'
 import { DesignSystemProvider, OverlayHost } from '../src/design-system'
 import { PartDocs } from './PartDocs.jsx'
-import { seed } from '../src/data/seed.js'
+import { seed } from '../src/data/seed.ts'
 
 const demo = seed()
 const themes = { light: create(settings.light), dark: create(settings.dark) }

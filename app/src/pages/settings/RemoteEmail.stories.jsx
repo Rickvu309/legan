@@ -1,7 +1,7 @@
 import { expect, userEvent, within } from 'storybook/test'
 import { frameReady, inFrame, pageParameters } from '../StoryPage.jsx'
 import { atClock } from '../../design-system/testing/clock.ts'
-import { reset } from '../../lib/store.js'
+import { reset } from '../../lib/store.ts'
 import { standInChannels } from '../../lib/remote/testing/channels.ts'
 import { RemoteEmail } from './remoteChannelPages.jsx'
 import './icons.js'

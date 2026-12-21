@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, reset, update } from '../../../lib/store.js'
+import { getState, reset, update } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocPage } from './index.js'
 import { scrollerOf } from './scroller.js'

@@ -1,10 +1,10 @@
 import { toast } from '../../design-system'
-import { TODAY } from '../../data/seed.js'
-import { getState, update, uid } from '../../lib/store.js'
-import { available } from '../../lib/available.js'
+import { TODAY } from '../../data/seed.ts'
+import { getState, update, uid } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
 import { api, newRequestId } from '../../lib/remote/index.ts'
 import { extractText } from './extract.js'
-import { KINDS, fileNote, formatSize, kindOf } from '../../lib/files/files.js'
+import { KINDS, fileNote, formatSize, kindOf } from '../../lib/files/files.ts'
 
 const MB = 1024 * 1024
 export const MAX_BYTES = 50 * MB

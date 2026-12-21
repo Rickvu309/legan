@@ -385,7 +385,7 @@ roadmap(s)`.
 
 ## 4. How Legan adopts this
 
-Legan's current data is a single `useSyncExternalStore` state seeded from `src/data/seed.js` plus `pages/*/data.js`.
+Legan's current data is a single `useSyncExternalStore` state seeded from `src/data/seed.ts` plus `pages/*/data.js`.
 The names below follow [the work-management glossary](../app/src/pages/GLOSSARY.md): **Work**, not Workbench.
 
 ### 4.1 Name map
