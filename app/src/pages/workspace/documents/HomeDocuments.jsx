@@ -3,7 +3,7 @@ import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, E
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore } from '../../../lib/store.ts'
-import { sortBy } from '../kit/lists.js'
+import { sortBy } from '../kit/lists.ts'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
 import { documentRole, documentTeam } from './documentState.js'

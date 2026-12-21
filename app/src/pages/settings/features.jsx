@@ -2,7 +2,7 @@ import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system'
-import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.jsx'
+import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
 import { Page, Val, setIn } from './kit.jsx'
 
 const opts = list => list.map(v => ({ value: v, label: v }))

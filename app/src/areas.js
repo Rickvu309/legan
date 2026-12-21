@@ -5,7 +5,7 @@ import { setFeaturePages } from './shell/sidebarItems.ts'
 import { toast } from './design-system'
 
 setFeaturePages(Object.values(import.meta.glob('./pages/*/feature.json', { eager: true, import: 'default' })))
-startStore(Object.values(import.meta.glob('./pages/*/data.js', { eager: true })))
+startStore(Object.values(import.meta.glob(['./pages/*/data.js', './pages/*/data.ts'], { eager: true })))
 
 const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.')
 

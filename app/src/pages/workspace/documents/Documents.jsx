@@ -6,7 +6,7 @@ import {
 } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { update, useStore } from '../../../lib/store.ts'
-import { sortBy } from '../kit/lists.js'
+import { sortBy } from '../kit/lists.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.jsx'
