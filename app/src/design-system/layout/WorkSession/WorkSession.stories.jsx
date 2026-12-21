@@ -5,7 +5,7 @@ import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
-import { expectMotion, expectNoEntranceOnLoad } from '../../testing/motion.js'
+import { expectMotion, expectNoEntranceOnLoad, settled } from '../../testing/motion.js'
 
 export default {
   title: 'Organisms/Layout/Work session',
@@ -186,8 +186,8 @@ const SEED = [
 ]
 
 function tree(rows, inDone, decorate) {
-  const settled = r => !!r.done && (!r.parent || !rows.some(p => p.id === r.parent) || settled(rows.find(p => p.id === r.parent)))
-  const here = rows.filter(r => settled(r) === inDone)
+  const doneWithParents = r => !!r.done && (!r.parent || !rows.some(p => p.id === r.parent) || doneWithParents(rows.find(p => p.id === r.parent)))
+  const here = rows.filter(r => doneWithParents(r) === inDone)
   const ids = new Set(here.map(r => r.id))
   const ghosts = new Map()
   const top = []
@@ -272,7 +272,7 @@ export const Sidebar = {
     await expect(edge).toHaveAttribute('aria-valuenow', '176')
     await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0])
     await waitFor(() => expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible())
-    await settled(canvasElement)
+    await settled(canvasElement, { subtree: true })
     glide(canvasElement, 0, 0)
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])
     await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
@@ -391,11 +391,6 @@ const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.
 function glide(target, x, y) {
   target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + 40, clientY: y + 40, pointerType: 'mouse' }))
 }
-const settled = async el => {
-  const once = el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
-  await Promise.all(once.map(a => a.finished.catch(() => {})))
-}
-
 export const SidebarMarkDone = {
   name: 'Sidebar, mark as done',
   parameters: { controls: { disable: true } },
@@ -416,7 +411,7 @@ export const SidebarMarkDone = {
     await expectMotion(next, { property: 'transform', duration: '--duration-shift', easing: '--ease-list-shift' })
     await expect(next).toHaveAttribute('data-shifting')
     await expect(getComputedStyle(within(next).getAllByRole('button', { name: 'Mark as done' })[0]).pointerEvents).toBe('none')
-    await settled(canvasElement)
+    await settled(canvasElement, { subtree: true })
     await expect(above.getBoundingClientRect().top).toBe(headTop)
     await expect(document.documentElement).toHaveAttribute('data-rows-held')
     const under = document.elementFromPoint(x, y)
