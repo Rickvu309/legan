@@ -9,7 +9,7 @@ import { available } from '../../lib/available.ts'
 import { AGENT_IDS, computersOf } from '../../lib/agent/computer.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { actions } from '../../shell/actions.ts'
-import { AgentList as UntypedAgentList, ComputerList as UntypedComputerList } from '../settings/lists.jsx'
+import { AgentList as UntypedAgentList, ComputerList as UntypedComputerList } from '../settings/lists.tsx'
 import { workList } from './workList.ts'
 import { COMPUTER_LINK } from './sessions.ts'
 

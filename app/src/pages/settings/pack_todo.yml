@@ -4,31 +4,31 @@ app/src/pages/issues-list:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/channels.js
+      - app/src/pages/settings/channels.ts
 app/src/pages/org:
-  app/src/pages/org/Members.jsx:
+  app/src/pages/org/Members.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/people.jsx
-  app/src/pages/org/Sidebar.jsx:
+      - app/src/pages/settings/people.tsx
+  app/src/pages/org/Sidebar.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/personal.jsx
+      - app/src/pages/settings/personal.tsx
 app/src/pages/reviews:
-  app/src/pages/reviews/model.js:
+  app/src/pages/reviews/model.ts:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/connections.jsx
+      - app/src/pages/settings/connections.tsx
 app/src/pages/workspace:
   app/src/pages/workspace/common.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/features.jsx
+      - app/src/pages/settings/features.tsx

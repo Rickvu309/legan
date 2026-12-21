@@ -4,62 +4,62 @@ app/src/pages/assist:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/Automations.jsx
+      - app/src/pages/org/Automations.tsx
 app/src/pages/issues-list:
   app/src/pages/issues-list/IssuesPage.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/Views.jsx
+      - app/src/pages/org/Views.tsx
   app/src/pages/issues-list/ViewDialog.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/Views.jsx
+      - app/src/pages/org/Views.tsx
   app/src/pages/issues-list/model.js:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/Views.jsx
+      - app/src/pages/org/Views.tsx
 app/src/pages/reviews:
-  app/src/pages/reviews/data.js:
+  app/src/pages/reviews/data.ts:
     violations:
       - dependency
     files:
-      - app/src/pages/org/automationModel.js
+      - app/src/pages/org/automationModel.ts
 app/src/pages/workspace:
   app/src/pages/workspace/WorkspaceMenu.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/index.jsx
+      - app/src/pages/org/index.tsx
   app/src/pages/workspace/common.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/TeamHome.jsx
+      - app/src/pages/org/TeamHome.tsx
   app/src/pages/workspace/home/HomePage.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/TeamHome.jsx
+      - app/src/pages/org/TeamHome.tsx
   app/src/pages/workspace/home/Section.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/TeamHome.jsx
+      - app/src/pages/org/TeamHome.tsx
 app/src/pages/workspace/documents:
   app/src/pages/workspace/documents/documentState.js:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/org/Misc.jsx
-      - app/src/pages/org/automationModel.js
+      - app/src/pages/org/Misc.tsx
+      - app/src/pages/org/automationModel.ts

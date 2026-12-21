@@ -1,5 +1,5 @@
 app/src/pages/org:
-  app/src/pages/org/NoAccess.jsx:
+  app/src/pages/org/NoAccess.tsx:
     violations:
       - dependency
       - privacy
