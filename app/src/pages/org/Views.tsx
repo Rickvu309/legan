@@ -5,9 +5,9 @@ import { pageLink } from '../../lib/pageLink.ts'
 import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore, update } from '../../lib/store.ts'
-import { IssuesPage, MY_TABS } from '../issues-list/IssuesPage.jsx'
-import { openViewDialog } from '../issues-list/ViewDialog.jsx'
-import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.js'
+import { IssuesPage, MY_TABS } from '../issues-list/IssuesPage.tsx'
+import { openViewDialog } from '../issues-list/ViewDialog.tsx'
+import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.ts'
 import { matchingRows } from './viewRules.ts'
 import { Who, useMe } from './common.tsx'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -40,7 +40,7 @@ export function useViews() {
       ...view, src, raw: view, favorite: !!view.favorite,
       filters: view.kind === 'projects'
         ? view.filters || []
-        : listedView(view, me).spec.map((filter: unknown) => filterLabel(filter, { people, projects, labels })),
+        : listedView(view, me)!.spec.map(filter => filterLabel(filter, { people, projects, labels })),
     })
     return [...saved.map(v => normalize(v, 'savedViews')), ...seeded.map(v => normalize(v, 'orgViews'))]
   }, [saved, seeded, projects, labels, people, me])

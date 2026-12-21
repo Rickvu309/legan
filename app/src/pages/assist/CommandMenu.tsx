@@ -6,7 +6,7 @@ import { openNewChat } from './work/newChat.ts'
 import { useStore } from '../../lib/store.ts'
 import { hiddenPath } from '../../lib/available.ts'
 import { dueChoices } from '../../lib/issueFields.ts'
-import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.js'
+import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.ts'
 import { documentRole } from '../workspace/documents/documentState.js'
 import { contextIssue } from './AgentPanel.tsx'
 

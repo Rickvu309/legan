@@ -1,0 +1,170 @@
+import { useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from 'react'
+import type { Issue, Label } from '../../../../shared/index.ts'
+import {
+  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
+} from '../../design-system/index.ts'
+import { useStore } from '../../lib/store.ts'
+import { NeedsInput, useNeedsInput } from './Parts.tsx'
+import type { groupIssues } from './model.ts'
+
+type Group = ReturnType<typeof groupIssues>[number]
+type Glyph = { person?: string | null | undefined; dot?: string | null | undefined; icon?: string | null | undefined }
+type Columns = { show: readonly string[]; hide: readonly string[] }
+type CardProps = { id?: boolean; status?: boolean; priority?: boolean; labels?: boolean; owner?: boolean; created?: boolean }
+type OnProp = (kind: string, anchor: HTMLElement, issue: Issue) => void
+type OnContext = (e: MouseEvent<HTMLDivElement>, issue: Issue) => void
+type OnOpen = (id: string, e: MouseEvent<HTMLElement>) => void
+type ColumnMenu = { key: string; g: Group; anchor: HTMLButtonElement }
+type Spot = { left: number; top: number }
+
+type CardArgs = {
+  issue: Issue
+  parent: Issue | null | undefined
+  kids: Issue[]
+  project: { name: string } | null | undefined
+  labels: readonly Label[]
+  props: CardProps
+  focused: boolean
+  selected: boolean
+  onOpen: OnOpen
+  onContext: OnContext
+  onProp: OnProp
+  onDragStart: (id: string | null) => void
+  dragging: boolean
+  onHover?: ((id: string) => void) | undefined
+  cardRef: Ref<HTMLDivElement>
+}
+
+type BoardProps = {
+  groups: Group[]
+  grouping: string
+  props: CardProps
+  cols: Columns
+  onCols: (cols: { show: string[]; hide: string[] }) => void
+  onOpen: OnOpen
+  onContext: OnContext
+  onProp: OnProp
+  onAdd: (g: Group) => void
+  onMove: (id: string, g: Group) => void
+  focusId: string | null
+  sel?: ReadonlySet<string> | undefined
+  onHover?: ((id: string) => void) | undefined
+  cardRef?: ((id: string, el: HTMLDivElement | null) => void) | undefined
+}
+
+function GroupGlyph({ g }: { g: Glyph }) {
+  if (g.person) return <Avatar id={g.person} size={16} />
+  if (g.dot) return <span className="il-gdot" style={{ background: g.dot }} />
+  if (g.icon) return <Icon name={g.icon} />
+  return null
+}
+
+const grab = { x: 0, y: 0 }
+
+function Card({ issue, parent, kids, project, labels, props, focused, selected, onOpen, onContext, onProp, onDragStart, dragging, onHover, cardRef }: CardArgs) {
+  const done = kids.filter(k => k.status === 'done').length
+  const prop = (kind: string) => (e: MouseEvent<HTMLElement>) => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
+  const myLabels = props.labels ? (issue.labels || []).map(id => labels.find(l => l.id === id)).filter((l): l is Label => !!l) : []
+  const asking = useNeedsInput(issue.id)
+  const chips = [
+    props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
+    project && <Chip key="pr" as="button" onClick={prop('project')}><Icon name="project" className="il-bproj" /><span>{project.name}</span></Chip>,
+    kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
+    ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}><span>{l.name}</span></Chip>),
+    props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
+    asking && <NeedsInput key="ask" />,
+  ].filter(Boolean)
+  return (
+    <div ref={cardRef} className="il-drag" draggable data-id={issue.id}
+      onDragStart={e => { const r = e.currentTarget.getBoundingClientRect(); grab.x = e.clientX - r.left; grab.y = e.clientY - r.top; e.dataTransfer.setData('text/plain', issue.id); e.dataTransfer.effectAllowed = 'move'; onDragStart(issue.id) }}
+      onDragEnd={() => onDragStart(null)}
+      onMouseEnter={() => onHover?.(issue.id)}
+      onContextMenu={e => onContext(e, issue)}>
+      <BoardCard
+        id={(props.id ? issue.id : null) as string | undefined}
+        parent={parent?.title}
+        assignee={(props.owner ? issue.assignee : null) as string | undefined}
+        glyph={props.status
+          ? <button type="button" className="list-cell list-status halo" aria-label="Status" aria-description={statusLabel(issue.status)} onClick={prop('status')}><StatusIcon status={issue.status} /></button>
+          : null}
+        title={issue.title}
+        chips={chips.length ? chips : null}
+        footer={props.created && issue.created ? 'Created ' + issue.created : null}
+        selected={selected}
+        dragging={dragging}
+        className={focused ? 'il-focused' : ''}
+        onClick={e => onOpen(issue.id, e)} />
+    </div>
+  )
+}
+
+const columnId = (grouping: string, g: { key: string }) => grouping + ':' + g.key
+export const columnShown = (grouping: string, g: { key: string; count: number }, cols: Columns): boolean => !cols.hide.includes(columnId(grouping, g)) && (g.count > 0 || cols.show.includes(columnId(grouping, g)))
+export const inHiddenColumns = (groups: readonly { key: string; count: number }[], grouping: string, cols: Columns): number => groups.reduce((n, g) => columnShown(grouping, g, cols) ? n : n + g.count, 0)
+
+export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }: BoardProps) {
+  const issues = useStore(s => s.issues)
+  const projects = useStore(s => s.projects)
+  const labels = useStore(s => s.labels)
+  const [menu, setMenu] = useState<ColumnMenu | null>(null)
+  const [drag, setDrag] = useState<string | null>(null)
+  const [over, setOver] = useState<string | null>(null)
+  const droppable = ['status', 'priority', 'assignee', 'project'].includes(grouping)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const before = useRef<Map<string | undefined, Spot> | null>(null)
+  const record = (id: string, e: MouseEvent) => {
+    before.current = new Map<string | undefined, Spot>([...boardRef.current!.querySelectorAll<HTMLElement>('.il-drag')].map(el => [el.dataset['id'], el.getBoundingClientRect()]))
+    before.current.set(id, { left: e.clientX - grab.x, top: e.clientY - grab.y })
+  }
+  useLayoutEffect(() => {
+    const prev = before.current
+    if (!prev) return
+    before.current = null
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    boardRef.current!.querySelectorAll<HTMLElement>('.il-drag').forEach(el => {
+      const a = prev.get(el.dataset['id'])
+      if (!a) return
+      const b = el.getBoundingClientRect()
+      const dx = a.left - b.left, dy = a.top - b.top
+      if (Math.abs(dx) + Math.abs(dy) < 1) return
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })
+    })
+  })
+  const id = (g: Group) => columnId(grouping, g)
+  const visible = (g: Group) => columnShown(grouping, g, cols)
+  const shownGroups = groups.filter(visible)
+  const hiddenGroups = groups.filter(g => !visible(g))
+  const hide = (g: Group) => onCols({ show: cols.show.filter(k => k !== id(g)), hide: [...cols.hide, id(g)] })
+  const show = (g: Group) => onCols({ show: [...cols.show, id(g)], hide: cols.hide.filter(k => k !== id(g)) })
+  return (
+    <div className="il-boardwrap" ref={boardRef}>
+      <BoardRow className="il-board">
+        {shownGroups.map(g => (
+          <div key={g.key} className={'il-drop' + (over === g.key ? ' over' : '')}
+            onDragOver={e => { if (droppable && drag) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(g.key) } }}
+            onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(o => o === g.key ? null : o) }}
+            onDrop={e => { e.preventDefault(); setOver(null); const did = e.dataTransfer.getData('text/plain') || drag; setDrag(null); if (did) { record(did, e); onMove(did, g) } }}>
+            <BoardColumn title={g.label!} count={g.count} glyph={<GroupGlyph g={g} />} addLabel="Add issue…"
+              onMore={e => { const el = e.currentTarget; setMenu(m => m?.key === g.key ? null : { key: g.key, g, anchor: el }) }}
+              menuOpen={menu?.key === g.key} onAdd={() => onAdd(g)}
+              empty="No issues">
+              {g.items.map(i => (
+                <Card key={i.id} issue={i} parent={i.parent ? issues.find(x => x.id === i.parent) : null} kids={issues.filter(x => x.parent === i.id)}
+                  project={i.project ? projects.find(p => p.id === i.project) : null} labels={labels}
+                  props={props} dragging={drag === i.id} focused={focusId === i.id} selected={!!sel?.has(i.id)}
+                  onDragStart={setDrag} onOpen={onOpen} onContext={onContext} onProp={onProp} onHover={onHover}
+                  cardRef={el => cardRef?.(i.id, el)} />
+              ))}
+            </BoardColumn>
+          </div>
+        ))}
+        {hiddenGroups.length > 0 && (
+          <BoardHiddenRail className="il-hidden"
+            items={hiddenGroups.map(g => ({ id: g.key, label: g.label, glyph: <GroupGlyph g={g} />, count: g.count }))}
+            onReveal={key => show(hiddenGroups.find(g => g.key === key)!)} />
+        )}
+      </BoardRow>
+      {menu && <Menu label={menu.g.label + ' column options'} anchor={menu.anchor} align="end" onClose={() => setMenu(null)} items={[{ id: 'hide', label: 'Hide column', onSelect: () => hide(menu.g) }, { id: 'add', label: 'Add issue…', onSelect: () => onAdd(menu.g) }]} />}
+    </div>
+  )
+}
