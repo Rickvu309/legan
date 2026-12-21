@@ -350,3 +350,39 @@ test('the wall clock never reaches a PowerPoint export: the same date gives the 
   const zip = await JSZip.loadAsync(second.bytes)
   for (const file of Object.values(zip.files)) assert.equal(file.date.toISOString(), '2026-12-16T09:00:00.000Z', file.name)
 })
+
+const beat = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => [`Quận ${from + i}`, String((from + i) * 10 + 90), String((from + i) * 10 + 100)])
+const beatSlide = (id: string, title: string, rows: string[][]): Deck['slides'][number] => ({ id, layout: 'table', title, body: '', notes: '', source: '', table: { columns: ['Item', 'Plan', 'Actual'], rows } })
+const bodySizes = (parts: Parts, path: string) => {
+  const frame = /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/.exec(part(parts, path))?.[0] ?? ''
+  return [...new Set([...frame.matchAll(/<a:tr h="\d+">([\s\S]*?)<\/a:tr>/g)].slice(1).flatMap(([, row = '']) => [...row.matchAll(/ sz="(\d+)"/g)].map(m => Number(m[1]))))]
+}
+const chainPages = async (slides: Deck['slides']) => {
+  const { parts } = await exported('Tuyến', slides)
+  const found = tables(parts)
+  for (const t of found) assert.ok(t.bottom <= SLIDE_H, `${t.path}: the table ends at ${Math.round(t.bottom)} EMU, below the slide at ${SLIDE_H}`)
+  return { pages: slidePaths(parts).length, titles: found.map(t => t.title), rows: found.map(t => t.rows.length - 1), sizes: [...new Set(found.flatMap(t => bodySizes(parts, t.path)))] }
+}
+
+test('a table slide and the slide that continues it export as two pages at one size', async () => {
+  const got = await chainPages([beatSlide('a', 'The pilot beat plan', beat(1, 10)), beatSlide('b', 'The pilot beat plan (continued)', beat(11, 16))])
+  assert.deepEqual({ pages: got.pages, titles: got.titles, rows: got.rows, oneSize: got.sizes.length }, { pages: 2, titles: ['The pilot beat plan', 'The pilot beat plan (continued)'], rows: [10, 6], oneSize: 1 })
+  assert.ok((got.sizes[0] ?? 0) < 1540, `the chain shrinks below full size to keep ten rows on one page: ${got.sizes[0]}`)
+})
+
+test('a chain that fits only at the floor size still exports one page per slide, every page at the floor', async () => {
+  const got = await chainPages([beatSlide('a', 'The pilot beat plan', beat(1, 11)), beatSlide('b', 'The pilot beat plan (continued)', beat(12, 14))])
+  assert.deepEqual({ pages: got.pages, rows: got.rows, sizes: got.sizes }, { pages: 2, rows: [11, 3], sizes: [930] })
+})
+
+test('a chain that overflows even at the floor size splits only the rows that do not fit, at the floor, and never doubles (continued)', async () => {
+  const got = await chainPages([beatSlide('a', 'The pilot beat plan', beat(1, 12)), beatSlide('b', 'The pilot beat plan (continued)', beat(13, 18))])
+  assert.deepEqual(got, { pages: 3, titles: ['The pilot beat plan', 'The pilot beat plan (continued)', 'The pilot beat plan (continued)'], rows: [11, 1, 6], sizes: [930] })
+})
+
+test('a table slide that is not part of a chain keeps full size when it fits', async () => {
+  const got = await chainPages([beatSlide('a', 'The pilot beat plan', beat(1, 4)), beatSlide('b', 'Another table', beat(5, 15))])
+  assert.equal(got.pages, 2)
+  const { parts } = await exported('Tuyến', [beatSlide('a', 'The pilot beat plan', beat(1, 4))])
+  assert.deepEqual(bodySizes(parts, slidePaths(parts)[0] ?? ''), [1540])
+})
