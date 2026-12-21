@@ -290,17 +290,10 @@ function useColumns(table, fit) {
   return columns
 }
 
-function scroller(node) {
-  for (let at = node.parentElement; at; at = at.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at
-  }
-  return null
-}
-
 function keepInView(e) {
   const field = e.target
   requestAnimationFrame(() => {
-    const box = scroller(field)
+    const box = field.closest('.dk-canvas-wrap, .dk-stage')
     const row = field.closest('tr')
     const caption = field.closest('table')?.caption
     if (!box || !row || !caption) return

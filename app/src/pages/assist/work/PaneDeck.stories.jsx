@@ -390,6 +390,13 @@ export const PaneDeckTableOffSlideAt420 = {
     await expect(Math.abs(blockCells[0].left - cardCells[0].left), 'the first column starts where the card’s does').toBeLessThanOrEqual(2)
     const wrap = part(pane, '.dk-canvas-wrap')
     await expect(wrap.scrollHeight, 'the canvas does not scroll inside the pane').toBeLessThanOrEqual(wrap.clientHeight + 1)
+    const narrow = [...block.querySelectorAll('tbody td')].flatMap(td => {
+      const field = td.querySelector('textarea'), look = getComputedStyle(td)
+      const room = td.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight)
+      const width = field.getBoundingClientRect().width
+      return Math.abs(width - room) <= 1 ? [] : [`${field.getAttribute('aria-label')}: ${Math.round(width)} of ${Math.round(room)}`]
+    })
+    await expect(JSON.stringify(narrow), 'every field in Not on the slide spans its cell at 420').toBe('[]')
   },
 }
 
