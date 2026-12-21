@@ -27,6 +27,13 @@ const textWidth = el => {
   range.selectNodeContents(el)
   return range.getBoundingClientRect().width
 }
+const linePitch = el => {
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(el)
+  const tops = [...new Set([...range.getClientRects()].map(r => Math.round(r.top * 4) / 4))].sort((a, b) => a - b)
+  return tops.length < 2 ? 0 : (tops[tops.length - 1] - tops[0]) / (tops.length - 1)
+}
+const middle = el => { const r = box(el); return (r.top + r.bottom) / 2 }
 const titleOf = (doc, text) => [...doc.querySelectorAll('.ws-resdocs .reslink-title')].find(el => el.textContent === text)
 
 const wrapAt = width => ({
@@ -46,12 +53,15 @@ const wrapAt = width => ({
       await expect(textWidth(title) <= title.clientWidth + 1 / 64 && title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1,
         text + ' shows its whole text: ' + textWidth(title).toFixed(1) + 'px of text in ' + title.clientWidth + 'px').toBe(true)
       await expect(box(title).height, text + ' takes more than one line').toBeGreaterThan(line * 1.5)
+      const size = parseFloat(doc.defaultView.getComputedStyle(title).fontSize)
+      await expect(linePitch(title) / size, text + ': its lines are ' + linePitch(title).toFixed(1) + 'px apart at ' + size + 'px text').toBeGreaterThanOrEqual(1.4)
       await expect(box(row).right, text + ' ends inside the list').toBeLessThanOrEqual(box(list).right + 0.5)
       const sub = row.querySelector('.reslink-sub')
       if (sub) await expect(box(sub).top, text + ': its note sits under the name').toBeGreaterThanOrEqual(box(title).bottom - 1)
       const remove = row.querySelector('.reslink-remove')
       const firstLine = box(title).top + line / 2
-      await expect(Math.abs((box(remove).top + box(remove).bottom) / 2 - firstLine), text + ': its × sits on the first line').toBeLessThanOrEqual(1)
+      await expect(Math.abs(middle(remove) - firstLine), text + ': its × sits on the first line, ' + (middle(remove) - firstLine).toFixed(1) + 'px off').toBeLessThanOrEqual(1)
+      await expect(Math.abs(middle(row.querySelector('.reslink-icon')) - firstLine), text + ': its icon sits on the first line, ' + (middle(row.querySelector('.reslink-icon')) - firstLine).toFixed(1) + 'px off').toBeLessThanOrEqual(1)
       const main = row.querySelector('.reslink-main')
       await userEvent.hover(main)
       await new Promise(done => setTimeout(done, 900))
