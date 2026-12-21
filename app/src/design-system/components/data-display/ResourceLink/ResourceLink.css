@@ -17,5 +17,25 @@ a.reslink-main:active, button.reslink-main:active { background: var(--press); }
 .reslink:hover .reslink-remove, .reslink-remove:focus-visible { opacity: 1; }
 .reslink-remove:hover { background: var(--hover-control); color: var(--heading); }
 @media (hover: none) { .reslink-remove { opacity: 1; } }
-.reslink.is-plain { height: var(--control-lg); background: none; box-shadow: none; font-size: var(--text-sm); }
-.reslink.is-plain .reslink-main { flex: 1 1 auto; padding: 0 var(--space-2); }
+.reslink.is-plain { container: reslink / inline-size; height: auto; min-height: var(--control-lg); background: none; box-shadow: none; font-size: var(--text-sm); }
+.reslink.is-plain .reslink-main { flex: 1 1 auto; align-self: stretch; padding: 0 var(--space-2); }
+@container reslink (width < 360px) {
+  .reslink.is-block { display: flex; width: 100%; height: auto; min-height: var(--control-md); }
+  .reslink.is-block .reslink-main { flex: 1 1 auto; }
+  .reslink:is(.is-plain, .is-block) .reslink-main { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-1-5); row-gap: 2px; align-items: start; align-content: start; align-self: flex-start; height: auto; }
+  .reslink:is(.is-plain, .is-block) .reslink-main:has(> .reslink-dot) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .reslink:is(.is-plain, .is-block) .reslink-title { white-space: normal; overflow-wrap: anywhere; }
+  .reslink:is(.is-plain, .is-block) .reslink-main > .reslink-sub { grid-column: 2; max-width: none; font-size: var(--text-xs); line-height: 16px; }
+  .reslink:is(.is-plain, .is-block) .reslink-main > .reslink-dot { grid-column: 3; grid-row: 1; }
+  .reslink:is(.is-plain, .is-block) .reslink-remove { align-self: flex-start; }
+  .reslink.is-plain .reslink-main { padding-block: var(--space-1-5); }
+  .reslink.is-plain .reslink-icon { margin-top: 3px; }
+  .reslink.is-plain .reslink-title { line-height: 20px; }
+  .reslink.is-plain .reslink-main > .reslink-dot { margin-top: 7px; }
+  .reslink.is-plain .reslink-remove { margin-top: var(--space-1-5); }
+  .reslink.is-block .reslink-main { padding-block: 5px; }
+  .reslink.is-block .reslink-icon { margin-top: var(--space-0-5); }
+  .reslink.is-block .reslink-title { line-height: 18px; }
+  .reslink.is-block .reslink-main > .reslink-dot { margin-top: var(--space-1-5); }
+  .reslink.is-block .reslink-remove { margin-top: var(--space-1); }
+}
