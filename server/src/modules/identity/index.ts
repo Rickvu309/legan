@@ -30,6 +30,8 @@ const SESSION_CACHE_MS = 5_000
 const MAX_SESSION_CACHE = 10_000
 const MAX_CODE_TRIES = 5
 const COOKIE = 'legan_session'
+const PAGE_ACCOUNT_HEADER = 'x-legan-account'
+const PAGE_ACCOUNT_QUERY = 'account'
 const EMAIL_LIMITS = [
   { window: MINUTE, max: 1 },
   { window: HOUR, max: 5 },
@@ -137,6 +139,13 @@ function readSessionToken(c: Context<Env>): string | null {
   const token = getCookie(c, COOKIE, 'host')
   return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null
 }
+
+function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
+  const named = c.req.header(PAGE_ACCOUNT_HEADER) ?? c.req.query(PAGE_ACCOUNT_QUERY)
+  if (named !== undefined && named !== accountId) throw unauthenticated()
+  return accountId
+}
+
 async function lockWorkspace(tx: Queryable, accountId: AccountId): Promise<Workspace | null> {
   await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:workspace:${accountId}`])
   return (await tx.query<Workspace>(`select slug, name from identity_workspaces where account_id = $1`, [accountId])).rows[0] ?? null
@@ -308,13 +317,14 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const key = hash.toString('hex')
     const cached = sessionCache.get(key)
     if (cached && nowMs >= cached.cachedAt && nowMs - cached.cachedAt < SESSION_CACHE_MS && nowMs < cached.expiresAt && nowMs - cached.extendedAt < SESSION_EXTEND_AFTER) {
-      return cached.accountId
+      return matchPage(c, cached.accountId)
     }
     const row = (await db.query<{ account_id: AccountId; expires_at: Date; extended_at: Date }>(`select account_id, expires_at, extended_at from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, now])).rows[0]
     if (!row) {
       sessionCache.delete(key)
       throw unauthenticated()
     }
+    matchPage(c, row.account_id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
@@ -348,6 +358,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       sessionCache.delete(key)
       throw unauthenticated()
     }
+    matchPage(c, row.id)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
