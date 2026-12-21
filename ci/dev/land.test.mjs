@@ -1277,7 +1277,7 @@ test('a push that lands while local tracking cannot be set says so and does not 
   const r = await s.land(['--body-file', s.body], { PATH: shim + delimiter + s.env.PATH })
   assert.equal(r.code, 0, r.text)
   assert.equal(s.remoteHead('feat/land'), checked)
-  assert.ok(r.lines.includes(`track   ${checked.slice(0, 7)} is published on origin/feat/land, but local tracking of it is not set: error: could not lock config file .git/config: File exists`), r.text)
+  assert.ok(r.lines.includes(`track   ${checked.slice(0, 7)} is published on origin/feat/land, but local tracking of it may be incomplete: error: could not lock config file .git/config: File exists`), r.text)
 })
 
 test('land stops before the push when HEAD moved during the checks, and names both commits', async () => {
