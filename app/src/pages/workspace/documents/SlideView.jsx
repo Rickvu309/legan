@@ -156,6 +156,34 @@ function ActionBody({ slide, editable, set }) {
   )
 }
 
+const MOST_LABELS = 12
+const PLOT_WIDTH = 57.5
+const CHAR_WIDTH = 0.62
+
+const widest = (pieces, size) => Math.max(0, ...pieces.map(w => w.length)) * CHAR_WIDTH * size
+const VALUE_SIZE = 1.45
+
+function labelled(points, values) {
+  const n = points.length
+  const need = Math.max(widest(points.flatMap(p => p.label.split(/\s+/)), 1.25), widest(values.flatMap(v => v.split('\u00a0')), VALUE_SIZE))
+  const gap = Math.min(3, Math.max(0.5, 36 / n))
+  const slot = (PLOT_WIDTH + gap) / n
+  const step = Math.max(Math.ceil(n / MOST_LABELS), Math.ceil(need / slot))
+  const room = step > 1 ? step * (slot - gap) : slot
+  const unitLine = values.some(v => v.includes('\u00a0')) && widest(values, VALUE_SIZE) > room
+  if (step <= 1) return { step: 1, unitLine, axis: () => true, value: () => true }
+  const peak = points.reduce((best, p, i) => Math.abs(p.value) > Math.abs(points[best].value) ? i : best, 0)
+  const axis = i => (n - 1 - i) % step === 0
+  const value = i => i === peak || axis(i) && (axis(peak) || Math.abs(i - peak) >= step)
+  return { step, unitLine, axis, value }
+}
+
+function ValueText({ text }) {
+  const cut = text.indexOf('\u00a0')
+  if (cut < 0) return text
+  return <>{text.slice(0, cut)} <span className="dk-chart-unit">{text.slice(cut + 1)}</span></>
+}
+
 export function Bars({ chart, format, onAddData }) {
   const points = chartPoints(chart)
   const top = Math.max(0, ...points.map(p => p.value))
@@ -171,20 +199,23 @@ export function Bars({ chart, format, onAddData }) {
       </figure>
     )
   }
+  const values = points.map(p => format(p.value))
+  const { step, unitLine, axis, value } = labelled(points, values)
   return (
-    <figure className="dk-chart" aria-label={chart.label}>
+    <figure className="dk-chart" aria-label={chart.label} data-step={step > 1 || undefined} data-single={points.length === 1 || undefined} data-unit-line={unitLine || undefined}
+      style={{ '--n': points.length, '--step': step }}>
       <figcaption className="dk-chart-label">{chart.label}</figcaption>
       <div className="dk-chart-plot" data-below={floor < 0 || undefined} style={{ '--zero': -floor / span }}>
         {points.map((p, i) => (
           <div key={i} className="dk-chart-col">
             <span className={'dk-chart-bar' + (/E$/.test(p.label) ? ' estimate' : '') + (p.value < 0 ? ' below' : '')} style={{ height: (Math.abs(p.value) / span) * 100 + '%' }}>
-              <span className="dk-chart-value">{format(p.value)}</span>
+              <span className="dk-chart-value" data-thin={!value(i) || undefined}><ValueText text={values[i]} /></span>
             </span>
           </div>
         ))}
       </div>
       <div className="dk-chart-axis">
-        {points.map((p, i) => <span key={i}>{p.label}</span>)}
+        {points.map((p, i) => <span key={i} title={p.label} data-thin={!axis(i) || undefined} style={step > 1 ? { '--i': i } : undefined}>{p.label}</span>)}
       </div>
     </figure>
   )

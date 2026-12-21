@@ -1,0 +1,1 @@
+:is(.dr-table-scroll, .ed-table-scroll).scrolls:not(:focus-within) { mask-image: linear-gradient(to left, transparent, currentColor var(--space-8)); }

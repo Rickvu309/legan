@@ -23,6 +23,17 @@ export const rowsMore = n => `+${n} ${n === 1 ? 'row' : 'rows'}`
 
 export const rowsOff = n => `${n} ${n === 1 ? 'row' : 'rows'}`
 
-export const rowsOver = n => n === 1
-  ? '1 row isn’t on this slide. Remove it, or move it to a new slide.'
-  : `${n} rows aren’t on this slide. Remove some, or move them to a new slide.`
+export const rowsOver = n => (n === 1 ? '1 row isn’t on this slide.' : `${n} rows aren’t on this slide.`)
+
+export const rowsMove = n => `Move ${rowsOff(n)} to a new slide`
+
+export const CONTINUED = ' (continued)'
+
+export function splitTableSlide(slide, keep) {
+  const { columns, rows } = slide.table
+  const title = slide.title.endsWith(CONTINUED) ? slide.title : slide.title + CONTINUED
+  return [
+    { ...slide, table: { columns: [...columns], rows: rows.slice(0, keep) } },
+    { ...slide, title, notes: '', table: { columns: [...columns], rows: rows.slice(keep) } },
+  ]
+}
