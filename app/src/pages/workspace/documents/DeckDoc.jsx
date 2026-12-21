@@ -202,6 +202,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       : rootNode.querySelector(narrow ? '.dk-slidebar [data-slide-action=menu]' : '.dk-slidebar [data-slide-action=duplicate]')
     target?.focus({ preventScroll: true })
   }, [narrow, rootNode])
+  const [below, setBelow] = useState(null)
   useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = next => setSlides(doc.id, next)
@@ -284,8 +285,9 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
           <div className="dk-canvas">
             <SlideView key={slide.id} slide={slide} number={index + 1} section={sectionNumber(slides, index)}
               label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
-              onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} />
+              onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} below={readOnly ? undefined : below} />
           </div>
+          <div className="dk-below" ref={setBelow} />
         </div>
         {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
         {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} />}

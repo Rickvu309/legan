@@ -10,6 +10,7 @@ import { api } from '../../../lib/remote/index.js'
 import { WorkFiles } from '../workFiles.jsx'
 import '../assist.css'
 import { saveDraft } from '../drafts.js'
+import { settled } from '../../../design-system/testing/motion.js'
 import { holdAnswers } from '../chat.jsx'
 
 export default {
@@ -19,9 +20,6 @@ export default {
   parameters: pageParameters,
 }
 
-const settled = () => Promise.all(document.getAnimations()
-  .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
-  .map(a => a.finished.catch(() => null)))
 
 const whileWorking = () => {
   holdAnswers(true)
@@ -155,7 +153,7 @@ export const WorkHomeStartWithoutOpening = {
     await expect(getRoute().path).toBe('/workbench')
     await userEvent.click(within(started.closest('.toast')).getByRole('button', { name: 'Open' }))
     await waitFor(() => expect(getRoute().path).toMatch(/^\/workbench\/.+/))
-    await settled()
+    await settled(document)
     await expect(getComputedStyle(canvasElement.querySelector('.wsess-item-sub.fresh')).opacity).toBe('1')
   },
 }
@@ -698,7 +696,7 @@ export const WorkHomeFocusShows = {
     await expect(style.transitionProperty).toBe('box-shadow, border-color')
     await expect(style.transitionDuration).toBe('0.15s, 0.15s')
     await expect(style.transitionTimingFunction).toBe('cubic-bezier(0.23, 1, 0.32, 1), cubic-bezier(0.23, 1, 0.32, 1)')
-    await new Promise(resolve => setTimeout(resolve, 200))
+    await settled(card)
     const blurred = { shadow: style.boxShadow, border: style.borderColor }
     await userEvent.click(input)
     await expect(await settledStyle(card, 'boxShadow', blurred.shadow)).not.toBe(blurred.shadow)
@@ -717,7 +715,7 @@ export const WorkHomeReplyShowsFocus = {
     reply.blur()
     const style = getComputedStyle(pill)
     await expect(style.transitionTimingFunction).toBe('cubic-bezier(0.23, 1, 0.32, 1)')
-    await new Promise(resolve => setTimeout(resolve, 200))
+    await settled(pill)
     const blurred = style.boxShadow
     await userEvent.click(reply)
     await expect(await settledStyle(pill, 'boxShadow', blurred)).not.toBe(blurred)
