@@ -15,9 +15,9 @@ import { conditionalReader, pacer } from './poll.mjs'
 export const summary = 'Run one heavy check on CI from this commit, before a PR exists, and print its verdict; --status reads it later'
 
 export const UNREACHABLE = 3
-const POLL_MS = 15000
 const FIND_TRIES = 30
-const FIRST_QUIET_MS = 20000
+const FIND_PACE = { near: 3000, late: 15000 }
+const USUAL_OF = 5
 
 export const USAGE = `Usage:
   node ci/dev.mjs remote <task> [options] [--repeat <n>] [--include-dirty] [--no-wait] [--json]
@@ -267,13 +267,30 @@ async function dropRef({ gitLater }, record) {
   return `kept the scratch branch ${record.ref}: it moved, so a newer remote run uses it`
 }
 
-export function quietFor(records, record) {
-  const seconds = records.filter(r => r.label === record.label && r.conclusion === 'success' && Number.isFinite(r.seconds)).slice(-5).map(r => r.seconds)
-  return seconds.length ? Math.min(...seconds) * 700 : FIRST_QUIET_MS
+export function historyOf(roots) {
+  const byId = new Map()
+  for (const root of new Set(roots)) {
+    try {
+      for (const r of readRecords(root)) byId.set(r.id, r)
+    } catch {}
+  }
+  return [...byId.values()].sort((a, b) => String(a.started ?? '').localeCompare(String(b.started ?? '')))
+}
+
+const worktreesOf = git => git(['worktree', 'list', '--porcelain']).stdout.split('\n').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
+
+const taskOf = label => String(label ?? '').split(' ')[0]
+
+export function usualFor(records, record) {
+  const green = records.filter(r => r.conclusion === 'success' && Number.isFinite(r.seconds) && r.seconds > 0)
+  const same = green.filter(r => r.label === record.label)
+  const seconds = (same.length ? same : green.filter(r => taskOf(r.label) === taskOf(record.label))).slice(-USUAL_OF).map(r => r.seconds).sort((a, b) => a - b)
+  return seconds.length ? seconds[Math.floor(seconds.length / 2)] * 1000 : 0
 }
 
 async function follow(t, io, values, record) {
-  const wait = pacer({ every: POLL_MS, knob: io.env.LEGAN_REMOTE_POLL_MS, quiet: quietFor(readRecords(t.root), record), since: Date.parse(record.started ?? '') || Date.now() })
+  const usual = usualFor(historyOf([t.root, ...worktreesOf(t.git)]), record)
+  const wait = pacer({ usual, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(record.started ?? '') || Date.now() })
   let last = ''
   for (;;) {
     const run = readRun(t, record.id)
@@ -336,7 +353,7 @@ export async function runRemote(target, values, io) {
   if (!pushed.ok) throw new Stop(UNREACHABLE, `Could not push the scratch branch ${ref} to origin: ${firstLine(pushed.stderr)}`)
   if (!values.json) io.out(`push    ${ref}`)
   const started = new Date().toISOString()
-  const wait = pacer({ every: POLL_MS, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(started) })
+  const wait = pacer({ ...FIND_PACE, knob: io.env.LEGAN_REMOTE_POLL_MS, since: Date.parse(started) })
   let found
   try {
     found = dispatch(t, { ref, task: target.task, options: wireOptions(target), sha, request, copies }) ?? await locate(t, { ref, request }, wait)
