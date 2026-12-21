@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toId } from 'storybook/internal/csf'
 import { getStorySortParameter, loadCsf } from 'storybook/internal/csf-tools'
-import { attachExamples, checkLayers, partDirectories } from '../scripts/atomic-design.mjs'
+import { attachExamples, checkLayers, CODE, partDirectories, STORY } from '../scripts/atomic-design.mjs'
 import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.js'
 import { readThemes } from '../scripts/token-contract.mjs'
 
@@ -53,14 +53,14 @@ export function storyThemes() {
 export function readParts(watch = () => {}) {
   const files = readdirSync(ds, { recursive: true, withFileTypes: true })
     .filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
-  for (const file of files) if (/\.jsx?$/.test(file)) watch(file)
+  for (const file of files) if (CODE.test(file)) watch(file)
   const catalog = checkLayers({
     ds, files, parts: [...partDirectories(ds), join(ds, 'icons')],
     read: f => readFileSync(f, 'utf8'),
     report(file, line, message) { throw new Error(`${relative(ds, file)}:${line} ${message}`) },
   })
   const examples = new Map()
-  for (const file of readdirSync(exampleDir).filter(name => name.endsWith('.jsx'))) {
+  for (const file of readdirSync(exampleDir).filter(name => /\.[jt]sx$/.test(name))) {
     const path = join(exampleDir, file)
     watch(path)
     examples.set(file, readFileSync(path, 'utf8'))
@@ -78,7 +78,7 @@ export function readPageSections(watch = () => {}) {
   const groups = new Map(order[order.indexOf('Pages') + 1].map(name => [name, []]))
   const files = [pages, auth].flatMap(dir => readdirSync(dir, { recursive: true }).sort().map(file => join(dir, file)))
   for (const fileName of files) {
-    if (!/\.stories\.jsx?$/.test(fileName)) continue
+    if (!STORY.test(fileName)) continue
     watch(fileName)
     const csf = loadCsf(readFileSync(fileName, 'utf8'), { fileName, makeTitle: title => title }).parse()
     const [root, group] = csf.meta.title.split('/')

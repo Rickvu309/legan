@@ -8,7 +8,7 @@ const withHead = head => head + `
 
 export default {
   stories: [
-    '../src/**/*.mdx', '../src/**/*.stories.@(js|jsx)',
+    '../src/**/*.mdx', '../src/**/*.stories.@(js|jsx|ts|tsx)',
     ...(process.env.LEGAN_CHECK_FLOWS ? ['../scripts/flows/*.stories.jsx'] : []),
   ],
   addons: ['@storybook/addon-docs', '@storybook/addon-a11y'],

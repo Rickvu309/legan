@@ -1,9 +1,9 @@
 include:
-  - "app/src/**/*.{js,jsx,mjs}"
+  - "app/src/**/*.{ts,tsx,js,jsx,mjs}"
   - "app/src/pages/*/feature.json"
   - "server/src/**/*.{ts,mts,cts,js,mjs,cjs}"
 exclude:
-  - "**/*.stories.{js,jsx}"
+  - "**/*.stories.{ts,tsx,js,jsx}"
   - "app/src/design-system/docs/Guide.jsx"
   - "app/src/design-system/docs/withTestClipboard.js"
 tests: true

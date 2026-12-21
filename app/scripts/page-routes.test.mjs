@@ -45,3 +45,9 @@ test('each pack preloads its own chunk and the chunks it imports, minus what the
   assert.throws(() => routePreloads(APP, bundle, [...routes, { path: '/inbox', pack: 'assist' }]), /No lazy chunk for page packs assist/)
   assert.ok(specificity('/team/:id/issues') > specificity('/team/:id'))
 })
+
+test('a page entry written in TypeScript is read the same way, through satisfies and as const', () => {
+  const route = [{ path: '/x', area: 'home', layout: 'home' }]
+  assert.deepEqual(readPackRoutes('index.tsx', "import type { Route } from '../../lib/router.ts'\nexport const routes = [{ path: '/x', area: 'home', layout: 'home', Component: X }] satisfies Route[]", null), route)
+  assert.deepEqual(readPackRoutes('index.tsx', "export const routes = [{ path: '/x', area: 'home', layout: 'home', Component: X }] as const", null), route)
+})

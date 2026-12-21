@@ -84,7 +84,7 @@ function ownerLine(r, file) {
 }
 
 async function storyIndex(r, within) {
-  const hits = await r.grep(['-E', '-e', "^\\s*title:\\s*['\"]", '-e', '^export const [A-Z]'], ['*.stories.jsx', '*.stories.js'], within)
+  const hits = await r.grep(['-E', '-e', "^\\s*title:\\s*['\"]", '-e', '^export const [A-Z]'], ['*.stories.tsx', '*.stories.ts', '*.stories.jsx', '*.stories.js'], within)
   const stories = new Map()
   for (const h of hits) {
     const entry = stories.get(h.file) ?? { file: h.file, title: null, exports: [] }
@@ -114,7 +114,7 @@ async function card(r, def, { show, within, words }) {
   const touches = new RegExp(`<${escapeRe(name)}\\b|\\bimport\\b.*\\b${escapeRe(name)}\\b|component:\\s*${escapeRe(name)}\\b|\\b${escapeRe(name)}\\(|^\\s+${escapeRe(name)},?$`)
   const real = refs.filter(h => touches.test(h.text))
   const routes = def.routes ?? []
-  const opened = routes.length ? await r.grep(routes.flatMap(p => ['-e', `'${p.replace(/\/:.*$/, '')}`]).concat(['-F']), ['*.stories.jsx', '*.stories.js']) : []
+  const opened = routes.length ? await r.grep(routes.flatMap(p => ['-e', `'${p.replace(/\/:.*$/, '')}`]).concat(['-F']), ['*.stories.tsx', '*.stories.ts', '*.stories.jsx', '*.stories.js']) : []
   const storyCounts = new Map(byFile([...real, ...opened].filter(h => isStory(h.file))))
   for (const s of index) if (posix.dirname(s.file) === dir && !storyCounts.size && posix.basename(s.file).startsWith(posix.basename(def.file).split('.')[0])) storyCounts.set(s.file, 1)
   const stories = index.filter(s => storyCounts.has(s.file)).sort((a, b) => (posix.dirname(b.file) === dir) - (posix.dirname(a.file) === dir) || storyCounts.get(b.file) - storyCounts.get(a.file))
@@ -193,7 +193,7 @@ function narrowHint(hits) {
 }
 
 async function answerRoute(r, query, opts) {
-  const routes = (await r.grep(['-E', "['\"]/[^'\"]*['\"]"], ['index.jsx'], ['app/src/pages']))
+  const routes = (await r.grep(['-E', "['\"]/[^'\"]*['\"]"], ['index.tsx', 'index.jsx'], ['app/src/pages']))
     .flatMap(h => [...h.text.matchAll(/(?:path:\s*|route\(\s*)['"](\/[^'"]*)['"]/g)].map(m => ({ ...h, path: m[1], component: h.text.match(/Component:\s*([A-Z]\w*)/)?.[1] })))
   const bare = query.split('?')[0].replace(/\/$/, '') || '/'
   const matches = p => new RegExp('^' + p.replace(/\/$/, '').split('/').map(s => s.startsWith(':') ? '[^/]+' : escapeRe(s)).join('/') + '$').test(bare)

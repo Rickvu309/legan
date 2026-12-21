@@ -11,7 +11,7 @@ export { Button } from './components/actions/Button/Button.jsx'
 export { Input } from './components/forms/Input/Input.jsx'
 export { Field } from './components/forms/Field/Field.jsx'
 export { PrefixInput } from './components/forms/PrefixInput/PrefixInput.jsx'
-export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.jsx'
+export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.tsx'
 
 import './components/feedback/EmptyState/EmptyState.css'
 import './foundations/press.css'

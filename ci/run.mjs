@@ -282,6 +282,7 @@ const STEPS = {
     atRoot('ds:audit', 'node cli/legan-ds.js audit app/src/pages --quiet'),
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
+    inApp('typecheck', 'npm run -s typecheck'),
     inApp('test:contracts', 'npm run -s test:contracts'),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],

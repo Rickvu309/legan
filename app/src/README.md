@@ -47,6 +47,7 @@ A pack is a folder with a `pack.yml`. It owns every file under it, down to the n
 
 | Rule | Enforced by |
 | --- | --- |
+| New `src/` files are `.ts` or `.tsx`, imported by their real name (`./api.ts`), as Node and Vite resolve it. Convert bottom-up: `.tsx` sees a `memo` or `forwardRef` part still in `.jsx` as taking no props | `npm run typecheck` |
 | A hover background reads darker than the surface under it, and a hovered control still stands out from its hovered row | `check:ui` hover-contrast (fails on the old `.il-chips:hover .il-chip { background: var(--hover-raised) }`) |
 | Hover colors come from tokens: `--hover-row` rows and nav, `--hover-control` controls, `--hover-raised` only on white raised surfaces, `color-mix(in srgb, <surface var>, #0D1016 7%)` for an opaque control on a tinted row | The tokens in `src/design-system/`; `check:ui` catches the visual result |
 | A control sits 2px or more inside the rounded surface that holds it; place it with the surface's padding, never a negative margin that pushes it to the edge | `check:ui` edge (fails on the old `.list-add { margin-right: -13px }`) |

@@ -1,6 +1,6 @@
 import { colorForeground } from '../../../tokens/contrast.js'
 import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
-import { LeganLogo } from '../../brand/LeganLogo/LeganLogo.jsx'
+import { LeganLogo } from '../../brand/LeganLogo/LeganLogo.tsx'
 import './Avatar.css'
 
 export function Avatar({ person, id, size = 18, title }) {

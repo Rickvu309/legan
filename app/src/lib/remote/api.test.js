@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiError, FILE_REFUSALS, createApi, fileNameOf, newRequestId } from './api.js'
+import { ApiError, FILE_REFUSALS, createApi, fileNameOf, newRequestId } from './api.ts'
 import { followRun } from './follow.js'
 
 const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => (body === undefined ? Promise.reject(new SyntaxError('empty')) : body) })

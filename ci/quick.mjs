@@ -1,7 +1,7 @@
 import { dirname, posix } from 'node:path'
 
 const MODULES = 'server/src/modules/'
-const CODE = /\.(?:m?js|jsx|ts)$/
+const CODE = /\.(?:m?js|jsx|tsx?)$/
 const TEST = /\.test\.(?:m?js|ts)$/
 const PACKAGES = ['runner', 'site', 'cli', 'ci', 'app']
 
@@ -63,6 +63,7 @@ export function quickPlan(paths, { files, packs }) {
   if (app.length) steps.push({ name: 'app lint', cwd: 'app', cmd: `oxlint ${app.map(p => p.slice(4)).join(' ')}` })
   if (server.length) steps.push({ name: 'server lint', cwd: '.', cmd: `server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts ${server.join(' ')}` })
   if (paths.some(p => p.startsWith('server/src/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: 'npm run -s typecheck' })
+  if (paths.some(p => p.startsWith('app/src/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: 'npm run -s typecheck' })
 
   const touched = [...new Set(paths.map(packOf).filter(p => p && p !== 'server/src/platform'))]
   const reached = dependents(packs, touched)

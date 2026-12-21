@@ -148,7 +148,7 @@ test('dry run previews the exact output, including safe JSX and a custom route',
     assert.equal(readFileSync(join(dir, file), 'utf8'), expected)
   }
   assert.ok(result.storyUrl.endsWith('pages-feature-q2-notes--page'))
-  assert.deepEqual(json(app, 'routes', 'q2-notes'), [{ area: 'q2-notes', path: '/q2/notes' }])
+  assert.deepEqual(json(app, 'routes', 'q2-notes'), [{ area: 'q2-notes', path: '/q2/notes', entry: 'index.jsx' }])
   fails(root, /already exists/, ...args)
   fails(root, /already in the sidebar/, 'create', 'other', '--title', label)
   fails(root, /conflicts/, 'create', 'other', '--route', '/q2/notes')

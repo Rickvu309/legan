@@ -219,7 +219,7 @@ async function main() {
     }
     case 'routes': {
       const matches = routes(app).filter(r => includes(r.path) || includes(r.area))
-      return print(matches, table(matches.map(r => [r.path, 'src/pages/' + r.area + '/index.jsx'])))
+      return print(matches, table(matches.map(r => [r.path, 'src/pages/' + r.area + '/' + r.entry])))
     }
     case 'recipe': {
       if (!arg) {

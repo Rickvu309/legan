@@ -342,7 +342,7 @@ export async function audit(app, targets = [], options = {}) {
         if (relSrc.startsWith('design-system/')) dsTokens.add(name)
       }
     }
-    if (/\.jsx?$/.test(f) && src.includes('registerIcons')) {
+    if (/\.[jt]sx?$/.test(f) && src.includes('registerIcons')) {
       for (const m of src.matchAll(/registerIcons\(\s*\{([\s\S]*?)\}\s*\)/g)) {
         for (const k of m[1].matchAll(/["']?([A-Za-z_]\w*)["']?\s*:\s*['"`]<svg/g)) validIcons.add(k[1])
       }
@@ -365,7 +365,7 @@ export async function audit(app, targets = [], options = {}) {
     const isCss = ext === 'css'
     const isJs = /^(?:[cm]?jsx?|tsx?)$/.test(ext)
     const isDs = under(file, dsDir)
-    const isStory = file.endsWith('.stories.jsx') || file.endsWith('.stories.js')
+    const isStory = /\.stories\.[jt]sx?$/.test(file)
     const isPage = under(file, pagesDir) && !isStory
 
     let parsedAst = null
@@ -526,7 +526,7 @@ export async function audit(app, targets = [], options = {}) {
         const target = localPath(file, spec, srcDir)
         if (!target || !under(target, dsDir) || target === join(dsDir, 'index.js') || target === join(dsDir, 'index')) return
         if (under(file, join(srcDir, 'styleguide')) && under(target, join(dsDir, 'docs'))) return
-        if (/\.stories\.jsx?$/.test(file) && under(target, join(dsDir, 'testing'))) return
+        if (/\.stories\.[jt]sx?$/.test(file) && under(target, join(dsDir, 'testing'))) return
         add(file, line, 'error', 'ds/entry-only-imports', `Deep import '${spec}' bypasses the design system entry.`, `Import from '${relative(dirname(file), dsDir).split(sep).join('/')}'.`)
       }
 

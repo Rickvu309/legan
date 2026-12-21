@@ -62,7 +62,7 @@ export { Spinner } from './components/feedback/Spinner/Spinner.jsx'
 export { Banner } from './components/feedback/Banner/Banner.jsx'
 export { Callout } from './components/feedback/Callout/Callout.jsx'
 
-export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.jsx'
+export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.tsx'
 export { ModelLogo } from './components/brand/ModelLogo/ModelLogo.jsx'
 
 export { Frame } from './templates/Frame/Frame.jsx'
