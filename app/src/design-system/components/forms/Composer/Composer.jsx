@@ -8,7 +8,7 @@ import './Composer.css'
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
   label, 'aria-describedby': describedBy,
-  modes, mode, onModeChange, modeTools, leading, card, attachments, submitReason, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
+  modes, mode, onModeChange, modesIconOnly = false, modeTools, leading, card, attachments, submitReason, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
   disabled = false, submitting = false, allowEmpty = false, rows, className = '',
 }) {
   const controlled = value !== undefined
@@ -44,7 +44,7 @@ export function Composer({
       {modes?.length > 0 && (
         <div className="composer-modes-row">
           <SegmentedControl options={modes} value={currentMode} onChange={pickMode} label="Mode"
-            variant="pills" className="composer-modes" disabled={disabled} />
+            variant="pills" className="composer-modes" iconOnly={modesIconOnly} disabled={disabled} />
           {modeTools && <><span className="composer-modes-divider" aria-hidden="true" />{modeTools}</>}
         </div>
       )}
