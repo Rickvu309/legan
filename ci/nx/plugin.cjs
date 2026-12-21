@@ -20,7 +20,7 @@ const toProject = project => ({
   targets: Object.fromEntries(Object.entries(project.targets).map(([name, spec]) => [name, toTarget(spec)])),
 })
 
-const toResult = ({ task, status, code }) => ({
+const toResult = ({ task, status, code, terminalOutput }) => ({
   id: task.id,
   project: task.target.project,
   target: task.target.target,
@@ -29,6 +29,7 @@ const toResult = ({ task, status, code }) => ({
   cacheHit: CACHE_HITS.has(status),
   startTime: task.startTime ?? null,
   endTime: task.endTime ?? null,
+  terminalOutput: typeof terminalOutput === 'string' ? terminalOutput : '',
 })
 
 exports.name = 'legan-nx-plugin'

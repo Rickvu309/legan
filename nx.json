@@ -52,6 +52,8 @@
       "{workspaceRoot}/server/src/**/*",
       "{workspaceRoot}/server/tsconfig.json",
       "{workspaceRoot}/shared/**/*",
+      "{workspaceRoot}/**/package.json",
+      "{workspaceRoot}/**/.gitignore",
       { "runtime": "node ci/nx.mjs packwerk-version" }
     ],
     "appTestReads": [
