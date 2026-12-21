@@ -67,21 +67,27 @@ export function scaledEntries(src) {
     if (decl?.type !== 'VariableDeclaration') continue
     for (const d of decl.declarations) {
       if (d.id?.type !== 'Identifier' || d.id.name !== 'SCALED_ALLOWED') continue
-      if (d.init?.type !== 'ArrayExpression') return []
-      return d.init.elements.map(el => {
-        if (el?.type === 'Literal' && typeof el.value === 'string') return el.value
-        if (el?.type === 'TemplateLiteral' && !el.expressions.length) return el.quasis[0]?.value?.cooked ?? ''
-        return null
-      }).filter(v => v !== null)
+      if (d.init?.type !== 'ArrayExpression') return { entries: [], nonLiteral: true }
+      const entries = []
+      let nonLiteral = false
+      for (const el of d.init.elements) {
+        if (el?.type === 'Literal' && typeof el.value === 'string') entries.push(el.value)
+        else if (el?.type === 'TemplateLiteral' && !el.expressions.length) entries.push(el.quasis[0]?.value?.cooked ?? '')
+        else nonLiteral = true
+      }
+      return { entries, nonLiteral }
     }
   }
-  return []
+  return { entries: [], nonLiteral: false }
 }
 
 export function scaledGrowth(beforeSrc, afterSrc) {
-  const prev = new Set(scaledEntries(beforeSrc))
-  return scaledEntries(afterSrc).filter(entry => !prev.has(entry))
+  const prev = new Set(scaledEntries(beforeSrc).entries)
+  const after = scaledEntries(afterSrc)
+  const problems = after.entries.filter(entry => !prev.has(entry))
     .map(entry => `${FILES.scaled}: added "${entry}" to SCALED_ALLOWED`)
+  if (after.nonLiteral) problems.push(`${FILES.scaled}: SCALED_ALLOWED must contain only plain string literals`)
+  return problems
 }
 
 function readAt(root, ref, file) {

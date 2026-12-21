@@ -23,4 +23,6 @@ test('reports missing, mismatched, and unresolved strict fields', () => {
   ])
   const bad = serverStrict(["records.policy(dynamicName(), { owner: 'x', strictFields: ['body'] })"])
   assert.equal(bad.unresolved.length, 1)
+  assert.equal(serverStrict(["const opts = { owner: 'x', strictFields: ['body'] }\nrecords.policy('issues', opts)"]).unresolved.length, 1)
+  assert.equal(serverStrict(["records.policy('issues', { owner: 'x', ...extra })"]).unresolved.length, 1)
 })

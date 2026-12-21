@@ -540,7 +540,9 @@ function allocatesRef(expr) {
   if (expr.type === 'ArrayExpression' || expr.type === 'ObjectExpression') return true
   if (expr.type === 'ConditionalExpression') return allocatesRef(expr.consequent) || allocatesRef(expr.alternate)
   if (expr.type === 'LogicalExpression') return allocatesRef(expr.left) || allocatesRef(expr.right)
-  if (expr.type === 'CallExpression' && expr.callee?.type === 'MemberExpression' && expr.callee.property?.type === 'Identifier') {
+  if ((expr.type === 'CallExpression' || expr.type === 'OptionalCallExpression')
+    && (expr.callee?.type === 'MemberExpression' || expr.callee?.type === 'OptionalMemberExpression')
+    && expr.callee.property?.type === 'Identifier') {
     const name = expr.callee.property.name
     if (PRIMITIVE_METHODS.has(name)) return false
     if (ALLOC_METHODS.has(name)) return true
@@ -548,13 +550,24 @@ function allocatesRef(expr) {
   return false
 }
 
+const NESTED_FN = new Set(['FunctionExpression', 'ArrowFunctionExpression', 'FunctionDeclaration', 'ObjectMethod', 'ClassMethod'])
+
+function collectReturns(node, out) {
+  if (!node || typeof node !== 'object') return
+  if (NESTED_FN.has(node.type)) return
+  if (node.type === 'ReturnStatement' && node.argument) out.push(node.argument)
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'loc' || k === 'start' || k === 'end' || k === 'tokens' || k === 'comments') continue
+    if (Array.isArray(v)) for (const item of v) collectReturns(item, out)
+    else if (v && typeof v === 'object' && 'type' in v) collectReturns(v, out)
+  }
+}
+
 function returnedExprs(fn) {
   if (!fn) return []
   if (fn.body?.type !== 'BlockStatement') return [fn.body]
   const out = []
-  walkAst(fn.body, node => {
-    if (node.type === 'ReturnStatement' && node.argument) out.push(node.argument)
-  })
+  collectReturns(fn.body, out)
   return out
 }
 

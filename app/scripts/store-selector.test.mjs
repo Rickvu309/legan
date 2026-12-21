@@ -34,7 +34,7 @@ function runRule(ruleId, code) {
   }
 }
 
-test('store/no-allocating-selector rejects direct, chained, and block-return allocations and allows primitive chains', () => {
+test('store/no-allocating-selector rejects direct, chained, optional-chained, and block-return allocations and allows primitive chains and nested callbacks', () => {
   const bad = runRule('store/no-allocating-selector', `
     export function Bad() {
       const a = useStore(s => s.issues.filter(i => i.open))
@@ -42,17 +42,22 @@ test('store/no-allocating-selector rejects direct, chained, and block-return all
       const c = useStore(s => [s.a, s.b])
       const d = useStore(s => s.items.filter(x => x.open).map(x => x.id))
       const e = useStore(s => { return [] })
-      return [a, b, c, d, e]
+      const f = useStore(s => s.items?.filter(x => x.open))
+      return [a, b, c, d, e, f]
     }
   `)
-  assert.equal(bad.errors, 5)
+  assert.equal(bad.errors, 6)
 
   const good = runRule('store/no-allocating-selector', `
     export function Good() {
       const a = useStore(s => s.issues)
       const b = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
       const c = useStore(s => s.issues.filter(i => i.open).length)
-      return [a, b, c]
+      const d = useStore(s => {
+        const idx = s.items.findIndex(x => { return x.id === 'a' })
+        return idx
+      })
+      return [a, b, c, d]
     }
   `)
   assert.equal(good.errors, 0)

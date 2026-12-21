@@ -83,7 +83,14 @@ export function serverStrict(moduleSources) {
         if (node.type !== 'CallExpression') return
         if (node.callee?.type !== 'MemberExpression' || node.callee.property?.type !== 'Identifier' || node.callee.property.name !== 'policy') return
         const [firstArg, secondArg] = node.arguments ?? []
-        if (secondArg?.type !== 'ObjectExpression') return
+        if (secondArg?.type !== 'ObjectExpression') {
+          unresolved.push('policy() options must be an inline object literal so strictFields can be verified')
+          return
+        }
+        if (secondArg.properties.some(p => p.type === 'SpreadElement')) {
+          unresolved.push('policy() options may not use object spread so strictFields cannot be hidden or overridden')
+          return
+        }
         const strictProp = secondArg.properties.find(p => p.type === 'Property' && propName(p) === 'strictFields')
         if (!strictProp) return
         const collection = stringValue(firstArg, consts)

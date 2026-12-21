@@ -344,15 +344,45 @@ test('a drive keeps its downloads in the run scratch folder, outside the evidenc
   assert.doesNotMatch(downloadsFor({ run: null, root: target.root }, join(target.root, '01-drive')), /v-dddddd/)
 })
 
-const DIRECT_EVIDENCE_WRITE = /\bwriteFile(?:Sync)?\s*\([^;\n]*(['"`])(?:[^'"`\n]*\/)?(?:proof\.md|report\.json)\1/
+import { createRequire } from 'node:module'
+const { parseSync } = createRequire(new URL('../../app/package.json', import.meta.url))('oxc-parser')
+
+function hasEvidenceTarget(node) {
+  if (!node || typeof node !== 'object') return false
+  if (node.type === 'Literal' && typeof node.value === 'string') return /(?:^|\/)(?:proof\.md|report\.json)$/.test(node.value)
+  if (node.type === 'TemplateLiteral') return node.quasis.some(q => /(?:^|\/)(?:proof\.md|report\.json)$/.test(q.value?.cooked ?? ''))
+  return Object.values(node).some(v => Array.isArray(v) ? v.some(hasEvidenceTarget) : (v && typeof v === 'object' && 'type' in v && hasEvidenceTarget(v)))
+}
+
+function directEvidenceWrite(src) {
+  const { program } = parseSync('file.mjs', src)
+  let found = false
+  const walk = node => {
+    if (!node || typeof node !== 'object' || found) return
+    if (node.type === 'CallExpression') {
+      const name = node.callee?.type === 'Identifier' ? node.callee.name : node.callee?.type === 'MemberExpression' && node.callee.property?.type === 'Identifier' ? node.callee.property.name : null
+      if ((name === 'writeFile' || name === 'writeFileSync') && hasEvidenceTarget(node.arguments?.[0])) {
+        found = true
+        return
+      }
+    }
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) for (const item of v) walk(item)
+      else if (v && typeof v === 'object' && 'type' in v) walk(v)
+    }
+  }
+  walk(program)
+  return found
+}
 
 test('no verify script outside core/evidence.mjs writes proof.md or report.json directly', () => {
   const verifyDir = join(import.meta.dirname)
   const files = readdirSync(verifyDir, { recursive: true, encoding: 'utf8' })
     .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f !== 'core/evidence.mjs')
-  const rogues = files.filter(f => DIRECT_EVIDENCE_WRITE.test(readFileSync(join(verifyDir, f), 'utf8')))
+  const rogues = files.filter(f => directEvidenceWrite(readFileSync(join(verifyDir, f), 'utf8')))
   assert.deepEqual(rogues, [], 'Call startEvidence/finish from ci/verify/core/evidence.mjs instead of writing proof.md or report.json directly.')
-  assert.equal(DIRECT_EVIDENCE_WRITE.test("writeFileSync(join(dir, 'proof.md'), text)"), true)
-  assert.equal(DIRECT_EVIDENCE_WRITE.test("await writeFile(join(dir, 'report.json'), data)"), true)
-  assert.equal(DIRECT_EVIDENCE_WRITE.test("appendFileSync(join(dir, '..', 'proof.md'), line)"), false)
+  assert.equal(directEvidenceWrite("writeFileSync(join(dir, 'proof.md'), text)"), true)
+  assert.equal(directEvidenceWrite("await writeFile(\n  join(dir, 'report.json'),\n  data,\n)"), true)
+  assert.equal(directEvidenceWrite("writeFileSync(join(dir, 'other.txt'), 'proof.md')"), false)
+  assert.equal(directEvidenceWrite("appendFileSync(join(dir, '..', 'proof.md'), line)"), false)
 })

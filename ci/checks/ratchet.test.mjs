@@ -21,10 +21,13 @@ test('motion-todo.txt may shrink, never gain lines or duplicates', () => {
   ])
 })
 
-test('SCALED_ALLOWED may shrink, never gain entries including attribute selectors', () => {
+test('SCALED_ALLOWED may shrink, never gain entries including attribute selectors or non-literals', () => {
   const before = "export const SCALED_ALLOWED = ['.old']\n"
   assert.deepEqual(scaledGrowth(before, 'export const SCALED_ALLOWED = []\n'), [])
   assert.deepEqual(scaledGrowth(before, "export const SCALED_ALLOWED = ['.old', '[role=option]']\n"), [
     'app/scripts/scaled-text.mjs: added "[role=option]" to SCALED_ALLOWED',
+  ])
+  assert.deepEqual(scaledGrowth(before, "export const SCALED_ALLOWED = ['.new'.trim()]\n"), [
+    'app/scripts/scaled-text.mjs: SCALED_ALLOWED must contain only plain string literals',
   ])
 })
