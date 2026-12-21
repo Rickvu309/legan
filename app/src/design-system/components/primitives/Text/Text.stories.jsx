@@ -1,6 +1,8 @@
 import { expect, within } from 'storybook/test'
 import { Text } from './Text.jsx'
 import { Stack } from '../Stack/Stack.jsx'
+import { breakable } from './breakable.jsx'
+import { readAx } from '../../../testing/accessibility.js'
 
 export default {
   title: 'Atoms/Primitives/Text',
@@ -79,4 +81,81 @@ export const Tones = {
       <Text tone="error" weight="medium">Error role</Text>
     </Stack>
   ),
+}
+
+const SHAPES = [
+  { kind: 'A word broken by wbr only', word: 'BaoCaoTaiChinh_Quy4_2026.xlsx', wraps: true },
+  { kind: 'A word broken by wbr with a glued dash', word: 'customer-notes.md', wraps: true },
+  { kind: 'A word with a glued dash only', word: '-HAR2026BAOCAOQUY4', wraps: false },
+]
+const HIDDEN = /[\u00ad\u200b-\u200f\u2060\ufeff]/
+
+function copied(node) {
+  const range = document.createRange()
+  range.selectNodeContents(node)
+  const selection = getSelection()
+  selection.removeAllRanges()
+  selection.addRange(range)
+  const text = selection.toString()
+  selection.removeAllRanges()
+  return text
+}
+
+function lineStarts(node) {
+  const chars = []
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+  for (let text = walk.nextNode(); text; text = walk.nextNode()) {
+    for (let i = 0; i < text.length; i++) {
+      const range = document.createRange()
+      range.setStart(text, i)
+      range.setEnd(text, i + 1)
+      chars.push({ ch: text.data[i], top: range.getBoundingClientRect().top })
+    }
+  }
+  return chars.flatMap((c, i) => i && c.top > chars[i - 1].top + 2 ? [{ before: chars.slice(0, i).map(x => x.ch).join(''), next: c.ch }] : [])
+}
+
+export const BreakableNames = {
+  name: 'A long word broken for wrapping keeps its plain text as a control name, as read text and when copied, and still breaks before its separators',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <Stack gap={4}>
+      {SHAPES.map(({ kind, word }) => (
+        <section key={word} aria-label={kind}>
+          <Stack gap={2} align="start">
+            <button type="button">{breakable(word)} 325 B</button>
+            <a href="#files">{breakable(word)} 325 B</a>
+            <p style={{ margin: 0 }}>{breakable(word)}</p>
+            <p style={{ margin: 0, width: 80 }}>{breakable(word)}</p>
+          </Stack>
+        </section>
+      ))}
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const { kind, word, wraps } of SHAPES) {
+      const shape = within(c.getByRole('region', { name: kind }))
+      const [wide, narrow] = shape.getAllByRole('paragraph')
+      const read = await readAx(wide)
+      if (read) await expect(read.text, kind + ': Chromium reads the plain text').toBe(word)
+      const copy = copied(wide)
+      await expect(copy, kind + ': copying gives the plain text').toBe(word)
+      await expect(HIDDEN.test(copy), kind + ': the copy holds no hidden characters').toBe(false)
+      const starts = lineStarts(narrow)
+      await expect(starts.length > 0, kind + (wraps ? ': the narrow line wraps' : ': the narrow line has nowhere to wrap')).toBe(wraps)
+      for (const { before, next } of starts) {
+        await expect('_.-'.includes(next) && !before.endsWith('-'), kind + ': a line starts at a separator and keeps a glued dash whole, after "' + before.slice(-8) + '"').toBe(true)
+      }
+    }
+    const names = {}
+    for (const { kind } of SHAPES) {
+      const shape = within(c.getByRole('region', { name: kind }))
+      for (const control of [shape.getByRole('button'), shape.getByRole('link')]) {
+        const read = await readAx(control)
+        if (read) names[kind + ', ' + read.role] = read.name
+      }
+    }
+    if (Object.keys(names).length) await expect(names, 'Chromium names each button and link with the plain text, and read ' + JSON.stringify(names)).toEqual(Object.fromEntries(SHAPES.flatMap(({ kind, word }) => ['button', 'link'].map(role => [kind + ', ' + role, word + ' 325 B']))))
+  },
 }
