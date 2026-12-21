@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { mkdtempSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
-import { settleVisuals } from './settle.mjs'
+import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
@@ -460,6 +460,7 @@ const inventory = {
 }
 
 let scaledChecked = 0
+const reread = new Map()
 const scaledAllowed = new Set()
 async function checkEntry(tab, entry) {
   const { id, type, title } = entry
@@ -478,8 +479,15 @@ async function checkEntry(tab, entry) {
   if (a11y && !r.error && !r.play && !r.timeout) {
     const { frameTree } = await tab.send('Page.getFrameTree')
     const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
-    const issues = await tab.evalJS(`(${checkAccessibility})()`, executionContextId)
-    if (issues.length) r.error = issues.join('\n    ')
+    const steady = await steadyRead({
+      watch: () => tab.evalJS(`(${watchChanges})()`),
+      read: () => tab.evalJS(`(${checkAccessibility})()`, executionContextId),
+      take: () => tab.evalJS(`(${takeChanges})()`),
+      settle: () => tab.evalJS(`(${settleVisuals})()`),
+    })
+    if (steady.rereads) reread.set(id, steady.changed)
+    if (steady.problem) r.error = steady.problem
+    else if (steady.result.length) r.error = steady.result.join('\n    ')
   }
   if (capture && !r.error && !r.play && !r.timeout) {
     if (!await tab.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
@@ -562,6 +570,15 @@ const failed = results.filter(Boolean)
 for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs, 'documentation pages']]) {
   const count = failed.filter(f => f.type === type).length
   if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
+}
+if (a11y) {
+  const line = `a11y: read ${reread.size} ${reread.size === 1 ? 'entry' : 'entries'} again after the page changed during the check${reread.size ? ': ' + [...reread].map(([entry, changed]) => entry + ' (' + changed + ')').join('; ') : ''}.`
+  console.log(line)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${line}\n`)
+  if (process.env.CI_ARTIFACTS_DIR) {
+    mkdirSync(process.env.CI_ARTIFACTS_DIR, { recursive: true })
+    writeFileSync(join(process.env.CI_ARTIFACTS_DIR, 'a11y-reread.txt'), line + '\n')
+  }
 }
 if (!a11y && !capture) {
   console.log(`Scaled text: ${scaledChecked} text elements checked`)

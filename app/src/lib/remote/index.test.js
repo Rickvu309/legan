@@ -3,21 +3,40 @@ import { test } from 'node:test'
 
 globalThis.location ??= { pathname: '/linh-law', search: '', hash: '' }
 globalThis.history ??= { state: null, replaceState() {} }
+const uploads = []
+globalThis.XMLHttpRequest ??= class {
+  constructor() {
+    this.headers = {}
+    this.upload = {}
+    uploads.push(this)
+  }
+  open(method, url) {
+    this.url = url
+  }
+  setRequestHeader(name, value) {
+    this.headers[name] = value
+  }
+  send() {
+    this.status = 201
+    this.responseText = '{}'
+    this.onload()
+  }
+}
 
 const { getState, startStore, update } = await import('../store.js')
 const { LOGIN } = await import('../address.js')
-const { currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.js')
+const { api, currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.js')
 
 const response = (status, body = {}) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 
 const LINH = { slug: 'linh-law', name: 'Linh Law' }
 
-function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, workspace = LINH, patch } = {}) {
+function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, workspace = LINH, patch, mutations: mutationsStatus = 200 } = {}) {
   const next = answers => (Array.isArray(answers) ? (answers.length > 1 ? answers.shift() : answers[0]) : answers)
   const calls = []
   const sources = []
   async function fetch(url, init = {}) {
-    calls.push({ url, method: init.method || 'GET' })
+    calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account') })
     if (url.endsWith('/auth/session')) {
       const answer = next(session)
       if (answer instanceof Error) throw answer
@@ -37,6 +56,7 @@ function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, 
       return response(answer, { seq: 0, records: [] })
     }
     if (url.endsWith('/sync/mutations')) {
+      if (mutationsStatus !== 200) return response(mutationsStatus)
       const { mutations } = JSON.parse(init.body)
       return response(200, { results: mutations.map((m, i) => ({ mutationId: m.mutationId, status: 'applied', seq: i + 1, record: { collection: m.collection, id: m.id, data: m.data, rev: 1, deleted: false } })) })
     }
@@ -285,4 +305,49 @@ test('saveWorkspace changes the slug on the server, then the store and the addre
   assert.equal(getState().workspace.slug, 'linh-family-law')
   assert.equal(browser.moves.length, 1)
   result.client.stop()
+})
+
+const settled = () => new Promise(resolve => setTimeout(resolve, 50))
+
+test('after start, every request the page makes names the account it was opened for, the stream address included', async () => {
+  fresh()
+  const server = backend({ patch: body => response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: { ...LINH, ...body } }) })
+  const before = (await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} })).client
+  const opened = server.calls.length
+  update(s => ({ projects: [...s.projects, { id: 'p-named', name: 'Named' }] }))
+  await settled()
+  await saveWorkspace({ name: 'Linh Law' })
+  const later = server.calls.slice(opened)
+  assert.ok(later.some(c => c.url === '/api/sync/mutations'))
+  assert.ok(later.some(c => c.url === '/api/auth/workspace'))
+  assert.deepEqual(later.filter(c => c.account !== 'acct_1'), [])
+  assert.deepEqual(server.sources.map(source => new URL(source.url, 'https://legan.app').searchParams.get('account')), ['acct_1'])
+
+  const shared = []
+  const browserFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    shared.push({ url, account: new Headers(init.headers).get('x-legan-account') })
+    return { status: 200, ok: true, json: async () => ({ computers: [], run: {} }), headers: new Headers() }
+  }
+  try {
+    await api().machines.list()
+    await api().documents.save('d-1', { requestId: 'req-1', content: {} })
+    await api().files.upload(new Blob(['x']), { name: 'x.txt' })
+  } finally {
+    globalThis.fetch = browserFetch
+  }
+  assert.deepEqual(shared.map(c => [c.url, c.account]), [['/api/machines', 'acct_1'], ['/api/documents/d-1/save', 'acct_1']])
+  assert.deepEqual(uploads.map(xhr => [xhr.url, xhr.headers['x-legan-account']]), [['/api/files', 'acct_1']])
+  before.stop()
+})
+
+test('a write the server answers 401 for, as it does when the browser session belongs to another account, leaves for the sign-in page', async () => {
+  fresh()
+  const server = backend({ mutations: 401 })
+  const left = []
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
+  update(s => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' }] }))
+  await settled()
+  assert.deepEqual(left, [LOGIN])
+  assert.equal(result.client.status, 'stopped')
 })

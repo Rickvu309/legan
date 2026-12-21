@@ -30,7 +30,7 @@ function titleOf(item) {
 
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', footer, className,
-  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter,
+  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter, back,
 }) {
   const id = useId()
   const box = useRef(null)
@@ -40,6 +40,7 @@ export function Menu({
   const [creating, setCreating] = useState(false)
   const [index, setIndex] = useState(null)
   const [sub, setSub] = useState(null)
+  const [drill, setDrill] = useState(null)
   const [offset, setOffset] = useState()
   const intent = useRef(null)
   useEffect(() => () => clearTimeout(intent.current), [])
@@ -67,14 +68,15 @@ export function Menu({
     })
   }
   if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
+  if (back) list.unshift({ id: id + '-back', back: true, icon: 'back', label: back.label, ariaLabel: `${back.label}, back to ${back.menu}`, onSelect: onClose, keepOpen: true })
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
-  const highlightFirst = parent || (search && (autoHighlight || !!query))
+  const highlightFirst = parent || back || (search && (autoHighlight || !!query))
   const current = query ? undefined : enabled.find(i => list[i].checked)
-  const active = enabled.includes(index) ? index : highlightFirst ? current ?? enabled[0] : undefined
+  const active = enabled.includes(index) ? index : highlightFirst ? current ?? enabled.find(i => !list[i].back) ?? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
   const name = label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions'
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
-  useLayoutEffect(() => { if (!inline) focus() }, [search, inline])
+  useLayoutEffect(() => { if (!inline && drill == null) focus() }, [search, inline, drill])
   const [opened, setOpened] = useState(null)
   useLayoutEffect(() => { if (!inline) setOpened(box.current?.closest('.popover')?.offsetWidth || null) }, [inline])
   useLayoutEffect(() => {
@@ -86,14 +88,31 @@ export function Menu({
     if (first) setOffset(first.offsetTop)
   }, [parent, inline])
 
+  const waiting = useRef(0)
+  useEffect(() => () => { waiting.current++ }, [])
   const move = (i, pointer = false) => {
+    waiting.current++
     setSub(null)
     setIndex(i)
     if (!pointer || !inline) focus()
   }
-  const openSub = i => {
+  const openSub = (i, hover = false) => {
     const el = document.getElementById(id + '-' + i)
-    if (el && list[i]?.submenu && !list[i].disabled) setSub({ i, el })
+    if (!el || !list[i]?.submenu || list[i].disabled) return
+    const ticket = ++waiting.current
+    const moving = el.closest('.popover')?.getAnimations?.().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity) ?? []
+    if (moving.length) {
+      Promise.all(moving.map(a => a.finished.catch(() => {}))).then(() => {
+        if (waiting.current === ticket && el.isConnected) openSub(i, hover)
+      })
+      return
+    }
+    const row = el.getBoundingClientRect()
+    const need = Math.max(list[i].submenuWidth || 184, 229) + 6
+    if (inline || row.right + need <= innerWidth - 8 || row.left - need >= 8) return setSub({ i, el })
+    if (hover) return
+    setSub(null)
+    setDrill(i)
   }
   const choose = i => {
     if (!enabled.includes(i)) return
@@ -120,7 +139,7 @@ export function Menu({
     } else if (e.key === 'ArrowRight' && list[active]?.submenu) {
       e.preventDefault()
       openSub(active)
-    } else if (e.key === 'ArrowLeft' && parent && !q) {
+    } else if ((e.key === 'ArrowLeft' && (parent || back) && !q) || (e.key === 'Escape' && back)) {
       e.preventDefault()
       onClose()
     } else {
@@ -159,8 +178,8 @@ export function Menu({
         {list.map((it, i) => it.separator ? <div key={'s' + i} className="menu-sep" role="separator" /> :
           it.header ? <div key={'h' + i} className="menu-label" role="presentation">{it.header}</div> :
           <div key={it.id ?? i} id={id + '-' + i}
-            className={'menu-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '')}
-            role={it.checked == null ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'}
+            className={'menu-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '') + (it.back ? ' menu-back' : '')}
+            role={it.checked == null ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'} aria-label={it.ariaLabel}
             aria-checked={it.checked} aria-disabled={it.disabled || undefined}
             aria-haspopup={it.submenu ? 'menu' : undefined} aria-expanded={it.submenu ? sub?.i === i : undefined}
             onMouseEnter={() => {
@@ -168,7 +187,7 @@ export function Menu({
               const enter = () => {
                 if (it.disabled) { setSub(null); return }
                 move(i, true)
-                if (it.submenu && !inline) openSub(i)
+                if (it.submenu && !inline) openSub(i, true)
               }
               if (sub?.i === i) return
               if (sub && !inline) intent.current = setTimeout(enter, 150)
@@ -196,10 +215,18 @@ export function Menu({
     </div>
   )
   if (inline) return <div className={'menu-inline ' + (className || '')} style={fit(width, '100%')}>{content}</div>
+  const level = drill != null && list[drill]?.submenu ? list[drill] : null
+  const shownLevel = level ? (
+    <Menu key={'level-' + drill} back={{ label: level.label, menu: name }} label={level.label} onComplete={onComplete}
+      onClose={() => { setDrill(null); setIndex(drill) }} items={level.submenu}
+      width={level.submenuWidth || 184} search={level.submenuSearch} {...level.submenuProps} />
+  ) : content
+  if (back) return shownLevel
   return (
-    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} style={fit(width, room, opened)}
+    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset}
+      style={fit(level ? Math.max(width ?? 0, level.submenuWidth || 184) : width, room, opened)}
       className={'menu-popup' + (parent ? ' menu-flyout' : '') + (className ? ' ' + className : '')} role="presentation">
-      {content}
+      {shownLevel}
     </Popover>
   )
 }

@@ -1,6 +1,6 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { settleVisuals } from './settle.mjs'
+import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 
 let animations, observers
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
@@ -20,6 +20,7 @@ beforeEach(() => {
     constructor(callback) { this.callback = callback }
     observe() { observers.add(this) }
     disconnect() { observers.delete(this) }
+    takeRecords() { return [] }
   }
 })
 
@@ -93,4 +94,87 @@ test('a change inside a text node names its element', async () => {
   try {
     assert.match(await settleVisuals(200), /div\.label/)
   } finally { clearInterval(timer) }
+})
+
+function events() {
+  const listeners = { animationstart: new Set(), transitionstart: new Set() }
+  document.addEventListener = (type, fn) => listeners[type].add(fn)
+  document.removeEventListener = (type, fn) => listeners[type].delete(fn)
+  globalThis.window = {}
+  return {
+    listeners,
+    start: (target, animation, event) => { target.getAnimations = () => [animation]; for (const fn of listeners[event.type]) fn({ target, ...event }) },
+  }
+}
+const running = (name, { endTime = 150, timeline = document.timeline, transition } = {}) => ({
+  timeline, effect: { getComputedTiming: () => ({ endTime }) }, ...(transition ? { transitionProperty: name } : { animationName: name }),
+})
+
+test('a fade that starts during a slow read is read again, and only the last read counts', async () => {
+  const page = events()
+  const target = element('wsess-item-sub', 'fresh')
+  let reads = 0
+  const steady = await steadyRead({
+    watch: () => watchChanges(),
+    take: () => takeChanges(),
+    settle: () => settleVisuals(),
+    read: async () => {
+      reads++
+      if (reads === 1) {
+        await wait(10)
+        page.start(target, running('fade'), { type: 'animationstart', animationName: 'fade' })
+        return ['color-contrast mid-fade']
+      }
+      return []
+    },
+  })
+  assert.equal(reads, 2)
+  assert.deepEqual(steady, { result: [], rereads: 1, changed: 'fade started in div.wsess-item-sub.fresh' })
+  assert.equal(page.listeners.animationstart.size, 0, 'the watcher detaches after the read')
+})
+
+test('a page that changes during three reads fails, naming what changed', async () => {
+  let reads = 0
+  const steady = await steadyRead({
+    watch: () => {},
+    take: () => 'fade started in div.live',
+    settle: () => '',
+    read: async () => { reads++; return [] },
+  })
+  assert.equal(reads, 3)
+  assert.equal(steady.rereads, 2)
+  assert.match(steady.problem, /kept changing through 3 reads/)
+  assert.match(steady.problem, /fade started in div\.live/)
+})
+
+test('the watcher names finite starts, and ignores loops and scroll-driven animations', () => {
+  const page = events()
+  const row = element('row')
+  watchChanges()
+  page.start(element('spinner'), running('spin', { endTime: Infinity }), { type: 'animationstart', animationName: 'spin' })
+  page.start(element('text-fade'), running('text-fade', { timeline: {} }), { type: 'animationstart', animationName: 'text-fade' })
+  assert.equal(takeChanges(), '')
+  watchChanges()
+  page.start(row, running('background-color', { transition: true }), { type: 'transitionstart', propertyName: 'background-color' })
+  page.start(element('toast'), running('fade'), { type: 'animationstart', animationName: 'fade' })
+  assert.equal(takeChanges(), 'background-color transition started in div.row, fade started in div.toast')
+  assert.equal(takeChanges(), '', 'nothing is watched after a take')
+  assert.equal(page.listeners.animationstart.size + page.listeners.transitionstart.size, 0)
+})
+
+test('a DOM change with no animation during the read does not cause a reread', async () => {
+  events()
+  let reads = 0
+  const steady = await steadyRead({
+    watch: () => watchChanges(),
+    take: () => takeChanges(),
+    settle: () => settleVisuals(),
+    read: async () => {
+      reads++
+      mutate(element('ses-work'))
+      return []
+    },
+  })
+  assert.equal(reads, 1)
+  assert.deepEqual(steady, { result: [], rereads: 0, changed: '' })
 })
