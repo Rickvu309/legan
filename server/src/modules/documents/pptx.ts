@@ -3,7 +3,7 @@ import PptxModule from 'pptxgenjs'
 import { nfc, withoutControls } from './inline.ts'
 import type { Slide } from './model.ts'
 import { chartValueFormat } from './chartValues.ts'
-import { fileNameFor, setCoreDates, type ExportedFile, type ExportOptions } from './files.ts'
+import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDeck = { title: string; slides: Slide[] }
 
@@ -375,7 +375,7 @@ export async function exportPptx(deck: ExportableDeck, options: ExportOptions = 
   const written = await pptx.write({ outputType: 'uint8array' }) as Uint8Array
   const zip = await JSZip.loadAsync(written)
   await repair(zip, labels)
-  if (options.at) await setCoreDates(zip, options.at)
+  if (options.at) await setDates(zip, options.at)
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: PPTX_TYPE })
   return { fileName: fileNameFor(deck.title, 'Untitled deck', 'pptx'), contentType: PPTX_TYPE, bytes }
 }

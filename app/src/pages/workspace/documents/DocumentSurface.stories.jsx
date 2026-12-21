@@ -1145,6 +1145,206 @@ export const DeckReadingChartWide = {
   },
 }
 
+const UNIT_DECK = 'deck-unit-narrow'
+const WIDE_DECK = 'deck-wide-table'
+const UNIT_TABLE = { columns: ['Tháng', 'Doanh thu'], rows: [['February', '128,05 million VND'], ['March', '1.234.567,05 million VND']] }
+const WIDE_TABLE = {
+  columns: ['Tỉnh hoặc thành phố theo báo cáo đã kiểm toán của công ty mẹ', 'Doanh thu năm 2026', 'Tăng trưởng', 'Nhà phân phối', 'Điểm bán', 'Doanh thu tháng', 'Q1', 'Q2', 'Q3', 'Q4', 'Biên lợi nhuận', 'Ghi chú'],
+  rows: [
+    ['Hà Nội', '9.999.999.999', '-12,5%', 'Phânphốidượcphẩmtoànquốc2027', '214', '128,05 million VND', '1.250', '980', '1.410', '1.602', '18,2%', 'Đang đàm phán'],
+    ['Thành phố Hồ Chí Minh', '1.234.567', '8,4%', 'Dược Sài Gòn', '1.032', '96,4 million VND', '2.100', '2.340', '2.515', '2.790', '-3,1%', 'Đã ký hợp đồng ba năm'],
+  ],
+}
+
+function addTableDeck(id, slides, viewer = false) {
+  addDeck()
+  update(s => ({
+    documentView: { ...s.documentView, deck: 'reading' },
+    documents: s.documents.map(d => d.id !== DECK ? d : {
+      ...d, id, slides: d.slides.map((slide, i) => slides[i] ? { ...d.slides[3], id: slide.id, ...slides[i] } : slide),
+      ...(viewer ? { owner: 'someone-else', access: [{ person: s.session.me, role: 'Can view' }] } : {}),
+    }),
+  }))
+}
+
+const unitSlides = [
+  { title: 'Doanh thu tháng hai', chart: { label: 'Doanh thu tháng hai', unit: 'million VND', series: [{ label: 'February', value: 128.05 }, { label: 'March', value: 1234567.05 }] } },
+  { layout: 'table', title: 'Doanh thu tháng hai theo bảng', chart: undefined, table: UNIT_TABLE },
+]
+const addUnitDeck = () => addTableDeck(UNIT_DECK, unitSlides)
+const viewUnitDeck = () => addTableDeck(UNIT_DECK, unitSlides, true)
+const wideSlides = [{ layout: 'table', title: 'Kết quả theo tỉnh', chart: undefined, table: WIDE_TABLE }]
+const addWideDeck = () => addTableDeck(WIDE_DECK, wideSlides)
+const viewWideDeck = () => addTableDeck(WIDE_DECK, wideSlides, true)
+
+const textOf = cell => cell.querySelector('textarea, input')
+const rangeOver = (node, from = 0, to = node.textContent.length) => {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let seen = 0, started = false
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    const end = seen + t.length
+    if (!started && from <= end) { range.setStart(t, from - seen); started = true }
+    if (started && to <= end) { range.setEnd(t, to - seen); return range }
+    seen = end
+  }
+  return range
+}
+const linesOf = cell => {
+  const field = textOf(cell)
+  if (field) {
+    const css = getComputedStyle(field)
+    return Math.round((field.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / parseFloat(css.lineHeight))
+  }
+  return new Set([...rangeOver(cell).getClientRects()].filter(r => r.width).map(r => Math.round(r.top))).size
+}
+const textRight = cell => {
+  const field = textOf(cell)
+  if (field) return field.getBoundingClientRect().left + field.scrollWidth
+  return Math.max(...[...rangeOver(cell).getClientRects()].map(r => r.right))
+}
+const valueOf = cell => textOf(cell)?.value ?? cell.textContent
+const fieldWidth = field => {
+  const css = getComputedStyle(field)
+  return field.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+}
+const measure = (field, text) => {
+  const pen = document.createElement('canvas').getContext('2d')
+  const css = getComputedStyle(field)
+  pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
+  pen.letterSpacing = css.letterSpacing
+  return pen.measureText(text).width
+}
+async function keepsTogether(cell, group) {
+  const text = valueOf(cell).replace(/\u00a0/g, ' ')
+  const at = text.indexOf(group)
+  await expect(at, `"${group}" is in "${text}"`).toBeGreaterThanOrEqual(0)
+  const field = textOf(cell)
+  if (field) return expect(fieldWidth(field), `the field holds "${group}" on one line`).toBeGreaterThanOrEqual(measure(field, group) - 0.5)
+  const tops = new Set([...rangeOver(cell, at, at + group.length).getClientRects()].filter(r => r.width).map(r => Math.round(r.top)))
+  await expect(tops.size, `"${group}" stays on one line`).toBe(1)
+}
+
+async function unitFits(canvasElement) {
+  const tables = await waitFor(() => {
+    const found = [...canvasElement.querySelectorAll('.dr-table')]
+    if (found.length < 2) throw new Error('two tables')
+    return found
+  })
+  const values = [...tables[0].querySelectorAll('td.num'), ...tables[1].querySelectorAll('tbody td:last-child')]
+  await expect(values).toHaveLength(4)
+  for (const cell of values) {
+    const table = cell.closest('table')
+    const box = table.parentElement
+    const kind = table.classList.contains('dr-chart') ? 'chart' : 'table'
+    const value = valueOf(cell).replace(/\u00a0/g, ' ')
+    await expect(box.scrollWidth, `the ${kind} card fits its column`).toBeLessThanOrEqual(box.clientWidth)
+    await expect(box, `a fitting ${kind} is not a tab stop`).not.toHaveAttribute('tabindex')
+    await expect(box, `a fitting ${kind} is not a region`).not.toHaveAttribute('role')
+    const inner = table.getBoundingClientRect().right - parseFloat(getComputedStyle(table).borderRightWidth)
+    await expect(textRight(cell), `the ${kind} value ${value} ends inside the card (${Math.round(inner)})`).toBeLessThanOrEqual(inner + 0.5)
+    await expect(textRight(cell), `the ${kind} value ${value} ends inside its cell (${Math.round(cell.getBoundingClientRect().right)})`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+    await keepsTogether(cell, value.replace(/ VND$/, ''))
+  }
+}
+
+export const DeckReadingUnitValueAt320 = {
+  name: 'Deck reading, a value with a unit stays inside its card at 320px',
+  render: () => <OnPage id={UNIT_DECK} setup={addUnitDeck} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await atWidth(canvasElement, 320, () => unitFits(canvasElement))
+  },
+}
+
+export const DeckReadingUnitValueAt390 = {
+  name: 'Deck reading, a value with a unit stays inside its card at 390px',
+  render: () => <OnPage id={UNIT_DECK} setup={addUnitDeck} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await atWidth(canvasElement, 390, () => unitFits(canvasElement))
+  },
+}
+
+export const DeckReadingUnitValueViewingAt320 = {
+  name: 'Deck reading, a viewer sees a value with a unit inside its card at 320px',
+  render: () => <OnPage id={UNIT_DECK} setup={viewUnitDeck} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await expect(canvasElement.querySelector('.dr-table textarea'), 'a viewer reads plain cells').toBeNull()
+    await atWidth(canvasElement, 320, () => unitFits(canvasElement))
+  },
+}
+
+async function wideTableFits(canvasElement) {
+  const table = await waitFor(() => {
+    const found = canvasElement.querySelector('.dr-table')
+    if (!found) throw new Error('a table')
+    return found
+  })
+  for (let el = table.parentElement.parentElement; el && el !== canvasElement; el = el.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(el).overflowX)) continue
+    await expect(el.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(el.clientWidth)
+  }
+  const box = table.parentElement
+  await expect(!!table.querySelector('textarea'), 'cells are fields only for an editor').toBe(!!canvasElement.querySelector('.dr-add'))
+  const heads = [...table.querySelectorAll('thead th')]
+  const cells = [...table.querySelectorAll('tbody td')]
+  for (const cell of [...heads, ...cells]) {
+    const field = textOf(cell)
+    if (field) await expect(field.scrollWidth, `"${valueOf(cell)}" is not cut inside its field`).toBeLessThanOrEqual(field.clientWidth)
+    await expect(textRight(cell), `"${valueOf(cell)}" ends inside its cell`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+  }
+  for (const cell of cells.filter(c => c.classList.contains('num'))) await expect(linesOf(cell), `the number ${valueOf(cell)} stays on one line`).toBe(1)
+  const word = cells.find(c => valueOf(c) === 'Phânphốidượcphẩmtoànquốc2027')
+  await expect(linesOf(word), 'a long word is not chopped').toBe(1)
+  await expect(linesOf(heads[0]), 'a long heading wraps to a few lines, not one word a line').toBeLessThanOrEqual(4)
+  const room = canvasElement.querySelector('.dr').getBoundingClientRect().width
+  await expect(heads[0].getBoundingClientRect().width, 'a long heading leaves room for the next column').toBeLessThanOrEqual(room * 0.66 + 22.5)
+  const ch = measure(table, '0'.repeat(24))
+  await expect(heads[6].getBoundingClientRect().width, `a short heading is not forced to 24ch (${Math.round(ch)})`).toBeLessThan(ch)
+  for (const cell of heads.filter(textOf)) await expect(textOf(cell).getBoundingClientRect().width, 'a heading field fills its cell').toBeGreaterThanOrEqual(cell.clientWidth - 22.5)
+  if (!textOf(table)) {
+    await expect(box.scrollWidth, 'the twelve-column table overflows its box').toBeGreaterThan(box.clientWidth)
+    await waitFor(() => expect(within(canvasElement).getByRole('region', { name: 'Slide 1 table' }), 'a viewer can scroll the table from the keyboard').toHaveAttribute('tabindex', '0'))
+    const t = within(table)
+    for (const heading of WIDE_TABLE.columns) await expect(t.getByRole('columnheader', { name: heading })).toBeVisible()
+    for (const value of WIDE_TABLE.rows.flat()) await expect(t.getByRole('cell', { name: value })).toBeInTheDocument()
+  }
+  for (const cell of cells.filter(c => /million/.test(valueOf(c)))) await keepsTogether(cell, valueOf(cell).replace(/\u00a0/g, ' ').replace(/ VND$/, ''))
+  box.scrollLeft = box.scrollWidth
+  await settle()
+  try {
+    await expect(heads.at(-1).getBoundingClientRect().right, 'the last column can be scrolled into view').toBeLessThanOrEqual(box.getBoundingClientRect().right + 0.5)
+  } finally {
+    box.scrollLeft = 0
+  }
+}
+
+export const DeckReadingWideTableEditingAt320 = {
+  name: 'Deck reading, an editor\'s twelve-column table keeps numbers and words whole at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => wideTableFits(canvasElement)),
+}
+
+export const DeckReadingWideTableAt320 = {
+  name: 'Deck reading, a twelve-column table keeps numbers and words whole at 320px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 320, () => wideTableFits(canvasElement)),
+}
+
+export const DeckReadingWideTableAt390 = {
+  name: 'Deck reading, a twelve-column table keeps numbers and words whole at 390px',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => atWidth(canvasElement, 390, () => wideTableFits(canvasElement)),
+}
+
+export const DeckReadingWideTable = {
+  name: 'Deck reading, a twelve-column table keeps numbers and words whole on a wide page',
+  render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
+  play: async ({ canvasElement }) => wideTableFits(canvasElement),
+}
+
 const DECK_IN_PLACE = 'deck-in-place'
 
 const scrollerOf = root => root.querySelector('.dr').closest('.ds-body')

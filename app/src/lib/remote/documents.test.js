@@ -113,7 +113,7 @@ test('Save version sends newVersion with the current content even when nothing i
   const second = await saver.save('k', { newVersion: true })
   assert.equal(second.status, 'conflict')
   assert.equal(timers.size, 0, 'Save version took the waiting edit')
-  assert.deepEqual(client.released.at(-1), ['k', undefined, undefined])
+  assert.deepEqual(client.released.at(-1), ['k', { slides: ['mine'] }, undefined])
   assert.equal(client.held('documents', 'k'), null)
   assert.deepEqual(events.map(e => [e.status, e.version.n]), [['saved', 2], ['conflict', 3]])
   assert.equal(await saver.flush('k'), null, 'nothing left to save')
@@ -346,7 +346,8 @@ test('a save that meets a newer copy after the server came back is still kept as
   const result = await saver.flush('d')
   assert.equal(result.status, 'conflict')
   assert.deepEqual(events.filter(e => e.status !== 'waiting').map(e => [e.status, e.version?.n]), [['conflict', 4]])
-  assert.deepEqual(client.released.at(-1), ['d', undefined, undefined])
+  assert.equal(client.held('documents', 'd'), null)
+  assert.deepEqual(client.released.at(-1), ['d', { body: ['mine'] }, undefined])
 })
 
 test('a person waiting on a save hears the refusal after a few tries, while the edit keeps retrying until it lands', async () => {
