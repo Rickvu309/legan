@@ -1535,6 +1535,14 @@ export const WorkHomeFoldedTabsNameThemselves = {
   }),
 }
 
+const rowWidthTo = async (outer, row, target) => {
+  for (let tries = 0; tries < 6 && Math.abs(row.getBoundingClientRect().width - target) > 0.01; tries++) {
+    outer.style.width = (outer.getBoundingClientRect().width + target - row.getBoundingClientRect().width) + 'px'
+    await frames()
+  }
+  await expect(row.getBoundingClientRect().width, 'the row reaches ' + target + 'px').toBeCloseTo(target, 1)
+}
+
 export const WorkHomeTabsFoldNoFlip = {
   render: box(WorkHomeLongComputerName, 1440),
   name: 'Work home, the mode tabs fold and unfold at one width from 320px to 1440px and back, with no flip a pixel either side',
@@ -1549,13 +1557,7 @@ export const WorkHomeTabsFoldNoFlip = {
     const flips = []
     const watch = new MutationObserver(() => flips.push(tabsFold(canvasElement)))
     watch.observe(tabsOf(canvasElement), { attributes: true, attributeFilter: ['class'] })
-    const rowTo = async target => {
-      for (let tries = 0; tries < 6 && Math.abs(row.getBoundingClientRect().width - target) > 0.01; tries++) {
-        outer.style.width = (outer.getBoundingClientRect().width + target - row.getBoundingClientRect().width) + 'px'
-        await frames()
-      }
-      await expect(row.getBoundingClientRect().width, 'the row reaches ' + target + 'px').toBeCloseTo(target, 1)
-    }
+    const rowTo = target => rowWidthTo(outer, row, target)
     try {
       for (const [width, folded] of [[320, true], [1440, false], [320, true]]) {
         outer.style.width = width + 'px'
@@ -1573,4 +1575,63 @@ export const WorkHomeTabsFoldNoFlip = {
       watch.disconnect()
     }
   }),
+}
+
+export const WorkHomeTabsFoldAfterPaddingChange = {
+  render: box(WorkHomeLongComputerName, 1440),
+  name: 'Work home, when the mode row’s padding changes while the tabs are folded, they unfold at the width the new padding needs',
+  play: inBox(async (canvasElement, outer) => {
+    const chip = await within(canvasElement).findByRole('button', { name: 'Computer: ' + LONG_COMPUTER })
+    const row = chip.closest('.composer-modes-row')
+    await frames()
+    await expect(tabsFold(canvasElement)).toBe(false)
+    const name = chip.querySelector('.as-computer-name')
+    const whole = Math.min(parseFloat(getComputedStyle(chip).maxWidth), chip.offsetWidth - name.clientWidth + name.scrollWidth)
+    const need = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + whole
+    const more = 38
+    try {
+      outer.style.width = '320px'
+      await waitFor(() => expect(tabsFold(canvasElement), 'folded at 320px').toBe(true))
+      row.style.paddingLeft = (parseFloat(getComputedStyle(row).paddingLeft) + more) + 'px'
+      await frames()
+      const flips = []
+      const watch = new MutationObserver(() => flips.push(tabsFold(canvasElement)))
+      watch.observe(tabsOf(canvasElement), { attributes: true, attributeFilter: ['class'] })
+      for (const short of [more - 1, more / 2, 1]) {
+        await rowWidthTo(outer, row, need + more - short)
+        await frames()
+      }
+      watch.disconnect()
+      await expect(flips, 'the tabs stay folded while the row is short of the width the wider padding needs').toEqual([])
+      await expect(tabsFold(canvasElement)).toBe(true)
+      await rowWidthTo(outer, row, need + more)
+      await waitFor(() => expect(tabsFold(canvasElement), 'unfolded at the width the wider padding needs').toBe(false))
+      await expect(chip.getBoundingClientRect().width, 'the chip gets its whole width once the tabs unfold').toBeGreaterThanOrEqual(whole - 0.5)
+    } finally {
+      row.style.paddingLeft = ''
+    }
+  }),
+}
+
+export const WorkHomeFoldedTabLongPress = {
+  ...inFrame(LONG_HOME, 390, 'Work home at 390px'),
+  name: 'Work home at 390px, a long press on a folded mode tab names it above the finger and does not switch the mode',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_HOME, found => !!found.querySelector('.as-hero-composer .as-computer-name'))
+    await waitFor(() => expect(tabsFold(doc), 'the tabs fold').toBe(true))
+    const tabs = within(tabsOf(doc))
+    const chat = tabs.getByRole('radio', { name: 'Chat' })
+    const code = tabs.getByRole('radio', { name: 'Code' })
+    await expect(chat).toHaveAttribute('aria-checked', 'true')
+    const user = userEvent.setup({ document: doc })
+    await user.pointer({ keys: '[TouchA>]', target: code })
+    const page = within(doc.body)
+    await waitFor(() => expect(page.getByRole('tooltip')).toHaveTextContent('Code'), { timeout: 1500 })
+    await expect(page.getByRole('tooltip').getBoundingClientRect().bottom, 'the tip sits above the finger').toBeLessThanOrEqual(code.getBoundingClientRect().top)
+    await user.pointer({ keys: '[/TouchA]', target: code })
+    code.click()
+    await expect(chat, 'lifting the finger keeps Chat').toHaveAttribute('aria-checked', 'true')
+    await expect(code).toHaveAttribute('aria-checked', 'false')
+    await expect(page.getByRole('tooltip'), 'the tip stays after the finger lifts').toBeVisible()
+  },
 }

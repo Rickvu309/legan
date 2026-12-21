@@ -488,6 +488,12 @@ export function pruneVerdict(runs, { sha, total, now }) {
   return { line: `run ${newest.id} ${newest.conclusion}, ended ${ago(since)} ago` }
 }
 
+const unreadLine = r => {
+  const status = r.ok ? 'the answer was not JSON' : firstLine(r.stderr) || 'gh gave no reason'
+  const why = /HTTP 404|Not Found/i.test(status) ? '. A 404 here most likely means the repo or the gh sign-in is wrong, not the branch: a branch with no runs reads as an empty list.' : ''
+  return `its runs could not be read: ${status}; nothing was deleted for it${why}`
+}
+
 async function prune(values, io) {
   const t = tools(io)
   const listed = t.git(['ls-remote', '--heads', 'origin', 'refs/heads/remote/*'])
@@ -504,7 +510,7 @@ async function prune(values, io) {
     } catch {}
     const verdict = Array.isArray(answer?.workflow_runs)
       ? pruneVerdict(answer.workflow_runs, { sha: head.sha, total: answer.total_count ?? 0, now: Date.now() })
-      : { keep: `its runs could not be read (${firstLine(r.stderr) || 'the answer was not JSON'})` }
+      : { keep: unreadLine(r) }
     let row = verdict.keep ? { ...head, action: 'keep', why: verdict.keep } : { ...head, action: values.delete ? 'deleted' : 'would delete', why: verdict.line }
     if (row.action === 'deleted') {
       const gone = await deleteRef(t, head.ref, head.sha)
