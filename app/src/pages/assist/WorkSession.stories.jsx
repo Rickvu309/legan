@@ -1388,6 +1388,37 @@ export const SessionCardsInTheirRun = docStory('Session cards stay in their run 
   }
 })
 
+const textLines = part => {
+  const range = part.ownerDocument.createRange()
+  range.selectNodeContents(part.firstChild)
+  return [...range.getClientRects()].filter(rect => rect.width > 0)
+}
+
+export const SessionCardReplacedAt320 = {
+  ...inFrame('pages--session-card-after-restore-by-former-member', 320, 'Session card replaced by a restore at 320px'),
+  name: 'Session card at 320px, a wrapped meta line starts no line with a separator',
+  play: async ({ canvasElement }) => {
+    const id = 'pages--session-card-after-restore-by-former-member'
+    const { doc } = await frameReady(canvasElement, id, found => [...found.querySelectorAll('.ses-doc-line')].some(line => line.textContent.includes('Replaced')))
+    const line = [...doc.querySelectorAll('.ses-doc-line')].find(x => x.textContent.includes('Replaced'))
+    const card = line.closest('.ses-doc')
+    const parts = [...line.children]
+    await expect(line.textContent).toBe('DocumentReplacedA former member restored version 1')
+    const starts = new Map()
+    for (const part of parts) {
+      for (const rect of textLines(part)) {
+        const top = Math.round(rect.top)
+        if (!starts.has(top) || rect.left < starts.get(top).left) starts.set(top, { left: rect.left, text: part.textContent })
+      }
+    }
+    await expect(starts.size, 'the meta line wraps at 320').toBeGreaterThan(1)
+    const start = textLines(card.querySelector('.ses-doc-title'))[0].left
+    for (const [top, first] of starts) {
+      await expect(Math.abs(first.left - start), `the line at ${top} in "${first.text}" starts level with the title, with no separator before it`).toBeLessThanOrEqual(1)
+    }
+  },
+}
+
 function savingSession(computer = null) {
   addServerDocuments()
   const to = codeSession({ runs: 2, computer })
