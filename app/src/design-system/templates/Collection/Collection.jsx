@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Panel } from '../../layout/Panel/Panel.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Select } from '../../components/forms/Select/Select.jsx'
 import { Tabs } from '../../components/navigation/Tabs/Tabs.jsx'
 import { Inline } from '../../components/primitives/Stack/Stack.jsx'
@@ -20,14 +21,15 @@ export function Collection({
       <span>{create.label}</span>
     </Button>
   </> : actions
+  const find = useTuckedSearch(search, fold.compact)
   const toolbar = (tabs || search || tools) && <>
     {tabs && <span ref={fold.probe} hidden />}
     {tabs && (fold.folded
-      ? <span className={'collection-pick' + (fold.compact ? ' is-compact' : '')}><Select variant="secondary" size="md" ariaLabel={tabsLabel} value={value} onChange={onChange}
+      ? <span className={'collection-pick' + (fold.compact ? ' is-compact' : '')} hidden={find.open}><Select variant="secondary" size="md" ariaLabel={tabsLabel} value={value} onChange={onChange}
           options={tabs.map(t => ({ value: t.id, label: t.label ?? t.id, icon: t.icon }))} /></span>
       : <Tabs tabs={tabs} value={value} onChange={onChange} label={tabsLabel} panelId={id} />)}
-    {search}
-    {tools && <Inline className={'collection-tools' + (fold.compact ? ' is-compact' : '')} style={{ gap: 'var(--collection-tools-gap, var(--space-1-5))' }}>{tools}</Inline>}
+    {find.view}
+    {tools && <Inline className={'collection-tools' + (fold.compact ? ' is-compact' : '')} gap={1.5}>{tools}</Inline>}
   </>
   const named = tabs && !fold.folded
   return (
@@ -77,4 +79,30 @@ function useFold(tabs, value) {
     return () => observer.disconnect()
   }, [key, value, fit])
   return { probe, folded: fit !== 'open', compact: fit === 'compact' }
+}
+
+function useTuckedSearch(search, compact) {
+  const labelled = search && !isValidElement(search) && 'node' in search
+  const node = labelled ? search.node : search
+  const [open, setOpen] = useState(false)
+  const button = useRef(null)
+  const box = useRef(null)
+  const back = useRef(false)
+  const tucked = labelled && compact
+  const shown = tucked && open
+  useLayoutEffect(() => { if (shown) box.current?.querySelector('input')?.focus() }, [shown])
+  useEffect(() => {
+    if (shown || !back.current) return
+    back.current = false
+    button.current?.focus()
+  }, [shown])
+  const close = toButton => { back.current = toButton; setOpen(false) }
+  if (!tucked) return { open: false, view: node }
+  if (!shown) return { open: false, view: <IconButton ref={button} icon="search" label={search.label} kind="secondary" aria-expanded={false} onClick={() => setOpen(true)} /> }
+  return {
+    open: true,
+    view: <div ref={box} className="collection-search"
+      onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close(true) } }}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget) && !box.current?.querySelector('input')?.value) close(false) }}>{node}</div>,
+  }
 }

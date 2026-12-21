@@ -10,6 +10,7 @@ import { navigate } from '../../lib/router.js'
 import { listedView, setFilters } from './model.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { STATE_LABEL } from '../../lib/agent/agentSession.js'
+import { narrowToolbar } from '../../design-system/testing/toolbar.js'
 
 export default {
   title: 'Pages/Issues',
@@ -18,34 +19,10 @@ export default {
   parameters: pageParameters,
 }
 
-const narrowHeader = async (canvasElement, width, current) => {
-  const c = within(canvasElement)
-  const tablist = await c.findByRole('tablist')
-  const tabs = within(tablist).getAllByRole('tab')
-  const selected = tabs.find(t => t.getAttribute('aria-selected') === 'true')
-  const look = t => getComputedStyle(t).backgroundColor
-  await expect(tabs.filter(t => look(t) === look(selected))).toEqual([selected])
-  const panel = tablist.closest('.panel')
-  const bar = panel.querySelector('.panel-tools')
-  const rail = Object.assign(document.createElement('div'), { style: 'width: var(--rail-width)' })
-  document.body.append(rail)
-  const room = width - rail.getBoundingClientRect().width
-  rail.remove()
-  Object.assign(panel.style, { flex: 'none', width: room + 'px' })
-  await waitFor(() => expect(panel.getBoundingClientRect().width).toBe(room))
-  await waitFor(() => expect(within(bar).getByRole('button', { name: `${tablist.getAttribute('aria-label')}: ${current}` })).toBeVisible())
-  await expect(within(bar).queryByRole('tablist')).toBeNull()
-  const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
-  const items = [...bar.children].filter(el => !el.hidden)
-  for (const item of items) await expect(Math.abs(middle(item) - middle(items[0])), item.className).toBeLessThanOrEqual(2)
-  await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth)
-  const right = panel.getBoundingClientRect().right
-  for (const control of bar.querySelectorAll('button')) await expect(control.getBoundingClientRect().right, control.getAttribute('aria-label') ?? control.textContent).toBeLessThanOrEqual(right)
-}
 export const IssuesHeaderNarrow = {
   ...page('/issues'),
   name: 'My issues, the header holds one row at 320',
-  play: async ({ canvasElement }) => narrowHeader(canvasElement, 320, 'Assigned'),
+  play: async ({ canvasElement }) => narrowToolbar(canvasElement, 320),
 }
 export const MyIssues = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues = { ...page('/team/mkt/issues'), name: 'Team issues' }

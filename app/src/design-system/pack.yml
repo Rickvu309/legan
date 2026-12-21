@@ -7,5 +7,5 @@ public:
   boot: [frameSizes.js]
   docs: [docs/Composition.jsx, docs/Guide.jsx, docs/Specimens.jsx]
   tooling: [foundations/brand.js, foundations/motion.js, icons/icons.js, tokens/contrast.js, tokens/palette.js]
-  testing: [testing/clock.js, testing/motion.js]
+  testing: [testing/clock.js, testing/motion.js, testing/toolbar.js]
 dependencies: []

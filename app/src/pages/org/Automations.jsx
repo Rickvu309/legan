@@ -104,11 +104,15 @@ export function Automations({ canCreate }) {
   const newAuto = () => navigate('/automation/new')
   const openTemplate = k => navigate('/automation/new?template=' + k)
   const tabs = [{ id: 'mine', label: 'My automations' }, { id: 'all', label: 'All' }]
-  const search = (
-    <div style={{ width: 260, marginLeft: 12 }}>
-      <PrefixInput bare icon="search" value={q} onChange={setQ} placeholder="Find automations…" aria-label="Find automations" clearable />
-    </div>
-  )
+  const findLabel = 'Find automations'
+  const search = {
+    label: findLabel,
+    node: (
+      <div style={{ width: 260, marginLeft: 12 }}>
+        <PrefixInput bare icon="search" value={q} onChange={setQ} placeholder="Find automations…" aria-label={findLabel} clearable />
+      </div>
+    ),
+  }
   const tools = (
     <>
       <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || status !== 'any'} onClick={filter.toggle} />

@@ -9,6 +9,7 @@ import { LAYOUTS, getDeck, makeSlide, restoreVersion, saveVersion, setSlides } f
 import chartValueVectors from './chartValues.json'
 import { changeLayout, chartValueText, slideFrom } from './deckSlides.js'
 import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
+import { narrowToolbar } from '../../../design-system/testing/toolbar.js'
 
 export default {
   title: 'Pages/Documents',
@@ -17,34 +18,10 @@ export default {
   parameters: pageParameters,
 }
 
-const narrowHeader = async (canvasElement, width, current) => {
-  const c = within(canvasElement)
-  const tablist = await c.findByRole('tablist')
-  const tabs = within(tablist).getAllByRole('tab')
-  const selected = tabs.find(t => t.getAttribute('aria-selected') === 'true')
-  const look = t => getComputedStyle(t).backgroundColor
-  await expect(tabs.filter(t => look(t) === look(selected))).toEqual([selected])
-  const panel = tablist.closest('.panel')
-  const bar = panel.querySelector('.panel-tools')
-  const rail = Object.assign(document.createElement('div'), { style: 'width: var(--rail-width)' })
-  document.body.append(rail)
-  const room = width - rail.getBoundingClientRect().width
-  rail.remove()
-  Object.assign(panel.style, { flex: 'none', width: room + 'px' })
-  await waitFor(() => expect(panel.getBoundingClientRect().width).toBe(room))
-  await waitFor(() => expect(within(bar).getByRole('button', { name: `${tablist.getAttribute('aria-label')}: ${current}` })).toBeVisible())
-  await expect(within(bar).queryByRole('tablist')).toBeNull()
-  const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
-  const items = [...bar.children].filter(el => !el.hidden)
-  for (const item of items) await expect(Math.abs(middle(item) - middle(items[0])), item.className).toBeLessThanOrEqual(2)
-  await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth)
-  const right = panel.getBoundingClientRect().right
-  for (const control of bar.querySelectorAll('button')) await expect(control.getBoundingClientRect().right, control.getAttribute('aria-label') ?? control.textContent).toBeLessThanOrEqual(right)
-}
 export const DocumentsHeaderNarrow = {
   ...page('/documents'),
   name: 'Recent, the header holds one row at 390',
-  play: async ({ canvasElement }) => narrowHeader(canvasElement, 390, 'Recent'),
+  play: async ({ canvasElement }) => narrowToolbar(canvasElement, 390),
 }
 export const Documents = { ...page('/documents'), name: 'Recent' }
 export const MyDocuments = { ...page('/documents?tab=mine'), name: 'My documents' }
