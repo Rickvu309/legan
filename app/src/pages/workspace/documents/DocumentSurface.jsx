@@ -25,7 +25,7 @@ import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from
 import { templateOf } from './documentWork.js'
 import { threadTitle, workOf } from './documentMadeBy.js'
 import { AskLeganButton, TemplateFields } from './TemplateDoc.jsx'
-import { PickButton } from '../kit/pick.jsx'
+import { PickButton } from '../kit/pick.tsx'
 import { editClaims } from './editClaims.js'
 import { openLink } from './links.js'
 import { slideReference, textReference } from './askAbout.js'

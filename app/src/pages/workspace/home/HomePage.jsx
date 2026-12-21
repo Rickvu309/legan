@@ -6,8 +6,8 @@ import { actions } from '../../../shell/actions.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { DocumentPinPicker, PinnedCard, documentsForTab, placement, canLinkFromHome, NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/index.js'
-import { homeResources } from './Resources.jsx'
-import { HomeSection } from './Section.jsx'
+import { homeResources } from './Resources.tsx'
+import { HomeSection } from './Section.tsx'
 import './HomePage.css'
 
 registerIcons({

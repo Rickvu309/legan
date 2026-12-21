@@ -53,7 +53,7 @@ app/src/pages/settings:
     files:
       - app/src/pages/issues-list/Triage.jsx
 app/src/pages/workspace:
-  app/src/pages/workspace/common.jsx:
+  app/src/pages/workspace/common.tsx:
     violations:
       - dependency
       - privacy

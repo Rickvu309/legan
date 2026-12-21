@@ -12,7 +12,7 @@ app/src/pages/issue:
     files:
       - app/src/pages/assist/CommandMenu.jsx
 app/src/pages/workspace:
-  app/src/pages/workspace/projectProgress.js:
+  app/src/pages/workspace/projectProgress.ts:
     violations:
       - dependency
       - privacy

@@ -15,6 +15,13 @@ const FILES = {
   scaled: 'app/scripts/scaled-text.mjs',
 }
 
+function renamedCount(before, after, key) {
+  const typed = /^(.*)\.(ts|tsx)$/.exec(key)
+  if (!typed) return undefined
+  const old = [`${typed[1]}.js`, `${typed[1]}.jsx`].find(name => name in before && !(name in after))
+  return old === undefined ? undefined : before[old]
+}
+
 export function baselineGrowth(beforeJson, afterJson) {
   const before = JSON.parse(beforeJson)
   const after = JSON.parse(afterJson)
@@ -26,7 +33,7 @@ export function baselineGrowth(beforeJson, afterJson) {
       continue
     }
     for (const [rule, count] of Object.entries(rules)) {
-      const prev = prevRules[rule] ?? 0
+      const prev = prevRules[rule] ?? renamedCount(prevRules, rules, rule) ?? 0
       if (count > prev) {
         problems.push(`${FILES.baseline}: ${file} ${rule} grew from ${prev} to ${count}`)
       }
