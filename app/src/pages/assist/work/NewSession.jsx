@@ -60,6 +60,37 @@ function useFolds(chip, on) {
   return on && folded
 }
 
+function useTabFold(chip, on, tabs) {
+  const [folded, setFolded] = useState(false)
+  const lead = useRef(0)
+  const shown = useRef(tabs)
+  useLayoutEffect(() => {
+    if (shown.current !== tabs) {
+      shown.current = tabs
+      if (folded) { setFolded(false); return }
+    }
+    const button = chip.current
+    const row = on && button?.closest('.composer-modes-row')
+    if (!row) return
+    const measure = () => {
+      const name = button.querySelector('.as-computer-name')
+      if (!name) return
+      const box = row.getBoundingClientRect()
+      if (!folded) lead.current = button.getBoundingClientRect().left - box.left
+      const whole = Math.min(parseFloat(getComputedStyle(button).maxWidth) || Infinity, button.offsetWidth - name.clientWidth + name.scrollWidth)
+      const fits = box.width >= lead.current + whole
+      if (fits === folded) setFolded(!fits)
+    }
+    measure()
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(row)
+    const names = new MutationObserver(measure)
+    names.observe(button, { subtree: true, childList: true, characterData: true })
+    return () => { sizes.disconnect(); names.disconnect() }
+  }, [chip, on, folded, tabs])
+  return on && folded
+}
+
 function ComputerChip({ chosen, computers, synced, checking, onAdd, chipRef }) {
   const menu = usePopover()
   const chip = useRef(null)
@@ -249,6 +280,7 @@ export function NewSession({ issue: linked = null }) {
     opened(id, background)
   }
 
+  const tabsFolded = useTabFold(computerChip, !!chosen, modes.length)
   const modeTools = <ComputerChip chosen={chosen} computers={computers} synced={synced} checking={checking} onAdd={addComputer} chipRef={computerChip} />
 
   const why = (header, action) => [{ header }, action]
@@ -285,7 +317,7 @@ export function NewSession({ issue: linked = null }) {
   return (
     <Panel bodyClassName="as-hero" bodyRef={zone}>
       <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
-        <Composer className="as-hero-composer" label="Message Legan" rows={1} modes={modes} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
+        <Composer className="as-hero-composer" label="Message Legan" rows={1} modes={modes} mode={mode} onModeChange={pickMode} modesIconOnly={tabsFolded} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           card={issueCard || undefined} attachments={attachments} submitReason={reason?.text}
           placeholder={busy ? `Draft a follow-up for ${issue.id}` : existing ? `Continue ${issue.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue.id} (optional)`

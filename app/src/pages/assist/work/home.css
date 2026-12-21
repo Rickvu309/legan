@@ -4,7 +4,8 @@
 .as-hero-composer .composer-modes-row { gap: 3px; padding-left: 2px; }
 .as-hero-composer .composer-modes-divider { margin: 0 4px; }
 .as-hero-composer .composer-modes { gap: 3px; }
-.as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
+.as-hero-composer .composer-modes .segment { height: 24px; }
+.as-hero-composer .composer-modes:not(.segmented-icons) .segment { padding: 0 8px; }
 .as-hero-composer { --as-card-h: 142px; }
 .as-hero-composer .composer-card { min-height: var(--as-card-h); padding: 12px; gap: 6px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
 .as-hero-composer .composer-card:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }

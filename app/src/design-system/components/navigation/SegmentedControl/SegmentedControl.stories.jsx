@@ -9,11 +9,12 @@ export default {
   title: 'Molecules/Navigation/Segmented control',
   id: 'components-navigation-segmented-control',
   component: SegmentedControl,
-  args: { options: VIEWS, value: 'reading', label: 'View', variant: 'track', fill: false, disabled: false, onChange: fn() },
+  args: { options: VIEWS, value: 'reading', label: 'View', variant: 'track', fill: false, iconOnly: false, disabled: false, onChange: fn() },
   argTypes: {
     value: { control: 'select', options: VIEWS.map(view => view.id), description: 'ID of the selected option.' },
     variant: { control: 'inline-radio', options: ['track', 'pills', 'inset'] },
     fill: { description: 'Stretch to the width of its container, with equal segments.' },
+    iconOnly: { description: 'Show only each option’s icon. The word stays as the option’s name and becomes its tooltip, unless the option has its own tip.' },
     label: { description: 'Name for the group of related options, when no visible label names it.' },
     id: { control: false, table: { type: { summary: 'string' } }, description: 'Id for the group, for a page that points at it.' },
     'aria-labelledby': { control: false, table: { type: { summary: 'string' } }, description: 'Id of a visible label that names the group. It replaces label.' },
@@ -29,6 +30,20 @@ export default {
 export const Playground = {}
 export const Reading = { args: { options: [...VIEWS, { id: 'focus', label: 'Focus', disabled: true }] } }
 export const Layout = { args: { value: 'layout' } }
+const MODES = [{ id: 'chat', label: 'Chat', icon: 'compose' }, { id: 'code', label: 'Code', icon: 'agent' }]
+export const IconOnly = {
+  args: { options: MODES, value: 'chat', label: 'Mode', variant: 'pills', iconOnly: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const code = c.getByRole('radio', { name: 'Code' })
+    await expect(c.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true')
+    await expect(code.getBoundingClientRect().width, 'only the icon shows').toBeLessThanOrEqual(28)
+    await expect(code.getBoundingClientRect().width).toBeGreaterThanOrEqual(24)
+    await userEvent.hover(code)
+    await waitFor(() => expect(within(document.body).getByRole('tooltip')).toHaveTextContent('Code'), { timeout: 3000 })
+    await userEvent.unhover(code)
+  },
+}
 export const ClickAndArrows = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)

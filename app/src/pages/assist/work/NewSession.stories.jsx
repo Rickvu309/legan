@@ -5,7 +5,7 @@ import { getRoute, navigate } from '../../../lib/router.js'
 import { demoState } from '../../../lib/agent/computer.js'
 import { applyEvent, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { stopWork } from '../sessions.js'
-import { page, pageParameters } from '../../StoryPage.jsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.jsx'
 import { api } from '../../../lib/remote/index.js'
 import { WorkFiles } from '../workFiles.jsx'
 import '../assist.css'
@@ -1455,5 +1455,122 @@ export const WorkHomeAddComputerUnfoldsWhereItFits = {
     const whole = visibleChip(canvasElement).offsetWidth
     const fits = rooms.find(([, room]) => room >= whole)[0]
     await expect(Math.abs(unfoldedAt - fits), 'unfolds at ' + unfoldedAt + 'px, the label fits from ' + fits + 'px').toBeLessThanOrEqual(2)
+  }),
+}
+
+const SHORT_COMPUTER = 'Mac mini'
+const computerNamed = name => page('/workbench', { setup: () => update(s => ({ computer: { ...s.computer, name }, ...(s.computers && { computers: s.computers.map(c => ({ ...c, name })) }) })) })
+export const WorkHomeShortComputerName = { ...computerNamed(SHORT_COMPUTER), name: 'Work home, a short computer name, still' }
+
+const tabsOf = root => root.querySelector('.as-hero-composer .composer-modes')
+const tabsFold = root => tabsOf(root).classList.contains('segmented-icons')
+const twelveCh = el => {
+  const pen = el.ownerDocument.createElement('canvas').getContext('2d')
+  pen.font = getComputedStyle(el).font
+  return pen.measureText('0'.repeat(12)).width
+}
+
+const tabsFoldAt = (id, computer, width) => ({
+  ...inFrame(id, width, 'Work home at ' + width + 'px'),
+  name: 'Work home at ' + width + 'px with ' + computer + ', the mode tabs fold to icons and the computer chip shows at least 12 characters or its whole name',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, found => !!found.querySelector('.as-hero-composer .as-computer-name'))
+    const chip = await within(doc.body).findByRole('button', { name: 'Computer: ' + computer })
+    await waitFor(() => expect(tabsFold(doc), 'the tabs fold').toBe(true))
+    await expect(doc.scrollingElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(doc.scrollingElement.clientWidth)
+    const row = chip.closest('.composer-modes-row')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+    const name = chip.querySelector('.as-computer-name')
+    if (name.scrollWidth > name.clientWidth) await expect(name.clientWidth, 'the cut name keeps 12 characters').toBeGreaterThanOrEqual(twelveCh(name) - 0.5)
+    for (const tab of within(tabsOf(doc)).getAllByRole('radio')) await expect(tab.getBoundingClientRect().width).toBeGreaterThanOrEqual(24)
+  },
+})
+
+const LONG_HOME = 'pages--work-home-long-computer-name'
+const SHORT_HOME = 'pages--work-home-short-computer-name'
+export const WorkHomeTabsFoldLongAt320 = tabsFoldAt(LONG_HOME, LONG_COMPUTER, 320)
+export const WorkHomeTabsFoldLongAt390 = tabsFoldAt(LONG_HOME, LONG_COMPUTER, 390)
+export const WorkHomeTabsFoldShortAt320 = tabsFoldAt(SHORT_HOME, SHORT_COMPUTER, 320)
+export const WorkHomeTabsFoldShortAt390 = tabsFoldAt(SHORT_HOME, SHORT_COMPUTER, 390)
+
+export const WorkHomeTabsWholeAt1440 = {
+  render: box(WorkHomeLongComputerName, 1440),
+  name: 'Work home at 1440px, the mode tabs keep their words next to a long computer name',
+  play: inBox(async canvasElement => {
+    await within(canvasElement).findByRole('button', { name: 'Computer: ' + LONG_COMPUTER })
+    await frames()
+    await expect(tabsFold(canvasElement), 'the tabs stay whole').toBe(false)
+    for (const tab of within(tabsOf(canvasElement)).getAllByRole('radio')) {
+      const label = tab.querySelector('.segment-label')
+      await expect(label.checkVisibility() && label.scrollWidth <= label.clientWidth, tab.textContent + ' shows its word').toBe(true)
+    }
+  }),
+}
+
+export const WorkHomeFoldedTabsNameThemselves = {
+  render: box(WorkHomeLongComputerName, 390),
+  name: 'Work home at 390px, the folded mode tabs keep their names, show them on hover and focus, and the selected one still reads as selected',
+  play: inBox(async canvasElement => {
+    await within(canvasElement).findByRole('button', { name: 'Computer: ' + LONG_COMPUTER })
+    await waitFor(() => expect(tabsFold(canvasElement)).toBe(true))
+    const tabs = within(tabsOf(canvasElement))
+    await expect(tabs.getAllByRole('radio').map(tab => tab.textContent.trim())).toEqual(['Issue', 'Chat', 'Code'])
+    const chat = tabs.getByRole('radio', { name: 'Chat' })
+    await expect(chat).toHaveAttribute('aria-checked', 'true')
+    await expect(chat.querySelector('.segment-label').getBoundingClientRect().width, 'the word is hidden but kept as the name').toBeLessThanOrEqual(1)
+    const code = tabs.getByRole('radio', { name: 'Code' })
+    await userEvent.hover(code)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Code'), { timeout: 3000 })
+    await userEvent.unhover(code)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    chat.focus()
+    await userEvent.keyboard('{ArrowLeft}')
+    const issue = tabs.getByRole('radio', { name: 'Issue' })
+    await waitFor(() => expect(issue).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Issue'), { timeout: 3000 })
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(chat).toHaveAttribute('aria-checked', 'true'))
+    chat.blur()
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+  }),
+}
+
+export const WorkHomeTabsFoldNoFlip = {
+  render: box(WorkHomeLongComputerName, 1440),
+  name: 'Work home, the mode tabs fold and unfold at one width from 320px to 1440px and back, with no flip a pixel either side',
+  play: inBox(async (canvasElement, outer) => {
+    const chip = await within(canvasElement).findByRole('button', { name: 'Computer: ' + LONG_COMPUTER })
+    const row = chip.closest('.composer-modes-row')
+    await frames()
+    await expect(tabsFold(canvasElement)).toBe(false)
+    const name = chip.querySelector('.as-computer-name')
+    const whole = Math.min(parseFloat(getComputedStyle(chip).maxWidth), chip.offsetWidth - name.clientWidth + name.scrollWidth)
+    const need = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + whole
+    const flips = []
+    const watch = new MutationObserver(() => flips.push(tabsFold(canvasElement)))
+    watch.observe(tabsOf(canvasElement), { attributes: true, attributeFilter: ['class'] })
+    const rowTo = async target => {
+      for (let tries = 0; tries < 6 && Math.abs(row.getBoundingClientRect().width - target) > 0.01; tries++) {
+        outer.style.width = (outer.getBoundingClientRect().width + target - row.getBoundingClientRect().width) + 'px'
+        await frames()
+      }
+      await expect(row.getBoundingClientRect().width, 'the row reaches ' + target + 'px').toBeCloseTo(target, 1)
+    }
+    try {
+      for (const [width, folded] of [[320, true], [1440, false], [320, true]]) {
+        outer.style.width = width + 'px'
+        await waitFor(() => expect(tabsFold(canvasElement), 'folded at ' + width + 'px').toBe(folded))
+      }
+      for (const [offset, folded] of [[1, false], [0, false], [-1, true], [0, false], [1, false], [-1, true], [-1, true]]) {
+        await rowTo(need + offset)
+        await expect(tabsFold(canvasElement), 'folded with the row ' + offset + 'px from the fold width').toBe(folded)
+        flips.length = 0
+        await frames()
+        await frames()
+        await expect(flips, 'no flip at ' + offset + 'px').toEqual([])
+      }
+    } finally {
+      watch.disconnect()
+    }
   }),
 }
