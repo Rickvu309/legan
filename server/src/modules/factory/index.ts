@@ -13,7 +13,7 @@ import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
-import { createWorkOrders } from './workOrders.ts'
+import { createOrders, createWorkOrders } from './workOrders.ts'
 
 export type FactoryHandle = object
 
@@ -30,10 +30,11 @@ export const factory: Module<FactoryHandle> = {
     records.policy('workOrders', {
       owner: 'factory',
       serverCreated: true,
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt'],
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery'],
     })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
     const store = createStore(platform, records)
+    const revisions = createRevisions(platform, store)
     const context: Factory = {
       platform,
       requireAccount: use(identity).requireAccount,
@@ -43,7 +44,8 @@ export const factory: Module<FactoryHandle> = {
       machines: use(machines),
       runs: use(runs),
       store,
-      revisions: createRevisions(platform, store),
+      revisions,
+      orders: createOrders({ platform, records, store, revisions }),
     }
     const lanes = [createRequirements, createBlueprints, createWorkOrders, createAttempts, createReviews, createDeliveries].map(create => create(context))
     return {

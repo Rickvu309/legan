@@ -91,6 +91,7 @@ export type WorkOrder = FactoryRecord & {
   attempts: number
   latestAttempt: string | null
   acceptedAttempt: string | null
+  latestDelivery: string | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
