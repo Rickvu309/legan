@@ -95,6 +95,29 @@ test('a compacted run shows exactly what the whole run showed, and compacting it
   assert.ok(dropped > 1000)
 })
 
+test('a fold that stopped part way is the whole run once it reads the rest, unless the rest has a gap that says the run was compacted', () => {
+  let whole = 0
+  let gaps = 0
+  for (let seed = 1; seed <= 3000; seed++) {
+    const events = randomRun(seed)
+    const small = compacted(events)
+    if (small.length === events.length) continue
+    for (let have = 1; have < events.length; have++) {
+      const rest = small.filter(e => e.seq > have)
+      if (rest.length !== events.length - have) {
+        gaps++
+        continue
+      }
+      whole++
+      const fold = startFold(RUN)
+      foldMore(fold, events.slice(0, have))
+      foldMore(fold, rest)
+      assert.deepEqual(shownFold(fold, 'done', null), foldRun(RUN, 'done', null, events), `seed ${seed}, had ${have}`)
+    }
+  }
+  assert.ok(whole > 1000 && gaps > 1000, `${whole} whole, ${gaps} gaps`)
+})
+
 const stream = (...list: Array<Record<string, unknown>>): StoredEvent[] => list.map(({ type, ...data }, i) => ({ seq: i + 1, type: String(type), at: LOST.at, data }))
 
 test('a reader who had half of a reply gets all of it from the events after the one it has', () => {

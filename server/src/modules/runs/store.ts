@@ -557,9 +557,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function foldedRun(tx: Tx, row: RunRow): Promise<RunFold> {
-    const fold = folds.get(row.id) ?? startFold(row.id)
+    let fold = folds.get(row.id) ?? startFold(row.id)
     folds.delete(row.id)
-    if (fold.seq < row.last_seq) foldMore(fold, await readEvents(tx, row.id, fold.seq))
+    if (fold.seq < row.last_seq) {
+      let events = await readEvents(tx, row.id, fold.seq)
+      if (fold.seq > 0 && events.length !== row.last_seq - fold.seq) {
+        fold = startFold(row.id)
+        events = await readEvents(tx, row.id, 0)
+      }
+      foldMore(fold, events)
+    }
     tx.afterCommit(() => keepFold(row.id, fold))
     return fold
   }

@@ -1731,3 +1731,48 @@ test('a run reported to two servers in turn, with a refused end in between, ends
     ['response', 'Xong.'],
   ])
 })
+
+const lines = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ seq: from + i, type: 'writeDelta', id: 'edit', text: `dòng ${from + i}\n` }))
+
+test('a server that saw only the start of an edit shows its full line count after another server finished and compacted the run', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  let theirs: RunsHandle | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      theirs = use(runs)
+      return {}
+    },
+  }
+  const other = await testApp([identity, workspace, files, machines, runs, probe], { database: s.platform.database })
+  closers.push(() => other.platform.close())
+  assert.ok(theirs)
+  theirs.keepResults()
+  const headers = { authorization: `Bearer ${token}` }
+  const step = async () => {
+    const activities = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'] as Array<{ type: string; action?: { state: string; detail: string } }>
+    return activities.find(a => a.type === 'action')?.action
+  }
+
+  const opening = [{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 'edit', tool: 'Edit', label: 'Editing brief.md', detail: '' }, ...lines(3, 10)]
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, opening)).status, 200)
+  const form = new FormData()
+  form.set('leaseToken', spec.leaseToken)
+  form.set('path', 'brief.md')
+  form.set('file', new Blob(['# Brief']), 'brief.md')
+  const upload = await other.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers, body: form })
+  assert.equal(upload.status, 200)
+  const { fileId } = (await upload.json()) as { fileId: string }
+  const rest = [...lines(13, 30), { seq: 43, type: 'stepDone', id: 'edit', ok: true }, { seq: 44, type: 'done', text: 'Xong.', files: [fileId] }]
+  const ended = await other.app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: rest }) })
+  assert.equal(ended.status, 200)
+  assert.deepEqual([(await step())?.state, (await step())?.detail], ['done', '40 lines'])
+  for (let i = 0; i < 5; i++) await theirs.sweep()
+  assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.length, 5)
+
+  await s.runs.resultsKept(accountId, spec.id)
+  assert.equal((await s.runs.get(accountId, spec.id))?.saving, false)
+  assert.deepEqual([(await step())?.state, (await step())?.detail], ['done', '40 lines'])
+})
