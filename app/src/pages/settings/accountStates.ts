@@ -94,6 +94,22 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
   return { ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
 }
 
+const signInFails = (account: AgentAccount | null): boolean =>
+  !!account && (account.state === 'expired' || account.state === 'signed_out' || (account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()))
+
+export function installedView(computer: Seen, id: AgentId, account: AgentAccount | null, { builds, buildsHere }: { builds: boolean; buildsHere: boolean }): { tone: Tone; state: string; note: string } {
+  const online = computer.status === 'online'
+  const version = `Version ${computer.agents.find(a => a.id === id)?.version}`
+  if (!builds) return { tone: online ? 'review' : 'neutral', state: online ? 'Ready' : 'Was ready', note: version }
+  const parts = [`${version}.`]
+  if (signInFails(account)) parts.push('Its sign-in doesn’t work now. See Accounts, below.')
+  else {
+    if (online) parts.push('Ready for documents and chats.')
+    if (buildsHere && account?.state !== 'ready' && account?.state !== 'unknown') parts.push('Work orders need a connected account, below.')
+  }
+  return { tone: 'neutral', state: online ? 'Installed' : 'Was installed', note: parts.join(' ') }
+}
+
 export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccountView {
   const { name } = computer
   if (!computer.lastSeenAt) return { line: `${name} hasn’t connected to Legan yet. Its accounts show here once it does.`, agents: [] }

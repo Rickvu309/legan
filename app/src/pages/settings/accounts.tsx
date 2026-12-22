@@ -68,7 +68,7 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
   }
 
   return (
-    <SettingsRow className="pc-row" icon={<ModelLogo agent={agent} />} label={view.plan ? `${label} ${view.plan}` : label}
+    <SettingsRow className="pc-row pc-account" icon={<ModelLogo agent={agent} />} label={view.plan ? `${label} ${view.plan}` : label}
       description={(view.lines.length > 0 || view.help) && (
         <>
           {view.lines.map(line => <span key={line} className="pc-line">{line}</span>)}
@@ -89,7 +89,7 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
 function NoAccount({ computer }: { computer: Computer }) {
   const { line, agents } = noAccountView(computer, AGENT_IDS)
   return (
-    <SettingsRow className="pc-row" icon={<Icon name="bot" size={16} />} label="No account found"
+    <SettingsRow className="pc-row pc-account" icon={<Icon name="bot" size={16} />} label="No account found"
       description={(
         <>
           <span className="pc-line">{line}</span>

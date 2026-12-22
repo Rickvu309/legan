@@ -194,3 +194,17 @@ export const WorstCaseAt320: Story = {
     await expect(doc.querySelector('.s-panel')!.scrollWidth).toBeLessThanOrEqual(doc.querySelector('.s-panel')!.clientWidth)
   },
 }
+
+export const FixesAt320: Story = {
+  ...inFrame('pages-accounts--signed-out-and-expired', 320, 'Accounts to fix at 320'),
+  name: 'At 320 the state comes before the command that fixes it',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-accounts--signed-out-and-expired', found => found.querySelectorAll('.setlist-row').length === 2)
+    for (const row of doc.querySelectorAll('.setlist-row')) {
+      const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect()
+      await expect(box('.pc-state').top).toBeGreaterThanOrEqual(box('.setlist-label').bottom)
+      await expect(box('.setlist-note').top).toBeGreaterThanOrEqual(box('.pc-state').bottom)
+      await expect(box('.pc-line').left).toBe(box('.setlist-label').left)
+    }
+  },
+}

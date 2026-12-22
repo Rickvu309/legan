@@ -84,4 +84,9 @@
   .setlist-row:is(.pc-row, .pc-detail) { align-items: flex-start; }
   :is(.pc-row, .pc-detail) .setlist-control { flex-basis: 100%; padding-inline-start: var(--space-10); }
   .pc-row .setlist-control > :last-child { margin-inline-start: auto; }
+  .setlist-row.pc-account { row-gap: var(--space-1); }
+  .pc-account .setlist-text { display: contents; }
+  .pc-account .setlist-label { flex: 1 1 60%; min-width: 0; align-self: center; }
+  .pc-account .setlist-control { order: 1; }
+  .pc-account .setlist-note { order: 2; flex: 1 1 100%; min-width: 0; padding-inline-start: var(--space-10); }
 }
