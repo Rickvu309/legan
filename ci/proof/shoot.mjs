@@ -2,13 +2,13 @@ import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { delimiter, extname, join, resolve, sep } from 'node:path'
+import { basename, delimiter, extname, join, resolve, sep } from 'node:path'
 import { waitForPreview } from '../../app/scripts/story-probe.mjs'
 import { openBrowser } from '../verify/core/browser.mjs'
-import { layout, measureScript, svgOf, widthOfFrom, widthsFor } from '../verify/core/annotate.mjs'
+import { BOX, layout, measureScript, notesOf, svgOf, widthOfFrom, widthsFor } from '../verify/core/annotate.mjs'
 import { busyBoxes, compare, decode, describeDifference } from './png.mjs'
 import { lineOf } from './body.mjs'
-import { HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
+import { AREA, HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
 
 const SCALE = 2
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' }
@@ -113,6 +113,14 @@ async function shootPages(targets, sides, out) {
           files[`${side}Error`] = error.message.split('\n')[0]
         }
       }
+      if (files.after) {
+        try {
+          const controls = await findControls(page, target)
+          if (controls.length) files.controls = controls
+        } catch (error) {
+          files.markedError = error.message.split('\n')[0]
+        }
+      }
       shot.push({ at, target, ...files })
     }
     return shot
@@ -162,26 +170,45 @@ async function shootDrives(targets, base, out) {
 
 const MIN_AREA = 16
 
-export const markedName = after => after.replace(/^after-/, 'marked-')
+export const markedName = after => `${basename(after, extname(after))}-marked.png`
 
-export function areaItems(areas, scale) {
+export function areaItems(areas, scale, marks = []) {
+  const notes = marks.filter(mark => mark.role === AREA)
+  const stray = notes.find(mark => Number(mark.name) > areas.length)
+  if (stray) throw new Error(`mark area ${stray.name} = ${stray.note}: the pair has ${areas.length} changed area${areas.length === 1 ? '' : 's'}, numbered in its line`)
   return areas.map((area, i) => {
     const width = (area.right - area.left + 1) / scale
     const height = (area.bottom - area.top + 1) / scale
     const shown = { width: Math.max(width, MIN_AREA), height: Math.max(height, MIN_AREA) }
     const box = { x: area.left / scale - (shown.width - width) / 2, y: area.top / scale - (shown.height - height) / 2, ...shown }
-    return { kind: 'mark', box, target: { role: 'area', name: String(i + 1) }, note: `Changed, ${area.right - area.left + 1}x${area.bottom - area.top + 1} picture px` }
+    const note = notes.find(mark => Number(mark.name) === i + 1)?.note ?? `Changed, ${area.right - area.left + 1}x${area.bottom - area.top + 1} picture px`
+    return { kind: 'mark', box, target: { role: AREA, name: String(i + 1) }, note }
   })
 }
 
-export async function markDifferences(page, after, areas, file) {
+export async function findControls(page, target) {
+  const found = []
+  for (const mark of (target.marks ?? []).filter(mark => mark.role !== AREA)) {
+    const [node] = await page.nodesNamed(mark.role, mark.name)
+    if (!node) throw new Error(`mark ${mark.role} ${mark.name}: the after picture shows no ${mark.role} named "${mark.name.replace(/^~/, '').trim()}"`)
+    const box = await page.onNode(node.backendDOMNodeId, BOX)
+    if (box.x + box.width <= 0 || box.y + box.height <= 0 || box.x >= target.width || box.y >= HEIGHT) throw new Error(`mark ${mark.role} ${mark.name}: it is outside the ${target.width}x${HEIGHT} window the after picture shows`)
+    found.push({ kind: 'mark', box, target: { role: mark.role, name: mark.name }, note: mark.note })
+  }
+  return found
+}
+
+export function scaleOf(picture) {
+  return picture.width % SCALE || picture.height % SCALE ? 1 : SCALE
+}
+
+export async function markPicture(page, after, items, file) {
   const png = readFileSync(after)
   const picture = decode(png)
-  const scale = picture.width % SCALE || picture.height % SCALE ? 1 : SCALE
+  const scale = scaleOf(picture)
   const viewport = { width: picture.width / scale, height: picture.height / scale }
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
   await page.go('about:blank')
-  const items = areaItems(areas, scale)
   const notes = items.map(item => item.note)
   const { words } = widthsFor(notes, [])
   const widths = await page.js(measureScript([...words, ' ']))
@@ -194,14 +221,25 @@ export async function markDifferences(page, after, areas, file) {
   return plan
 }
 
-async function markAll(pairs, out) {
-  const page = await openBrowser({ width: 1440, height: HEIGHT, scale: SCALE })
+export const markable = pair => Boolean(pair.after && !pair.markedError && (pair.areas?.length || (!pair.before && pair.controls?.length)))
+
+export async function markAll(pairs, out, { open = () => openBrowser({ width: 1440, height: HEIGHT, scale: SCALE }), draw = markPicture } = {}) {
+  let page
+  try {
+    page = await open()
+  } catch (error) {
+    for (const pair of pairs) pair.markedError = `no browser to draw it in: ${error.message.split('\n')[0]}`
+    return pairs
+  }
   try {
     for (const pair of pairs) {
       const file = markedName(pair.after)
       try {
-        await markDifferences(page, join(out, pair.after), pair.areas, join(out, file))
+        const after = resolve(out, pair.after)
+        const items = [...areaItems(pair.areas ?? [], scaleOf(decode(readFileSync(after))), pair.marks), ...(pair.controls ?? [])]
+        await draw(page, after, items, join(out, file))
         pair.marked = file
+        pair.notes = notesOf(items).trim().split('\n')
       } catch (error) {
         pair.markedError = error.message.split('\n')[0]
       }
@@ -209,6 +247,7 @@ async function markAll(pairs, out) {
   } finally {
     await page.close()
   }
+  return pairs
 }
 
 const unchanged = entry => Boolean(entry.before && entry.after && !entry.beforePlay && !entry.afterPlay && compare(readFileSync(entry.before), readFileSync(entry.after)).identical)
@@ -268,11 +307,14 @@ export async function shoot({ targets, root, out }) {
       ...(entry.alsoPlayed ? { alsoPlayed: true } : {}),
       identical: difference?.identical ?? false,
       difference: difference ? entry.alsoPlayed ? 'identical at rest and after the play, pixel for pixel' : describeDifference(difference) : null,
-      ...(difference?.small ? { areas: difference.areas } : {}),
+      ...(difference && !difference.identical && difference.areas.length ? { areas: difference.areas } : {}),
+      ...(entry.target.marks ? { marks: entry.target.marks } : {}),
+      ...(entry.controls ? { controls: entry.controls } : {}),
+      ...(entry.markedError ? { markedError: entry.markedError } : {}),
     }
   })
-  const small = pairs.filter(pair => pair.areas)
-  if (small.length) await markAll(small, out)
+  const marking = pairs.filter(markable)
+  if (marking.length) await markAll(marking, out)
   const manifest = { format: 'legan-proof/1', base, head, viewport: { height: HEIGHT, scale: SCALE }, pairs }
   writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   for (const pair of pairs) console.log(lineOf(pair))

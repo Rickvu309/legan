@@ -7,8 +7,9 @@ import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { runRemote } from './dev/remote.mjs'
 import { repositoryOf } from './pr-body.mjs'
-import { blockOf, lineOf, replaceSection } from './proof/body.mjs'
-import { checkTargets, parseTarget } from './proof/targets.mjs'
+import { blockOf, lineOf, noteOf, replaceSection, tableOf } from './proof/body.mjs'
+import { compare, describeDifference } from './proof/png.mjs'
+import { checkTargets, marksOf, parseMark, targetsOf } from './proof/targets.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 export const RELEASE = 'proof'
@@ -67,31 +68,41 @@ export function publish({ files, folder, repository, gh }) {
   return assets.map(asset => imageUrl(repository, release, asset))
 }
 
-export function markdown({ before, after, alone }, urls) {
-  const label = file => basename(file, extname(file))
-  const pairs = before.map((file, i) => `| ![Before: ${label(file)}](${urls[2 * i]}) | ![After: ${label(after[i])}](${urls[2 * i + 1]}) |`)
-  const rest = alone.map((file, i) => `![${label(file)}](${urls[2 * before.length + i]})`)
-  return [...(pairs.length ? ['| Before | After |', '| --- | --- |', ...pairs] : []), ...rest].join('\n')
+const labelOf = file => basename(file, extname(file))
+
+export function markdown(pairs, alone, urls) {
+  const marked = pairs.filter(pair => !pair.identical)
+  return [
+    ...tableOf(marked, urls),
+    ...alone.map(file => `![${labelOf(file)}](${urls.get(file)})`),
+    ...(marked.length ? ['', 'Compared by `node ci/proof.mjs`, each pair pixel for pixel:', '', ...marked.map(noteOf)] : []),
+  ].join('\n')
 }
 
-const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played]]... [--route <path>[:dark][:<width>]]... [--drive '<JSON list of steps ending in a shot>']... [--pr <number>] [--include-dirty]
+const USAGE = `Usage: node ci/proof.mjs --before <main.png> --after <branch.png> [--mark 'area <n> = <note>']... [--before … --after …] [more.png …] [--pr <number>]
+   or: node ci/proof.mjs --ci --story <id> [--mark '<role> <name> = <note>']... [--route <path>] [--pr <number>]   takes both pictures on CI; --ci --help says more
+
+Compares each pair pixel for pixel. For a pair that differs it draws a marked copy of the after picture in a local
+Chrome, with each changed area ringed and numbered, publishes the before, the after and the marked copy, and prints the
+table and the marked picture to paste under ## Before / after. A pair is two PNG pictures of the same size. A --mark
+after a pair gives changed area <n> your note in place of its size. A picture with no --before is published alone.`
+
+const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played] [--mark '<role> <name> = <note>']...]... [--route <path>[:dark][:<width>] [--mark …]...]... [--drive '<JSON list of steps ending in a shot>' [--mark 'area <n> = <note>']...]... [--pr <number>] [--include-dirty]
 
 Builds the merge base with origin/main and this commit on a GitHub runner, captures each target on both at the same
 viewport (900 px high, 1440 px wide unless :<width>) and theme (light unless :dark), and says for each pair whether
-it is identical or how much differs. Then it puts the pictures on the proof release and prints the Before | After
-table. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
+it is identical or how much differs. For each pair that differs it draws a marked copy of the after picture with each
+changed area ringed and numbered. A --mark after a target rings that control on the marked copy with your note of at
+most 90 characters, or with area <n> gives that changed area your note in place of its size; a drive takes area marks
+only. Then it puts the pictures on the proof release and prints the Before | After table and the marked pictures. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
 and writes "No visible change:" with the measured reason when every pair is identical.
 A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
 shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
 
-export async function onCi(values, io) {
+export async function onCi(values, io, tokens = []) {
   let targets
   try {
-    targets = [
-      ...(values.story ?? []).map(text => parseTarget('story', text)),
-      ...(values.route ?? []).map(text => parseTarget('route', text)),
-      ...(values.drive ?? []).map(text => parseTarget('steps', text)),
-    ]
+    targets = targetsOf(tokens)
   } catch (error) {
     io.err(`${error.message}\n\n${CI_USAGE}`)
     return 2
@@ -133,7 +144,7 @@ export async function onCi(values, io) {
   const folderPath = join(manifestFile, '..')
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   for (const pair of manifest.pairs) io.out(`pair    ${lineOf(pair)}`)
-  const pictures = manifest.pairs.every(pair => pair.identical && !pair.beforePlay && !pair.afterPlay) ? [] : manifest.pairs.flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
+  const pictures = manifest.pairs.filter(pair => !pair.identical).flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
   const urls = new Map()
   try {
     if (pictures.length) {
@@ -165,48 +176,137 @@ export async function onCi(values, io) {
   return result.code
 }
 
+export function picturesOf(tokens) {
+  const pairs = []
+  const alone = []
+  let open = null
+  for (const token of tokens) {
+    if (token.kind === 'positional') {
+      alone.push(token.value)
+      continue
+    }
+    if (token.kind !== 'option') continue
+    if (token.name === 'before') {
+      if (open) throw new Error(`--before ${open.before} has no --after. Name the branch picture right after it.`)
+      open = { before: token.value }
+    } else if (token.name === 'after') {
+      if (!open) throw new Error(`--after ${token.value} has no --before. Name the main picture right before it.`)
+      pairs.push({ before: open.before, after: token.value, marks: [] })
+      open = null
+    } else if (token.name === 'mark') {
+      if (open || !pairs.length) throw new Error(`--mark "${token.value}" belongs right after the --after of the pair it marks.`)
+      pairs.at(-1).marks.push(parseMark(token.value))
+    }
+  }
+  if (open) throw new Error(`--before ${open.before} has no --after. Name the branch picture right after it.`)
+  return { pairs, alone }
+}
+
+const markOnThisComputer = async (pairs, out) => (await import('./proof/shoot.mjs')).markAll(pairs, out)
+
+export async function onPictures(tokens, io, { pr, run, mark = markOnThisComputer }) {
+  let pairs, alone
+  try {
+    ({ pairs, alone } = picturesOf(tokens))
+  } catch (error) {
+    io.err(`${error.message}\n\n${USAGE}`)
+    return 2
+  }
+  if (!pairs.length && !alone.length) {
+    io.err(USAGE)
+    return 2
+  }
+  const problems = pairs.flatMap(pair => [
+    ...[pair.before, pair.after].filter(file => !existsSync(file)).map(file => `${file} does not exist.`),
+    ...[pair.before, pair.after].filter(file => existsSync(file) && extname(file).toLowerCase() !== '.png').map(file => `${file} is not a PNG. A pair is compared pixel for pixel, so take both pictures as PNG.`),
+    ...[pair.marks.length ? marksOf(pair.marks, 'picture').problem : null].filter(Boolean),
+  ])
+  if (problems.length) {
+    io.err(problems.join('\n'))
+    return 2
+  }
+  const compared = pairs.map(pair => {
+    const difference = compare(readFileSync(pair.before), readFileSync(pair.after))
+    return {
+      label: labelOf(pair.after), before: pair.before, after: pair.after, sized: difference.sized, identical: difference.identical, difference: describeDifference(difference),
+      ...(!difference.identical && difference.areas.length ? { areas: difference.areas } : {}),
+      ...(pair.marks.length ? { marks: pair.marks } : {}),
+    }
+  })
+  const odd = compared.filter(pair => !pair.sized)
+  if (odd.length) {
+    for (const pair of odd) io.err(`${pair.label}: ${pair.difference}. Only a pair of the same size can be marked where it differs: take both at the same window size, or publish the after picture alone with node ci/proof.mjs ${pair.after}`)
+    return 1
+  }
+  const changed = compared.filter(pair => !pair.identical)
+  for (const pair of compared.filter(pair => pair.identical)) io.out(`pair    ${lineOf(pair)}; left out`)
+  if (!changed.length && !alone.length) {
+    io.out('Every pair is identical, pixel for pixel, so nothing is published. Under ## Before / after write the line "No visible change:" and what changed instead.')
+    return 0
+  }
+  const scratch = mkdtempSync(join(tmpdir(), 'legan-proof-marked-'))
+  try {
+    if (changed.length) await mark(changed, scratch)
+    for (const pair of changed) io.out(`pair    ${lineOf(pair)}`)
+    const unmarked = changed.filter(pair => !pair.marked)
+    if (unmarked.length) {
+      for (const pair of unmarked) io.err(`Could not mark ${pair.label}: ${pair.markedError ?? 'nothing to ring'}`)
+      return 1
+    }
+    const folder = folderOf({ pr, branch: pr ? undefined : run('git', ['branch', '--show-current']).trim() })
+    const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
+    const files = [...changed.flatMap(pair => [pair.before, pair.after, join(scratch, pair.marked)]), ...alone]
+    const keys = [...changed.flatMap(pair => [pair.before, pair.after, pair.marked]), ...alone]
+    const published = publish({ files, folder, repository, gh: args => run('gh', args) })
+    io.out(markdown(changed, alone, new Map(keys.map((key, at) => [key, published[at]]))))
+    return 0
+  } catch (error) {
+    io.err(String(error.stderr || error.message).trim())
+    return 1
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 async function main() {
   let parsed
   try {
     parsed = parseArgs({
       options: {
-        before: { type: 'string', multiple: true }, after: { type: 'string', multiple: true }, pr: { type: 'string' },
+        before: { type: 'string', multiple: true }, after: { type: 'string', multiple: true }, pr: { type: 'string' }, mark: { type: 'string', multiple: true },
         ci: { type: 'boolean' }, story: { type: 'string', multiple: true }, route: { type: 'string', multiple: true }, drive: { type: 'string', multiple: true },
-        'include-dirty': { type: 'boolean' },
+        'include-dirty': { type: 'boolean' }, help: { type: 'boolean' },
       },
       allowPositionals: true,
+      tokens: true,
     })
   } catch {
     parsed = null
   }
+  const io = { out: line => console.log(line), err: line => console.error(line), env: process.env, cwd: process.cwd() }
+  if (parsed?.values.help) {
+    io.out(parsed.values.ci ? CI_USAGE : USAGE)
+    return
+  }
   if (parsed?.values.ci) {
-    const io = { out: line => console.log(line), err: line => console.error(line), env: process.env, cwd: process.cwd() }
     if (parsed.values.before || parsed.values.after || parsed.positionals.length) {
       io.err(CI_USAGE)
       process.exit(2)
     }
-    process.exitCode = await onCi(parsed.values, io)
+    process.exitCode = await onCi(parsed.values, io, parsed.tokens)
     return
   }
-  const before = parsed?.values.before ?? []
-  const after = parsed?.values.after ?? []
-  const alone = parsed?.positionals ?? []
-  if (!parsed || before.length !== after.length || !before.length && !alone.length) {
-    console.error('Usage: node ci/proof.mjs --before <main.png> --after <branch.png> [--before … --after …] [more.png …] [--pr <number>]\n   or: node ci/proof.mjs --ci --story <id> [--route <path>] [--pr <number>]   takes both pictures on CI; --ci --help says more')
+  if (!parsed) {
+    io.err(USAGE)
     process.exit(2)
   }
   const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 })
   const pr = parsed.values.pr
-  const folder = folderOf({ pr, branch: pr ? undefined : run('git', ['branch', '--show-current']).trim() })
-  const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
-  const files = [...before.flatMap((file, i) => [file, after[i]]), ...alone]
-  try {
-    const urls = publish({ files, folder, repository, gh: args => run('gh', args) })
-    console.log(markdown({ before, after, alone }, urls))
-  } catch (error) {
-    console.error(String(error.stderr || error.message).trim())
-    process.exit(1)
+  if (pr !== undefined && !/^\d+$/.test(pr)) {
+    io.err(`--pr takes a pull request number, not ${pr}`)
+    process.exit(2)
   }
+  process.exitCode = await onPictures(parsed.tokens, io, { pr, run })
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main()

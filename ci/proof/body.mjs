@@ -17,21 +17,23 @@ export function tableOf(pairs, urls) {
   const rows = []
   const alone = []
   for (const pair of pairs) {
+    if (pair.identical) continue
     const after = urls.get(pair.after)
     const before = urls.get(pair.before)
     const caption = side => pair[`${side}Play`] ? ` The play stopped at ${cell(pair[`${side}Play`])}` : ''
     if (before && after) rows.push(`| ![Before: ${pair.label}](${before})${caption('before')} | ![After: ${pair.label}](${after})${caption('after')} |`)
     else if (after) alone.push(`![After only: ${pair.label}](${after})${caption('after')}`)
   }
-  const marked = pairs.filter(pair => urls.get(pair.marked)).flatMap(pair => ['', `Where ${pair.label} differs, numbered as in the list below:`, '', `![Where it differs: ${pair.label}](${urls.get(pair.marked)})`])
+  const marked = pairs.filter(pair => urls.get(pair.marked)).flatMap(pair => ['', `Marked on the after picture of ${pair.label}, numbered as listed under it:`, '', `![Marked: ${pair.label}](${urls.get(pair.marked)})`, '', ...(pair.notes ?? [])])
   return [...(rows.length ? ['| Before | After |', '| --- | --- |', ...rows] : []), ...alone, ...marked]
 }
 
 export function noteOf(pair) {
   const play = stops(pair).map(stop => ` ${stop[0].toUpperCase()}${stop.slice(1)}; the picture shows the page where it stopped.`).join('')
   const rest = pair.restIdentical ? 'identical at rest, so CI compared it after the play: ' : ''
-  if (pair.difference) return `- ${pair.label}: ${rest}${pair.difference}.${play}${pair.marked ? ' The marked picture boxes and numbers each area on the after picture.' : ''}`
-  return `- ${pair.label}: ${rest}${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.${play}`
+  const marked = pair.marked ? ' The marked picture under the table rings and numbers what to look at on the after picture.' : pair.markedError ? ` Not marked: ${pair.markedError}.` : ''
+  if (pair.difference) return `- ${pair.label}: ${rest}${pair.difference}.${play}${marked}`
+  return `- ${pair.label}: ${rest}${[pair.beforeError && `no before picture, ${pair.beforeError}`, pair.afterError && `no after picture, ${pair.afterError}`].filter(Boolean).join('; ')}.${play}${marked}`
 }
 
 export function blockOf(manifest, urls) {
