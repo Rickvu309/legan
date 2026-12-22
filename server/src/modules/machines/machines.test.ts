@@ -185,6 +185,7 @@ test('an agent older than Legan can use is kept as outdated, and a problem the r
   }
   assert.equal(await problems('codex', '0.78.0'), 'outdated')
   assert.equal(await problems('codex', '0.79.0'), undefined)
+  assert.equal(await problems('codex', '0.79.0', 'constructor'), 'unknown')
   assert.equal(await problems('codex', '0.78.0', 'signed_out'), 'signed_out')
   assert.equal(await problems('claude', '1.0.88'), 'outdated')
   assert.equal(await problems('claude', '2.0.0'), undefined)
