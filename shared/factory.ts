@@ -103,6 +103,7 @@ export type WorkCheck = {
   exitCode: number | null
   durationMs: number | null
   log: string | null
+  reason?: string
 }
 
 export type ChangedFile = {
@@ -222,6 +223,13 @@ export type CriterionVerdict = { id: string; verdict: 'met' | 'unmet' | 'unclear
 
 export type ReviewFinding = 'defect' | 'changed_understanding' | 'lesson'
 
+export type ReviewGap =
+  | { kind: 'evidence' }
+  | { kind: 'checks' }
+  | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
+  | { kind: 'changes' }
+  | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
+
 export type WorkReview = {
   id: string
   order: string
@@ -231,6 +239,7 @@ export type WorkReview = {
   findings: ReviewFinding[]
   note: string
   criteria: CriterionVerdict[]
+  unproved: ReviewGap[]
   proposal: string | null
   guidance: string | null
   at: string
