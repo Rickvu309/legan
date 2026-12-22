@@ -109,18 +109,19 @@ export async function changedFiles(dir, known = {}, cache = {}) {
 }
 
 export const CHECK_FILE = '.legan-check.md'
+export const DECK_CHECK_FILE = '.legan-check-deck.md'
 const DRAFT_FILE = '.legan-draft.md'
 export const REPORT_FILE = 'report.md'
 
-export const forgetCheck = dir => Promise.all([CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
+export const forgetCheck = dir => Promise.all([CHECK_FILE, DECK_CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
 
-export async function copyDraft(dir) {
+export async function copyDraft(dir, report) {
   const full = join(dir, DRAFT_FILE)
-  await copyFile(join(dir, REPORT_FILE), full)
-  return { path: REPORT_FILE, full, sha: await hashFile(full) }
+  await copyFile(join(dir, report ? REPORT_FILE : DECK_CHECK_FILE), full)
+  return { path: report ? REPORT_FILE : DECK_CHECK_FILE.slice(1), full, sha: await hashFile(full) }
 }
 
-export const checkReply = async dir => (await readFile(join(dir, CHECK_FILE), 'utf8').catch(() => '')).trim().split('\n')[0].slice(0, 1000)
+export const checkReply = async (dir, marker = CHECK_FILE) => (await readFile(join(dir, marker), 'utf8').catch(() => '')).trim().split('\n')[0].slice(0, 1000)
 
 export async function inOrder(items, limit, work, signal) {
   const results = Array.from({ length: items.length })

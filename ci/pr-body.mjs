@@ -33,14 +33,18 @@ function bodyLines(body) {
   })
 }
 
-export function section(body, title) {
-  const lines = String(body ?? '').split(/\r?\n/)
+function sectionLines(body, title) {
+  const lines = bodyLines(body)
   const heading = new RegExp(`^#{1,6}\\s*${title.replace(/[ /]+/g, '\\s*/?\\s*')}\\s*$`, 'i')
-  const start = lines.findIndex(line => heading.test(line.trim()))
+  const start = lines.findIndex(line => heading.test(line.text.trim()))
   if (start === -1) return undefined
-  const level = lines[start].trim().match(/^#+/)[0].length
-  const end = lines.findIndex((line, at) => at > start && new RegExp(`^#{1,${level}}\\s`).test(line.trim()))
-  return lines.slice(start + 1, end === -1 ? undefined : end).join('\n').trim()
+  const level = lines[start].text.trim().match(/^#+/)[0].length
+  const end = lines.findIndex((line, at) => at > start && new RegExp(`^#{1,${level}}\\s`).test(line.text.trim()))
+  return lines.slice(start + 1, end === -1 ? undefined : end)
+}
+
+export function section(body, title) {
+  return sectionLines(body, title)?.map(line => line.text).join('\n').trim()
 }
 
 export function noVisibleChange(text) {
@@ -57,10 +61,36 @@ export function images(text, repository) {
 }
 
 const PROOF_FILE = /^[A-Za-z0-9._-]+-[0-9a-f]{10}\.(png|jpe?g|gif|webp)$/
+const HASHED = /^(.+)-([0-9a-f]{10})\.(png|jpe?g|gif|webp)$/
+const shown = /!\[[^\]]*\]\(([^)]*)\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi
+const MARK_HOW = 'Publish the pair with node ci/proof.mjs: --ci --story <story id> [--route <path>] --pr <n> takes both on CI, and --before <main.png> --after <branch.png> takes two PNG pictures of the same size. Either one draws a marked copy of the after picture with each changed area ringed and numbered, and prints it under the table. Add --mark \'<role> <name> = <note>\' after a CI target, or --mark \'area <n> = <note>\', to say what to look at.'
 const picture = /!\[[^\]]*\]\(([^)]*)\)/g
 const proofRoot = repository => new RegExp(`^https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/`, 'i')
 const addressOf = inside => inside.trim().replace(/\s+"[^"]*"$/, '')
 const PASTE = 'Paste the line node ci/proof.mjs printed, and do not write a picture address by hand.'
+
+export function unmarkedPairs(lines, repository) {
+  const root = proofRoot(repository)
+  const named = address => {
+    if (!root.test(address)) return null
+    const found = address.replace(root, '').match(HASHED)
+    return found ? { stem: found[1], hash: found[2] } : null
+  }
+  const addresses = text => [...text.matchAll(shown)].map(([, inside, src]) => (src ?? addressOf(inside)).trim())
+  const prose = lines.filter(line => !line.code)
+  const stems = new Set(prose.flatMap(line => addresses(line.text).map(address => named(address)?.stem).filter(Boolean)))
+  const found = []
+  for (const { number, text } of prose) {
+    if (!/^\s*\|/.test(text)) continue
+    const pictures = addresses(text)
+    if (pictures.length < 2) continue
+    const before = named(pictures[0])
+    const after = named(pictures.at(-1))
+    if (!before || !after) found.push(`Line ${number} shows a before and an after that node ci/proof.mjs did not publish, so nothing marks where they differ. ${MARK_HOW}`)
+    else if (before.hash !== after.hash && !stems.has(`${after.stem}-marked`)) found.push(`Line ${number} shows a before and an after with no marked picture of where they differ. ${MARK_HOW}`)
+  }
+  return found
+}
 
 export function proofLinks(body, repository) {
   const root = proofRoot(repository)
@@ -153,8 +183,10 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
 
   const shown = [...new Set(paths.filter(seen))]
   const named = `${shown.slice(0, 3).join(', ')}${shown.length > 3 ? ` and ${shown.length - 3} more` : ''}`
-  const pair = section(body, 'Before / after')
+  const pairLines = sectionLines(body, 'Before / after')
+  const pair = pairLines?.map(line => line.text).join('\n').trim()
   const pictures = pair === undefined ? 0 : images(pair, repository)
+  if (pairLines) found.push(...unmarkedPairs(pairLines, repository))
   const said = pair !== undefined && noVisibleChange(pair)
   if (pair === undefined) {
     found.push('The body has no ## Before / after section. Show what a person sees on main and on this branch, or write the line "No visible change: <what changed instead>" under it.')

@@ -28,7 +28,7 @@ export type DecksHandle = {
 const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
 
 const TOOLS_PATH = '/api/decks/tools'
-const DECK_RUNNER = [0, 2, 17]
+const DECK_RUNNER = [0, 2, 18]
 const DECK_CLAUDE = [2, 1, 168]
 const MAX_REQUEST_BYTES = 4_000_000
 const MAX_DECK_BYTES = 800_000
@@ -220,7 +220,9 @@ export const decks: Module<DecksHandle> = {
     }
 
     return {
-      on: platform.config.decks.on,
+      get on() {
+        return platform.config.decks.on
+      },
       check: engine.check,
       outline: engine.outline,
       paint,
@@ -242,7 +244,9 @@ export const decks: Module<DecksHandle> = {
           const found = runId && (await draft(accountId, runId))
           if (!found) throw notFound()
           c.header('cache-control', 'no-store')
-          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...(await paint(`run:${runId}:${found.rev}`, found.deck)) })
+          const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), engine.outline(found.deck)])
+          const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
+          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(slide => ({ ...slide, ready: ready.has(slide.id) })) })
         })
       },
     }

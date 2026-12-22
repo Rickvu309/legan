@@ -25,6 +25,8 @@ const PAGE_NUMBER = 'Page number'
 const AUTHOR = { kind: 'person', id: 'legan' } as const
 const FONT_WAIT_MS = 5_000
 const PAINTER_IDLE_MS = 4_000
+const PICTURE_MS = 15_000
+const PICTURE_WAIT_MS = 30_000
 const PAINTER_MEMORY_MB = 512
 const ORIGINS = { app: 'https://legan.app', site: 'https://legan.app' }
 const MAX_REQUEST_BYTES = 4_000_000
@@ -188,7 +190,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
   const source = new FontSource({ read: async () => undefined, write: async () => undefined } as never, null)
   const served = { family: (name: string) => source.family(name, 'server'), file: (name: string, file: string) => source.file(name, file, 'server') }
   const metrics = servedFontMetrics(source)
-  const pictures = new ServerPictures({ ...pictureLimits, idleMs: PAINTER_IDLE_MS, memoryMb: PAINTER_MEMORY_MB })
+  const pictures = new ServerPictures({ ...pictureLimits, ms: PICTURE_MS, waitMs: PICTURE_WAIT_MS, idleMs: PAINTER_IDLE_MS, memoryMb: PAINTER_MEMORY_MB })
   const theme = deckTheme(look)
   const read = (deck: DeckFile): doom.Doom => {
     const fold = doom.readFold(inHouseFont(structuredClone(deck.fold), look.font))

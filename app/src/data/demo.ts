@@ -87,6 +87,7 @@ const DELIVERABLES: Doc[] = [
   { ...MADE, id: EMAIL, title: 'Tax alert email', revision: 2, updatedAt: '2027-01-13T08:54:00+07:00', body: body(EMAIL) },
   { ...MADE, id: 'launch-readiness', title: 'Tax alert readiness report', revision: 1, updatedAt: '2027-01-13T08:40:00+07:00', body: body('launch-readiness') },
   { ...MADE, id: 'q1-launch-plan', kind: 'deck', title: 'Tax alert plan', autoTitle: false, template: 'storyline', body: [], slides: SLIDES, updatedAt: '2027-01-13T08:45:00+07:00' },
+  { ...MADE, id: 'mekong-dd-view', kind: 'deck', title: 'Mekong Foods: preliminary view on the Long An factory', autoTitle: false, team: 'cl', project: 'mekong-dd', visibility: 'Restricted', body: [], design: { format: 'airdesign-1', fold: {} }, updatedAt: '2027-01-13T08:30:00+07:00' },
 ]
 
 const emailVersion = (n: number, run: string | null, at: string): DocumentVersion => ({

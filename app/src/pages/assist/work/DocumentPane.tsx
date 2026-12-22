@@ -5,6 +5,7 @@ import { navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.ts'
 import './document-pane.css'
+import type { Building } from './buildingDeck.ts'
 import { DETAILS } from './paneQuery.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -14,6 +15,7 @@ type Reference = { label: string; text: string; documentId: string }
 
 type PaneDocumentProps = {
   doc: Doc
+  building: Building | null
   width: number | null
   box: RefObject<HTMLElement | null>
   surface: RefObject<Surface | null>
@@ -25,6 +27,7 @@ type PaneDocumentProps = {
 
 type Props = {
   docs: Doc[]
+  building?: Building | null
   tab: string
   onTab: (id: string) => void
   expanded: boolean
@@ -62,8 +65,8 @@ function fitTabs(ids: string[], current: string, room: number) {
   return !current || first.includes(current) ? first : [...first.slice(0, fit - 1), current]
 }
 
-function TabName({ doc }: { doc: Doc }) {
-  const working = useStore(s => !!documentRun(s, doc.id))
+function TabName({ doc, making }: { doc: Doc; making: boolean }) {
+  const working = useStore(s => !!documentRun(s, doc.id)) || making
   const [name, over] = useCut()
   const title = doc.title || 'Untitled'
   return (
@@ -94,22 +97,24 @@ function useFlipFade<V>(box: RefObject<HTMLElement | null>, view: V, pick: (next
   }
 }
 
-function PaneDocument({ doc, width, box, surface, history, onHistory, onAskLegan, onAskAbout }: PaneDocumentProps) {
+function PaneDocument({ doc, building, width, box, surface, history, onHistory, onAskLegan, onAskAbout }: PaneDocumentProps) {
   const [view, pick] = useSurfaceView(doc, { width })
   const chooseView = useFlipFade(box, view, pick)
   return (
-    <DocumentSurface ref={surface} id={doc.id} view={view} onViewChange={chooseView} history={history} onHistoryChange={onHistory}
+    <DocumentSurface ref={surface} id={doc.id} liveDeck={building} view={view} onViewChange={chooseView} history={history} onHistoryChange={onHistory}
       ask={false} stopInReply onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} onPrint={() => navigate(`/document/${doc.id}?view=layout&print=1`)} />
   )
 }
 
-export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, narrow, onAskLegan, onAskAbout, details }: Props) {
+export function DocumentPane({ docs, building = null, tab, onTab, expanded, onExpand, onClose, narrow, onAskLegan, onAskAbout, details }: Props) {
   const panelId = useId()
   const body = useRef<HTMLDivElement>(null)
   const surface = useRef<Surface>(null)
   const width = useWidth(body)
   const [history, setHistory] = useState<string | null>(null)
   const doc = docs.find(d => d.id === tab)
+  const making = building?.doc.id ?? null
+  const saved = useStore(s => s.documents.some(d => d.id === tab))
   useLayoutEffect(() => {
     const selected = document.getElementById(`${panelId}-${tab}`)
     const strip = selected?.parentElement
@@ -129,7 +134,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
   const all = stripWidth == null || ids.length * (MIN_TAB + TAB_GAP) + detailsWidth + 4 <= stripWidth
   const shown = all ? ids : fitTabs(ids, tab, stripWidth - detailsWidth - MORE - 4 - 2 * TAB_GAP)
   const tabs = [
-    ...docs.filter(d => shown.includes(d.id)).map(d => ({ id: d.id, icon: documentMark(d), label: <TabName doc={d} /> })),
+    ...docs.filter(d => shown.includes(d.id)).map(d => ({ id: d.id, icon: documentMark(d), label: <TabName doc={d} making={d.id === making && !building?.note} /> })),
     { id: DETAILS, icon: 'details', label: 'Details' },
   ]
   const choose = (id: string) => {
@@ -175,8 +180,8 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
   )
   const actions = (
     <span className="dp-acts">
-      {doc && <IconButton icon="asOpenOut" label="Open as page" onClick={() => navigate('/document/' + doc.id)} />}
-      {doc && <ActionMenu label="Document options" size="md" align="end" width={232} items={menu} />}
+      {doc && saved && <IconButton icon="asOpenOut" label="Open as page" onClick={() => navigate('/document/' + doc.id)} />}
+      {doc && saved && <ActionMenu label="Document options" size="md" align="end" width={232} items={menu} />}
       {!narrow && <IconButton icon={expanded ? 'collapse' : 'expand'} label={expanded ? 'Collapse pane' : 'Expand pane'} keys={expanded ? 'Esc' : undefined} onClick={() => onExpand(!expanded)} />}
       {!narrow && <IconButton icon="close" label="Close pane" keys={expanded ? undefined : 'Esc'} onClick={onClose} />}
     </span>
@@ -185,7 +190,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     <Panel as="aside" className="as-art dp" aria-label={docs.length ? 'Document pane' : 'Chat details'} title={title} actions={actions} bodyClassName="dp-body">
       <div ref={body} role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`} className="dp-panel" data-split-hold>
         {doc
-          ? <PaneDocument key={doc.id} doc={doc} width={width} box={body} surface={surface} history={history === doc.id}
+          ? <PaneDocument key={doc.id} doc={doc} building={doc.id === making ? building : null} width={width} box={body} surface={surface} history={history === doc.id}
             onHistory={open => setHistory(open ? doc.id : null)} onAskLegan={onAskLegan} onAskAbout={onAskAbout} />
           : details}
       </div>
