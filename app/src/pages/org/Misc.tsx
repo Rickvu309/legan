@@ -42,6 +42,7 @@ const GROUPS: ShortcutGroup[] = [
   { title: 'Issues', items: [
     ['New issue', 'C'], ['Change status', 'S'], ['Assign owner', 'A'],
     ['Set due date', '⇧ D'], ['Move to project', '⇧ P'], ['Filter', 'F'], ['Select row', 'X'],
+    ['Copy issue ID', '⌘ .'], ['Copy issue URL', '⌘ ⇧ ,'], ['Delete issue', '⌘ ⌫'],
   ] },
   { title: 'Projects', items: [['New project', 'N then P']] },
   { title: 'Documents', items: [['New document', 'N then D']] },
