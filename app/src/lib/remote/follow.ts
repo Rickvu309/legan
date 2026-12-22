@@ -94,6 +94,12 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
           await wait(Math.min(MAX_BACKOFF, 500 * 2 ** failures++))
           continue
         }
+        if (asked.signal.aborted) continue
+        if (!page || typeof page !== 'object') {
+          onError(new Error('The events page was empty.'))
+          await wait(Math.min(MAX_BACKOFF, 500 * 2 ** failures++))
+          continue
+        }
         failures = 0
         const sorted = [...(page.events ?? [])].sort((a, b) => a.seq - b.seq)
         const added = take(sorted)

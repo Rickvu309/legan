@@ -158,3 +158,40 @@ test('the events route asks the server to hold only when told to, and passes the
   assert.deepEqual(urls, ['/api/runs/run_1/events?after=4', '/api/runs/run_1/events?after=4', '/api/runs/run_1/events?after=4&wait=1'])
   assert.deepEqual(signals, [undefined, controller.signal, controller.signal])
 })
+
+test('a request cut off by a hold after its answer started, or an empty answer, is never read as a page', async () => {
+  const answers: Array<() => unknown> = []
+  const asked: number[] = []
+  const errors: unknown[] = []
+  const waits: number[] = []
+  let release: () => void = () => {}
+  const api = {
+    runs: {
+      events: (_id: string, after: number, { signal }: FollowReadOptions = {}) => {
+        asked.push(after)
+        const next = answers.shift()
+        if (next) return Promise.resolve(next() as never)
+        return new Promise<never>(resolve => {
+          release = () => resolve(null as never)
+          signal?.addEventListener('abort', () => release(), { once: true })
+        })
+      },
+    },
+  }
+  answers.push(() => ({ events: [{ seq: 1, type: 'text' }], lastSeq: 1, live: true }))
+  const follower = followRun({ api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, onError: e => errors.push(e) })
+  follower.update({ events: 1 })
+  await settle()
+  follower.hold()
+  await follower.idle()
+  assert.deepEqual(errors, [])
+  assert.deepEqual(seqs(follower.events()), [1])
+
+  answers.push(() => null, () => ({ events: [{ seq: 2, type: 'text' }], lastSeq: 2, live: false }))
+  follower.resume()
+  await follower.idle()
+  assert.equal(errors.length, 1)
+  assert.deepEqual(waits, [500])
+  assert.deepEqual(seqs(follower.events()), [1, 2])
+  assert.deepEqual(asked, [0, 1, 1, 1])
+})

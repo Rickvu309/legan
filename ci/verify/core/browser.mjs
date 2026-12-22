@@ -98,7 +98,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
   const requests = new Map()
   const inflight = new Map()
   cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
-    if (type !== 'EventSource') inflight.set(requestId, Date.now())
+    if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
     if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
   })
   cdp.on('Network.responseReceived', ({ requestId, response }) => {
