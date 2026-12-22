@@ -65,7 +65,8 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   }
   if (order.stage === 'delivery_failed') {
     const { act } = failureWords(delivery ?? { reason: null, error: null }, { computer: machineName, os: '', repository: attempt.repository })
-    return { primary: act === 'deliver' || act === 'either' ? deliver('Deliver again') : null, note: null }
+    if (act === 'build') return null
+    return { primary: act === 'none' ? null : deliver('Deliver again'), note: null }
   }
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}

@@ -149,11 +149,13 @@ export const Moved: Story = {
 
 export const ComputerRemoved: Story = {
   ...failed('machine_revoked', '“Studio Mac” is no longer linked to Legan.'),
-  name: 'Delivery failed: the computer was removed, so delivering again is not offered',
+  name: 'Delivery failed: the computer was removed, so only a new build is offered, with what it needs',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
+    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(canvas.getByText('Build needs a computer and an account.'), 'the side column says what the new build needs').toBeVisible()
   },
 }
 
