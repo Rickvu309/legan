@@ -375,7 +375,7 @@ legan_uninstall() {
   if [ -x "$LEGAN_HOME/node/bin/node" ] && [ -f "$LEGAN_HOME/runner/current/cli.mjs" ] && [ -f "$LEGAN_HOME/runner.json" ]; then
     LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
   fi
-  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
+  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
   rm -f "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME"/runner*.tmp
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'

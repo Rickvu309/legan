@@ -98,6 +98,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
         changed()
         return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       }
+      if (run.onPost.some(hook => hook(events))) return req.socket.destroy()
       run.posts++
       run.leaseUntil = Date.now() + leaseMs
       for (const event of events) {
@@ -184,7 +185,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
     queueRun(spec) {
       const run = {
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',
-        events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, onEvent: [],
+        events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, onEvent: [], onPost: [],
       }
       run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], ...spec }
       runs.set(run.id, run)

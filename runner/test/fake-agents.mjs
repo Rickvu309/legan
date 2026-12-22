@@ -20,6 +20,7 @@ export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`,
 
 export function fakeClaude(dir) {
   return fakeAgent(dir, 'claude', `const fs = require('node:fs')
+if (process.env.LEGAN_FAKE_PROBE_MS && (process.argv.includes('--version') || process.argv[2] === 'auth')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.LEGAN_FAKE_PROBE_MS))
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null }) + '\\n')
@@ -101,6 +102,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[ask]')) {
     fs.writeFileSync('draft.md', '# Draft\\n')
     init(); say('I drafted draft.md.'); result('I drafted draft.md.\\nLEGAN_QUESTION: Which year should the summary cover?'); return
+  }
+  if (prompt.includes('[drip]')) {
+    init(); let i = 0; setInterval(() => say('line ' + i++), 5); return
   }
   if (prompt.includes('[burst]')) {
     init(); for (let i = 0; i < 60; i++) say('line ' + i); result('Said 60 lines.'); return

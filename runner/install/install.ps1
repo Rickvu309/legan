@@ -367,7 +367,7 @@ function Invoke-LeganSetup {
       $null = Exec $node @($cli, 'forget') -Environment @{ LEGAN_HOME = $LeganHome }
     }
     foreach ($name in @('node', 'runner\current')) { RemovePath (Join-Path $LeganHome $name) }
-    foreach ($name in @('runtime', 'runner', 'runner.json', 'runner-state.json', 'runner.lock', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid')) {
+    foreach ($name in @('runtime', 'runner', 'runner-runs', 'runner.json', 'runner-state.json', 'runner.lock', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid')) {
       RemovePath (Join-Path $LeganHome $name)
     }
     Get-ChildItem -LiteralPath $LeganHome -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.setup.*' -or $_.Name -like 'runner*.tmp' } | ForEach-Object { RemovePath $_.FullName }

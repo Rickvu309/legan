@@ -22,34 +22,55 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
-  probeEveryMs = 10 * 60 * 1000, version, eventDelayMs = 50, eventBurst = 25, saveDelayMs = 250, transfers = 4,
+  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, compactBytes = 1 << 20, version, eventDelayMs = 50, eventBurst = 25, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
   const runs = new Map()
   const lifetime = new AbortController()
-  let agents = []
+  const journals = home.journals
+  let agents = Array.isArray(state.agents) ? state.agents : null
+  let probing = null
   let finished
   const done = new Promise(ok => { finished = ok })
 
   let saveTimer = null
 
-  function save() {
+  const line = record => JSON.stringify(record) + '\n'
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.pid && { pid: r.pid, command: r.command }) })
+
+  function snapshot() {
+    home.writeState({ folders: state.folders, ...(agents && { agents }) })
+  }
+
+  function save(run, meta = false) {
+    if (!UNSETTLED.has(run.state)) return journals.remove(run.id)
+    let text = meta ? line({ run: metaOf(run) }) : ''
+    let from = run.pending.length
+    while (from > 0 && run.pending[from - 1].seq > run.savedSeq) from--
+    for (let i = from; i < run.pending.length; i++) text += line({ event: run.pending[i] })
+    if (run.acked > run.savedAck) text += line({ acked: run.acked })
+    if (!text) return
+    const bytes = journals.append(run.id, text)
+    run.savedSeq = run.seq
+    run.savedAck = run.acked
+    if (bytes > run.compactAt) compact(run)
+  }
+
+  function compact(run) {
+    const bytes = journals.replace(run.id, line({ run: metaOf(run) }) + run.pending.map(event => line({ event })).join(''))
+    Object.assign(run, { savedSeq: run.seq, savedAck: run.acked, compactAt: 2 * bytes + compactBytes })
+  }
+
+  function saveAll() {
     clearTimeout(saveTimer)
     saveTimer = null
-    home.writeState({
-      runs: Object.fromEntries([...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => [r.id, {
-        id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, pending: r.pending,
-        ...(r.pid && { pid: r.pid, command: r.command }),
-      }])),
-      folders: state.folders,
-    })
-    for (const r of runs.values()) r.savedSeq = r.seq
+    for (const run of runs.values()) save(run)
   }
 
   function saveSoon() {
     if (saveTimer || lifetime.signal.aborted) return
-    saveTimer = setTimeout(save, saveDelayMs)
+    saveTimer = setTimeout(saveAll, saveDelayMs)
     saveTimer.unref()
   }
   const known = folder => (state.folders[folder] ??= { files: {} }).files
@@ -74,7 +95,8 @@ export function createRunner({
       clearInterval(run.beat)
       runs.delete(run.id)
     }
-    save()
+    save(run, true)
+    snapshot()
     send(run)
     return true
   }
@@ -107,7 +129,7 @@ export function createRunner({
     try {
       while (run.state !== 'lost' && !lifetime.signal.aborted && (run.pending.length || beat)) {
         const batch = run.pending.slice(0, BATCH)
-        if ((batch.at(-1)?.seq ?? 0) > (run.savedSeq ?? 0)) save()
+        if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
         try {
           answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
@@ -125,6 +147,7 @@ export function createRunner({
         run.sentAt = Date.now()
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
+        run.acked = Math.max(run.acked, last)
         saveSoon()
         if (answer?.stop) dispatch(run, { type: 'stop' })
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
@@ -171,6 +194,7 @@ export function createRunner({
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [],
       state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, exited(held.child)]),
+      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
     runs.set(run.id, run)
     log(`run ${run.id}: claimed for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`)
@@ -182,6 +206,7 @@ export function createRunner({
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here.` })
+    if (agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     dispatch(run, { type: 'prepare' })
@@ -342,9 +367,16 @@ export function createRunner({
   }
 
   async function recover() {
-    for (const saved of Object.values(state.runs ?? {})) {
-      const run = { ...saved, pending: saved.pending ?? [], sent: {}, work: new AbortController() }
+    const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
+    for (const s of saved) {
+      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0 }
+      run.seq = Math.max(run.seq ?? 0, run.pending.at(-1)?.seq ?? 0)
       runs.set(run.id, run)
+      compact(run)
+    }
+    journals.keep(runs.keys())
+    if (state.runs && Object.keys(state.runs).length) snapshot()
+    for (const run of [...runs.values()]) {
       watch(run)
       if (run.state === 'settling') {
         log(`run ${run.id}: sending what the last runner left unsent.`)
@@ -375,8 +407,15 @@ export function createRunner({
   }
 
   async function probe() {
-    agents = await probeAgents(commands, home.tasks)
+    const fresh = await probeAgents(commands, home.tasks)
+    const changed = JSON.stringify(fresh) !== JSON.stringify(agents)
+    agents = fresh
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
+    if (changed && !lifetime.signal.aborted) snapshot()
+  }
+
+  function probeNow() {
+    return probe().catch(error => log(`Couldn't check the agents on this computer: ${error.message}`))
   }
 
   async function loop() {
@@ -396,7 +435,18 @@ export function createRunner({
       }
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
-      for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
+      const commands = Array.isArray(answer?.commands) ? answer.commands : []
+      const stopped = new Set()
+      for (const command of commands) {
+        const run = command?.type === 'stop' && runs.get(command.runId)
+        if (run) { stopped.add(command); dispatch(run, { type: 'stop' }) }
+      }
+      if (probing && commands.some(c => c?.type === 'run')) {
+        await Promise.race([probing, pause(probeWaitMs)])
+        probing = null
+      }
+      for (const command of commands) {
+        if (stopped.has(command)) continue
         if (command?.type === 'run') claim(command)
         else if (command?.type === 'stop') {
           const run = runs.get(command.runId)
@@ -411,8 +461,11 @@ export function createRunner({
       const holder = home.lock()
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
-      await probe()
-      setInterval(() => void probe(), probeEveryMs).unref()
+      const first = probeNow()
+      if (agents) probing = first.finally(() => { probing = null })
+      else await first
+      agents ??= []
+      setInterval(() => void probeNow(), probeEveryMs).unref()
       log(`Polling ${api.origin} for work.`)
       await recover()
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })
@@ -423,7 +476,8 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { clearInterval(run.beat); clearTimeout(run.timer); kill(run) }
       await Promise.all(children.map(c => new Promise(ok => c.once('close', ok))))
-      if (saveTimer) save()
+      if (saveTimer) saveAll()
+      journals.closeAll()
     },
     runs,
   }

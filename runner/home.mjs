@@ -1,11 +1,13 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')) {
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
+  const journals = runJournals(path('runner-runs'))
 
   return {
     home,
@@ -20,7 +22,11 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       writePrivate(path('runner.json'), config)
       if (process.platform === 'win32') onlyMe(path('runner.json'))
     },
-    readState: () => readJson(path('runner-state.json')) ?? { runs: {}, folders: {} },
+    readState() {
+      const state = readJson(path('runner-state.json')) ?? { folders: {} }
+      return { ...state, runs: { ...state.runs, ...journals.read() } }
+    },
+    journals,
     writeState(state) {
       ensure()
       writePrivate(path('runner-state.json'), state)
@@ -69,11 +75,85 @@ function readJson(file) {
   }
 }
 
+function runJournals(dir) {
+  const open = new Map()
+  const file = id => join(dir, `${createHash('sha256').update(String(id)).digest('hex').slice(0, 32)}.jsonl`)
+  const names = () => { try { return readdirSync(dir).filter(name => name.endsWith('.jsonl')) } catch { return [] } }
+  function close(id) {
+    const entry = open.get(id)
+    if (!entry) return
+    open.delete(id)
+    closeSync(entry.fd)
+  }
+  return {
+    append(id, text) {
+      let entry = open.get(id)
+      if (!entry) {
+        mkdirSync(dir, { recursive: true, mode: 0o700 })
+        entry = { fd: openSync(file(id), 'a', 0o600), bytes: 0 }
+        open.set(id, entry)
+      }
+      entry.bytes += writeSync(entry.fd, text)
+      return entry.bytes
+    },
+    replace(id, text) {
+      close(id)
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      writeText(file(id), text)
+      return Buffer.byteLength(text)
+    },
+    remove(id) {
+      close(id)
+      rmSync(file(id), { force: true })
+    },
+    keep(ids) {
+      const wanted = new Set([...ids].map(id => file(id)))
+      for (const name of names()) if (!wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
+    },
+    closeAll() {
+      for (const id of [...open.keys()]) close(id)
+    },
+    read() {
+      const runs = {}
+      for (const name of names()) {
+        const run = replay(readFileSync(join(dir, name), 'utf8'))
+        if (run && file(run.id) === join(dir, name)) runs[run.id] = run
+      }
+      return runs
+    },
+  }
+}
+
+function replay(text) {
+  let meta = null
+  let seq = 0
+  let acked = 0
+  const events = new Map()
+  for (const line of text.split('\n')) {
+    let record
+    try { record = JSON.parse(line) } catch { continue }
+    if (record?.run && typeof record.run.id === 'string') {
+      meta = record.run
+      seq = Math.max(seq, Number(meta.seq) || 0)
+    } else if (Number.isInteger(record?.event?.seq)) {
+      events.set(record.event.seq, record.event)
+      seq = Math.max(seq, record.event.seq)
+    } else if (Number.isInteger(record?.acked)) acked = Math.max(acked, record.acked)
+  }
+  if (!meta) return null
+  const pending = [...events.values()].filter(e => e.seq > acked).sort((a, b) => a.seq - b.seq)
+  return { ...meta, seq, pending }
+}
+
 function writePrivate(file, value) {
+  writeText(file, JSON.stringify(value, null, 2) + '\n')
+}
+
+function writeText(file, text) {
   const temp = `${file}.${process.pid}.tmp`
   const fd = openSync(temp, 'w', 0o600)
   try {
-    writeSync(fd, JSON.stringify(value, null, 2) + '\n')
+    writeSync(fd, text)
   } finally {
     closeSync(fd)
   }

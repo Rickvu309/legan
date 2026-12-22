@@ -56,12 +56,14 @@ export function questionOf(text = '') {
 export async function probeAgents(commands, scratch) {
   const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck }]) => {
     if (!commands[id]) return null
-    const version = (await quiet(commands[id], ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
-    if (!version) return null
-    const [sandbox, signedOut] = await Promise.all([
+    await mkdir(scratch, { recursive: true })
+    const [versionOut, sandbox, signedOut] = await Promise.all([
+      quiet(commands[id], ['--version']),
       id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
       signedOutOf(commands[id], signInCheck, scratch),
     ])
+    const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
+    if (!version) return null
     const problem = signedOut ? 'signed_out' : sandbox.ok ? null : 'sandbox'
     return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
@@ -69,7 +71,6 @@ export async function probeAgents(commands, scratch) {
 }
 
 async function signedOutOf(command, args, scratch) {
-  await mkdir(scratch, { recursive: true })
   const { failed, stdout, stderr } = await quiet(command, args, scratch)
   return failed && SIGNED_OUT.test(stdout + stderr)
 }
@@ -82,7 +83,6 @@ async function sandboxOf(command, scratch) {
     return { ok: !!windows, windows }
   }
   if (process.platform !== 'linux') return { ok: true }
-  await mkdir(scratch, { recursive: true })
   const { failed, stdout, stderr } = await quiet(command, ['sandbox', '--', 'true'], scratch)
   return { ok: !(failed && SANDBOX_OUTPUT.test(stdout + stderr)) }
 }
