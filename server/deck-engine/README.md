@@ -4,7 +4,7 @@ Legan's decks are built, drawn and exported with parts of [AirDesign](https://gi
 
 - `source.json` names the AirDesign commit.
 - `entries/` is what Legan adds: the small interface the server uses (`engine.d.ts`), page numbers, slides drawn as HTML, a check for charts drawn by hand, and the shapes.
-- `patches/` holds changes to AirDesign's own files. `native-charts.patch` makes column, bar and line chart blocks real PowerPoint charts.
+- `patches/` holds changes to AirDesign's own files. `native-charts.patch` makes column, bar and line chart blocks real PowerPoint charts. `text-fits-in-office.patch` asks PowerPoint for kerning, which the engine measures with, and gives wrapped text 1% more width, so a line breaks where the engine broke it.
 - `build.mjs` builds `../vendor/legan-deck-engine.tgz`, the package the server installs. The same commit and entries always give the same bytes. It writes the package's hash into `../bun.lock`, because Bun installs by that hash.
 
 ## Left out

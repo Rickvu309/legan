@@ -2,7 +2,7 @@ import type { AppState } from '../../lib/store.ts'
 
 type Starts = NonNullable<AppState['pendingWork']>
 type PendingStart = Starts[string]
-export type Start = PendingStart & { unsent?: true }
+export type Start = PendingStart & { unsent?: true; elsewhere?: true }
 type StartKey = 'pendingWork' | 'stoppedWork'
 type StartState = Pick<AppState, StartKey> & Partial<Pick<AppState, 'composerDrafts'>>
 type Kept = Record<string, Start>
@@ -27,13 +27,21 @@ function keptBefore(saved: string): Start | null {
   }
 }
 
-let keeping: { drafts: Record<string, string> | undefined; saved: [string, string][]; starts: Kept } = { drafts: undefined, saved: [], starts: {} }
+let elsewhere: ReadonlySet<string> = new Set()
+export function setElsewhere(id: string, busy: boolean): void {
+  const next = new Set(elsewhere)
+  if (busy) next.add(id)
+  else next.delete(id)
+  elsewhere = next
+}
+
+let keeping: { drafts: Record<string, string> | undefined; saved: [string, string][]; busy: ReadonlySet<string>; starts: Kept } = { drafts: undefined, saved: [], busy: elsewhere, starts: {} }
 export function keptStarts({ composerDrafts: drafts }: Partial<Pick<AppState, 'composerDrafts'>>): Kept {
-  if (drafts === keeping.drafts) return keeping.starts
+  if (drafts === keeping.drafts && elsewhere === keeping.busy) return keeping.starts
   const saved = Object.entries(drafts ?? {}).filter(([key]) => key.startsWith(KEPT))
-  const same = saved.length === keeping.saved.length && saved.every(([key, text], i) => key === keeping.saved[i]![0] && text === keeping.saved[i]![1])
-  const starts = same ? keeping.starts : Object.fromEntries(saved.flatMap(([key, text]) => { const start = keptBefore(text); return start ? [[key.slice(KEPT.length), start]] : [] }))
-  keeping = { drafts, saved, starts }
+  const same = elsewhere === keeping.busy && saved.length === keeping.saved.length && saved.every(([key, text], i) => key === keeping.saved[i]![0] && text === keeping.saved[i]![1])
+  const starts = same ? keeping.starts : Object.fromEntries(saved.flatMap(([key, text]) => { const start = keptBefore(text); const id = key.slice(KEPT.length); return start ? [[id, elsewhere.has(id) ? { ...start, elsewhere: true as const } : start]] : [] }))
+  keeping = { drafts, saved, busy: elsewhere, starts }
   return starts
 }
 

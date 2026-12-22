@@ -1,9 +1,10 @@
 import type { Context, Hono } from 'hono'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
+import type { Attempts } from './attempts.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
-import type { RunsHandle } from '../runs/index.ts'
+import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Revisions } from './revisions.ts'
 import type { FactoryStore } from './store.ts'
@@ -20,6 +21,7 @@ export type Factory = {
   store: FactoryStore
   revisions: Revisions
   orders: Orders
+  attempts: Attempts
 }
 
-export type Lane = { routes(app: Hono<Env>): void }
+export type Lane = { routes(app: Hono<Env>): void; changed?(accountId: AccountId, run: RunView): Promise<void> }

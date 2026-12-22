@@ -16,6 +16,7 @@ import { holdEdits } from './openEdits.ts'
 import { Editor, newBlock } from './Editor.tsx'
 import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
 import { DocHistory } from './DocHistory.tsx'
+import { EditNotice } from './EditNotice.tsx'
 import { KeptNote } from './KeptNote.tsx'
 import { exportItems } from './documentMenu.ts'
 import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.tsx'
@@ -454,11 +455,19 @@ function useEditClaim(id: string | null | undefined, wanted: boolean) {
   return { editing: holder === null || holder === token, elsewhere: holder !== null && holder !== token }
 }
 
+const storedTitle = (v: string): string => v.trim() || 'Untitled'
+
 function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefined; doc: Doc | undefined; newDocument: NewDocument | undefined }) {
   const idRef = useRef(id)
   if (id) idRef.current = id
   const [title, setTitle] = useState(doc?.title || '')
   const titleRef = useRef(title)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const refused = useRef(false)
+  const settled = () => {
+    refused.current = false
+    setRefusal(null)
+  }
   const pending = useRef<Block[] | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const shown = useRef<Block[] | null | undefined>(doc ? doc.body : null)
@@ -500,8 +509,9 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const onTitle = (v: string) => {
     setTitle(v)
     titleRef.current = v
+    settled()
     const current = idRef.current && getState().documents.find(d => d.id === idRef.current)
-    if (idRef.current) patch('documents', idRef.current, { title: v.trim() || 'Untitled', ...(isDeck(current as Doc | null | undefined) && { autoTitle: false }), ...touch() })
+    if (idRef.current) patch('documents', idRef.current, { title: storedTitle(v), ...(isDeck(current as Doc | null | undefined) && { autoTitle: false }), ...touch() })
     else if (v.trim()) ensure(v, pending.current || [newBlock()])
   }
 
@@ -530,10 +540,22 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   }, [incoming])
   const titleField = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
-    if (!doc || doc.title === (titleRef.current.trim() || 'Untitled') || titleField.current === document.activeElement) return
+    if (doc && doc.title === storedTitle(titleRef.current)) return settled()
+    if (!doc || refused.current || titleField.current === document.activeElement) return
     titleRef.current = doc.title
     setTitle(doc.title)
   }, [doc?.title]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => remote()?.onRefused((change, reason) => {
+    if (change.op !== 'patch' || change.collection !== 'documents' || change.id !== idRef.current || change.data?.['title'] !== storedTitle(titleRef.current)) return
+    refused.current = true
+    setRefusal(reason === 'too_large' ? 'This title isn’t saved, because the document has reached its size limit.' : 'Couldn’t save this title. Try again in a moment.')
+  }), [])
+  const takeSavedTitle = () => {
+    titleRef.current = doc?.title || ''
+    setTitle(titleRef.current)
+    settled()
+  }
+  const titleNotice = refusal && <EditNotice entry={{ status: 'failed', reason: refusal }} onSave={() => onTitle(titleRef.current)} onClose={takeSavedTitle} />
 
   const addPage = (open: (to: string) => void) => {
     flush()
@@ -545,7 +567,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   latest.current = flush
   useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { idRef, title, titleRef, titleField, onTitle, onBody, flush, incoming, addPage }
+  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, addPage }
 }
 
 function useRunMarks(doc: ShownDoc | undefined, busy: boolean) {
@@ -618,7 +640,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const editing = useBodyEditing({ id, doc, newDocument })
   const marks = useRunMarks(shown, lock.busy)
   const { idRef, titleRef, titleField, flush } = editing
-  const { title } = editing
+  const { title, titleNotice } = editing
   const reviewCol = useRef<HTMLDivElement>(null)
   const DocLayout = useLayoutCode(!deck)
   const review = useRunReview({
@@ -768,6 +790,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <span className="ws-doc-icon" aria-hidden="true"><Icon name="deck" size={24} /></span>
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+                {titleNotice}
                 <div className="ws-doc-metarow"><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
                 {painting && painting.status !== 'ready' ? <PaintedReading painting={painting} /> : <DeckReading slides={(review.shows as AnySlide[] | null) ?? slides!} title={doc!.title} onChange={readOnly || painting || review.shows ? undefined : slides => { touched(); setSlides(doc!.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />}
@@ -786,6 +809,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         <KeptNote doc={doc!} onCompare={openHistory} className="in-head" />
         <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
           onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+        {titleNotice}
         <DeckChips doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />
       </div>
     )
@@ -845,6 +869,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly || !!review.shows} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() } }} />
             </div>
+            {titleNotice}
             <div className="ws-doc-metarow">
               {doc ? <DocByline doc={doc} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}

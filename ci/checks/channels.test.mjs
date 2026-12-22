@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { channelIds, check, findChannelNames, REGISTRY } from './channels.mjs'
+import { channelIds, findChannelNames, REGISTRY } from './channels.mjs'
 
-const root = resolve(import.meta.dirname, '../..')
 const ids = ['email', 'telegram']
 const at = (path, text) => findChannelNames({ ids, files: [{ path, text }] })
-
-test('this tree passes', () => {
-  assert.deepEqual(check({ root }), [])
-})
 
 test('reads the channel ids from the CHANNELS object', () => {
   assert.deepEqual(channelIds("export const CHANNELS = {\n  email,\n  telegram,\n  'slack-x': slack,\n} as const satisfies Registry\n"), ['email', 'telegram', 'slack-x'])

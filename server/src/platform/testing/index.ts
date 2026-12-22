@@ -23,6 +23,7 @@ export { memoryMail, type MemoryMail } from '../mail.ts'
 export { assertLinearWork } from './work.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
+export const TEST_CONNECT_MS = 30_000
 
 export const NO_MIGRATIONS: URL = new URL('../fixtures/no-migrations/', import.meta.url)
 
@@ -162,7 +163,7 @@ function getTemplate(s: Server, fingerprint: string, modules: readonly Module[])
     const name = `tpl_${process.pid}_${fingerprint}_${Math.random().toString(36).slice(2, 6)}`
     await createDatabase(s.admin, name)
     const log = createLog({ level: 'error', write: () => {} })
-    const db = createDb(new Secret(s.url(name)), log, { max: 2 })
+    const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
     try {
       await migrate(db, modules)
     } finally {
@@ -239,7 +240,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
-  const db = createDb(config.databaseUrl, log)
+  const db = createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS })
   const outbox = createOutbox({ db, clock, log })
   const shutdown = new AbortController()
   let closed = false

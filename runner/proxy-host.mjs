@@ -1,0 +1,354 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { AGENTS, quiet } from './agents.mjs'
+import { Refused, Revoked } from './api.mjs'
+import { endGroup, endLeftover, startAgent, startedAt, validModel } from './proxy-agent.mjs'
+import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
+import { proxySwitch } from './proxy-switch.mjs'
+import { isTree, receiveTree } from './proxy-tree.mjs'
+import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, plain, readJson } from './proxy-wire.mjs'
+import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
+
+export const PROXY_PORT = 47810
+const PREFIX = 'legan-proxy-'
+const GRANT = /^Bearer (lgg_[A-Za-z0-9_-]{43})$/
+const MAX_CONNECTIONS = 32
+const MAX_ASKING = 8
+const MAX_ASKING_EACH = 2
+const MAX_CONNECTIONS_EACH = 8
+const CHECK_MS = 2000
+const SESSION_MS = 3 * 60 * 60_000
+const MAX_TRIES = 10
+const TRIES_MS = 10 * 60_000
+
+const TURNED_OFF = 'The proxy was turned off on the computer with the account. Run legan proxy on there, then run the work order again.'
+
+const bad = message => new ProxyFailure('proxy_cut', message)
+
+export function createProxyHost({
+  home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {},
+  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
+}) {
+  const log = line => write(plain(line, 2000))
+  const turned = proxySwitch(home)
+  const records = join(home.home, 'proxy-sessions')
+  const sessions = new Map()
+  const tries = new Map()
+  const asking = new Map()
+  const connected = new Map()
+  let server = null
+  let bound = null
+  let said = ''
+  let timer = null
+  let watching = null
+  let joining = 0
+  let ticking = null
+  let closing = null
+  let closed = false
+
+  const say = line => {
+    if (line !== said) log(line)
+    said = line
+  }
+
+  function tooManyTries(from) {
+    const since = Date.now() - TRIES_MS
+    for (const [who, at] of tries) if (at.every(t => t <= since)) tries.delete(who)
+    return (tries.get(from) ?? []).filter(t => t > since).length >= MAX_TRIES
+  }
+
+  function missed(from) {
+    tries.set(from, [...(tries.get(from) ?? []), Date.now()].slice(-MAX_TRIES))
+  }
+
+  function refuse(socket, status, reason, message) {
+    const body = JSON.stringify({ reason, message, version: PROXY_VERSION })
+    socket.end(`HTTP/1.1 ${status} Refused\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`, () => socket.destroy())
+    setTimeout(() => socket.destroy(), CHECK_MS).unref()
+  }
+
+  async function welcome(req, socket, head) {
+    socket.on('error', () => {})
+    const from = plainAddress(req.socket.remoteAddress)
+    if (req.headers.upgrade !== PROTOCOL || req.headers.origin !== undefined) return refuse(socket, 404, 'grant_refused', 'Nothing is here.')
+    if (req.headers['x-legan-proxy'] !== String(PROXY_VERSION)) return refuse(socket, 426, 'proxy_version', 'The two computers run different versions of Legan’s runner. Update both, then run it again.')
+    const grant = GRANT.exec(req.headers.authorization ?? '')?.[1]
+    if (!grant) return refuse(socket, 401, 'grant_refused', 'This request has no permission from Legan.')
+    if (!turned.on()) return refuse(socket, 403, 'proxy_off', TURNED_OFF)
+    if (tooManyTries(from)) return refuse(socket, 429, 'grant_refused', 'Too many requests without permission came from this computer. Wait ten minutes, then run it again.')
+    const waiting = [...asking.values()].reduce((sum, n) => sum + n, 0)
+    if (waiting >= MAX_ASKING || (asking.get(from) ?? 0) >= MAX_ASKING_EACH) return refuse(socket, 503, 'proxy_busy', 'The computer with the account is checking other requests. Run it again in a minute.')
+    const full = () => refuse(socket, 503, 'proxy_busy', `The computer with the account is already working on ${sessions.size === 1 ? 'a run' : `${sessions.size} runs`} for other computers. Run it again when one has finished.`)
+    if (sessions.size >= maxSessions) return full()
+    const session = randomUUID()
+    count(asking, from, 1)
+    let allowedRun = null
+    let welcomed = false
+    try {
+      await askLegan(() => api.grants.check({ grant, session, address: from }), undefined, true)
+      joining++
+      welcomed = true
+      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: await signedIn() }), undefined, true)
+    } catch (error) {
+      if (error.reason === 'grant_refused' && !error.unheard) missed(from)
+      log(`proxy: refused a request (${error.reason ?? 'error'}): ${error.message}`)
+      return refuse(socket, 403, error.reason ?? 'grant_refused', error.reason ? error.message : 'The computer with the account couldn’t check this request.')
+    } finally {
+      count(asking, from, -1)
+      if (welcomed) joining--
+    }
+    const gone = closed || !server || socket.destroyed
+    const off = !turned.on()
+    if (gone || off || sessions.size >= maxSessions) {
+      if (gone) socket.destroy()
+      else if (off) refuse(socket, 403, 'proxy_off', TURNED_OFF)
+      else full()
+      return api.grants.finish({ session }).catch(() => {})
+    }
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${allowedRun.proof}\r\n\r\n`)
+    await serve({ session, agent: allowedRun.agent, socket, head })
+  }
+
+  function serve({ session, agent, socket, head }) {
+    const wire = createWire(socket, times)
+    const over = new AbortController()
+    const stop = failure => over.abort(failure)
+    const done = work().catch(error => log(`proxy: ${error.message}`))
+    sessions.set(session, { stop, done })
+    return done.finally(() => sessions.delete(session))
+
+    async function work() {
+      let dir = null
+      let received = null
+      let answering = null
+      const incoming = wire.frames(head)
+      const record = join(records, `${session}.json`)
+      const tooLong = setTimeout(() => stop(new ProxyFailure('timed_out', `The run took longer than ${Math.round(sessionMs / 3_600_000)} hours on the computer with the account, so it was ended there.`)), sessionMs)
+      const stopAsking = keepAsking({ api, session, onEnd: stop, lent: true, ...times })
+      wire.gone.addEventListener('abort', () => stop(cut()), { once: true })
+      log(`proxy: a run started with ${agent}.`)
+      try {
+        dir = realpathSync(await mkdtemp(join(scratch, PREFIX)))
+        mkdirSync(records, { recursive: true, mode: 0o700 })
+        writeFileSync(record, JSON.stringify({ dir }), { mode: 0o600 })
+        received = await receiveTree(dir, { signal: over.signal, gitMs })
+        const { code, signal } = await Promise.race([take(), new Promise((_, no) => {
+          if (over.signal.aborted) no(over.signal.reason)
+          over.signal.addEventListener('abort', () => no(over.signal.reason), { once: true })
+        })])
+        await wire.put('closed', { code, signal })
+        log('proxy: the run finished.')
+        wire.end()
+      } catch (error) {
+        const known = error instanceof ProxyFailure
+        log(`proxy: the run ended (${known ? error.reason : 'error'}): ${error.cause?.message ?? error.message}`)
+        stop(error)
+        await Promise.race([wire.put('failed', { reason: known ? error.reason : 'proxy_cut', message: known ? error.message : 'The run failed on the computer with the account. The log of its runner says why.' }).catch(() => {}), sleep(times.pingMs)])
+        wire.end()
+      } finally {
+        stop(cut())
+        stopAsking()
+        clearTimeout(tooLong)
+        setTimeout(() => wire.destroy(), times.pingMs).unref()
+        await answering?.catch(() => {})
+        await clear(dir, record)
+        await askLegan(() => api.grants.finish({ session })).catch(() => {})
+      }
+
+      async function take() {
+        let settings = null
+        let prompt = Buffer.alloc(0)
+        let promptBytes = 0
+        for (;;) {
+          const { type, payload } = (await incoming.next()).value
+          if ((type === 'prompt' || type === 'pack') && !payload.length) throw bad('The build computer sent an empty message.')
+          if (type === 'settings' && !settings) {
+            settings = readJson(payload)
+            if (!validModel(settings.model ?? null)) throw bad('The run names a model that isn’t valid.')
+            if (!isTree(settings.tree)) throw bad('The run names no copy of a repository.')
+          } else if (type === 'prompt' && settings) {
+            if (promptBytes + payload.length > LIMITS.prompt) throw bad('The request is too long to send to another computer.')
+            if (promptBytes + payload.length > prompt.length) prompt = Buffer.concat([prompt], Math.min(LIMITS.prompt, 2 * (promptBytes + payload.length)))
+            promptBytes += payload.copy(prompt, promptBytes)
+          } else if (type === 'pack' && settings) await received.write(payload, settings.tree.length === 64 ? 'sha256' : 'sha1')
+          else if (type === 'sent' && settings && promptBytes) {
+            answering = answer(settings, prompt.subarray(0, promptBytes))
+            return Promise.race([listen(), answering])
+          }
+          else throw bad('The build computer sent something out of order.')
+        }
+      }
+
+      async function listen() {
+        const { type } = (await incoming.next()).value
+        throw bad(`The build computer sent something out of order (${type}).`)
+      }
+
+      async function answer({ model = null, tree }, prompt) {
+        await received.checkout(tree)
+        over.signal.throwIfAborted()
+        await wire.put('ready', { dir: received.work })
+        const { pid, exited, out, err } = await startAgent({ agent, model, prompt, work: received.work, home, commands, signal: over.signal, stallMs: killGraceMs })
+        const end = () => void endGroup(pid, killGraceMs)
+        over.signal.addEventListener('abort', end, { once: true })
+        if (over.signal.aborted) end()
+        const sent = Promise.all([wire.putAll('out', watched(out, agent, received.work)), wire.putAll('err', err)])
+        sent.catch(() => {})
+        writeFileSync(record, JSON.stringify({ dir, pid, started: await startedAt(pid) }), { mode: 0o600 })
+        const ended = await exited
+        await endGroup(pid, killGraceMs)
+        await sent
+        over.signal.throwIfAborted()
+        let bytes = 0
+        for await (const chunk of received.patch(tree)) {
+          bytes += chunk.length
+          if (bytes > LIMITS.patch) throw new ProxyFailure('patch_refused', 'The changes are too large to send back to the build computer.')
+          await wire.putAll('patch', [chunk])
+        }
+        return ended
+      }
+    }
+  }
+
+  function count(map, key, by) {
+    const next = (map.get(key) ?? 0) + by
+    if (next > 0) map.set(key, next)
+    else map.delete(key)
+  }
+
+  async function clear(dir, record) {
+    try {
+      if (dir) {
+        await quiet('chmod', ['-R', 'u+rwX', dir], undefined, 60_000)
+        await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      }
+      rmSync(record, { force: true })
+    } catch (error) {
+      log(`proxy: couldn’t remove ${dir}, so it is tried again when the runner starts: ${error.message}`)
+    }
+  }
+
+  async function* watched(output, agent, cwd) {
+    const parse = AGENTS[agent].parser({ cwd, streams: [] })
+    const text = new StringDecoder('utf8')
+    let rest = ''
+    let ended = null
+    for await (const chunk of output) {
+      yield chunk
+      const lines = (rest + text.write(chunk)).split('\n')
+      rest = lines.pop()
+      for (const line of lines) ended ??= parse(line).find(event => event.type === 'done' || event.type === 'failed') ?? null
+    }
+    if (ended) onEnded(agent, ended.type === 'failed' ? ended.error : null)
+  }
+
+  async function open(at) {
+    const next = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 10_000, connectionsCheckingInterval: CHECK_MS }, (_, res) => res.writeHead(404, { connection: 'close' }).end())
+    next.maxConnections = MAX_CONNECTIONS
+    next.on('connection', socket => {
+      const from = plainAddress(socket.remoteAddress)
+      if (!allowed(from) || (connected.get(from) ?? 0) >= MAX_CONNECTIONS_EACH) return socket.destroy()
+      count(connected, from, 1)
+      socket.once('close', () => count(connected, from, -1))
+    })
+    next.on('upgrade', (req, socket, head) => {
+      welcome(req, socket, head).catch(error => {
+        log(`proxy: ${error.message}`)
+        socket.destroy()
+      })
+    })
+    next.on('clientError', (_, socket) => socket.destroy())
+    const listenOn = chosen => new Promise((ok, no) => {
+      next.once('error', no)
+      next.listen({ host: at, port: chosen, exclusive: true }, () => { next.off('error', no); ok() })
+    })
+    await listenOn(port).catch(error => {
+      if (error.code !== 'EADDRINUSE' || !port) throw error
+      return listenOn(0)
+    })
+    next.on('error', error => log(`proxy: ${error.message}`))
+    server = next
+    bound = { host: at, port: next.address().port }
+  }
+
+  const reasonFrom = session => Promise.race([
+    api.grants.beat({ session }).then(() => null, error => (error instanceof Refused || error instanceof Revoked ? failureOf(error, true) : null)),
+    sleep(CHECK_MS, null, { ref: false }),
+  ])
+
+  async function shut(why) {
+    const old = server
+    server = null
+    bound = null
+    old?.close()
+    await Promise.all([...sessions].map(async ([session, { stop, done }]) => {
+      stop(await reasonFrom(session) ?? why)
+      await done
+    }))
+    old?.closeAllConnections()
+    turned.live(null)
+  }
+
+  async function tick() {
+    if (closed) return
+    const on = turned.on()
+    const at = on ? await findAddress() : null
+    if (closed || (at ?? null) === (bound?.host ?? null)) {
+      if (on && !at) say('proxy: waiting for Tailscale. It isn’t running or signed in on this computer.')
+      return
+    }
+    await shut(on ? cut('Tailscale on the computer with the account went down or changed its address.') : new ProxyFailure('proxy_off', TURNED_OFF))
+    if (at && !closed) await open(at)
+    if (bound) {
+      turned.live({ pid: process.pid, address: withPort(bound.host, bound.port) })
+      say(`proxy: on, at ${withPort(bound.host, bound.port)} on Tailscale only.`)
+    } else say(on ? 'proxy: waiting for Tailscale. It isn’t running or signed in on this computer.' : 'proxy: off.')
+    onChange()
+  }
+
+  const check = () => (ticking ??= tick().catch(error => say(`proxy: couldn’t start: ${error.message}`)).finally(() => { ticking = null }))
+
+  async function sweep() {
+    let names = []
+    try { names = readdirSync(records) } catch {}
+    for (const name of names) {
+      const record = join(records, name)
+      try {
+        const left = JSON.parse(readFileSync(record, 'utf8'))
+        await endLeftover(left, killGraceMs)
+        const ours = typeof left.dir === 'string' && basename(left.dir).startsWith(PREFIX) && dirname(left.dir) === realpathSync(scratch)
+        await clear(ours ? left.dir : null, record)
+      } catch (error) {
+        log(`proxy: couldn’t clean up after an earlier run: ${error.message}`)
+        rmSync(record, { force: true })
+      }
+    }
+  }
+
+  return {
+    async start() {
+      await sweep()
+      await check()
+      timer = setInterval(check, tickMs)
+      timer.unref()
+      watching = setInterval(() => { if (bound && !turned.on()) check() }, switchMs)
+      watching.unref()
+    },
+    check,
+    reported: () => (bound ? { address: withPort(bound.host, bound.port), name: null } : null),
+    working: () => sessions.size + joining,
+    close() {
+      closed = true
+      clearInterval(timer)
+      clearInterval(watching)
+      closing ??= Promise.resolve(ticking).then(() => shut(cut('The runner on the computer with the account was stopped.')))
+      return closing
+    },
+  }
+}
