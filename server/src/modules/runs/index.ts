@@ -129,8 +129,8 @@ const path = z
   .max(240)
   .refine(value => {
     const parts = value.split('/')
-    return parts.every(p => p.length > 0 && p !== '.' && p !== '..' && !/[\\\p{Cc}]/u.test(p)) && !value.startsWith('/')
-  }, 'A path must stay inside the task folder.')
+    return parts.every(p => p.length > 0 && !p.startsWith('.') && !/[\\\p{Cc}]/u.test(p)) && !value.startsWith('/')
+  }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
 const startBody = z.object({
   requestId,
