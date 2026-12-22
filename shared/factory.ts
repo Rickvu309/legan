@@ -235,6 +235,8 @@ export type ReviewGap =
   | { kind: 'evidence' }
   | { kind: 'checks' }
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
+  | { kind: 'check_doubt'; name: string; reason: string }
+  | { kind: 'unseen'; files: string[] }
   | { kind: 'changes' }
   | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
 

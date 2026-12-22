@@ -106,10 +106,11 @@ test('an accept with gaps says each one first, without the computer’s own word
   const unproved: PullRequestFacts['unproved'] = [
     { kind: 'evidence' }, { kind: 'checks' }, { kind: 'changes' },
     { kind: 'check', name: 'lint @team', status: 'not_run', reason: '/home/someone/app has no sandbox' },
+    { kind: 'check_doubt', name: 'e2e', reason: 'The agent changed /home/someone/e2e.sh.' }, { kind: 'unseen', files: ['secret-plan.bin'] }, { kind: 'unseen', files: ['a.bin', 'b.bin'] },
     { kind: 'criterion', id: 'c1', text: 'It is **logged**.', verdict: 'unmet' }, { kind: 'criterion', id: 'c2', text: 'It stops.', verdict: null },
   ]
   const text = pullRequestBody(facts({ unproved }))
-  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Built from/)
-  assert.doesNotMatch(text, /someone/)
+  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- e2e passed, but its result needed a look\.\n- 1 changed file had no text to show in the review\.\n- 2 changed files had no text to show in the review\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Built from/)
+  assert.doesNotMatch(text, /someone|secret-plan|\.bin/)
   assert.doesNotMatch(pullRequestBody(facts()), /without proof/)
 })

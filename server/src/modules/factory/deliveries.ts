@@ -4,6 +4,7 @@ import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, Wo
 import type { RunView } from '../runs/index.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { checksOf } from './gaps.ts'
 import { publicBlocks, pullRequestBody, pullRequestTitle } from './pullRequest.ts'
 import { notFound } from './store.ts'
 
@@ -76,7 +77,7 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
         order: { key: order.data.key, asked, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, blueprint, requirements,
-        criteria: attempt.criteria, verdicts: review.criteria, checks: evidence.checks, unproved: review.unproved,
+        criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
     }
   }

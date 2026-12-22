@@ -49,6 +49,8 @@ function gapText(gap: PublicGap): string {
     case 'evidence': return 'The attempt sent no evidence.'
     case 'checks': return 'No checks were run on this attempt.'
     case 'check': return `The check ${line(gap.name)} ${GAP_CHECK[gap.status]}.`
+    case 'check_doubt': return `${line(gap.name)} passed, but its result needed a look.`
+    case 'unseen': return gap.files.length === 1 ? '1 changed file had no text to show in the review.' : `${gap.files.length} changed files had no text to show in the review.`
     case 'changes': return 'Part of the diff was missing when this was reviewed.'
     case 'criterion': return `${gap.verdict ? GAP_VERDICT[gap.verdict] : 'Not judged'}: ${line(gap.text)}`
   }

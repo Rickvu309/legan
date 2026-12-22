@@ -194,3 +194,10 @@ const at = (host: string) => belongs(pullRequest({ url: `https://${host}/kestrel
 test('only a pull request on GitHub itself belongs to a delivery', () => {
   assert.deepEqual(['github.com', 'github.com.example', 'gitlab.com', 'xgithub.com'].map(at), [true, false, false, false])
 })
+
+const claimed = (name: string, exitCode: number | null) => ({ name, command: name === 'Tests' ? 'npm test' : name, status: 'passed' as const, exitCode, durationMs: 1, log: null })
+
+test('the pull request says of each check what the review page says, not what the computer claimed', async () => {
+  const { body } = await (await setupDeliveries({ built: { checks: [claimed('Lint', null), claimed('Types', 2), claimed('Build', 0)] } })).preview()
+  assert.match(body, /## Checks\n\n- Lint: \*\*Not run\*\*\n- Types: \*\*Failed\*\*\n- Build: \*\*Passed\*\*\n- Tests: \*\*Not run\*\*\n/)
+})
