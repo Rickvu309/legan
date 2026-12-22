@@ -30,7 +30,7 @@ export type Orders = {
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
 }
 
-type Gate = 'open' | 'building' | 'review' | 'accepted' | 'delivering' | 'delivered' | 'canceled'
+type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'canceled'
 
 const GATE: Record<WorkOrderStage, Gate> = {
   draft: 'open',
@@ -42,7 +42,7 @@ const GATE: Record<WorkOrderStage, Gate> = {
   needs_input: 'building',
   review: 'review',
   accepted: 'accepted',
-  delivery_failed: 'accepted',
+  delivery_failed: 'undelivered',
   delivering: 'delivering',
   delivered: 'delivered',
   canceled: 'canceled',
@@ -62,9 +62,12 @@ const START: Refusals = {
   canceled,
 }
 
+const acceptedAsIs = (key: string) => `${key} was accepted with the revisions it has. Make a new work order for the newer ones.`
+
 const MOVE: Refusals = {
   building: key => `${key} is being built. Move it to newer revisions when the build ends.`,
-  accepted: key => `${key} was accepted with the revisions it has. Make a new work order for the newer ones.`,
+  accepted: acceptedAsIs,
+  undelivered: acceptedAsIs,
   delivering,
   delivered: key => `${key} was delivered with the revisions it has. Make a new work order for the newer ones.`,
   canceled,
@@ -164,7 +167,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
         const order = await lock(tx, accountId, attempt.order)
         const stored = await read(tx, accountId, 'workAttempts', attempt.id)
         await save(tx, accountId, 'workAttempts', attempt.id, stored ? { ...attempt, ...inputsOf(stored), review: stored.review ?? attempt.review } : attempt)
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id } : {})
+        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {})
       }
       if ('review' in fact) {
         const { review } = fact
