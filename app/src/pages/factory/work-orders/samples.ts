@@ -30,7 +30,7 @@ const sampleAttempt = (order: WorkOrder, n: number, state: WorkAttempt['state'],
 })
 
 const sampleReview = (attempt: WorkAttempt, decision: WorkReview['decision']): WorkReview => ({
-  id: `rev-${attempt.id}`, order: attempt.order, attempt: attempt.id, n: attempt.n, decision, findings: [], note: 'The job also emails clients whose invoice is void.', criteria: [], proposal: null, guidance: null, at: at(10 + attempt.n, '04:00'), by: 'mv',
+  id: `rev-${attempt.id}`, order: attempt.order, attempt: attempt.id, n: attempt.n, decision, findings: [], note: 'The job also emails clients whose invoice is void.', criteria: [], unproved: [], proposal: null, guidance: null, at: at(10 + attempt.n, '04:00'), by: 'mv',
 })
 
 export function addOrder(stage: WorkOrderStage, extra: Partial<WorkOrder> = {}, state?: WorkAttempt['state']): void {
