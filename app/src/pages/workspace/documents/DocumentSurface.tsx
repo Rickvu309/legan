@@ -113,7 +113,7 @@ export const canShowHistory = (doc: Pick<Doc, 'kind' | 'revisions'> | null | und
   && (isDeck(doc) || !available('localDocuments') || !!doc.revisions?.length)
 
 const VIEW_LABELS: Record<string, string> = { reading: 'Reading', layout: 'Layout' }
-const VIEW_ICONS: Record<string, string> = { reading: 'book', layout: 'dkLayoutColumns' }
+const VIEW_ICONS: Record<string, string> = { reading: 'docRow', layout: 'dkLayoutColumns' }
 
 const VIEWS = ['reading', 'layout']
 type LayoutCode = typeof import('./DocLayout.tsx')
