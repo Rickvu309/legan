@@ -289,6 +289,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'shaky.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(root, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(root, 'ci/proof'), { recursive: true })
+    for (const file of ['annotate.mjs', 'steps.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(root, 'ci/verify/core', file))
     mkdirSync(join(root, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(root, 'app/scripts/heavy-slot.mjs'))
     cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(root, 'app/scripts/retry-once.mjs'))
