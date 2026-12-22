@@ -6,7 +6,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
-import { browserError, waitForPreview } from './story-probe.mjs'
+import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
@@ -309,10 +309,13 @@ async function checkNarrowPreview(id, inventory) {
   }
 }
 
+const ADDON_OFF = "window.__STORYBOOK_ADDONS_CHANNEL__?.last('setGlobals')?.[0]?.globals?.a11y?.manual === true"
+
 async function checkAccessibility() {
   const result = await window.axe.run(document.body, {
     runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
     resultTypes: ['violations'],
+    pingWaitTime: 10000,
   })
   return result.violations.map(({ id, nodes, help }) => {
     const first = nodes[0]
@@ -511,6 +514,8 @@ async function checkEntry(tab, entry) {
   if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
     r.error = await tab.evalJS(`(${settleVisuals})()`)
   }
+  if (a11y && !r.error && !await tab.evalJS(ADDON_OFF)) r.error = 'Storybook’s accessibility addon runs axe by itself here, and two runs at once can hang in a frame. Keep a11y.manual on in the checker (app/.storybook/preview.jsx).'
+  if (a11y && !r.error) r.error = await waitForFrames(tab.evalJS, settleVisuals)
   if (a11y && !r.error && !r.play && !r.timeout) {
     const { frameTree } = await tab.send('Page.getFrameTree')
     const { executionContextId } = await tab.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
@@ -576,9 +581,13 @@ const ordered = [...stories, ...docs]
 const SEQUENTIAL = new Set(['introduction-overview--docs', 'components-forms-input--playground', 'pages-workflows--pin-documents', 'pages--issue'])
 const pooled = ordered.filter(e => !SEQUENTIAL.has(e.id))
 const results = []
+const asProblem = error => {
+  if (/connection closed/.test(error.message)) throw error
+  return { error: 'The check itself failed: ' + error.message.replace(/^(Error: )+/, '').split('\n')[0] }
+}
 const problemOf = r => r.error || r.play || r.timeout
 async function runEntry(tab, entry) {
-  const { result: r, shaky } = await onceMore(() => checkEntry(tab, entry), r => problemOf(r) || r.owned)
+  const { result: r, shaky } = await onceMore(() => checkEntry(tab, entry).catch(asProblem), r => problemOf(r) || r.owned)
   if (r.owned) leftToStories.add(entry.id)
   if (shaky && !shaky.owned) noteShaky({ lane: a11y ? 'a11y' : 'stories', name: entry.id, files: [join('app', entry.importPath)], error: problemOf(shaky) || 'timed out' })
   const problem = problemOf(r)
