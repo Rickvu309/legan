@@ -1,0 +1,173 @@
+import { useState } from 'react'
+import type { Block } from '../../../../../shared/index.ts'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { Button } from '../../../design-system/index.ts'
+import { reset } from '../../../lib/store.ts'
+import { pageParameters } from '../../StoryPage.tsx'
+import { Editor } from './Editor.tsx'
+
+const saved = fn<(blocks: Block[]) => void>()
+const asked = fn<(picked: { blockId: string | null; text: string; blocks: Block[] }) => void>()
+
+const meta = {
+  title: 'Pages/Document editor',
+  id: 'pages-document-editor',
+  tags: ['!autodocs'],
+  component: Editor,
+  parameters: pageParameters,
+  args: { initial: [], onChange: saved, onAskAbout: asked },
+  render: args => <div style={{ width: 'min(640px, 90vw)', padding: 40 }}><Editor {...args} /></div>,
+  beforeEach: () => { reset(); saved.mockClear(); asked.mockClear() },
+} satisfies Meta<typeof Editor>
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const at = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`.ws-b[data-block="${id}"]`)!
+const latest = () => saved.mock.lastCall![0]
+const shape = () => latest().map(b => [b.type, 'text' in b ? b.text : ''])
+
+function caretAt(el: HTMLElement, offset: number) {
+  el.focus()
+  getSelection()!.collapse(el.firstChild ?? el, offset)
+}
+
+const caret = () => {
+  const s = getSelection()!
+  return [s.anchorNode?.parentElement?.closest('[data-block]')?.getAttribute('data-block'), s.anchorOffset]
+}
+
+let reads = 0
+const counted = (id: string): Block => ({ id, type: 'p', get text() { reads++; return 'Paragraph ' + id } })
+const LONG = Array.from({ length: 200 }, (_, i) => counted('long-' + i))
+
+export const TypingTouchesOneBlock: Story = {
+  name: 'Document editor, a key in a long document draws one block',
+  args: { initial: LONG },
+  play: async ({ canvasElement }) => {
+    const target = at(canvasElement, 'long-3')
+    caretAt(target, target.textContent.length)
+    await userEvent.keyboard('a')
+    reads = 0
+    await userEvent.keyboard('bc')
+    await expect(target).toHaveTextContent('Paragraph long-3abc')
+    await expect(reads, 'reads of the 199 blocks nobody typed in').toBe(0)
+  },
+}
+
+export const KeysActOnTheLatestText: Story = {
+  name: 'Document editor, splitting, joining and moving use the text as it is now',
+  args: { initial: [{ id: 'a', type: 'p', text: 'First' }, { id: 'b', type: 'p', text: 'Second' }, { id: 'c', type: 'p', text: 'Third' }] },
+  play: async ({ canvasElement }) => {
+    caretAt(at(canvasElement, 'a'), 5)
+    await userEvent.keyboard(' one')
+    caretAt(at(canvasElement, 'c'), 5)
+    await userEvent.keyboard(' one')
+    await expect(shape()).toEqual([['p', 'First one'], ['p', 'Second'], ['p', 'Third one']])
+
+    caretAt(at(canvasElement, 'b'), 3)
+    await userEvent.keyboard('{Enter}')
+    await expect(shape()).toEqual([['p', 'First one'], ['p', 'Sec'], ['p', 'ond'], ['p', 'Third one']])
+    await expect(caret()).toEqual([latest()[2]!.id, 0])
+
+    await userEvent.keyboard('{Backspace}')
+    await expect(shape()).toEqual([['p', 'First one'], ['p', 'Second'], ['p', 'Third one']])
+    await expect(caret()).toEqual(['b', 3])
+
+    caretAt(at(canvasElement, 'b'), 0)
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(caret()).toEqual(['a', 9])
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(caret()).toEqual(['b', 0])
+  },
+}
+
+export const ShortcutsUndoAndSlash: Story = {
+  name: 'Document editor, a typed rule undoes and the slash menu changes its own block',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }, { id: 'b', type: 'p', text: 'Keep me' }, { id: 'c', type: 'p', text: '' }] },
+  play: async ({ canvasElement }) => {
+    caretAt(at(canvasElement, 'b'), 7)
+    await userEvent.keyboard('!')
+    caretAt(at(canvasElement, 'a'), 0)
+    await userEvent.keyboard('- ')
+    await expect(shape()).toEqual([['li', ''], ['p', 'Keep me!'], ['p', '']])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(latest().map(b => b.type)).toEqual(['p', 'p', 'p'])
+
+    caretAt(at(canvasElement, 'c'), 0)
+    await userEvent.keyboard('/head')
+    await expect(screen.getByRole('listbox', { name: 'Insert' })).toBeVisible()
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(latest().map(b => b.type)).toEqual(['p', 'p', 'h'])
+    await expect(latest()[1]).toMatchObject({ text: 'Keep me!' })
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Insert' })).toBeNull())
+  },
+}
+
+export const TableCodeAndChecklist: Story = {
+  name: 'Document editor, a table, a code block and a checklist keep every edit',
+  args: { initial: [
+    { id: 't', type: 'table', rows: [['Item', 'Owner'], ['Rent', 'Lan']] },
+    { id: 'k', type: 'check', text: 'Call the bank', done: false },
+    { id: 'x', type: 'code', text: 'total = 1' },
+    { id: 'z', type: 'p', text: 'End' },
+  ] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 2, column 1' }), ' 2026')
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 2, column 2' }), ' Anh')
+    await userEvent.click(c.getByRole('button', { name: 'Add row' }))
+    await userEvent.click(c.getByRole('checkbox', { name: 'Done' }))
+    await expect(latest()[0]).toMatchObject({ rows: [['Item', 'Owner'], ['Rent 2026', 'Lan Anh'], ['', '']] })
+    await expect(latest()[1]).toMatchObject({ done: true })
+    await userEvent.click(c.getByRole('button', { name: 'Remove code block' }))
+    await userEvent.click(c.getByRole('button', { name: 'Remove table' }))
+    await expect(shape()).toEqual([['check', 'Call the bank'], ['p', 'End']])
+  },
+}
+
+export const SelectionAcrossBlocks: Story = {
+  name: 'Document editor, a selection across blocks asks about the text as it is now',
+  args: { initial: [{ id: 'a', type: 'p', text: 'Costs rose' }, { id: 'b', type: 'p', text: 'Sales held' }, { id: 'c', type: 'p', text: 'Other' }] },
+  play: async ({ canvasElement }) => {
+    caretAt(at(canvasElement, 'b'), 10)
+    await userEvent.keyboard(' steady')
+    getSelection()!.setBaseAndExtent(at(canvasElement, 'a').firstChild!, 6, at(canvasElement, 'b').firstChild!, 17)
+    await userEvent.keyboard('{Control>}j{/Control}')
+    await expect(asked).toHaveBeenCalledTimes(1)
+    const picked = asked.mock.lastCall![0]
+    await expect(picked).toMatchObject({ blockId: 'a', text: 'rose\nSales held steady' })
+    await expect(picked.blocks[1]).toMatchObject({ text: 'Sales held steady' })
+  },
+}
+
+const DRAFT: Block[] = [{ id: 'a', type: 'p', text: 'One' }, { id: 'b', type: 'p', text: 'Two' }]
+const WRITTEN: Block[] = [{ id: 'n', type: 'h', text: 'Summary' }, { id: 'a', type: 'p', text: 'One, longer' }, { id: 'b', type: 'p', text: 'Two' }]
+
+function Arriving() {
+  const [incoming, setIncoming] = useState<Block[]>()
+  return (
+    <div style={{ width: 'min(640px, 90vw)', padding: 40 }}>
+      <Button data-testid="arrive" onMouseDown={e => e.preventDefault()} onClick={() => setIncoming(WRITTEN)}>Legan saves</Button>
+      <Editor initial={DRAFT} incoming={incoming} onChange={saved} />
+    </div>
+  )
+}
+
+export const LeganWritesWhileOpen: Story = {
+  name: 'Document editor, text Legan saves lands in its own blocks and the caret stays',
+  render: () => <Arriving />,
+  play: async ({ canvasElement }) => {
+    const mine = at(canvasElement, 'b')
+    caretAt(mine, 2)
+    await userEvent.click(within(canvasElement).getByTestId('arrive'))
+    await waitFor(() => expect(at(canvasElement, 'n')).toHaveTextContent('Summary'))
+    await expect(at(canvasElement, 'a')).toHaveTextContent('One, longer')
+    await expect(at(canvasElement, 'b')).toBe(mine)
+    await expect(caret()).toEqual(['b', 2])
+    await userEvent.keyboard('x')
+    await expect(shape()).toEqual([['h', 'Summary'], ['p', 'One, longer'], ['p', 'Twxo']])
+  },
+}
