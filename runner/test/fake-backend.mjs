@@ -13,7 +13,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
   const drops = []
   const log = []
   const listeners = new Set()
-  const answers = { delay: 0 }
+  const answers = { hold: null }
   const transfers = { input: { now: 0, peak: 0 }, artifact: { now: 0, peak: 0 } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
@@ -83,7 +83,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
         run.givenOut++
         commands.push({ type: 'run', run: run.spec })
       }
-      if (!commands.length) await new Promise(ok => { waiters.add(ok); res.once('close', ok); setTimeout(ok, holdMs) })
+      if (!commands.length) await new Promise(ok => { waiters.add(ok); res.once('close', ok); setTimeout(ok, holdMs).unref() })
       if (res.destroyed) return
       const out = commands.splice(0)
       for (const command of out) {
@@ -92,7 +92,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
         Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now() })
       }
       changed()
-      if (out.length && answers.delay) await new Promise(ok => setTimeout(ok, answers.delay))
+      if (out.length) await answers.hold
       return send(res, 200, { commands: out })
     }
 

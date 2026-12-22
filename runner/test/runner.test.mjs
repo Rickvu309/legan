@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { createApi } from '../api.mjs'
 import { alive } from '../home.mjs'
 import { calls, fakeOldClaude } from './fake-agents.mjs'
 import { eventually, setup, sleep, types } from './harness.mjs'
@@ -290,16 +291,27 @@ test('events the server never answered survive a restart and go out once', async
 })
 
 test('a burst of streamed lines goes out in a few posts, in order, with the state saved before each send', async t => {
-  const { backend, home, start } = await setup(t)
-  start({ heartbeatMs: 60000 })
+  const { backend, home, start, config } = await setup(t)
+  const api = createApi(config)
+  const events = api.events
+  let held = false
+  api.events = async (runId, leaseToken, batch, options) => {
+    const answer = await events(runId, leaseToken, batch, options)
+    if (batch.length && !held) {
+      held = true
+      await eventually(() => runner.runs.get(runId).pending.length >= 61, 'every line to queue behind the first post', 20000)
+    }
+    return answer
+  }
+  const { runner } = start({ api, heartbeatMs: 60000 })
   const run = backend.queueRun({ prompt: '[burst]', folder: 'burst-1' })
   let behind = 0
   run.onEvent.push(e => { if (e.type !== 'done' && home.readState().runs[run.id]?.seq < e.seq) behind++ })
-  await backend.settled(run.id)
-  const events = backend.events(run.id)
-  assert.equal(types(events).filter(type => type === 'text').length, 60)
-  assert.deepEqual(seqs(events), range(events.length))
-  assert.ok(run.posts <= 8, `${events.length} events took ${run.posts} posts`)
+  await backend.settled(run.id, 20000)
+  const all = backend.events(run.id)
+  assert.equal(types(all).filter(type => type === 'text').length, 60)
+  assert.deepEqual(seqs(all), range(all.length))
+  assert.ok(run.posts <= 4, `${all.length} events took ${run.posts} posts`)
   assert.equal(behind, 0, 'the saved seq never trails what the server has')
 })
 
@@ -314,16 +326,16 @@ test('the last events go out as soon as the run ends, without waiting for the ba
   assert.ok(run.posts <= 3, `a short run took ${run.posts} posts: the confirm on claim, the streamed events when the agent ended, then done`)
 })
 
-test('a line the agent writes while no post is in flight goes out at once, not after a batch window', async t => {
+test('a line the agent writes while no post is in flight goes out at once, without waiting for a timer', async t => {
   const { backend, start } = await setup(t)
+  const real = globalThis.setTimeout
+  globalThis.setTimeout = (work, ...rest) => real(/[\\/]runner\.mjs:/.test(new Error().stack.split('\n')[2]) ? () => {} : work, ...rest)
+  t.after(() => { globalThis.setTimeout = real })
   start({ heartbeatMs: 60000 })
-  const run = backend.queueRun({ prompt: '[stamp]', folder: 'stamp-1' })
-  const waits = []
-  run.onEvent.push(e => { const at = /^at (\d+)$/.exec(e.text ?? '')?.[1]; if (at) waits.push(Date.now() - Number(at)) })
-  await backend.settled(run.id, 15000)
-  assert.equal(waits.length, 10)
-  const median = waits.sort((a, b) => a - b)[5]
-  assert.ok(median < 30, `the median line waited ${median} ms to reach the server: ${waits.join(', ')}`)
+  const run = backend.queueRun({ prompt: '[slow-lines]', folder: 'at-once-1' })
+  await backend.until(() => types(backend.events(run.id)).filter(type => type === 'text').length === 5, 20000, 'five lines, while no timer the runner sets ever fires')
+  backend.askStop(run.id)
+  await backend.settled(run.id, 20000)
 })
 
 test('input files come down and result files go up a few at a time, and done lists the files in order', async t => {
