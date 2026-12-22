@@ -55,6 +55,16 @@ test('a live thread shows each stored step and thought as its page lands, keepin
   assert.equal(second[2]?.['body'], 'Reading the brief.')
 })
 
+test('a stored session whose earlier steps were folded into one line still shows the live steps of its run', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' }, { type: 'step', id: 's2', tool: 'Read', label: 'Read plan.md', detail: '' }), true)
+  await flush()
+  const line: LiveActivity = { id: `${RUN}:earlier`, runId: RUN, at: at(1), type: 'action', action: { tool: '', label: '1 earlier step', detail: '', state: 'done', folded: { tools: { Read: 1 }, failed: 0 } } }
+  assert.deepEqual(shown(live, session('running', [prompt, line])).map(a => a[0]), ['req_1', `${RUN}:s1`, `${RUN}:s2`])
+})
+
 test('only events the server stored are shown, and a thread with none shows the stored session as it is', async () => {
   const server = feed()
   const live = createLive({ api: server.api, page: tab() })

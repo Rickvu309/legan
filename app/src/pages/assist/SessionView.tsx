@@ -290,7 +290,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done' })
+const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done', folded: a.action!.folded })
 
 function Waiting({ waiting, stated }: { waiting: Waiting; stated: boolean }) {
   return (

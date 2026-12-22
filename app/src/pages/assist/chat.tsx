@@ -33,7 +33,7 @@ type LiveItem = { id: string; role: 'agent'; live: true; label: string }
 
 type Item = (ChatMessage & { live?: undefined; label?: undefined }) | (LiveItem & { [K in Exclude<keyof ChatMessage, keyof LiveItem>]?: undefined })
 
-type ToolStep = { id?: string | undefined; tool?: string | null | undefined; title?: string | undefined; detail?: string | undefined; status?: string | undefined }
+type ToolStep = { id?: string | undefined; tool?: string | null | undefined; title?: string | undefined; detail?: string | undefined; status?: string | undefined; folded?: { tools: Record<string, number>; failed: number } | undefined }
 
 type Action = { copy?: string | undefined; icon?: string; label?: string; onClick?: () => void }
 
