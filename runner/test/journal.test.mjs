@@ -266,7 +266,7 @@ test('a change cuts the open poll once, and probes that find nothing new leave i
   const machine = await backend.until(() => [...backend.machines.values()].find(m => m.polls === 2), WIDE, 'the poll after the change')
   const before = probesIn(lines)
   await eventually(() => probesIn(lines) >= before + 3, 'three more probes', WIDE)
-  assert.equal(machine.polls, 2)
+  assert.equal(machine.polls, 2, `it polled ${machine.polls} times, saying:\n${machine.told.join('\n')}\n${lines.join('\n')}`)
 })
 
 test('a run in the answer of a poll the probe cuts off is given out again and starts once', async t => {
