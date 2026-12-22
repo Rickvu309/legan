@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import type { WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
+import type { WorkAttempt, WorkCheck } from '../../../../../shared/index.ts'
 import { Button, CodeBlock, Collapse, Icon, Spinner } from '../../../design-system/index.ts'
 import { api } from '../../../lib/remote/index.ts'
+import { checksOf } from '../gaps.ts'
+import { VisibleText } from './changes/parts.tsx'
 import { shownLog } from './log.ts'
 import { useStoredText } from './storedText.ts'
 import { CHECK, plural, ranked, resultOf } from './words.ts'
@@ -17,28 +19,30 @@ function Log({ check, open }: { check: WorkCheck; open: boolean }) {
   if (!shown.text.trim()) return <p className="fac-rv-nolog">The log is empty.</p>
   return (
     <>
-      {(shown.hidden > 0 || log.cut) && check.log && (
-        <p className="fac-rv-nolog">{log.cut ? 'This log is very long, so its end isn’t shown here.' : `The last ${(shown.text.split('\n').length).toLocaleString('en-US')} lines. ${shown.hidden.toLocaleString('en-US')} more above.`} <a href={api().files.downloadUrl(check.log)} target="_blank" rel="noopener">Download the whole log</a></p>
+      {(shown.hidden > 0 || shown.overwritten > 0 || log.cut) && check.log && (
+        <p className="fac-rv-nolog">{log.cut ? 'This log is very long, so its end isn’t shown here.' : shown.hidden ? `The last ${(shown.text.split('\n').length).toLocaleString('en-US')} lines. ${shown.hidden.toLocaleString('en-US')} more above.` : 'Some lines were overwritten while the check ran.'} <a href={api().files.downloadUrl(check.log)} target="_blank" rel="noopener">Download the whole log</a></p>
       )}
       <div className="fac-rv-log" role="region" tabIndex={0} aria-label={`Log of ${check.name}`}><CodeBlock code={shown.text} /></div>
     </>
   )
 }
 
+const clean = (check: WorkCheck): boolean => check.status === 'passed' && !check.reason
+
 function Row({ check }: { check: WorkCheck }) {
-  const [open, setOpen] = useState(check.status !== 'passed')
+  const [open, setOpen] = useState(!clean(check))
   return (
-    <li className="fac-rv-check" data-check={check.status}>
+    <li className="fac-rv-check" data-check={check.status === 'passed' && check.reason ? 'doubt' : check.status}>
       <Button kind="ghost" className="fac-rv-check-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={CHECK[check.status].icon} className="fac-rv-check-mark" />
-        <span className="fac-rv-check-name">{check.name}</span>
-        <code>{check.command}</code>
+        <span className="fac-rv-check-name"><VisibleText text={check.name} /></span>
+        <code><VisibleText text={check.command} /></code>
         <span className="fac-rv-check-result">{resultOf(check)}</span>
         <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
       </Button>
       <Collapse open={open}>
         <div className="fac-rv-check-log">
-          {check.reason && <p className="fac-rv-check-why">{check.reason}</p>}
+          {check.reason && <p className="fac-rv-check-why"><VisibleText text={check.reason} /></p>}
           <Log check={check} open={open} />
         </div>
       </Collapse>
@@ -48,12 +52,15 @@ function Row({ check }: { check: WorkCheck }) {
 
 const Rows = ({ checks }: { checks: readonly WorkCheck[] }) => <ul>{checks.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul>
 
-export function OpenChecks({ evidence, machine }: { evidence: WorkEvidence | null; machine: string }) {
-  const checks = ranked((evidence?.checks ?? []).filter(check => check.status !== 'passed'))
-  if (evidence && evidence.checks.length > 0 && !checks.length) return null
+export function OpenChecks({ attempt }: { attempt: WorkAttempt }) {
+  const { evidence, target: { machineName: machine } } = attempt
+  const all = checksOf(attempt)
+  const checks = ranked(all.filter(check => !clean(check)))
+  if (all.length > 0 && !checks.length) return null
+  const title = !checks.length ? 'Checks' : checks.some(check => check.status === 'passed') ? 'Checks to look at' : 'Checks that didn’t pass'
   return (
-    <section className="fac-rv-checks" aria-label="Checks that didn’t pass">
-      <h2 className="type-section">{checks.length ? 'Checks that didn’t pass' : 'Checks'}</h2>
+    <section className="fac-rv-checks" aria-label={title}>
+      <h2 className="type-section">{title}</h2>
       {checks.length > 0 ? <Rows checks={checks} /> : evidence
         ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there: <code>legan repo add . --check &quot;npm test&quot;</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>}
@@ -61,8 +68,8 @@ export function OpenChecks({ evidence, machine }: { evidence: WorkEvidence | nul
   )
 }
 
-export function PassedChecks({ evidence }: { evidence: WorkEvidence | null }) {
-  const checks = (evidence?.checks ?? []).filter(check => check.status === 'passed')
+export function PassedChecks({ attempt }: { attempt: WorkAttempt }) {
+  const checks = checksOf(attempt).filter(clean)
   const [open, setOpen] = useState(false)
   if (!checks.length) return null
   return (

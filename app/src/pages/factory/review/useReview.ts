@@ -29,6 +29,8 @@ export type ReviewState = {
   setCurrent: (id: string | null) => void
   noting: string | null
   setNoting: (id: string | null) => void
+  openGaps: ReviewGap[]
+  setChangesShown: (whole: boolean | null) => void
   writing: boolean
   setWriting: (on: boolean) => void
   root: RefObject<HTMLDivElement | null>
@@ -75,7 +77,9 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const can = latest && attempt.state === 'done' && !LOCKED.includes(order.stage)
   const judging = can && (!decided || again)
   const verdicts = verdictsOf(attempt.criteria, draft)
-  const gaps = gapsOf(attempt, verdicts)
+  const [shown, setChangesShown] = useState<boolean | null>(null)
+  const changesShown = shown === true
+  const gaps = gapsOf(attempt, verdicts, changesShown)
   const unmet = verdicts.filter(item => item.verdict !== 'met').length
   const primary = !gaps.length ? 'accept' : verdicts.some(item => item.verdict === 'unmet') ? 'request' : null
   const earlier = attempts.findLast(item => item.n < attempt.n && item.review)
@@ -92,6 +96,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
       requestId,
       after: decided?.id ?? null,
       decision,
+      changesShown,
       acceptUnproved: decision === 'accepted' && gaps.length > 0,
       note: decision === 'accepted' ? draft.acceptNote : draft.note,
       criteria: verdicts,
@@ -127,8 +132,9 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     setAgain(true)
   }
   return {
+    openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
     order, attempt, latest, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
-    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, writing, setWriting, root, accept, request, confirm,
+    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm,
     close: () => {
       if (decided) setAgain(false)
       change({ step: null })

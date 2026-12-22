@@ -1,4 +1,5 @@
 import type { CheckStatus, Criterion, ReviewGap, WorkCheck } from '../../../../../shared/index.ts'
+import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
 
 export const CHECK: Record<CheckStatus, { word: string; counted: string; icon: string; rank: number }> = {
@@ -25,12 +26,17 @@ export const tally = (checks: readonly WorkCheck[]): { status: CheckStatus; word
 
 const CHECK_GAP: Record<Exclude<CheckStatus, 'passed'>, string> = { failed: 'failed', timed_out: 'timed out', not_run: 'wasn’t run' }
 
+const NAMED = 5
+const shortName = (path: string): string => (path.length > 120 ? `…${path.slice(-119)}` : path)
+
 export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string => {
   switch (gap.kind) {
     case 'redacted': return 'The changes contain what looks like a key, and the pull request would publish it.'
     case 'evidence': return 'Legan didn’t get the result of this build.'
     case 'checks': return 'No check ran on this build.'
-    case 'check': return `${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`
+    case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
+    case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
+    case 'unseen': return `${gap.files.length === 1 ? 'A changed file has' : `${gap.files.length.toLocaleString('en-US')} changed files have`} no text to show: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${gap.files.length > NAMED ? `, and ${(gap.files.length - NAMED).toLocaleString('en-US')} more` : ''}.`
     case 'changes': return 'You can’t see all the changes here.'
     case 'criterion': {
       const n = criteria.findIndex(item => item.id === gap.id) + 1
@@ -50,6 +56,8 @@ export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
     ...(gaps.some(gap => gap.kind === 'evidence') ? ['No result of this build'] : []),
     ...(gaps.some(gap => gap.kind === 'checks') ? ['No check ran'] : []),
     ...(checks.length ? [`Checks: ${checks.join(', ')}`] : []),
+    ...(gaps.some(gap => gap.kind === 'check_doubt') ? ['A passed check needs a look'] : []),
+    ...(gaps.some(gap => gap.kind === 'unseen') ? ['Some files have no text to show'] : []),
     ...(gaps.some(gap => gap.kind === 'changes') ? ['Not all changes are shown'] : []),
   ].join('. ')
 }

@@ -115,7 +115,7 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
 }
 
 export function Decision({ review, leave }: { review: ReviewState; leave: () => void }) {
-  const { order, attempt, latest, decided, judging, draft, gaps, primary, problem, press, accept, request } = review
+  const { order, attempt, latest, decided, judging, draft, openGaps, primary, problem, press, accept, request } = review
   if (!latest) {
     return (
       <div className="fac-rv-decided">
@@ -133,7 +133,7 @@ export function Decision({ review, leave }: { review: ReviewState; leave: () => 
   )
   if (draft.step === 'changes') return <RequestStep review={review} />
   if (draft.step === 'accept') return <AcceptStep review={review} />
-  const open = evidenceShort(gaps)
+  const open = evidenceShort(openGaps)
   return (
     <div className="fac-rv-decide">
       <div aria-live="polite">

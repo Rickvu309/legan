@@ -101,6 +101,7 @@ export type ReviewRequest = WithRequestId & {
   after: string | null
   decision: WorkReview['decision']
   acceptUnproved: boolean
+  changesShown: boolean
   note: string
   criteria: CriterionVerdict[]
   change?: Pick<SpecProposal, 'kind' | 'of' | 'title' | 'body' | 'criteria' | 'why'>

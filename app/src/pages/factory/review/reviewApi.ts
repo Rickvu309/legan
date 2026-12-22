@@ -46,10 +46,10 @@ function freeze(kind: SpecKind, id: string, cause: 'approved' | 'proposal'): num
 }
 
 const demo: ReviewApi = {
-  reviewAttempt: (id, { decision, note, criteria, change, lesson, acceptUnproved }) => answer(() => {
+  reviewAttempt: (id, { decision, note, criteria, change, lesson, acceptUnproved, changesShown }) => answer(() => {
     const attempt = getState().workAttempts?.find(item => item.id === id)
     if (!attempt) throw missing()
-        const unproved = gapsOf(attempt, criteria)
+        const unproved = gapsOf(attempt, criteria, changesShown)
     if (decision === 'accepted' && unproved.length && !acceptUnproved) throw refused('unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
     const facts = { order: attempt.order, attempt: id, project: attempt.project, at: now(), decidedAt: null }
     const review: WorkReview = {

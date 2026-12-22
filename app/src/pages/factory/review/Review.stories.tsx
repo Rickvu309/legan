@@ -3,12 +3,12 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
-import { attempt, evidence, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
+import { attempt, evidence, textOnly, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
 import { storedTexts } from './reviewApi.ts'
 
 export default {
   title: 'Pages/Factory review',
-  id: 'pages',
+  id: 'pages-factory-review',
   tags: ['!autodocs'],
   parameters: pageParameters,
 } satisfies Meta
@@ -22,7 +22,7 @@ const online = () => {
 }
 const story = (setup: () => string) => page(PATH, { setup, beforeEach: online })
 
-const clean = () => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: PASSED }) })] })
+const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })] })
 const second = () => showReview({ attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2' }) })], reviews: [review(1, 'changes_requested')] })
 const worst = () => {
   const { files, patch } = manyFiles(300)
@@ -43,19 +43,19 @@ const parts = async (canvasElement: HTMLElement) => {
 const row = (c: ReturnType<typeof within>, n: number) => within(c.getByRole('listitem', { name: new RegExp(`^Criterion ${n}\\.`) }))
 const judge = (c: ReturnType<typeof within>, n: number, verdict: string) => userEvent.click(row(c, n).getByRole('radio', { name: verdict }))
 
-export const FactoryReview: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'Factory review, a failed check and one that didn’t run' }
+export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'A failed check and one that didn’t run' }
 
-export const FactoryReviewWorst: Story = { ...story(worst), name: 'Factory review, worst case' }
+export const Worst: Story = { ...story(worst), name: 'Worst case' }
 
-export const FactoryReviewSecond: Story = { ...story(second), name: 'Factory review, second attempt' }
+export const Second: Story = { ...story(second), name: 'Second attempt' }
 
-export const FactoryReviewNoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'Factory review, no result came back' }
+export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
 
-export const FactoryReviewNoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'Factory review, no checks in the repository' }
+export const NoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'No checks in the repository' }
 
-export const FactoryReviewKey: Story = {
-  ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: PASSED, redacted: true }) })] })),
-  name: 'Factory review, the changes hold what looks like a key',
+export const Key: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { evidence: textOnly({ redacted: true }) })] })),
+  name: 'The changes hold what looks like a key',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     await expect(c.getByText('These changes contain what looks like a key')).toBeInTheDocument()
@@ -69,11 +69,42 @@ export const FactoryReviewKey: Story = {
   },
 }
 
-export const FactoryReviewAt390: Story = {
-  ...inFrame('pages--factory-review', 390, 'A review on a phone'),
-  name: 'Factory review at 390',
+export const PassedButChanged: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { evidence: textOnly({ checks: PASSED.map((item, i) => i ? item : { ...item, reason: 'The agent changed scripts/types.sh, which this check runs.' }) }) })] })),
+  name: 'A passed check whose script the agent changed',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--factory-review', found => found.querySelector('.fac-rv-switch'))
+    const { c, decision } = await parts(canvasElement)
+    const open = within(c.getByRole('region', { name: 'Checks to look at' }))
+    await expect(open.getByText('The agent changed scripts/types.sh, which this check runs.')).toBeVisible()
+    await expect(c.getByRole('button', { name: /^3 checks passed/ })).toBeInTheDocument()
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
+    await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText(/^Types passed, but this needs a look/)).toBeVisible()
+    await expect(getState().workReviews).toEqual([])
+  },
+}
+
+export const ChangesNotLoaded: Story = {
+  ...story(() => {
+    const path = clean()
+    storedTexts.put('text-only', null)
+    return path
+  }),
+  name: 'Changes that didn’t load are not accepted silently',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await waitFor(() => expect(c.getByText('The changes didn’t load.')).toBeInTheDocument())
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
+    await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText('You can’t see all the changes here.')).toBeVisible()
+  },
+}
+
+export const At390: Story = {
+  ...inFrame('pages-factory-review--ordinary', 390, 'A review on a phone'),
+  name: 'Ordinary at 390',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--ordinary', found => found.querySelector('.fac-rv-switch'))
     const c = within(doc.body)
     await expect(c.getByRole('region', { name: 'Decision' })).toBeVisible()
     await userEvent.click(c.getByRole('radio', { name: 'Files' }))
@@ -83,21 +114,22 @@ export const FactoryReviewAt390: Story = {
   },
 }
 
-export const FactoryReviewWorstAt390: Story = {
-  ...inFrame('pages--factory-review-worst', 390, 'The worst case on a phone'),
-  name: 'Factory review, worst case at 390',
+export const WorstAt390: Story = {
+  ...inFrame('pages-factory-review--worst', 390, 'The worst case on a phone'),
+  name: 'Worst case at 390',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--factory-review-worst', found => found.querySelector('.fac-rv-switch'))
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--worst', found => found.querySelector('.fac-rv-switch'))
     await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
   },
 }
 
-export const FactoryReviewAccept: Story = {
+export const Accept: Story = {
   ...story(clean),
-  name: 'Factory review, everything proved is accepted at once',
+  name: 'Everything proved is accepted at once',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     await expect(decision.getByRole('button', { name: /^Accept/ })).toBeVisible()
+    await waitFor(() => expect(decision.queryByText('Not all changes are shown')).toBeNull())
     for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
     await expect(decision.getByText('All 4 criteria met')).toBeVisible()
     await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
@@ -106,9 +138,9 @@ export const FactoryReviewAccept: Story = {
   },
 }
 
-export const FactoryReviewAcceptAnyway: Story = {
+export const AcceptAnyway: Story = {
   ...story(() => showReview({ attempts: [attempt(1)] })),
-  name: 'Factory review, accepting says what was not proved',
+  name: 'Accepting says what was not proved',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     await judge(c, 1, 'Met')
@@ -116,17 +148,17 @@ export const FactoryReviewAcceptAnyway: Story = {
     await expect(getState().workReviews, 'the first press only asks').toEqual([])
     const listed = await decision.findByRole('list', { name: 'Accept with this not proved?' })
     await expect(within(listed).getAllByRole('listitem').map(item => item.textContent)).toEqual([
-      'Lint failed.', 'End to end wasn’t run. Studio Mac can’t start its sandbox.',
+      'Lint failed.', 'End to end wasn’t run. Studio Mac can’t start its sandbox.', 'A changed file has no text to show: app/public/mail-logo.png.',
       ...[2, 3, 4].map(n => `Not judged, criterion ${n}: ${getState().workAttempts?.[0]?.criteria[n - 1]?.text}`),
     ])
     await userEvent.click(decision.getByRole('button', { name: /^Accept anyway/ }))
-    await waitFor(() => expect(getState().workReviews?.at(-1)?.unproved.length).toBe(5))
+    await waitFor(() => expect(getState().workReviews?.at(-1)?.unproved.length).toBe(6))
   },
 }
 
-export const FactoryReviewKeys: Story = {
+export const Keys: Story = {
   ...story(clean),
-  name: 'Factory review, by keyboard only',
+  name: 'By keyboard only',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     await userEvent.keyboard('j2')
@@ -144,9 +176,9 @@ export const FactoryReviewKeys: Story = {
   },
 }
 
-export const FactoryReviewOffline: Story = {
+export const Offline: Story = {
   ...story(clean),
-  name: 'Factory review, a note survives when Legan can’t be reached',
+  name: 'A note survives when Legan can’t be reached',
   play: async ({ canvasElement }) => {
     const { decision } = await parts(canvasElement)
     standIn.reachable = false
@@ -163,9 +195,9 @@ export const FactoryReviewOffline: Story = {
   },
 }
 
-export const FactoryReviewChangedMind: Story = {
+export const ChangedMind: Story = {
   ...story(clean),
-  name: 'Factory review, a changed requirement is accepted, approved and used',
+  name: 'A changed requirement is accepted, approved and used',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
@@ -197,12 +229,12 @@ export const FactoryReviewChangedMind: Story = {
   },
 }
 
-export const FactoryReviewAccepted: Story = {
+export const Accepted: Story = {
   ...story(() => showReview({
     attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { review: 'rvw-2' })],
     reviews: [review(1, 'changes_requested'), review(2, 'accepted', { note: 'Lint is fixed in the next work order.', unproved: [{ kind: 'check', name: 'Lint', status: 'failed' }, { kind: 'check', name: 'End to end', status: 'not_run', reason: 'Studio Mac can’t start its sandbox.' }] })],
   })),
-  name: 'Factory review, accepted without proof, with history',
+  name: 'Accepted without proof, with history',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     await expect(decision.getByRole('heading', { name: 'Not proved' })).toBeVisible()

@@ -6,6 +6,7 @@ import { useStore } from '../../../lib/store.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { RecordNotFound } from '../kit/RecordPage.tsx'
 import { ChangesPane } from './changes/ChangesPane.tsx'
+import { VisibleText } from './changes/parts.tsx'
 import { OpenChecks, PassedChecks } from './Checks.tsx'
 import { Claim } from './Claim.tsx'
 import { Criteria } from './Criteria.tsx'
@@ -49,7 +50,7 @@ function BuiltFrom({ attempt }: { attempt: WorkAttempt }) {
     ['Blueprint', <Spec key="blueprint" kind="blueprint" {...blueprint} />],
     ...pins.map((pin): [string, ReactNode] => ['Requirement', <Spec key={pin.id} kind="requirement" {...pin} />]),
     ['Repository', attempt.repository.replace(/^github\.com\//, '')],
-    ...(attempt.evidence ? [['Branch', attempt.evidence.branch], ['Based on', attempt.evidence.base.slice(0, 7)], ...(attempt.evidence.head ? [['Commit', attempt.evidence.head.slice(0, 7)] as [string, ReactNode]] : [])] as [string, ReactNode][] : []),
+    ...(attempt.evidence ? [['Branch', <VisibleText key="branch" text={attempt.evidence.branch} />], ['Based on', attempt.evidence.base.slice(0, 7)], ...(attempt.evidence.head ? [['Commit', attempt.evidence.head.slice(0, 7)] as [string, ReactNode]] : [])] as [string, ReactNode][] : []),
   ]
   return (
     <section className="fac-rv-built" aria-label="Built from">
@@ -59,14 +60,14 @@ function BuiltFrom({ attempt }: { attempt: WorkAttempt }) {
   )
 }
 
-function Files({ attempt }: { attempt: WorkAttempt }) {
+function Files({ attempt, onShown }: { attempt: WorkAttempt; onShown: (whole: boolean | null) => void }) {
   const { evidence } = attempt
   const patch = useStoredText(evidence?.patch ?? null, PATCH_BYTES)
   const files = useMemo(() => evidence?.files ?? [], [evidence])
   if (!evidence) return <EmptyState variant="compact" title="No files to show" text="Legan didn’t get the result of this build." />
   return <>{evidence.redacted && (
     <Callout tone="error" className="fac-rv-key" title="These changes contain what looks like a key"><p>Legan hides it here, but the pull request would publish it. Ask for it to be removed.</p></Callout>
-  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} /></>
+  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} /></>
 }
 
 function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {
@@ -112,9 +113,9 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
           <div className="fac-rv-scroll">
             <Intro review={review} />
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
-            <OpenChecks evidence={attempt.evidence} machine={attempt.target.machineName} />
+            <OpenChecks attempt={attempt} />
             <Criteria review={review} />
-            <PassedChecks evidence={attempt.evidence} />
+            <PassedChecks attempt={attempt} />
             <BuiltFrom attempt={attempt} />
             <History title="Earlier reviews" order={order} attempts={attempts} reviews={reviews} shown={review.decided?.id ?? null} />
           </div>
@@ -126,7 +127,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
               set({ change })
               setWriting(false)
             }} />
-            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} /></section>}
+            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
     </Panel>

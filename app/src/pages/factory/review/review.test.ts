@@ -26,7 +26,7 @@ test('a note without a verdict is sent as unclear, so it reaches the next attemp
 
 test('what is not proved is said for every check, criterion and missing part', () => {
   const check = { name: 'Tests', command: 'npm test', exitCode: null, durationMs: null, log: null }
-  const gaps = gapsOf({ criteria: [c('c1', 'One email.')], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', files: [], patch: null, patchTruncated: false, checks: [{ ...check, status: 'not_run', reason: 'The sandbox can’t start.' }, { ...check, name: 'Lint', status: 'passed' }] } }, [])
+  const gaps = gapsOf({ criteria: [c('c1', 'One email.')], checks: [], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', files: [], patch: null, patchTruncated: false, redacted: false, checks: [{ ...check, status: 'not_run', reason: 'The sandbox can’t start.' }, { ...check, name: 'Lint', status: 'passed', exitCode: 0 }] } }, [], true)
   assert.deepEqual(gaps.map(gap => gapWords(gap, [c('c1')])), ['Tests wasn’t run. The sandbox can’t start.', 'You can’t see all the changes here.', 'Not judged, criterion 1: One email.'])
   assert.equal(evidenceShort(gaps), 'Checks: 1 not run. Not all changes are shown')
   assert.equal(verdictShort([c('a'), c('b'), c('d')], { a: 'unmet', b: 'met' }), '1 not met, 1 of 3 criteria left to judge')
@@ -73,4 +73,15 @@ test('the approve button names the revision that approving makes', () => {
 test('what the agent says is plain text, and a short build is told in seconds', () => {
   assert.equal(plainText('## Changes\n\n* `slug()` is **shorter**\n  * và nhanh hơn\n\n\n1. Done #2'), 'Changes\n- slug() is shorter\n  - và nhanh hơn\n1. Done #2')
   assert.deepEqual([tookText('2027-01-01T00:00:00Z', '2027-01-01T00:00:15Z'), tookText('2027-01-01T00:00:00Z', '2027-01-01T00:14:10Z'), tookText('2027-01-01T00:00:00Z', null)], ['15 s', '14 min', null])
+})
+
+test('a passed check with a warning, an unseen file and a change that was not shown are each said', () => {
+  const attempt = { criteria: [], checks: [{ name: 'Lint', command: 'l' }], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', patch: 'p', patchTruncated: false, redacted: false,
+    files: [{ path: 'run\u202E.sh', change: 'modified' as const, added: null, removed: null }], checks: [{ name: 'Tests', command: 't', status: 'passed' as const, exitCode: 0, durationMs: 1, log: null, reason: 'The agent changed test.sh, which this check runs.' }] } }
+  const gaps = gapsOf(attempt, [], false)
+  assert.deepEqual(gaps.map(gap => gapWords(gap, [])), [
+    'Tests passed, but this needs a look. The agent changed test.sh, which this check runs.', 'Lint wasn’t run. The computer lists this check but sent no result for it.',
+    'A changed file has no text to show: run\\u202E.sh.', 'You can’t see all the changes here.',
+  ])
+  assert.equal(evidenceShort(gaps), 'Checks: 1 not run. A passed check needs a look. Some files have no text to show. Not all changes are shown')
 })

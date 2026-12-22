@@ -53,7 +53,7 @@
 .fac-rv-checks ul { display: grid; gap: var(--space-1-5); margin-top: var(--space-2); }
 .fac-rv-check { min-width: 0; border-radius: var(--r-item); box-shadow: inset 0 0 0 1px var(--rule); }
 .fac-rv-check:is([data-check=failed], [data-check=timed_out]) { background: color-mix(in srgb, var(--error) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 32%, transparent); }
-.fac-rv-check[data-check=not_run], .fac-rv-untested { background: color-mix(in srgb, var(--pending) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pending) 40%, transparent); }
+.fac-rv-check:is([data-check=not_run], [data-check=doubt]), .fac-rv-untested { background: color-mix(in srgb, var(--pending) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pending) 40%, transparent); }
 .fac-rv-check .fac-rv-check-head { display: grid; height: auto; justify-content: stretch; white-space: normal; transform: none; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-2); width: 100%; min-height: var(--space-10); padding: var(--space-2) var(--space-3); border-radius: var(--r-item); font-size: var(--text-sm); line-height: 20px; text-align: start; }
 .fac-rv-check .fac-rv-check-head[aria-expanded] { background: transparent; }
 @media (hover: hover) { .fac-rv-check .fac-rv-check-head[aria-expanded]:hover { background: var(--hover-row); } }
@@ -63,7 +63,7 @@
 .fac-rv-check-head code { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; font: 400 var(--text-xs)/18px var(--font-mono); color: var(--body); }
 .fac-rv-check-result { grid-column: 2 / -1; font-size: var(--text-xs); line-height: 18px; font-weight: var(--weight-medium); color: var(--muted); }
 :is([data-check=failed], [data-check=timed_out]) > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--error-text); }
-[data-check=not_run] > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--warning-text); }
+:is([data-check=not_run], [data-check=doubt]) > .fac-rv-check-head :is(.fac-rv-check-mark, .fac-rv-check-result) { color: var(--warning-text); }
 .fac-rv-check-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
 .fac-rv-check-why, .fac-rv-nolog { font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-nolog a { text-decoration: underline; }
