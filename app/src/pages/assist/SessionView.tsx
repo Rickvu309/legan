@@ -16,8 +16,11 @@ import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, with
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.ts'
-import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
-import { personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
+import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
+import { ResultCard } from './ResultCard.tsx'
+import { DraftCard } from './DraftCard.tsx'
+import { draftOf, plainLabel } from './resultDraft.ts'
+import type { ResultDraft } from './resultDraft.ts'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './Markdown.tsx'
@@ -145,6 +148,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
+  const held = useRef<ResultDraft | null>(null)
+  const draft = held.current = draftOf(session.activities, last?.id, held.current)
   const waiting = useWaiting(session)
   const computer = useRunComputer(last)
   const checking = useCheckingOn(last)
@@ -152,10 +157,11 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const savingStatus = useSavingStatus(last, made)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
-  const known = useRef<{ activities: Set<string>; ended: Set<string> } | null>(null)
-  known.current ??= { activities: new Set(session.activities.map(keyOf)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
+  const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
+  known.current ??= { activities: new Set(session.activities.map(keyOf)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)), results: madeKeys(made) }
   const seenLive = useRef(new Set<string>())
   const fresh = (key: string) => known.current!.activities.has(key) ? '' : 'arrived'
+  const landed = (key: string) => known.current!.results.has(key) ? '' : 'fade-in'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run?.id
   const retry = useCallback(() => {
@@ -176,7 +182,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
-          {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
+          {made.loose.map(item => <ResultCard key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} className={landed('loose:' + item.id)} />)}
         </div>
       )}
       {shown.map(({ key, run, activities }, i) => {
@@ -192,8 +198,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after: ReactElement[] = [
-          ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run!.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
-          ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} />] : []),
+          ...(run && made.byRun.get(run.id) || []).map((item, n) => <ResultCard key={'doc:' + item.id} item={item} open={run!.id === openRun && item.id === openDocument} onOpen={onOpenDocument}
+            again={n === 0 && run === last && run.state === 'done' && !asked ? () => runAgain(session.id) : null} refused={n === 0 && run === last && run.state === 'done' ? refused : null} className={draft?.run === run!.id ? '' : landed(run!.id + ':' + item.id)} />),
+          ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} draft={draft?.run === run!.id ? draft : null} documents={sessionDocumentIds(session)} />] : []),
           ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
@@ -212,7 +219,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
-              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} />
+              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
@@ -283,7 +290,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: a.action!.label, detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done' })
+const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done' })
 
 function Waiting({ waiting, stated }: { waiting: Waiting; stated: boolean }) {
   return (
@@ -413,7 +420,7 @@ function runLine(run: Run, now: Shown['action'], computer: string | null, checki
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
   if (checking) return { text: waitingForComputer(checking) }
   if (run.state === 'queued' || run.unconfirmed) return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
-  return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
+  return now ? { text: plainLabel(now.label), detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
 
 const STATUS_EXIT: Parameters<typeof exitGhost>[1] = [[null, [{ opacity: 1 }, { opacity: 0 }]]]
@@ -444,7 +451,7 @@ const Tools = memo(function Tools({ items, flat, className }: { items: readonly 
   return <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
 }, sameProps)
 
-const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [] }: {
+const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [] }: {
   items?: Shown[]
   run?: Run | null
   live?: boolean
@@ -456,6 +463,8 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   reply?: string | null | undefined
   fold?: ReactNode
   after?: ReactElement[]
+  draft?: ResultDraft | null
+  documents?: readonly string[]
 }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action!.state === 'active') : []
@@ -471,7 +480,8 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   const now = writing?.action
   const line: Line | null = reply ? { text: REPLY_STATUS[reply]! } : live && !waiting ? runLine(run!, now, computer, checking) : null
   const shown = stated && line?.state ? null : line
-  const count = now && line?.text === now.label && WRITES.has(now.tool) ? line.detail : null
+  const isDraft = !!draft && writing?.id === draft.step
+  const count = now && line?.moving && WRITES.has(now.tool) ? line.detail : null
   return (
     <div ref={exit.box} className="ses-work">
       {fold}
@@ -485,10 +495,11 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
       {live && shown && (
         <div ref={exit.status} className="ses-status">
           <Shimmer still={!line!.moving} detail={count ? null : line!.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line!.text}</Shimmer>
-          {count && <span className="ses-status-count">{count}</span>}
+          {count && !isDraft && <span className="ses-status-count">{count}</span>}
         </div>
       )}
-      {live && !waiting && run?.state === 'running' && writing?.body !== undefined && <Writing text={writing.body} label={writing.action!.label} />}
+      {live && draft && <DraftCard draft={draft} documents={documents} writing={isDraft} />}
+      {live && !waiting && run?.state === 'running' && !isDraft && writing?.body !== undefined && <Writing text={writing.body} label={writing.action!.label} />}
     </div>
   )
 }, sameProps)
@@ -502,7 +513,8 @@ const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 function writtenLine(items: readonly Shown[], runId: string) {
   const last = items.findLast(a => a.runId === runId && a.action && a.action.state !== 'active' && WRITES.has(a.action.tool))?.action
   if (!last) return ''
-  return last.state === 'failed' ? `${last.label} didn’t finish` : last.label
+  const label = plainLabel(last.label)
+  return last.state === 'failed' ? `${label} didn’t finish` : label
 }
 
 const READABLE = /\.(md|markdown|txt)$/i
@@ -628,19 +640,7 @@ function useRunDocuments(session: Session): Made {
   }, [docs, all, session.runs, session.activities])
 }
 
-const KIND: Record<string, { label: string; icon: string }> = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
-
-const updated = (item: TurnItem) => item.n != null && item.applied && !item.created && !item.restored
-
-function turnLine(item: TurnItem, changes: number | null, restorer: string | null) {
-  const kind = KIND[item.kind]!.label
-  if (item.n == null) return [kind, item.did]
-  if (item.restored) return [kind, 'Replaced', `${restorer} restored version ${item.restored.from}`]
-  if (item.used) return [kind, 'Applied', `${restorer} used version ${item.n}`]
-  if (!item.applied) return [kind, `Kept as version ${item.n}`, !item.why && 'Not applied'].filter((x): x is string => Boolean(x))
-  if (item.created) return [kind, 'Created', `Version ${item.n}`]
-  return [kind, 'Updated', (changes ?? 0) > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter((x): x is string => Boolean(x))
-}
+const madeKeys = (made: Made) => new Set([...made.loose.map(item => 'loose:' + item.id), ...[...made.byRun].flatMap(([run, items]) => items.map(item => run + ':' + item.id))])
 
 const isSaving = (run: Run | null | undefined, made: Made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const isNotKept = (run: Run | null | undefined, made: Made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
@@ -652,14 +652,8 @@ function useSavingOn(run: Run | null | undefined) {
   return useCheckingOn(run ? { ...run, state: 'running' } : null)
 }
 
-function SavingTurn({ run }: { run: Run | null }) {
-  const computer = useSavingOn(run)
-  return (
-    <div className="ses-doc is-saving">
-      <span className="ses-doc-icon" aria-hidden="true"><Icon name="docRow" size={16} /></span>
-      <span className="ses-doc-main"><span className="ses-doc-title">{savingLine(computer)}</span></span>
-    </div>
-  )
+function SavingTurn({ run, draft, documents }: { run: Run | null; draft: ResultDraft | null; documents: readonly string[] }) {
+  return <DraftCard draft={draft} documents={documents} saving={savingLine(useSavingOn(run))} />
 }
 
 function NotKeptTurn() {
@@ -680,41 +674,6 @@ function useSavingStatus(last: Run | undefined, made: Made) {
   if (notKept) return NOT_SAVED
   const landed = last && watched.current === last.id ? made.byRun.get(last.id) ?? [] : []
   return landed.length ? `${savedList.format(landed.map(item => item.title || 'Untitled'))} saved` : ''
-}
-
-export function DocumentTurn({ item, open = false, onOpen }: { item: TurnItem; open?: boolean; onOpen: (id: string) => void }) {
-  const kind = KIND[item.kind]!
-  const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
-  const restorer = useStore(s => {
-    const by = item.restored ?? item.used
-    if (!by) return null
-    const { person, name } = personOf(by.by, s.people, s.session.me)
-    if (person && person.id === s.session.me) return 'You'
-    return person ? name : 'A former member'
-  })
-  const line = turnLine(item, changes, restorer)
-  const choose = () => {
-    if ((changes ?? 0) > 0) requestReview(item.id, item.n)
-    onOpen(item.id)
-  }
-  const compare = () => {
-    requestReview(item.id, item.n)
-    onOpen(item.id)
-  }
-  return (
-    <>
-      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-      <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={choose}>
-        <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
-        <span className="ses-doc-main">
-          <span className="ses-doc-title">{item.title || 'Untitled'}</span>
-          <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
-          {!item.applied && !item.used && item.why && <span className="ses-doc-why">{item.why}</span>}
-        </span>
-      </button>
-      {!item.applied && !item.used && item.why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
-    </>
-  )
 }
 
 export function SessionFiles({ session }: { session: Session }) {
