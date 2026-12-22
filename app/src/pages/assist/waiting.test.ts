@@ -44,7 +44,7 @@ test('the run facts keep their reference while a run only counts events, and cha
   const other = { ...run, id: 'other' }
   const first = runFacts({ agentRuns: [run, other] })
   assert.equal(runFacts({ agentRuns: [{ ...run, events: 2 }, other] }), first)
-  const changes = [{ machine: 'b' }, { requestedMachine: 'b' }, { queuedCause: 'all_offline' as const }, { queuedReason: 'No computer is online.' }, { id: 'r2' }]
+  const changes = [{ machine: 'b' }, { requestedMachine: 'b' }, { queuedCause: 'all_offline' as const }, { queuedReason: 'No computer is online.' }, { unconfirmed: true as const }, { id: 'r2' }]
   for (const change of changes) {
     const was = runFacts({ agentRuns: [run, other] })
     const now = runFacts({ agentRuns: [{ ...run, ...change }, other] })

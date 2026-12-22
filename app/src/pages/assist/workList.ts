@@ -1,5 +1,5 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
-import { checkingOn, waitingForComputer, waitingOf } from './waiting.ts'
+import { checkingOn, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
 import { askedText } from './quote.ts'
 import { withRerun } from './rerun.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
@@ -246,7 +246,7 @@ export function workList({
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withRerun(s, rerunning?.[s.id]), issues, agentRuns, decks, computers))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), issues, agentRuns, decks, computers))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p, decks))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
@@ -288,7 +288,7 @@ export function workList({
 
 export function itemFor(state: ItemState, id: string): WorkItem | null {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(withRerun(session, state.rerunning?.[id]), state.issues, state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
+  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), state.issues, state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }
