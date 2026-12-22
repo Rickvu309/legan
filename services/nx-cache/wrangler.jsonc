@@ -1,0 +1,14 @@
+{
+  "name": "legan-nx-cache",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "nx-cache.legan.app", "custom_domain": true }
+  ],
+  "r2_buckets": [
+    { "binding": "CACHE", "bucket_name": "legan-nx-cache" }
+  ],
+  "observability": { "enabled": true }
+}

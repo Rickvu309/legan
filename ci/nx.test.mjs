@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
+import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { NEVER_CACHED_IDS } from './checks/nx.mjs'
@@ -15,14 +17,15 @@ import { partsAt } from './ops/release/state.mjs'
 import { runnerFiles } from '../runner/install/build.mjs'
 import { readShaky, rerunFailures, rerunStateFile } from './shaky.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
+import nxCacheWorker from '../services/nx-cache/src/worker.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const registry = JSON.parse(readFileSync(join(import.meta.dirname, 'nx/projects.json'), 'utf8'))
 const nxJson = JSON.parse(readFileSync(join(import.meta.dirname, '../nx.json'), 'utf8'))
 const plugin = createRequire(import.meta.url)('./nx/plugin.cjs')
-const EXPECTED_PROJECTS = ['app', 'ci', 'cli', 'railway', 'runner', 'server', 'shared', 'site']
+const EXPECTED_PROJECTS = ['app', 'ci', 'cli', 'nx-cache', 'railway', 'runner', 'server', 'shared', 'site']
 const CHECK_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'server:typecheck', 'server:lint', 'railway:typecheck', 'ci:boundaries']
-const TEST_IDS = ['app:test-contracts', 'runner:test', 'cli:test']
+const TEST_IDS = ['app:test-contracts', 'runner:test', 'cli:test', 'nx-cache:test']
 const CACHED_IDS = [...CHECK_IDS, ...TEST_IDS]
 const STATIC_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'ci:boundaries']
 const SERVER_IDS = ['server:typecheck', 'server:lint', 'ci:boundaries']
@@ -47,6 +50,15 @@ const PR3_FILES = [
   ...['run', 'shaky', 'changes'].map(stem => `ci/${stem}.mjs`),
   ...['nx', 'changes', 'shaky'].map(stem => `ci/${stem}.test.mjs`),
 ]
+const PR4_FILES = [
+  ...['package.json', 'wrangler.jsonc', 'src/worker.mjs', 'src/worker.test.mjs'].map(file => `services/nx-cache/${file}`),
+  '.github/workflows/ci.yml',
+  'ci/nx/projects.json',
+  'ci/nx/audit.test.mjs',
+  ...['nx', 'run', 'changes', 'seams', 'checks/lanes'].map(stem => `ci/${stem}.mjs`),
+  ...['nx', 'changes', 'checks/lanes', 'checks/nx'].map(stem => `ci/${stem}.test.mjs`),
+]
+const PR_FILES = [...PR1_FILES, ...PR2_FILES, ...PR3_FILES, ...PR4_FILES]
 const PRODUCT_FILES = [
   ...['app', 'server', 'site', '.railway'].flatMap(dir => [`${dir}/package.json`, `${dir}/bun.lock`]),
   ...['Dockerfile', '.dockerignore'].map(file => `server/${file}`),
@@ -90,6 +102,9 @@ test('nxEnv keeps the remote cache only on CI with both a server and a token', (
   assert.deepEqual(kept(nxEnv(both)), [], 'a laptop never talks to the remote cache')
   assert.deepEqual(kept(nxEnv({ ...both, CI: 'false' })), [])
   assert.deepEqual(kept(nxEnv(both, { allowRemoteCache: true })), REMOTE_CACHE_ENV)
+  assert.deepEqual(kept(nxEnv({ ...both, CI: 'true' }, { isolatedDir: '/tmp/iso' })), [], 'a scratch run on CI never reads or writes the shared remote cache')
+  assert.deepEqual(kept(nxEnv({ ...both, CI: 'true' }, { isolatedDir: '/tmp/iso', allowRemoteCache: true })), REMOTE_CACHE_ENV)
+  assert.deepEqual(kept(nxEnv({ [server]: 'https://cache.example', [token]: '' }, { allowRemoteCache: true })), [], 'a fork PR gets an empty token, so Nx runs local-only and never sends a request that answers 401')
 })
 
 test('nxEnv with isolatedDir points the cache and the workspace data at two folders inside it', () => {
@@ -203,7 +218,7 @@ test('the task launcher passes only the allow-listed environment, stays inside t
   assert.equal(launch(['.', 'legan-no-such-command']).status, 127)
 })
 
-test('the plugin builds every registry project at its root, caching exactly the ten static checks and the three fast test suites', () => {
+test('the plugin builds every registry project at its root, caching exactly the ten static checks and the four fast test suites', () => {
   assert.equal(plugin.name, 'legan-nx-plugin')
   assert.equal(plugin.createNodesV2, undefined)
   const [glob, create] = plugin.createNodes
@@ -259,7 +274,7 @@ test('the plugin writes task results atomically, and never fails the run when it
   assert.deepEqual(readdirSync(dir), ['results.json'])
 })
 
-test('live: Nx 24 sees exactly the 8 registry projects, infers no package script, caches only the static checks and fast tests and reports results', { timeout: 300_000 }, async t => {
+test('live: Nx 24 sees exactly the 9 registry projects, infers no package script, caches only the static checks and fast tests and reports results', { timeout: 300_000 }, async t => {
   const isolatedDir = scratch(t)
   const bin = ensureNx(root)
   assert.ok(existsSync(bin))
@@ -295,15 +310,15 @@ test('live: Nx 24 sees exactly the 8 registry projects, infers no package script
   assert.ok(readdirSync(join(isolatedDir, 'workspace-data')).some(f => f.endsWith('.db')), 'Nx kept its database in the isolated folder, not in ~/.nx')
 })
 
-test('the PR 1, PR 2 and PR 3 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
-  for (const file of [...PR1_FILES, ...PR2_FILES, ...PR3_FILES]) {
+test('the PR 1 to PR 4 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
+  for (const file of PR_FILES) {
     assert.ok(!PRODUCT_FILES.includes(file), file)
     assert.ok(!['app/', 'server/', 'site/', 'runner/', '.railway/', 'shared/', 'cli/'].some(dir => file.startsWith(dir)), file)
   }
   const runnerShips = new Set(runnerFiles().map(name => `runner/${name}`))
-  assert.deepEqual([...PR1_FILES, ...PR2_FILES, ...PR3_FILES].filter(file => runnerShips.has(file)), [])
+  assert.deepEqual(PR_FILES.filter(file => runnerShips.has(file)), [])
   const dockerignore = readFileSync(join(root, 'server/.dockerignore'), 'utf8')
-  assert.deepEqual(judgeServerFiles([...PR1_FILES, ...PR2_FILES, ...PR3_FILES], dockerignore).runtime, [])
+  assert.deepEqual(judgeServerFiles(PR_FILES, dockerignore).runtime, [])
   const dir = scratch(t)
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim()
   git('init', '-q', '-b', 'main')
@@ -314,7 +329,7 @@ test('the PR 1, PR 2 and PR 3 diffs deploy nothing: neither the site nor the bac
   git('add', '-A')
   git('commit', '-q', '-m', 'live')
   const live = git('rev-parse', 'HEAD')
-  for (const file of [...PR1_FILES, ...PR2_FILES, ...PR3_FILES]) write(dir, file, `${file}\n`)
+  for (const file of PR_FILES) write(dir, file, `${file}\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'nx')
   const target = git('rev-parse', 'HEAD')
@@ -348,6 +363,7 @@ test('a batch is one nx run-many whose targets times projects are exactly the id
   assert.deepEqual(batchPlan(registry, CHECK_IDS).ids, CHECK_IDS, 'the ten cached checks form one exact batch')
   assert.deepEqual(batchPlan(registry, [...STATIC_IDS, 'app:test-contracts']), { ids: [...STATIC_IDS, 'app:test-contracts'], projects: ['app', 'ci'], targets: ['tokens', 'icons', 'lint', 'typecheck', 'harness', 'ds-audit', 'boundaries', 'test-contracts'] }, 'the static lane runs app:test-contracts in its one batch')
   for (const id of ['runner:test', 'cli:test']) assert.deepEqual(batchPlan(registry, [id]).ids, [id])
+  assert.deepEqual(batchPlan(registry, [...STATIC_IDS, 'app:test-contracts', 'nx-cache:test']).projects, ['app', 'ci', 'nx-cache'], 'the static lane runs nx-cache:test in the same batch')
   assert.throws(() => batchPlan(registry, CACHED_IDS), /would also run server:test; split/, 'server:test is never cached, so no batch may pull it in')
   assert.throws(() => batchPlan(registry, ['app:typecheck', 'server:lint']), /would also run app:lint, server:typecheck; split/)
   assert.throws(() => batchPlan(registry, ['app:nope']), /has no target app:nope/)
@@ -498,7 +514,7 @@ function demoWorkspace(t) {
   const logs = mkdtempSync(join(tmpdir(), 'legan-nx-runs-'))
   t.after(() => rmSync(logs, { recursive: true, force: true }))
   const runs = () => existsSync(join(logs, 'runs.log')) ? readFileSync(join(logs, 'runs.log'), 'utf8').trim().split('\n').length : 0
-  const env = extra => ({ ...process.env, TMPDIR: logs, ...extra })
+  const env = extra => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !REMOTE_CACHE_ENV.includes(name))), TMPDIR: logs, ...extra })
   return { dir, git, linkNx, runs, env }
 }
 
@@ -590,6 +606,87 @@ test('adversary: a second worktree of the same repo replays every entry the firs
   assert.ok(readdirSync(join(home, '.nx')).length > 0, 'the cache lives in the shared home pool, not in either worktree')
   const telemetry = readFileSync(join(dir, '.git', TELEMETRY), 'utf8').trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(telemetry.map(r => [r.worktree, r.id, r.cacheHit]), [[dir, 'demo:check', false], [dir, 'demo:dated', false], [other, 'demo:check', false], [other, 'demo:check', true], [other, 'demo:dated', true]])
+})
+
+const CACHE_TOKENS = { MAIN_RW_TOKEN: 'main-token', PR_RW_TOKEN: 'pr-token', LOCAL_RO_TOKEN: 'ro-token' }
+
+async function nxCacheServer(t) {
+  const objects = new Map()
+  const bucket = {
+    get: async key => objects.has(key) ? { size: objects.get(key).length, body: new Response(objects.get(key)).body } : null,
+    head: async key => objects.has(key) ? { size: objects.get(key).length } : null,
+    put: async (key, body) => {
+      objects.set(key, new Uint8Array(await new Response(body).arrayBuffer()))
+    },
+  }
+  const log = []
+  const server = createServer(async (req, res) => {
+    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Readable.toWeb(req)
+    const request = new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, body, duplex: 'half' })
+    const response = await nxCacheWorker.fetch(request, { ...CACHE_TOKENS, CACHE: bucket })
+    log.push([req.method, response.status])
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    if (response.body) Readable.fromWeb(response.body).pipe(res)
+    else res.end()
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => new Promise(done => server.close(done)))
+  return { url: `http://127.0.0.1:${server.address().port}`, objects, log }
+}
+
+test('remote: real Nx 24 uploads a cold miss to the nx-cache worker with 200, a second checkout replays it as remote-cache, a read-only token 403 never fails the task, and an empty token sends nothing', { timeout: 240_000 }, async t => {
+  ensureNx(root)
+  const { dir, linkNx, runs, env } = demoWorkspace(t)
+  const cache = await nxCacheServer(t)
+  const [server, token] = REMOTE_CACHE_ENV
+  const remote = (at, secret) => one(at, 'demo:check', { isolatedDir: scratch(t), allowRemoteCache: true, env: env({ CI: 'true', [server]: cache.url, [token]: secret }) })
+  const cold = await remote(dir, CACHE_TOKENS.MAIN_RW_TOKEN)
+  assert.deepEqual([cold.status, cold.ok, cold.cacheHit, runs()], ['success', true, false, 1], cold.output)
+  assert.deepEqual(cache.log, [['GET', 404], ['PUT', 200]])
+  assert.deepEqual([...cache.objects.keys()].map(key => key.split('/')[0]), ['main'])
+  const other = `${dir}-clone`
+  t.after(() => rmSync(other, { recursive: true, force: true }))
+  execFileSync('git', ['clone', '-q', dir, other])
+  linkNx(other)
+  cpSync(join(dir, 'demo/node_modules'), join(other, 'demo/node_modules'), { recursive: true })
+  const hit = await remote(other, CACHE_TOKENS.PR_RW_TOKEN)
+  assert.deepEqual([hit.status, hit.cacheHit, hit.ok, runs()], ['remote-cache', true, true, 1], hit.output)
+  assert.deepEqual(cache.log.slice(2), [['GET', 200]], 'a fresh checkout with an empty local cache replays the entry main stored')
+  writeFileSync(join(other, 'demo/input.txt'), 'b\n')
+  const readOnly = await remote(other, CACHE_TOKENS.LOCAL_RO_TOKEN)
+  assert.deepEqual([readOnly.status, readOnly.ok, readOnly.cacheHit, runs()], ['success', true, false, 2], readOnly.output)
+  assert.deepEqual(cache.log.slice(3), [['GET', 404], ['PUT', 403]])
+  assert.equal(cache.objects.size, 1, 'the read-only token stored nothing')
+  writeFileSync(join(other, 'demo/input.txt'), 'c\n')
+  const fork = await remote(other, '')
+  assert.deepEqual([fork.status, fork.ok, runs()], ['success', true, 3], fork.output)
+  assert.equal(cache.log.length, 5, 'with an empty token Nx never called the server')
+})
+
+const workflowJobs = file => {
+  const text = readFileSync(join(root, '.github/workflows', file), 'utf8')
+  const jobs = text.slice(text.indexOf('\njobs:\n'))
+  return Object.fromEntries([...jobs.matchAll(/^ {2}([\w-]+):\n([\s\S]*?)(?=^ {2}[\w-]+:\n|(?![\s\S]))/gm)].map(([, name, body]) => [name, body]))
+}
+
+test('CI hands the remote cache token only to the ci/run.mjs step of the jobs that run cached Nx targets, each with a hard timeout, and the main token only on a push to main', () => {
+  const jobs = workflowJobs('ci.yml')
+  const withToken = Object.keys(jobs).filter(name => jobs[name].includes('NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN'))
+  assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'image'])
+  for (const name of withToken) {
+    assert.match(jobs[name], /^ {4}timeout-minutes: \d+$/m, `${name} needs a timeout: Nx retries an unanswered upload for minutes`)
+    assert.match(jobs[name], new RegExp(`^ {6}- run: node ci/run\\.mjs ${name}\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)
+    assert.equal(jobs[name].match(/NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN/g).length, 1, name)
+    assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https:\/\/nx-cache\.legan\.app$/m, name)
+    assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: \$\{\{ github\.event_name == 'push' && secrets\.NX_CACHE_MAIN_TOKEN \|\| github\.event_name != 'push' && secrets\.NX_CACHE_PR_TOKEN \|\| '' \}\}$/m, name)
+  }
+  for (const name of ['nx-audit', 'changes', 'comments', 'ci']) assert.ok(!jobs[name].includes('NX_SELF_HOSTED'), `${name} runs Nx live or not at all, so it gets no cache token`)
+  for (const [name, body] of Object.entries(jobs)) {
+    if (body.includes('nx.mjs') || body.includes('ci/run.mjs')) assert.match(body, /^ {4}timeout-minutes: \d+$/m, name)
+  }
+  assert.match(workflowJobs('nx-fresh.yml')['fresh-compare'], /^ {4}timeout-minutes: \d+$/m)
+  assert.ok(!readFileSync(join(root, '.github/workflows/nx-fresh.yml'), 'utf8').includes('NX_SELF_HOSTED'), 'the nightly fresh compare runs live, never from the remote cache')
+  assert.ok(!readFileSync(join(root, '.github/workflows/remote.yml'), 'utf8').includes('NX_SELF_HOSTED'), 'the remote workflow holds no secret, so remote runs use the local cache only')
 })
 
 test('adversary: on CI a cached test step that fails, then passes on its rerun, is noted shaky, and the pass on retry is never cached', { timeout: 180_000 }, async t => {
