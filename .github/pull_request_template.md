@@ -3,7 +3,7 @@
 
 ## Before / after
 
-Show what a person sees on main and on this branch: two screenshots of the same state, one from each. Run `node ci/proof.mjs --ci --story <story id> --route <path> --pr <number>` and CI takes both and fills this section, then say in a sentence what to look at. If nothing looks different, write the line "No visible change:" and what changed instead, and delete this sentence.
+Show what a person sees on main and on this branch: two screenshots of the same state, one from each, and a marked copy of the after one. Run `node ci/proof.mjs --ci --story <story id> --mark '<role> <name> = <note>' --route <path> --pr <number>` and CI takes both, rings each changed area and each control you mark with your note, and fills this section, then say in a sentence what to look at. If nothing looks different, write the line "No visible change:" and what changed instead, and delete this sentence.
 
 ## What changed
 

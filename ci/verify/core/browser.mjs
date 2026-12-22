@@ -80,8 +80,8 @@ const shortPath = url => {
   return pathname.replace(/[A-Za-z0-9_-]{20,}/g, '…')
 }
 
-export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}) {
-  await heavySlot('node ci/verify.mjs drive', { alongside: true })
+export async function openBrowser({ width = 1440, height = 900, scale = 2, slot = { label: 'node ci/verify.mjs drive' } } = {}) {
+  await heavySlot(slot.label, { alongside: true, reason: slot.reason })
   const chrome = startChrome({ width, height })
   const browserUrl = await chrome.endpoint
   const port = new URL(browserUrl).port
