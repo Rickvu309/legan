@@ -57,7 +57,7 @@ const sandbox = (name: string): Fix => ({ text: `The page of ${name} in Settings
 
 const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
   windows: n => ({ says: `${n.computer} runs Windows, and builds need macOS or Linux.`, short: 'Runs Windows, and builds need macOS or Linux.', fix: { text: 'Choose a Mac or a Linux computer.' } }),
-  machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen)}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen)}.` : 'Offline.', fix: wake(n.computer) }),
+  machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer) }),
   machine_paused: n => ({ says: `${n.computer} is paused, so it takes no new work.`, short: 'Paused, so it takes no new work.', fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open Computers' } } }),
   machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer, or add it again.', action: { does: 'add_computer', label: 'Add computer' } } }),
   repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder.`, command: leganCommand('repo add .') } }),

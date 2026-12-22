@@ -10,7 +10,7 @@ import { Section } from '../kit/RecordPage.tsx'
 import { revisionPath } from '../work-orders/links.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { factoryApi } from '../api.ts'
-import { midSentence, useAsk, useDelivering } from './useDelivery.tsx'
+import { useAsk, useDelivering } from './useDelivery.tsx'
 import { failureWords, holdsKey, waitingWords } from './words.ts'
 import './delivery.css'
 
@@ -86,7 +86,7 @@ function Seen({ pullRequest: { state, seenAt } }: { pullRequest: PullRequest }) 
   return <Tooltip label={seen}><span className="dlv-state" data-state={state} tabIndex={0}>{STATE[state]}<span className="sr-only">, {seen}</span></span></Tooltip>
 }
 
-const seenText = (at: string | undefined, time: (text: string) => string): string => recentText(at) ?? time(midSentence(whenText(at)))
+const seenText = (at: string | undefined, time: (text: string) => string): string => recentText(at) ?? time(whenText(at, { mid: true }))
 
 const ENDED_BADLY = new Set(['failed', 'stopped', 'lost'])
 

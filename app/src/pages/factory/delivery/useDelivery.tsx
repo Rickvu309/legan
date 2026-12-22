@@ -49,8 +49,6 @@ const stopDelivery = async (run: string): Promise<void> => {
   if (remote()) await api().runs.stop(run)
 }
 
-export const midSentence = (when: string): string => when.replace(/^(?:Today|Yesterday)/, day => day.toLowerCase())
-
 export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
   const time = useTime()
   const found = useDelivering(order, attempts)
@@ -74,7 +72,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
     const { pullRequest, endedAt } = delivery ?? {}
     return {
       primary: pullRequest && <Button icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>,
-      note: endedAt ? `Delivered ${time(midSentence(whenText(endedAt)))}` : null,
+      note: endedAt ? `Delivered ${time(whenText(endedAt, { mid: true }))}` : null,
     }
   }
   const waiting = waitingWords(run, machineName, 'The delivery starts when it’s back.')

@@ -98,7 +98,7 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
   const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
   return (
     <div className="fac-rv-decided">
-      <p className="fac-rv-decided-head"><StageMark stage={decided.decision} /><b>{accepted ? 'You accepted this attempt' : 'You asked for changes'}, {whenText(decided.at)}</b></p>
+      <p className="fac-rv-decided-head"><StageMark stage={decided.decision} /><b>{accepted ? 'You accepted this attempt' : 'You asked for changes'}, {whenText(decided.at, { mid: true })}</b></p>
       {decided.note && <p className="fac-rv-note">{decided.note}</p>}
       {accepted && decided.unproved.length > 0 && (
         <div className="fac-rv-unproved">
@@ -119,7 +119,7 @@ export function Decision({ review, leave }: { review: ReviewState; leave: () => 
   if (!latest) {
     return (
       <div className="fac-rv-decided">
-        {decided && <p className="fac-rv-decided-head"><StageMark stage={decided.decision} /><b>{decided.decision === 'accepted' ? 'You accepted this attempt' : 'You asked for changes'}, {whenText(decided.at)}</b></p>}
+        {decided && <p className="fac-rv-decided-head"><StageMark stage={decided.decision} /><b>{decided.decision === 'accepted' ? 'You accepted this attempt' : 'You asked for changes'}, {whenText(decided.at, { mid: true })}</b></p>}
         <p className="fac-rv-hint">Attempt {order.attempts} is newer. You can only review the newest finished attempt.</p>
         <div className="fac-rv-acts"><Button to={reviewPath(order.key)}>Go to attempt {order.attempts}</Button></div>
       </div>
