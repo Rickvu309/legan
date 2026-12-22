@@ -25,20 +25,20 @@ function demoSessions(now: number): AgentSession[] {
       ],
     }),
     session('brief', {
-      title: 'Tighten the Q1 launch brief', project: 'q1-launch', document: 'q1-brief', createdAt: at(26),
+      title: 'Tighten the tax alert brief', project: 'q1-launch', document: 'q1-brief', createdAt: at(26),
       runs: [run('run-demo-brief', at(26), at(24))],
       activities: [
-        prompt('run-demo-brief', at(26), 'Tighten the Q1 launch brief to one page.'),
-        step('run-demo-brief', 1, at(25), 'Read Q1 launch brief', 'Revision 3'),
-        { id: 'run-demo-brief-end', runId: 'run-demo-brief', at: at(24), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19 with the webinar?' },
+        prompt('run-demo-brief', at(26), 'Tighten the tax alert brief to one page.'),
+        step('run-demo-brief', 1, at(25), 'Read Tax alert brief', 'Revision 3'),
+        { id: 'run-demo-brief-end', runId: 'run-demo-brief', at: at(24), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19 with the briefing?' },
       ],
     }),
     session('email', {
-      title: 'Draft the Q1 launch email', project: 'q1-launch', createdAt: at(180), seenAt: at(170),
+      title: 'Draft the client tax alert', project: 'q1-launch', createdAt: at(180), seenAt: at(170),
       runs: [run('run-demo-email', at(180), at(170))],
       activities: [
-        prompt('run-demo-email', at(180), 'Draft the Q1 launch email for the 248 active customers.'),
-        step('run-demo-email', 1, at(178), 'Read Q1 launch brief', 'Revision 3'),
+        prompt('run-demo-email', at(180), 'Draft the client tax alert for the 248 active clients.'),
+        step('run-demo-email', 1, at(178), 'Read Tax alert brief', 'Revision 3'),
         { id: 'run-demo-email-end', runId: 'run-demo-email', at: at(170), type: 'response', body: 'Revision 2 is ready for Lan’s review.\n\nI shortened the introduction to one sentence and kept the Jan 15 date.' },
       ],
     }),
@@ -46,8 +46,8 @@ function demoSessions(now: number): AgentSession[] {
       title: 'Write three subject lines', project: 'q1-launch', parent: 'email', createdAt: at(160), seenAt: at(150), doneAt: at(140),
       runs: [run('run-demo-subjects', at(160), at(150))],
       activities: [
-        prompt('run-demo-subjects', at(160), 'Write three subject lines for the Q1 launch email.'),
-        { id: 'run-demo-subjects-end', runId: 'run-demo-subjects', at: at(150), type: 'response', body: 'Three subject lines are ready.\n\n1. Q1 is here: what changes on Jan 15\n2. Your Q1 launch guide\n3. Everything new this quarter' },
+        prompt('run-demo-subjects', at(160), 'Write three subject lines for the tax alert email.'),
+        { id: 'run-demo-subjects-end', runId: 'run-demo-subjects', at: at(150), type: 'response', body: 'Three subject lines are ready.\n\n1. 2026 tax finalisation: what to prepare by Mar 31\n2. Three CIT changes that affect your return\n3. Your 2026 finalisation checklist' },
       ],
     }),
     session('nda', {
@@ -66,27 +66,27 @@ export const data = () => demoData(Date.now())
 const demoData = (now: number) => ({
   inbox: [
     {
-      id: 'n1', issue: 'MKT-1', who: 'ln', kind: 'mention', line: 'Lan mentioned you', time: '2h', read: true, archived: false, snoozed: null,
+      id: 'n1', issue: 'ADV-1', who: 'ln', kind: 'mention', line: 'Lan mentioned you', time: '2h', read: true, archived: false, snoozed: null,
       body: {
-        time: '8:58 AM', text: '@Tuấn I checked the list. All 12 unsubscribed customers are excluded.',
-        card: { icon: 'members', title: 'Active customers', meta: ['248 included', '12 excluded'], to: '/review/MKT-1' },
+        time: '8:58 AM', text: '@Tuấn I checked the list. All 12 unsubscribed clients are excluded.',
+        card: { icon: 'members', title: 'Active clients', meta: ['248 included', '12 excluded'], to: '/review/ADV-1' },
         actions: ['review', 'issue'], reply: 'Reply to Lan…',
       },
     },
     {
-      id: 'n2', issue: 'MKT-1', who: 'legan', kind: 'agent', line: 'Legan prepared revision 2', time: '2h', read: true, archived: false, snoozed: null,
+      id: 'n2', issue: 'ADV-1', who: 'legan', kind: 'agent', line: 'Legan prepared revision 2', time: '2h', read: true, archived: false, snoozed: null,
       body: {
         time: '8:54 AM', text: 'I shortened the introduction to one sentence, as Lan asked. Revision 2 is ready for your review.',
-        card: { icon: 'draftDoc', title: 'Q1 launch email', meta: ['Revision 2', 'Ready for your review'], to: '/review/MKT-1' },
+        card: { icon: 'draftDoc', title: 'Tax alert email', meta: ['Revision 2', 'Ready for your review'], to: '/review/ADV-1' },
         actions: ['review', 'issue'], reply: 'Reply to Legan…',
       },
     },
     {
-      id: 'n3', issue: 'FIN-32', who: 'hp', kind: 'assigned', line: 'Hai assigned this to you', time: '3d', read: false, archived: false, snoozed: null,
+      id: 'n3', issue: 'FIN-32', who: 'hp', kind: 'assigned', line: 'Hải assigned this to you', time: '3d', read: false, archived: false, snoozed: null,
       body: {
         time: 'Tue 4:20 PM', text: 'Invoice 1042 is still unpaid. Could you send the reminder before Friday?',
         card: { icon: 'docLink', title: 'Invoice 1042', meta: ['Due Friday', 'Reminder not sent'], to: '/issue/FIN-32' },
-        actions: ['issue'], reply: 'Reply to Hai…',
+        actions: ['issue'], reply: 'Reply to Hải…',
       },
     },
   ],
@@ -96,8 +96,8 @@ const demoData = (now: number) => ({
     {
       id: 'run-q1-check',
       kind: 'chat',
-      title: 'Q1 launch readiness check',
-      prompt: 'What is blocking the Q1 launch before Jan 15?',
+      title: 'Tax alert readiness check',
+      prompt: 'What is blocking the client tax alert before Jan 15?',
       issue: null,
       team: 'mkt',
       project: 'q1-launch',
@@ -106,15 +106,15 @@ const demoData = (now: number) => ({
       startedAt: '8:40 AM',
       createdAt: new Date(now - 50 * 60000).toISOString(),
       messages: [
-        { id: 'm1', role: 'user', text: 'What is blocking the Q1 launch before Jan 15?', time: '8:40 AM' },
-        { id: 'm2', role: 'assistant', text: 'Two sub-issues on MKT-1 remain open: Lan is confirming the 248 active recipients in MKT-92, and final approval on revision 2 sits with you in MKT-93.', time: '8:40 AM', elapsed: 4, steps: [{ title: 'Checked Q1 launch project', detail: '8 issues, 25% complete' }] },
+        { id: 'm1', role: 'user', text: 'What is blocking the client tax alert before Jan 15?', time: '8:40 AM' },
+        { id: 'm2', role: 'assistant', text: 'Two sub-issues on ADV-1 remain open: Lan is confirming the 248 active recipients in ADV-92, and final approval on revision 2 sits with you in ADV-93.', time: '8:40 AM', elapsed: 4, steps: [{ title: 'Checked Tax alert project', detail: '8 issues, 25% complete' }] },
       ],
       sources: [],
     },
   ],
   agentSessions: demoSessions(now),
   workView: { collapseRunning: false, tip: true, ordering: 'activity', autoArchive: '1w', doneOpen: true },
-  recents: ['launch email', 'invoice'],
+  recents: ['tax alert', 'invoice'],
   searchView: { order: 'relevance', done: true, filters: [] },
   agentPanel: null,
   workDraft: null,

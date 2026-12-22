@@ -65,7 +65,7 @@ export const AgentRoomDeckReading = room('/document/market-entry-deck?view=readi
 export const AgentRoomIssues = room('/team/mkt/issues', 'Agent open beside the Issues list covers none of it')
 export const AgentRoomBoard = room('/team/mkt/issues?view=board', 'Agent open beside the board covers none of it')
 export const AgentRoomProject = room('/project/q1-launch', 'Agent open beside a project covers none of it')
-export const AgentRoomIssue = room('/issue/MKT-1', 'Agent open beside an issue covers none of it')
+export const AgentRoomIssue = room('/issue/ADV-1', 'Agent open beside an issue covers none of it')
 export const AgentRoomHome = room('/workspace', 'Agent open beside Home covers none of it')
 export const AgentRoomInbox = room('/inbox', 'Agent open beside the Inbox covers none of it')
 

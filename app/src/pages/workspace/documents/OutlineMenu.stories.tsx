@@ -35,7 +35,7 @@ function addNotes(id: string, headings: string[], { reader = false, levels = {} 
   const body: Block[] = headings.flatMap((heading, i) => [{ ...block('h', heading), ...(levels[i] && { level: levels[i] }) }, ...LINES.map(line => block('p', line))])
   update(s => ({ documents: [{
     id, title: 'Riverside kiosk field notes', owner: reader ? 'someone-else' : me, access: reader ? [{ person: me, role: 'Can view' }] : undefined,
-    pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    pinned: false, body, team: 'mkt', visibility: 'Advisory',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }

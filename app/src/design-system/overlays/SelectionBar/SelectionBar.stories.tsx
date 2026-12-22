@@ -12,10 +12,10 @@ import { PRIORITIES, priorityLabel } from '../../components/data-display/Priorit
 import { toast } from '../OverlayHost/OverlayHost.tsx'
 
 const issues = [
-  { id: 'MKT-1', title: 'Draft the launch announcement', priority: 'high', status: 'in-review' },
-  { id: 'MKT-2', title: 'Record the walkthrough', priority: 'medium', status: 'in-progress' },
-  { id: 'MKT-3', title: 'Update the pricing page', priority: 'low', status: 'todo' },
-  { id: 'MKT-4', title: 'Plan the customer webinar', priority: 'none', status: 'backlog' },
+  { id: 'ADV-1', title: 'Draft the launch announcement', priority: 'high', status: 'in-review' },
+  { id: 'ADV-2', title: 'Record the walkthrough', priority: 'medium', status: 'in-progress' },
+  { id: 'ADV-3', title: 'Update the pricing page', priority: 'low', status: 'todo' },
+  { id: 'ADV-4', title: 'Plan the customer webinar', priority: 'none', status: 'backlog' },
 ]
 
 interface SelectionBarStoryArgs extends SelectionBarProps {
@@ -122,11 +122,11 @@ export const Interactive: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(c.queryByRole('toolbar')).toBeNull())
     await expect(args.onClear).toHaveBeenCalledTimes(1)
-    await userEvent.click(c.getByRole('checkbox', { name: 'Select MKT-2' }))
+    await userEvent.click(c.getByRole('checkbox', { name: 'Select ADV-2' }))
     await userEvent.click(await c.findByRole('button', { name: 'Delete' }))
     await expect(c.queryByText('Record the walkthrough')).toBeNull()
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(c.getByRole('checkbox', { name: 'Select MKT-2' })).toBeChecked())
+    await waitFor(() => expect(c.getByRole('checkbox', { name: 'Select ADV-2' })).toBeChecked())
     await expect(c.getByRole('toolbar')).toHaveTextContent('1 selected')
   },
 }

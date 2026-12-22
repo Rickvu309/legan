@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BUDGETS, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
+import { demo } from '../src/data/demo.ts'
+import { BUDGETS, DEMO_TITLE, demoRows, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
 
 const routes = { routes: [['/issues', 'issues-list']], packs: { 'issues-list': { scripts: ['issues-list-c.js'], styles: ['issues-list-c.css'] } } }
 
@@ -91,4 +92,18 @@ test('the budgets stay about ten percent above what the product build reached, s
   assert.ok(BUDGETS.appEntry.bytes <= 450_000)
   assert.ok(BUDGETS.signInStyles.bytes < 146_000 * 0.4)
   assert.ok(BUDGETS.preloadedFonts.bytes < 352_240 / 2)
+})
+
+test('a product file that holds a demo row is refused, and the title it looks for is a real demo project', () => {
+  const none = { issues: [], labels: [], labelMeta: {}, projects: [], documents: [] }
+  assert.ok(demo.data(none).projects.some(project => project.name === DEMO_TITLE))
+  const dir = build({ 'index-a.js': 10 })
+  try {
+    assert.deepEqual(demoRows(dir), [])
+    writeFileSync(join(dir, 'demo-z.js'), `const rows = [{ name: '${DEMO_TITLE}' }]`)
+    assert.equal(demoRows(dir).length, 1)
+    assert.match(demoRows(dir)[0], /^demo-z\.js holds demo rows/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

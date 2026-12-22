@@ -16,7 +16,7 @@ const meta = {
   title: 'Molecules/Layout/Row',
   component: Row,
   parameters: { docs: { description: { component: 'A single list item with independent selection and opening. Supply a title, an optional link or action, and slots for metadata.' } } },
-  args: { title: 'Q1 launch brief', selected: false, onSelect: fn(), onOpen: fn() },
+  args: { title: 'Tax alert brief', selected: false, onSelect: fn(), onOpen: fn() },
   argTypes: {
     leading: { control: false, description: 'Identifier, glyph or priority before the flexible title.' },
     trailing: { control: false, description: 'Non-shrinking metadata and secondary actions.' },
@@ -65,7 +65,7 @@ export const Focused: Story = { args: { focused: true } }
 export const SelectedBlock: Story = {
   render: () => (
     <div role="list" aria-label="Documents">
-      <Row role="listitem" title="Q1 launch brief" selected onSelect={() => {}} leading={<Icon name="docRow" />} />
+      <Row role="listitem" title="Tax alert brief" selected onSelect={() => {}} leading={<Icon name="docRow" />} />
       <Row role="listitem" title="Pricing FAQ" selected focused onSelect={() => {}} leading={<Icon name="docRow" />} />
       <Row role="listitem" title="Webinar outline" onSelect={() => {}} leading={<Icon name="docRow" />} />
     </div>
@@ -76,13 +76,13 @@ export const Link: Story = { render: () => <Row href="./iframe.html?id=pages--my
 export const KeyboardSelection: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const checkbox = c.getByRole('checkbox', { name: 'Select Q1 launch brief' })
+    const checkbox = c.getByRole('checkbox', { name: 'Select Tax alert brief' })
     checkbox.focus()
     await userEvent.keyboard(' ')
     await waitFor(() => expect(checkbox).toBeChecked())
     await expect(args.onOpen).not.toHaveBeenCalled()
     await userEvent.tab()
-    await expect(c.getByRole('button', { name: 'Q1 launch brief' })).toHaveFocus()
+    await expect(c.getByRole('button', { name: 'Tax alert brief' })).toHaveFocus()
     await userEvent.keyboard('{Enter}')
     await expect(args.onOpen).toHaveBeenCalledTimes(1)
     const field = await screen.findByRole('textbox', { name: 'Title' })

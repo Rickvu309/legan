@@ -15,7 +15,7 @@ interface ToastStoryArgs extends ToastOptions {
 const meta = {
   title: 'Molecules/Overlays/Toast',
   id: 'overlays-toast',
-  args: { message: 'MKT-94 created', tone: 'success', action: 'View', onAction: fn() },
+  args: { message: 'ADV-94 created', tone: 'success', action: 'View', onAction: fn() },
   argTypes: {
     message: { control: 'text', description: 'Short feedback on an action the user just took.' },
     tone: { control: 'radio', options: ['success', 'error'] },
@@ -28,7 +28,7 @@ const meta = {
       setResult('')
       toast(message, { ...options, onAction: () => {
         onAction()
-        setResult(options.tone === 'error' ? 'Document ready' : 'MKT-94  Send the launch email')
+        setResult(options.tone === 'error' ? 'Document ready' : 'ADV-94  Send the launch email')
       } })
     }
     return (
@@ -51,7 +51,7 @@ export const WithAction: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show toast' }))
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
     await expect(args.onAction).toHaveBeenCalledTimes(1)
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('MKT-94')
+    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('ADV-94')
   },
 }
 export const MessageOnly: Story = {
@@ -82,12 +82,12 @@ export const DismissedByHandle: Story = {
 }
 export const ErrorMessage: Story = { args: { tone: 'error', action: 'Retry', message: 'Could not download the document.' } }
 export const Copy: Story = {
-  render: () => <Button icon="copy" onClick={() => copyWithToast('MKT-1', 'ID copied')}>Copy ID</Button>,
+  render: () => <Button icon="copy" onClick={() => copyWithToast('ADV-1', 'ID copied')}>Copy ID</Button>,
   play: async ({ canvasElement }) => {
     await withTestClipboard(async user => {
       await user.click(within(canvasElement).getByRole('button', { name: 'Copy ID' }))
       await waitFor(() => expect(screen.getByText('ID copied')).toBeVisible())
-      await expect(await navigator.clipboard.readText()).toBe('MKT-1')
+      await expect(await navigator.clipboard.readText()).toBe('ADV-1')
     })
   },
 }
@@ -141,7 +141,7 @@ export const OneColumn: Story = {
         <Button onClick={() => toast('CL-18 declined')}>Decline</Button>
         <Button onClick={() => toast('CL-17 accepted into Northwind Holdings compliance', { action: 'View' })}>Accept</Button>
         <Button onClick={() => toast('Could not reach the server.', { tone: 'error' })}>Fail</Button>
-        <Button onClick={() => toast('MKT-94 created')}>Create</Button>
+        <Button onClick={() => toast('ADV-94 created')}>Create</Button>
       </Stack>
     )
   },
@@ -157,7 +157,7 @@ export const OneColumn: Story = {
     await expect(Math.abs(first!.width - second!.width)).toBeLessThanOrEqual(0.5)
     await expect(Math.abs(first!.right - second!.right)).toBeLessThanOrEqual(0.5)
     await userEvent.click(c.getByRole('button', { name: 'Create' }))
-    await expect(await screen.findByText('MKT-94 created')).toBeInTheDocument()
+    await expect(await screen.findByText('ADV-94 created')).toBeInTheDocument()
     await expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument()
   },
 }

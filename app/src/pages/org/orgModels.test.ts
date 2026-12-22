@@ -8,14 +8,14 @@ import { automationSources, sample, runAutomation, runStatus } from './automatio
 const session = { me: 'me' }
 const teams = [
   { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
-  { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, members: ['me', 'ln'] },
+  { id: 'mkt', name: 'Advisory', key: 'ADV', joined: true, members: ['me', 'ln'] },
 ]
 const people = [{ id: 'me', name: 'Minh', email: 'minh@example.com' }, { id: 'ln', name: 'Lan', email: 'lan@example.com' }]
 const projects = [{ id: 'launch', name: 'Launch', team: 'mkt' }, { id: 'follow', name: 'Follow up', team: 'cl' }]
 const issues = [
-  { id: 'MKT-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
-  { id: 'MKT-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
-  { id: 'MKT-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
+  { id: 'ADV-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
+  { id: 'ADV-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
+  { id: 'ADV-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
   { id: 'CL-1', title: 'Invoice', team: 'cl', project: 'follow', status: 'backlog', dueSort: 24 },
   { id: 'CL-2', title: 'Billing', team: 'cl', status: 'backlog', importedPrivate: true },
 ]
@@ -32,26 +32,26 @@ const review = (fields: Pick<Review, 'issue' | 'status' | 'creator' | 'owner'> &
 const sessionRun = (state: SessionRun['state']): SessionRun => ({ id: state, state, startedAt: '', agent: 'claude' })
 
 test('saved views combine alternatives within fields and require every field', () => {
-  const match = (...rules: string[]) => ids(matchingRows(issues, rules, 'me', i => i.id === 'MKT-7'))
-  assert.deepEqual(match('team:cl', 'team:mkt', 'assignee:me', 'assignee:none', 'status:open'), ['MKT-7', 'CL-1', 'CL-2'])
-  assert.deepEqual(match('due:before', 'group:owner'), ['MKT-7', 'MKT-9'])
+  const match = (...rules: string[]) => ids(matchingRows(issues, rules, 'me', i => i.id === 'ADV-7'))
+  assert.deepEqual(match('team:cl', 'team:mkt', 'assignee:me', 'assignee:none', 'status:open'), ['ADV-7', 'CL-1', 'CL-2'])
+  assert.deepEqual(match('due:before', 'group:owner'), ['ADV-7', 'ADV-9'])
   assert.deepEqual(match('due:january', 'project:follow'), ['CL-1'])
-  assert.deepEqual(match('review:waiting'), ['MKT-7'])
+  assert.deepEqual(match('review:waiting'), ['ADV-7'])
 })
 
 test('issue review filters follow the real review and agent session instead of the issue status', () => {
-  const pending = review({ issue: 'MKT-7', status: 'ready', creator: 'ln', owner: 'ln', reviewers: [reviewer('me')] })
+  const pending = review({ issue: 'ADV-7', status: 'ready', creator: 'ln', owner: 'ln', reviewers: [reviewer('me')] })
   const draft = review({ ...pending, issue: 'CL-1', status: 'needs-input', owner: 'me', rev: 1, revisions: [{ n: 1, by: 'legan', at: '', body: '' }] })
   const running = [{ issue: 'CL-2', runs: [sessionRun('done'), sessionRun('running')] }, { issue: 'CL-3', runs: [sessionRun('done')] }]
   const index = reviewIndex([pending, draft], running, 'me')
-  assert.deepEqual([...index.get('MKT-7')!.states], ['ready', 'waiting'])
-  assert.equal(index.get('MKT-7')!.by, 'ln')
+  assert.deepEqual([...index.get('ADV-7')!.states], ['ready', 'waiting'])
+  assert.equal(index.get('ADV-7')!.by, 'ln')
   assert.deepEqual([...index.get('CL-1')!.states], ['input', 'waiting'])
   assert.equal(index.get('CL-1')!.by, 'legan')
   assert.deepEqual([...index.get('CL-2')!.states], ['drafting'])
   assert.equal(index.get('CL-3'), undefined)
-  assert.deepEqual([...reviewIndex([{ ...pending, status: 'approved' }], [], 'me').get('MKT-7')!.states], ['approved'])
-  assert.deepEqual(ids(matchingRows([...issues, { id: 'old', dueSort: 6 }, { id: 'next', dueSort: 18 }], ['due:week'], 'me')), ['MKT-7', 'MKT-9'])
+  assert.deepEqual([...reviewIndex([{ ...pending, status: 'approved' }], [], 'me').get('ADV-7')!.states], ['approved'])
+  assert.deepEqual(ids(matchingRows([...issues, { id: 'old', dueSort: 6 }, { id: 'next', dueSort: 18 }], ['due:week'], 'me')), ['ADV-7', 'ADV-9'])
 })
 
 test('an automation uses stable source IDs, excludes private imports and opens the exact review', () => {

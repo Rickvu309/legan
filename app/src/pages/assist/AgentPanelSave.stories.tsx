@@ -23,7 +23,7 @@ type SaveFn = NonNullable<Parameters<typeof scriptSaves>[0]>
 type Call = { input: WithRequestId & { documentId?: string }; saved: number; titles: string[] }
 
 const DECK = 'deck-run-1'
-const EDITED = 'Q1 launch is on track for Jan 15'
+const EDITED = 'Tax alert is on track for Jan 15'
 const ASK = 'Tighten every slide'
 const at = '2026-12-18T09:40:00.000Z'
 

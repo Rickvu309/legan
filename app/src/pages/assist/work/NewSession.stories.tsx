@@ -72,19 +72,19 @@ export const WorkHomeIssue: Story = {
     const menu = within(screen.getByRole('menu', { name: 'Add to chat' }))
     await waitFor(() => expect(menu.getByText('Issues')).toBeVisible())
     await waitFor(() => expect(menu.getByText('Documents')).toBeVisible())
-    await userEvent.type(search, 'webinar')
-    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: /^MKT-85 / }))
+    await userEvent.type(search, 'briefing slides')
+    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: /^ADV-85 / }))
     await userEvent.keyboard('{Escape}')
-    const chip = issueChip(c, 'MKT-85 Prepare the webinar outline')
+    const chip = issueChip(c, 'ADV-85 Prepare the tax briefing slides')
     await expect(chip.closest('.composer-card')).toBeTruthy()
-    await expect(getRoute().query['issue']).toBe('MKT-85')
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Ask Legan about MKT-85…')
+    await expect(getRoute().query['issue']).toBe('ADV-85')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Ask Legan about ADV-85…')
     await expect(c.getByRole('button', { name: 'Start chat' })).toBeDisabled()
     await userEvent.click(c.getByRole('button', { name: /^Project:/ }))
     const project = within(await screen.findByRole('menu', { name: 'Project' }))
-    await waitFor(() => expect(project.getByText('MKT-85 sets the project.')).toBeVisible())
+    await waitFor(() => expect(project.getByText('ADV-85 sets the project.')).toBeVisible())
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(c.getByRole('button', { name: 'Remove MKT-85 Prepare the webinar outline' }))
+    await userEvent.click(c.getByRole('button', { name: 'Remove ADV-85 Prepare the tax briefing slides' }))
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
     await expect(c.getByRole('button', { name: 'Project: none' })).toBeVisible()
     await expect(getRoute().query['issue']).toBeUndefined()
@@ -92,41 +92,41 @@ export const WorkHomeIssue: Story = {
 }
 
 export const WorkHomeIssueStart: Story = {
-  ...page('/workbench?issue=MKT-84'),
+  ...page('/workbench?issue=ADV-84'),
   name: 'Work home, start and continue an issue',
   play: async ({ canvasElement }) => {
     let c = await home(canvasElement)
-    await expect(issueChip(c, 'MKT-84 Prepare the audience survey')).not.toHaveTextContent('Q1 launch')
+    await expect(issueChip(c, 'ADV-84 Clean up the client mailing list')).not.toHaveTextContent('Tax alert')
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('')
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Add instructions for MKT-84 (optional)')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Add instructions for ADV-84 (optional)')
     const start = c.getByRole('button', { name: 'Start coding' })
     await expect(start).toBeEnabled()
     await userEvent.click(start)
-    await waitFor(() => expect(getState().agentSessions.find(s => s.issue === 'MKT-84')).toBeTruthy())
-    const { id } = getState().agentSessions.find(s => s.issue === 'MKT-84')!
+    await waitFor(() => expect(getState().agentSessions.find(s => s.issue === 'ADV-84')).toBeTruthy())
+    const { id } = getState().agentSessions.find(s => s.issue === 'ADV-84')!
     await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
-    await expect(getState().issues.find(i => i.id === 'MKT-84')!.delegate).toBe('legan')
+    await expect(getState().issues.find(i => i.id === 'ADV-84')!.delegate).toBe('legan')
     stopWork(id)
     await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)!))).toBe(false))
-    navigate('/workbench?issue=MKT-84')
+    navigate('/workbench?issue=ADV-84')
     c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toBeVisible()
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Continue MKT-84 (optional instructions)')
-    await userEvent.click(c.getByRole('button', { name: /^Model: .+, kept by MKT-84$/ }))
-    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('MKT-84 keeps the model it started with.')).toBeVisible())
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Continue ADV-84 (optional instructions)')
+    await userEvent.click(c.getByRole('button', { name: /^Model: .+, kept by ADV-84$/ }))
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('ADV-84 keeps the model it started with.')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Continue session' }))
     await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
-    await expect(getState().agentSessions.filter(s => s.issue === 'MKT-84')).toHaveLength(1)
+    await expect(getState().agentSessions.filter(s => s.issue === 'ADV-84')).toHaveLength(1)
     stopWork(id)
     await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)!))).toBe(false))
   },
 }
 
 export const WorkHomeIssueKeyboard: Story = {
-  ...page('/workbench?issue=MKT-84'),
+  ...page('/workbench?issue=ADV-84'),
   name: 'Work home, issue by keyboard',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
@@ -134,15 +134,15 @@ export const WorkHomeIssueKeyboard: Story = {
     await userEvent.keyboard('{Enter}')
     const search = await screen.findByRole('textbox', { name: 'Add to chat…' })
     const menu = within(screen.getByRole('menu', { name: 'Add to chat' }))
-    await expect(menu.getByRole('menuitemcheckbox', { name: /^MKT-84 Prepare the audience survey/ })).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^ADV-84 Clean up the client mailing list/ })).toHaveAttribute('aria-checked', 'true')
     await userEvent.type(search, 'zzqx')
     await expect(menu.queryAllByRole('menuitemcheckbox')).toEqual([])
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'Add to chat' })).toBeNull())
-    c.getByRole('button', { name: 'Remove MKT-84 Prepare the audience survey' }).focus()
+    c.getByRole('button', { name: 'Remove ADV-84 Clean up the client mailing list' }).focus()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
-    await expect(c.queryByRole('button', { name: /^Remove MKT-84/ })).toBeNull()
+    await expect(c.queryByRole('button', { name: /^Remove ADV-84/ })).toBeNull()
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('')
   },
 }
@@ -401,18 +401,18 @@ export const WorkSessionSendSwapPops: Story = {
 }
 
 export const WorkHomeIssueBusy: Story = {
-  ...page('/workbench?issue=MKT-84', {
-    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),
+  ...page('/workbench?issue=ADV-84', {
+    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'ADV-84' } : x) })),
   }),
   name: 'Work home, issue Legan is working on',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAccessibleDescription('Legan is working on MKT-84. Open it to follow along.')
-    await expect(c.getByRole('button', { name: 'Open session' })).toHaveAccessibleDescription(/^Legan is working on MKT-84/)
-    await expect(c.queryByText('Legan is working on MKT-84. Open it to follow along.', { ignore: '.sr-only' })).toBeNull()
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAccessibleDescription('Legan is working on ADV-84. Open it to follow along.')
+    await expect(c.getByRole('button', { name: 'Open session' })).toHaveAccessibleDescription(/^Legan is working on ADV-84/)
+    await expect(c.queryByText('Legan is working on ADV-84. Open it to follow along.', { ignore: '.sr-only' })).toBeNull()
     const input = c.getByRole('textbox', { name: 'Message Legan' })
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Draft a follow-up for MKT-84')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Draft a follow-up for ADV-84')
     await userEvent.type(input, 'Use the March list too{Enter}')
     await expect(input).toHaveValue('Use the March list too')
     await expect(screen.queryByText(/Send this when it finishes/)).toBeNull()
@@ -873,8 +873,8 @@ export const WorkHomeNoAgentReady: Story = {
 }
 
 const manyIssues = () => update(s => {
-  const base = s.issues.find(i => i.id === 'MKT-84')!
-  const extra = Array.from({ length: 300 }, (_, n) => ({ ...base, id: `MKT-${1000 + n}`, number: 1000 + n, title: `Check launch region ${n + 1}`, assignee: n % 3 ? null : s.session.me }))
+  const base = s.issues.find(i => i.id === 'ADV-84')!
+  const extra = Array.from({ length: 300 }, (_, n) => ({ ...base, id: `ADV-${1000 + n}`, number: 1000 + n, title: `Check launch region ${n + 1}`, assignee: n % 3 ? null : s.session.me }))
   return { issues: [...s.issues, ...extra] }
 })
 
@@ -892,8 +892,8 @@ export const WorkHomeManyIssues: Story = {
     await waitFor(() => expect(attach.getAllByRole('menuitemcheckbox')).toHaveLength(1))
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('{Escape}')
-    await expect(issueChip(c, 'MKT-1298 Check launch region 299')).toBeVisible()
-    await expect(getRoute().query['issue']).toBe('MKT-1298')
+    await expect(issueChip(c, 'ADV-1298 Check launch region 299')).toBeVisible()
+    await expect(getRoute().query['issue']).toBe('ADV-1298')
   },
 }
 
@@ -1013,8 +1013,8 @@ const textAfter = (col: Node, card: Node) => {
 }
 
 export const WorkHomeNothingUnderCard: Story = {
-  ...page('/workbench?issue=MKT-84', {
-    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),
+  ...page('/workbench?issue=ADV-84', {
+    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'ADV-84' } : x) })),
   }),
   name: 'Work home, nothing sits under the card',
   play: async ({ canvasElement }) => {
@@ -1024,7 +1024,7 @@ export const WorkHomeNothingUnderCard: Story = {
     await userEvent.click((await screen.findAllByRole('menuitemcheckbox'))[0]!)
     await userEvent.keyboard('{Escape}')
     const input = c.getByRole('textbox', { name: 'Message Legan' })
-    await expect(input).toHaveAccessibleDescription(/is working on MKT-84/)
+    await expect(input).toHaveAccessibleDescription(/is working on ADV-84/)
     const card = input.closest('.composer-card')!
     await expect(textAfter(input.closest('.as-hero-col')!, card)).toEqual([])
     await expect(card).toContainElement(c.getByRole('group', { name: /Chat sources/ }))
@@ -1277,11 +1277,11 @@ export const WorkHomeIssueCreate: Story = {
 }
 
 export const WorkHomeLinkedIssue: Story = {
-  ...page('/workbench?issue=MKT-84'),
+  ...page('/workbench?issue=ADV-84'),
   name: 'Work home, a linked issue on the card',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = issueChip(c, 'MKT-84 Prepare the audience survey')
+    const chip = issueChip(c, 'ADV-84 Clean up the client mailing list')
     await expect(chip.closest('.composer-card')).toBeTruthy()
     await expect(dockChips(canvasElement)).toEqual(['Model', 'Project'])
   },

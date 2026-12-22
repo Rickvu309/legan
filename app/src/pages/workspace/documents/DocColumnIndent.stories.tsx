@@ -33,7 +33,7 @@ function addRollout() {
   const version = (v: number, extra?: Partial<DocumentVersion>) => ({ id: `ver_${ID}_${v}`, document: ID, n: v, rev: v, at: `2027-01-1${v}T09:00:00.000Z`, applied: true, bytes: 1200, restoredFrom: null, reason: 'edit', by: me, ...extra }) as DocumentVersion
   update(s => ({
     documents: [{
-      id: ID, title: 'Phone stamp card rollout', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Marketing',
+      id: ID, title: 'Phone stamp card rollout', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Advisory',
       revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, { n: 1, who: me, date: 'Jan 15, 2027', body: before }],
       updated: 'Jan 16', group: 'week', touched: Date.now(),
     }, ...s.documents],

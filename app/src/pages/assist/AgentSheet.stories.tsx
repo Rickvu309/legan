@@ -12,7 +12,7 @@ export default {
 type Story = StoryObj
 type Frame = { left: number; right: number; top: number; opacity: number; scale: number }
 
-export const AgentSheetIssue: Story = { ...page('/issue/MKT-84'), name: 'Agent sheet over an issue, phone base' }
+export const AgentSheetIssue: Story = { ...page('/issue/ADV-84'), name: 'Agent sheet over an issue, phone base' }
 export const AgentSheetDocument: Story = { ...page('/document/brand-voice'), name: 'Agent sheet over a document, phone base' }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'

@@ -511,7 +511,7 @@ rule('icons/valid-icon-references', 'error', 'An icon name nothing defines rende
   }
 })
 
-rule('routing/no-raw-hash-links', 'error', "Links go through the router so they read #/… locally and /<workspace>/… in the product. Pass to=\"/issue/MKT-1\" to a design-system part, or href={hrefTo('/issue/MKT-1')} on a plain <a>.", report => {
+rule('routing/no-raw-hash-links', 'error', "Links go through the router so they read #/… locally and /<workspace>/… in the product. Pass to=\"/issue/ADV-1\" to a design-system part, or href={hrefTo('/issue/ADV-1')} on a plain <a>.", report => {
   const HASH_HREF = /\bhref=(?:(["'])#\/[^"']*\1|\{[^{}]*?(["'`])#\/)/g
   for (const f of productCode) {
     const code = stripJsComments(read(f))

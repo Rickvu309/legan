@@ -70,7 +70,7 @@ export const Danger: Story = {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive instead' }))
     await expect(c.getByRole('status')).toHaveTextContent('Brief archived')
     await userEvent.click(c.getByRole('button', { name: 'Undo' }))
-    await expect(c.getByRole('status')).toHaveTextContent('Q1 launch brief')
+    await expect(c.getByRole('status')).toHaveTextContent('Tax alert brief')
   },
 }
 export const Disabled: Story = { args: { variant: 'secondary', disabled: true } }
@@ -93,7 +93,7 @@ export const WithMenu: Story = {
     await userEvent.click(await screen.findByRole('menuitem', { name: /Create sub-issue/ }))
     await expect(args.onMenuClick).toHaveBeenCalledWith('sub-issue')
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    const form = within(await screen.findByRole('dialog', { name: 'New sub-issue of MKT-1' }))
+    const form = within(await screen.findByRole('dialog', { name: 'New sub-issue of ADV-1' }))
     await userEvent.type(form.getByRole('textbox', { name: 'Issue title' }), 'Confirm dates{Enter}')
     await expect(await c.findByText('Confirm dates')).toBeVisible()
   },

@@ -1,7 +1,7 @@
 metadata:
-  purpose: The shared seed data every area starts from.
+  purpose: The shared seed data every area starts from, and the demo-only rows the product never loads.
 layer: platform
-public: [seed.ts]
+public: [seed.ts, demo.ts]
 dependencies:
   - shared
 max_public_names: 4

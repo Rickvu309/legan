@@ -104,7 +104,7 @@ export const SettingsTeam: Story = {
   name: 'Team',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('heading', { level: 1, name: 'Marketing' })).toBeVisible()
+    await expect(await c.findByRole('heading', { level: 1, name: 'Advisory' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
     await expect(await c.findByText('Only its members can see this team')).toBeVisible()
@@ -112,7 +112,7 @@ export const SettingsTeam: Story = {
     const edit = await screen.findByRole('dialog', { name: 'Edit team' })
     await waitFor(() => expect(edit).toBeVisible())
     const d = within(edit)
-    await expect(d.getByRole('textbox', { name: 'Team name' })).toHaveValue('Marketing')
+    await expect(d.getByRole('textbox', { name: 'Team name' })).toHaveValue('Advisory')
     const key = d.getByRole('textbox', { name: 'Team identifier' })
     await expect(key).toHaveValue(getState().teams.find(t => t.id === 'mkt')!.key)
     await userEvent.clear(key)
@@ -733,7 +733,7 @@ export const SettingsFactsInPlace: Story = {
     await expect(looseText(teamsPage).map(n => n.textContent)).toEqual([])
     await expect(c.getByText(/Agents read a team’s items/).closest('.setlist-page-head')).not.toBeNull()
     navigate('/settings/import')
-    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,MKT'], 'brief.csv', { type: 'text/csv' }))
+    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,ADV'], 'brief.csv', { type: 'text/csv' }))
     await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
     const last = await c.findByRole('region', { name: 'Last import' })
     await expect(looseText(last).map(n => n.textContent)).toEqual([])

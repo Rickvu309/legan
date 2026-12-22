@@ -32,7 +32,7 @@ const layers: Layer[] = [
     code: `import { Checkbox } from '../index.ts'
 
 <Checkbox
-  label="Select MKT-1"
+  label="Select ADV-1"
   checked={selected}
   onChange={setSelected}
 />`,
@@ -126,8 +126,8 @@ function Preview({ layer, example, local, theme }: PreviewProps) {
   if (layer === 'atoms') return (
     <Stack align="center" gap={5} className="comp-atom">
       <label className="comp-atom-label">
-        <Checkbox label="Select MKT-1" checked={selected.includes(first.id)} onChange={() => toggle(first.id)} />
-        Select MKT-1
+        <Checkbox label="Select ADV-1" checked={selected.includes(first.id)} onChange={() => toggle(first.id)} />
+        Select ADV-1
       </label>
       <Text as="code" mono size="xs" tone="muted">checked=&#123;{String(selected.includes(first.id))}&#125;</Text>
     </Stack>
@@ -135,7 +135,7 @@ function Preview({ layer, example, local, theme }: PreviewProps) {
   if (layer === 'molecules' || layer === 'organisms') return (
     <div className="comp-single">
       {layer === 'molecules'
-        ? <Row title={first.title} selectLabel="Select MKT-1" {...selection(first)} />
+        ? <Row title={first.title} selectLabel="Select ADV-1" {...selection(first)} />
         : <IssueRow {...first} {...selection(first)} />}
     </div>
   )

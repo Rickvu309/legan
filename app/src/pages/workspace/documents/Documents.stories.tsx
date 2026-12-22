@@ -52,8 +52,8 @@ export const DocumentShare: Story = {
     await userEvent.click(share)
     const d = within(await screen.findByRole('dialog', { name: 'Share' }))
     await expect(d.getByRole('combobox', { name: 'Add people' })).toHaveFocus()
-    await waitFor(() => expect(d.getByText('Lan Nguyen')).toBeVisible())
-    await expect(d.getByRole('button', { name: /^Move document, currently in Q1 launch/ })).toHaveTextContent('Q1 launch')
+    await waitFor(() => expect(d.getByText('Lan Nguyễn')).toBeVisible())
+    await expect(d.getByRole('button', { name: /^Move document, currently in Tax alert/ })).toHaveTextContent('Tax alert')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Share' })).toBeNull())
     await expect(share).toHaveFocus()
@@ -65,7 +65,7 @@ export const DocumentHistory: Story = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
-    const d = within(await screen.findByRole('dialog', { name: 'History for Q1 launch brief' }))
+    const d = within(await screen.findByRole('dialog', { name: 'History for Tax alert brief' }))
     await expect(d.getByRole('option', { name: /\s*,\s*Current\s*,/ })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(d.getByRole('option', { name: /\s*,\s*Current\s*,/ })).toHaveFocus())
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()
@@ -76,7 +76,7 @@ export const DocumentHistory: Story = {
     await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 3')
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
     await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Q1 launch brief' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Tax alert brief' })).toBeNull())
     await expect(c.getByRole('textbox', { name: 'Title' })).toBeVisible()
   },
 }
@@ -102,7 +102,7 @@ function addRichText() {
     b('table', '', { rows: [['Check', 'What it catches', 'Time'], ['check:tokens', 'A token that does not exist', '<1s'], ['test:stories', 'A story that fails to render', '515s']] }),
   ]
   update(s => ({ documents: [{
-    id: 'rich-text', title: 'Merge on green', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    id: 'rich-text', title: 'Merge on green', owner: me, pinned: false, body, team: 'mkt', visibility: 'Advisory',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }
@@ -2379,7 +2379,7 @@ function addHintDocument() {
     { id: 'hint-4', type: 'table', text: '', rows: [['Check', 'Owner'], ['', '']] },
   ]
   update(s => ({ documents: [{
-    id: 'line-hint', title: 'Launch plan', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    id: 'line-hint', title: 'Launch plan', owner: me, pinned: false, body, team: 'mkt', visibility: 'Advisory',
     revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }

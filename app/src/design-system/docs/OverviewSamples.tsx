@@ -123,7 +123,7 @@ const samples: Partial<Record<string, ReactNode>> = {
   CodeBlock: <CodeBlock code={'<Button>\n  Save\n</Button>'} copyable={false} />,
   HealthBadge: <HealthBadge health="at-risk" />,
   MentionChip: <MentionChip label="Lan" avatarId="ln" />,
-  RelationChip: <RelationChip type="blocks" issueId="MKT-17" />,
+  RelationChip: <RelationChip type="blocks" issueId="ADV-17" />,
   ResourceLink: <ResourceLink title="Brief" icon="docLink" />,
   Banner: <Banner icon="bell">Updates</Banner>,
   Callout: <Callout tone="pending" icon="clock">Due today</Callout>,
@@ -133,7 +133,7 @@ const samples: Partial<Record<string, ReactNode>> = {
   GroupHead: <GroupHead label="Todo" count={4} glyph={<StatusIcon status="todo" />} />,
   Row: <Row title="Inbox" leading={<Icon name="railInbox" />} />,
   VirtualList: <Sheet gap={1}><VirtualList items={['Brief', 'Budget', 'Survey']} itemKey={title => title} renderItem={title => <Inline key={title}><Icon name="file" size={12} /><Text size="xs">{title}</Text></Inline>} /></Sheet>,
-  HoverCard: <Sheet><Inline><Avatar id="ln" size={24} />Lan Nguyen</Inline></Sheet>,
+  HoverCard: <Sheet><Inline><Avatar id="ln" size={24} />Lan Nguyễn</Inline></Sheet>,
   ActionMenu: <Sheet><Inline justify="end"><Icon name="more" /></Inline><Inline><Icon name="edit" />Edit</Inline><Inline><Icon name="trash" />Delete</Inline></Sheet>,
   Menu: <Sheet><Inline><StatusIcon status="todo" />Todo</Inline><Inline><StatusIcon status="in-progress" />In progress</Inline></Sheet>,
   OverlayHost: <Sheet><Inline><Icon name="checkCircle" />Saved<Icon name="close" size={12} /></Inline></Sheet>,
@@ -149,7 +149,7 @@ const samples: Partial<Record<string, ReactNode>> = {
   Board: <Window part="Board" />,
   DataTable: <Window part="DataTable" />,
   DiffView: <code className="sample-diff"><span>- draft</span><span>+ ready</span></code>,
-  IssueRow: <IssueRow id="MKT-17" showId={false} title="Launch" status="in-progress" priority="high" />,
+  IssueRow: <IssueRow id="ADV-17" showId={false} title="Launch" status="in-progress" priority="high" />,
   Panel: <Window part="Panel" />,
   PropertyList: <Stack gap={0}>
     <PropertyRow icon={<StatusIcon status="in-review" />}>In review</PropertyRow>

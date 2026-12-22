@@ -137,14 +137,14 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
 }
 
 function chat() {
-  const id = newRun({ prompt: 'Which issues are blocking the Q1 launch email?' })
+  const id = newRun({ prompt: 'Which issues are blocking the tax alert email?' })
   patchRun(id!, {
     messages: [
-      { id: 'story-m1', role: 'user', text: 'Which issues are blocking the Q1 launch email?', time: '9:12 AM' },
+      { id: 'story-m1', role: 'user', text: 'Which issues are blocking the tax alert email?', time: '9:12 AM' },
       {
-        id: 'story-m2', role: 'agent', worked: 6, text: 'MKT-1, Draft the Q1 launch email, is in review and due Jan 15. Nothing else blocks it.',
-        cites: [{ kind: 'issue', id: 'MKT-1', label: 'MKT-1', to: '/issue/MKT-1' }],
-        steps: [{ title: 'Searched your work', detail: '“Which issues are blocking the Q1…”' }, { title: 'Looked at issues', detail: 'MKT-1' }],
+        id: 'story-m2', role: 'agent', worked: 6, text: 'ADV-1, Draft the client tax alert, is in review and due Jan 15. Nothing else blocks it.',
+        cites: [{ kind: 'issue', id: 'ADV-1', label: 'ADV-1', to: '/issue/ADV-1' }],
+        steps: [{ title: 'Searched your work', detail: '“Which issues are blocking the Q1…”' }, { title: 'Looked at issues', detail: 'ADV-1' }],
       },
     ],
   })
@@ -480,7 +480,7 @@ export const SessionRerunRunningStill: Story = {
 export const SessionRerunRunningStillDark: Story = { ...SessionRerunRunningStill, name: 'Session ran again, running, still, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRerunRunningStill: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'MKT-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
+  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => { const to = codeSession({ runs: 2, failed: true, issue: 'ADV-84' }); rerunRun(ago(3), { state: 'running', claimedAt: ago(2) }); return to } }),
   name: 'Issue session ran again, running, still',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
@@ -542,7 +542,7 @@ export const SessionRecovered: Story = {
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => recovered({ issue: 'MKT-84' }) }),
+  ...page('/workbench', { now: atClock(STORY_NOW), setup: () => recovered({ issue: 'ADV-84' }) }),
   name: 'Issue session ran again after a restart and finished',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -627,7 +627,7 @@ export const SessionRestarted: Story = {
 const cardActions = (card: HTMLElement) => within(card).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
 
 export const IssueSessionLostComputerBack: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'MKT-84', computer: 'online' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'ADV-84', computer: 'online' }) }),
   name: 'Issue session lost contact, its computer back',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'lost contact')
@@ -638,7 +638,7 @@ export const IssueSessionLostComputerBack: Story = {
 }
 
 export const IssueSessionRestarted: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'restarted', issue: 'MKT-84', computer: 'online' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'restarted', issue: 'ADV-84', computer: 'online' }) }),
   name: 'Issue session ended by a runner restart',
   play: async ({ canvasElement }) => {
     const card = (await within(canvasElement).findByText(RESTARTED)).closest<HTMLElement>('.ses-card')!
@@ -680,7 +680,7 @@ export const SessionInterrupted: Story = {
 }
 
 export const IssueSessionInterrupted: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true, issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true, issue: 'ADV-84' }) }),
   name: 'Issue session stopped before finishing',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'stopped before finishing')
@@ -689,7 +689,7 @@ export const IssueSessionInterrupted: Story = {
 }
 
 export const IssueSessionLost: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'MKT-84', computer: 'offline' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'ADV-84', computer: 'offline' }) }),
   name: 'Issue session lost contact',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'lost contact')
@@ -700,7 +700,7 @@ export const IssueSessionLost: Story = {
   },
 }
 
-const QUESTION = 'Keep the send on Jan 15, or move it to Jan 19 with the webinar?'
+const QUESTION = 'Keep the send on Jan 15, or move it to Jan 19 with the briefing?'
 const questionCard = async (scope: HTMLElement, text: string) => (await within(scope).findByText(text)).closest<HTMLElement>('.callout')!
 
 export const SessionNeedsInput: Story = {
@@ -718,7 +718,7 @@ export const SessionNeedsInput: Story = {
 }
 
 export const IssueSessionNeedsInput: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, asking: true, issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, asking: true, issue: 'ADV-84' }) }),
   name: 'Issue session needs input',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'needs your input')
@@ -876,12 +876,12 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await expect(c.queryByText(/^Not sent\./)).toBeNull()
 })
 
-const briefCard = (canvasElement: HTMLElement) => within(canvasElement).findByRole('button', { name: /^Q1 launch brief/ })
+const briefCard = (canvasElement: HTMLElement) => within(canvasElement).findByRole('button', { name: /^Tax alert brief/ })
 
 export const SessionCardAboveReply = replyStory('Session card stays in its run above a reply', async ({ canvasElement }) => {
   const card = await briefCard(canvasElement)
   const own = card.closest<HTMLElement>('.ses-seg')!
-  await expect(own).toHaveTextContent('Tighten the Q1 launch brief to one page.')
+  await expect(own).toHaveTextContent('Tighten the tax alert brief to one page.')
   const { bubble } = await typeReply(canvasElement)
   const above = () => expect(card.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   await expect(card.isConnected).toBe(true)
@@ -1134,7 +1134,7 @@ export const SessionWaitingRemoved: Story = {
 }
 
 export const IssueSessionWaiting: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'all_offline', issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'all_offline', issue: 'ADV-84' }) }),
   name: 'Issue session waiting for a computer',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1150,7 +1150,7 @@ export const IssueSessionWaiting: Story = {
 }
 
 export const IssueSessionStarting: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, starting: true, issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, starting: true, issue: 'ADV-84' }) }),
   name: 'Issue session starting',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is starting')
@@ -1162,7 +1162,7 @@ export const IssueSessionStarting: Story = {
 }
 
 export const IssueSessionWorking: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, issue: 'ADV-84' }) }),
   name: 'Issue session working',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is working')
@@ -1221,7 +1221,7 @@ export const SessionCheckingOnComputerStill: Story = {
 export const SessionCheckingOnComputerStillDark: Story = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionCheckingOnComputer: Story = {
-  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline', issue: 'ADV-84' }) }),
   name: 'Issue session working, its computer offline',
   play: async ({ canvasElement }) => {
     const card = await issueCard(within(canvasElement), 'is waiting for Bàn làm việc to come back…')
@@ -1685,8 +1685,8 @@ export const SessionEndHeardBeforeSaved: Story = {
 export const SessionEndInTwoThreads: Story = {
   ...page('/workbench', {
     setup: () => {
-      const to = codeSession({ runs: 2, live: true, issue: 'MKT-84' })
-      update({ agentPanel: { key: 'panel-two-threads', path: to, session: 'story-theme', issue: 'MKT-84' } })
+      const to = codeSession({ runs: 2, live: true, issue: 'ADV-84' })
+      update({ agentPanel: { key: 'panel-two-threads', path: to, session: 'story-theme', issue: 'ADV-84' } })
       return to
     },
   }),
@@ -1813,7 +1813,7 @@ export const SessionDetailsFull: Story = {
     now: atClock(STORY_NOW),
     beforeEach: forgetSplit,
     setup: () => {
-      docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'MKT-84' })
+      docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'ADV-84' })
       update(s => ({ computers: [fixture<Computer>({ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' })], agentRuns: [fixture<AgentRun>({ id: 'run-story-2', machine: 'm-desk', state: 'done' })] }))
       return '/workbench/story-theme?pane=details'
     },
@@ -1828,9 +1828,9 @@ export const SessionDetailsFull: Story = {
     await expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible()
     await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1)!.at)}`)).toBeVisible()
     await expect(p.getByText(/^Worked for /)).toBeVisible()
-    const item = p.getByRole('link', { name: /^Work item: MKT-84/ })
+    const item = p.getByRole('link', { name: /^Work item: ADV-84/ })
     const project = p.getByRole('link', { name: /^Project: / })
-    await expect(item).toHaveAttribute('href', expect.stringMatching(/\/issue\/MKT-84$/))
+    await expect(item).toHaveAttribute('href', expect.stringMatching(/\/issue\/ADV-84$/))
     await expect(project).toHaveAttribute('href', expect.stringMatching(/\/project\/[^/]+$/))
     await opensElsewhere(item)
     await opensElsewhere(project)
@@ -1908,7 +1908,7 @@ export const SessionDeckDetails: Story = {
     const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
     const mark = canvasElement.querySelector<HTMLElement>('.as-sess-mark .ico')!.innerHTML
     await waitFor(() => expect(kindIcon(row)).toBe(mark))
-    const other = await sidebarRow(within(canvasElement), 'Draft the Q1 launch ema')
+    const other = await sidebarRow(within(canvasElement), 'Draft the client tax alert')
     await expect(kindIcon(row)).not.toBe(kindIcon(other))
   },
 }
@@ -1925,7 +1925,7 @@ export const SessionPaneUnknownTab: Story = {
 }
 
 export const IssueSessionDocuments: Story = {
-  ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'MKT-84' }) }),
+  ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'ADV-84' }) }),
   name: 'Issue session with a report and a deck',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -3048,13 +3048,13 @@ const sentWithStory = (name: string, records: Record<string, Partial<AgentRun>>,
 
 const promptOf = (canvasElement: HTMLElement, text: string) => within(canvasElement).getByText(text, { selector: '.as-bubble' }).closest<HTMLElement>('.ses-prompt')!
 const lineUnder = (canvasElement: HTMLElement, text: string) => waitFor(() => within(promptOf(canvasElement, text)).getByRole('group', { name: 'Sent with' }))
-const FIRST = 'Tighten the Q1 launch brief to one page.'
+const FIRST = 'Tighten the tax alert brief to one page.'
 
-export const SessionSentWith = sentWithStory('Session sent with', { [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
+export const SessionSentWith = sentWithStory('Session sent with', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
   const prompt = await waitFor(() => promptOf(canvasElement, FIRST))
   const line = within(prompt).getByRole('group', { name: 'Sent with' })
-  await expect(within(line).getByRole('link', { name: 'MKT-82' })).toBeVisible()
-  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await expect(within(line).getByRole('link', { name: 'ADV-82' })).toBeVisible()
+  await expect(within(line).getByRole('link', { name: 'Client list notes' })).toBeVisible()
   const count = within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })
   await expect(count).toHaveTextContent(/^9 files$/)
   await userEvent.click(count)
@@ -3086,8 +3086,8 @@ export const SessionSentWithRerun = sentWithStory('Session sent with, a rerun ke
   [RERUN]: { id: RERUN, issue: null, sources: ['customer-notes'], inputs: [] },
 }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, 'Run it again with the same brief.')
-  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
-  await expect(within(await lineUnder(canvasElement, FIRST)).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await expect(within(line).getByRole('link', { name: 'Client list notes' })).toBeVisible()
+  await expect(within(await lineUnder(canvasElement, FIRST)).getByRole('link', { name: 'Client list notes' })).toBeVisible()
 }, { rerun: true })
 
 const READ_STATES: RunFile[] = [
@@ -3112,22 +3112,22 @@ export const SessionSentWithReadStates = sentWithStory('Session sent with, what 
 })
 
 export const SessionSentWithFetchedInputs = sentWithStory('Session sent with, a record without its files', {
-  [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'] },
+  [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'] },
 }, async ({ canvasElement }) => {
   const prompt = await waitFor(() => promptOf(canvasElement, FIRST))
   const line = within(prompt).getByRole('group', { name: 'Sent with' })
-  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await expect(within(line).getByRole('link', { name: 'Client list notes' })).toBeVisible()
   await waitFor(() => expect(within(line).getByRole('button', { name: '4 files, Legan couldn’t read 2' })).toBeVisible())
   await expect(sentRuns.gets).toEqual([SENT_RUN])
-}, { served: { [SENT_RUN]: { id: SENT_RUN, issueId: 'MKT-82', sources: ['customer-notes'], inputs: READ_STATES } } })
+}, { served: { [SENT_RUN]: { id: SENT_RUN, issueId: 'ADV-82', sources: ['customer-notes'], inputs: READ_STATES } } })
 
-export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run from before runs kept their sources', { [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', inputs: inputsWith() } }, async ({ canvasElement }) => {
+export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run from before runs kept their sources', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', inputs: inputsWith() } }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, FIRST)
-  await expect(within(line).getByRole('link', { name: 'Customer list notes' })).toBeVisible()
+  await expect(within(line).getByRole('link', { name: 'Client list notes' })).toBeVisible()
   await expect(within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })).toBeVisible()
 }, { sources: ['customer-notes'], files: projectFiles('Board notes.docx') })
 
-export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
+export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
   const line = await lineUnder(canvasElement, FIRST)
   await userEvent.click(within(line).getByRole('button', { name: /^9 files/ }))
   const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this run' }))
@@ -3151,5 +3151,5 @@ function OpenSentFiles({ children }: { children: ReactNode }) {
 }
 
 export const SessionSentWithFilesOpenStill = sentWithStory('Session sent with, files open, still', {
-  [SENT_RUN]: { id: SENT_RUN, issue: 'MKT-82', sources: ['customer-notes'], inputs: READ_STATES },
+  [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: READ_STATES },
 }, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })

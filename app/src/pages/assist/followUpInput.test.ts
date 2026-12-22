@@ -4,7 +4,7 @@ import { followUpInput } from './followUpInput.ts'
 
 type FollowUp = Parameters<typeof followUpInput>[0]
 
-const session: FollowUp['session'] = { id: 'ses-1', issue: 'MKT-1', project: null, agent: 'claude', model: null }
+const session: FollowUp['session'] = { id: 'ses-1', issue: 'ADV-1', project: null, agent: 'claude', model: null }
 const run: FollowUp['run'] = { agent: 'claude', model: 'sonnet' }
 
 test('a follow-up’s run request carries the documents and files added to the reply', () => {

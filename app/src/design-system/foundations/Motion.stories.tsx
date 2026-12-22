@@ -65,9 +65,9 @@ export const Arrivals: Story = {
 }
 
 const ROWS = [
-  { id: 'MKT-1', title: 'Draft the Q1 launch email' },
-  { id: 'MKT-82', title: 'Review the launch FAQ' },
-  { id: 'MKT-84', title: 'Prepare the audience survey' },
+  { id: 'ADV-1', title: 'Draft the client tax alert' },
+  { id: 'ADV-82', title: 'Review the client FAQ' },
+  { id: 'ADV-84', title: 'Clean up the client mailing list' },
   { id: 'FIN-32', title: 'Follow up on invoice 1042' },
 ]
 
@@ -92,14 +92,14 @@ export const ListExit: Story = {
     const below = c.getAllByRole('listitem')[2]!
     await userEvent.click(c.getByRole('button', { name: 'Remove second row' }))
     await expect(c.getAllByRole('listitem')).toHaveLength(3)
-    const ghost = c.getByText('Review the launch FAQ').closest<HTMLElement>('[data-flip-key]')!
+    const ghost = c.getByText('Review the client FAQ').closest<HTMLElement>('[data-flip-key]')!
     await expect(ghost).toHaveClass('exit-ghost')
     await expect(ghost).toHaveAttribute('aria-hidden', 'true')
     await expectMotion(ghost, { property: 'opacity', duration: '--duration-base', easing: '--ease-quad-out' })
     await expectMotion(ghost, { property: 'clip-path', duration: '--duration-base', easing: '--ease-quad-out' })
     await expectMotion(below, { property: 'transform', duration: '--duration-shift', easing: '--ease-list-shift' })
     await expect(below).toHaveAttribute('data-shifting')
-    await waitFor(() => expect(c.queryByText('Review the launch FAQ')).not.toBeInTheDocument())
+    await waitFor(() => expect(c.queryByText('Review the client FAQ')).not.toBeInTheDocument())
     await waitFor(() => expect(below).not.toHaveAttribute('data-shifting'))
   },
 }

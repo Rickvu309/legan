@@ -67,7 +67,7 @@ function IssuePager({ onClick, ...args }: GroupStoryArgs) {
   }
   useHotkey('k', () => move(-1))
   useHotkey('j', () => move(1))
-  const id = 'MKT-' + (index + 17)
+  const id = 'ADV-' + (index + 17)
   return (
     <Stack>
       <ButtonGroup {...args}>
@@ -87,10 +87,10 @@ export const IconActions: Story = {
     const c = within(canvasElement)
     await userEvent.tab()
     await userEvent.keyboard('j')
-    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('MKT-19'))
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('ADV-19'))
     await expect(c.getByRole('button', { name: 'Next issue' })).toBeDisabled()
     await userEvent.click(c.getByRole('button', { name: 'Previous issue' }))
-    await expect(c.getByRole('status')).toHaveTextContent('MKT-18')
+    await expect(c.getByRole('status')).toHaveTextContent('ADV-18')
   },
 }
 

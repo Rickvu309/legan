@@ -15,7 +15,7 @@ const meta = {
   id: 'layout-worksession',
   component: WorkSessionItem,
   subcomponents: { WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSpinner, RunStep, ApprovalCard },
-  args: { title: 'Q1 launch email', subtitle: 'Ready to schedule', status: 'needs-review', unread: false, icon: 'server', active: false, onClick: fn() },
+  args: { title: 'Tax alert email', subtitle: 'Ready to schedule', status: 'needs-review', unread: false, icon: 'server', active: false, onClick: fn() },
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
@@ -99,7 +99,7 @@ interface WideRow extends WorkSessionTreeItem {
 }
 
 const drafts: Record<string, Draft> = {
-  launch: { question: 'Send to 248 customers?', summary: 'Q1 launch email, Jan 15 at 9:00 AM.', outcome: 'Scheduled for Jan 15' },
+  launch: { question: 'Send to 248 customers?', summary: 'Tax alert email, Jan 15 at 9:00 AM.', outcome: 'Scheduled for Jan 15' },
   invoices: { question: 'Remind 3 clients?', summary: 'Send each client their December balance on Jan 8.', outcome: 'Scheduled for Jan 8' },
 }
 
@@ -107,8 +107,8 @@ function Steps({ session, retry, recovered }: StepsProps): ReactNode {
   switch (session) {
     case 'launch':
       return <>
-        <RunStep title="Read issue" detail="MKT-1 Send Q1 launch email" duration="0.4s" />
-        <RunStep title="Query customers" detail="248 active customers" duration="1.2s">
+        <RunStep title="Read issue" detail="ADV-1 Send the tax alert email" duration="0.4s" />
+        <RunStep title="Query customers" detail="248 active clients" duration="1.2s">
           <CodeBlock language="sql" copyable={false} code={"select email, first_name\nfrom customers\nwhere plan = 'active';"} />
         </RunStep>
         <RunStep title="Draft email" detail="Meet the new Kestrel Co planner" duration="3.8s">
@@ -126,7 +126,7 @@ function Steps({ session, retry, recovered }: StepsProps): ReactNode {
       </>
     case 'call':
       return <RunStep title="Add call notes" detail="CL-4" defaultOpen>
-        Send Thao the updated onboarding schedule by Friday.
+        Send Thảo the updated onboarding schedule by Friday.
       </RunStep>
     case 'renewal':
       return recovered
@@ -147,7 +147,7 @@ function Run({ title, subtitle, onClick, onApprove, onReject }: RunArgs) {
   const sessions: RunSession[] = [
     { id: 'launch', title, subtitle, status: 'needs-review' },
     { id: 'invoices', title: 'December invoices', subtitle: '3 reminders to review', status: 'needs-review' },
-    { id: 'call', title: 'Thao’s client call', subtitle: 'Added notes to CL-4', status: 'done' },
+    { id: 'call', title: 'Thảo’s client call', subtitle: 'Added notes to CL-4', status: 'done' },
     { id: 'renewal', title: 'Vendor contract', subtitle: recovered ? 'Renews on March 1' : 'Could not open the PDF',
       status: recovered ? 'done' : 'failed' },
   ]
@@ -194,7 +194,7 @@ export const SessionItem: StoryObj<ItemArgs> = {
   args: {
     status: 'running', subtitle: 'Drafting the audience list', time: '2m',
     action: { icon: 'clock', label: 'Snooze until it needs you', onClick: fn() },
-    preview: <WorkSessionPreview working state="Working" summary="Reading the 248 active customers and dropping the ones who unsubscribed this week." />,
+    preview: <WorkSessionPreview working state="Working" summary="Reading the 248 active clients and dropping the ones who unsubscribed this week." />,
   },
   render: function Item(args) {
     const [, update] = useArgs()
@@ -219,7 +219,7 @@ export const Interactive: StoryObj<RunArgs> = {
     await expect(c.getByText('Remind 3 clients?')).toBeVisible()
     await select('Reject')
     await expect(args.onReject).toHaveBeenCalledWith('invoices')
-    await select(/Q1 launch email/)
+    await select(/Tax alert email/)
     await select('Approve and schedule')
     await expect(args.onApprove).toHaveBeenCalledWith('launch')
     await expect(c.getByRole('status')).toHaveTextContent('Approved')
@@ -232,14 +232,14 @@ export const Interactive: StoryObj<RunArgs> = {
 }
 
 const SEED: SeedRow[] = [
-  { id: 'brief', group: true, title: 'Tighten the Q1 launch brief', subtitle: 'Keep Jan 15, or move to Jan 19?', status: 'needs-review', icon: 'documents', time: '4m' },
+  { id: 'brief', group: true, title: 'Tighten the tax alert brief', subtitle: 'Keep Jan 15, or move to Jan 19?', status: 'needs-review', icon: 'documents', time: '4m' },
   { id: 'list', group: true, title: 'Check the 248 active recipients', subtitle: 'Compared both unsubscribe lists', icon: 'server', time: '1h', issue: 'in-progress' },
   { id: 'dedupe', parent: 'list', title: 'Remove the duplicate addresses', subtitle: 'Reading recipients.csv', status: 'running', icon: 'server', time: 'now' },
   { id: 'domains', parent: 'dedupe', title: 'Check the bounced domains', subtitle: 'Waiting on the list', status: 'running', icon: 'server', time: 'now' },
   { id: 'segments', parent: 'list', title: 'Split recipients by plan', subtitle: '3 segments ready', unread: true, icon: 'server', time: '20m' },
   { id: 'bounces', parent: 'list', title: 'Count last month’s bounces', subtitle: '12 bounced, all on two domains', icon: 'server', time: '2h', done: true },
   { id: 'nda', title: 'Compare the two NDA templates', subtitle: 'The 2025 template adds a three-year term', icon: 'documents', time: '3h' },
-  { id: 'email', title: 'Draft the Q1 launch email', subtitle: 'Revision 2 is ready for Lan’s review', icon: 'server', time: '1d', issue: 'done', done: true },
+  { id: 'email', title: 'Draft the client tax alert', subtitle: 'Revision 2 is ready for Lan’s review', icon: 'server', time: '1d', issue: 'done', done: true },
 ]
 
 function tree(rows: SeedRow[], inDone: boolean, decorate: (row: SeedRow) => WorkSessionTreeItem) {
@@ -282,14 +282,14 @@ function WorkSidebar() {
       { label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => {} },
     ],
     preview: <WorkSessionPreview state={r.status === 'running' ? 'Working' : 'Finished ' + r.time + ' ago'} working={r.status === 'running'} summary={r.subtitle}
-      artifacts={issue ? [{ label: 'MKT-4 Check the launch list', badge: <StatusIcon status={issue} size={14} /> }] : []} />,
+      artifacts={issue ? [{ label: 'ADV-4 Check the launch list', badge: <StatusIcon status={issue} size={14} /> }] : []} />,
   })
   const open_ = tree(rows, false, decorate)
   return (
     <nav aria-label="Work sessions" style={{ display: 'flex', flexDirection: 'column', width: 244, height: 680, padding: '0 12px', background: 'var(--shell)' }}>
       <Text as="h2" weight="medium" tone="heading" style={{ padding: '22px 8px' }}>Work</Text>
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-        <WorkSessionGroup label="Q1 launch" action={{ icon: 'compose', label: 'New chat in Q1 launch', onClick: () => {} }}>
+        <WorkSessionGroup label="Tax alert" action={{ icon: 'compose', label: 'New chat in Tax alert', onClick: () => {} }}>
           <WorkSessionTree items={open_.filter(i => SEED.find(r => r.id === i.id)?.group)} activeId={active} />
         </WorkSessionGroup>
         <WorkSessionTree items={open_.filter(i => !SEED.find(r => r.id === i.id)?.group)} activeId={active} />
@@ -314,7 +314,7 @@ export const Sidebar: Story = {
     glide(canvasElement, 0, 0)
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
     const done = within(c.getByRole('region', { name: 'Done' }))
-    await waitFor(() => expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible())
+    await waitFor(() => expect(done.getByRole('button', { name: /Draft the client tax alert/ })).toBeVisible())
     await expect(done.queryByRole('button', { name: /^Check the 248 active recipients/ })).not.toBeInTheDocument()
     await expect(done.queryByRole('button', { name: /^Count last month’s bounces/ })).not.toBeInTheDocument()
     const parent = c.getByRole('button', { name: /^Check the 248 active recipients/ })
@@ -328,20 +328,20 @@ export const Sidebar: Story = {
     await userEvent.keyboard('{ArrowUp}')
     await expect(edge).toHaveAttribute('aria-valuenow', '176')
     await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0]!)
-    await waitFor(() => expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible())
+    await waitFor(() => expect(done.getByRole('button', { name: /Tighten the tax alert brief/ })).toBeVisible())
     await settled(canvasElement, { subtree: true })
     glide(canvasElement, 0, 0)
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0]!)
-    await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
-    await userEvent.click(c.getByRole('button', { name: 'Q1 launch' }))
-    await expect(c.getByRole('button', { name: /Tighten the Q1 launch brief/ }).closest('[inert]')).not.toBeNull()
+    await expect(done.queryByRole('button', { name: /Tighten the tax alert brief/ })).not.toBeInTheDocument()
+    await userEvent.click(c.getByRole('button', { name: 'Tax alert' }))
+    await expect(c.getByRole('button', { name: /Tighten the tax alert brief/ }).closest('[inert]')).not.toBeNull()
   },
 }
 
 const SAME_NAME = [
-  { id: 'web-mkt', label: 'Website', hint: 'MKT', rows: [{ id: 'hero', title: 'Rewrite the hero copy', subtitle: 'Two drafts ready', icon: 'documents', time: '5m' }] },
+  { id: 'web-mkt', label: 'Website', hint: 'ADV', rows: [{ id: 'hero', title: 'Rewrite the hero copy', subtitle: 'Two drafts ready', icon: 'documents', time: '5m' }] },
   { id: 'web-fin', label: 'Website', hint: 'FIN', rows: [{ id: 'pricing', title: 'Check the pricing table', subtitle: 'Prices match the plan', icon: 'server', time: '1h' }] },
-  { id: 'long', label: 'Customer onboarding for the spring enterprise accounts programme', hint: 'MKT, Jan 15', rows: [] },
+  { id: 'long', label: 'Customer onboarding for the spring enterprise accounts programme', hint: 'ADV, Jan 15', rows: [] },
 ]
 
 export const GroupsWithTheSameName: Story = {
@@ -359,11 +359,11 @@ export const GroupsWithTheSameName: Story = {
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(c.getByRole('group', { name: 'Website, MKT' })).toBeVisible()
+    await expect(c.getByRole('group', { name: 'Website, ADV' })).toBeVisible()
     await expect(c.getByRole('group', { name: 'Website, FIN' })).toBeVisible()
-    await expect(c.getByRole('button', { name: /^Website\W+MKT$/ })).toHaveAttribute('aria-expanded', 'true')
-    const long = c.getByRole('button', { name: /^Customer onboarding.*programme\W+MKT, Jan 15$/ })
-    const hint = within(long).getByText('MKT, Jan 15')
+    await expect(c.getByRole('button', { name: /^Website\W+ADV$/ })).toHaveAttribute('aria-expanded', 'true')
+    const long = c.getByRole('button', { name: /^Customer onboarding.*programme\W+ADV, Jan 15$/ })
+    const hint = within(long).getByText('ADV, Jan 15')
     await expect(hint).toBeVisible()
     await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
@@ -380,9 +380,9 @@ function LeadSlot() {
     <Stack gap={3} style={{ width: 244, padding: 12, background: 'var(--shell)' }}>
       <Button size="sm" onClick={() => setStep(n => (n + 1) % FLIPS.length)}>Next state</Button>
       <div>
-        <WorkSessionGroup label="Q1 launch">
+        <WorkSessionGroup label="Tax alert">
           <WorkSessionTree items={[
-            { id: 'flip', title: 'Draft the Q1 launch email', subtitle: 'Revision 2 is ready', status, unread, icon: 'server', time: '4m' },
+            { id: 'flip', title: 'Draft the client tax alert', subtitle: 'Revision 2 is ready', status, unread, icon: 'server', time: '4m' },
             { id: 'read', title: 'Compare the two NDA templates', subtitle: 'The 2025 template adds a term', icon: 'documents', time: '3h' },
             { id: 'new', title: 'Split recipients by plan', subtitle: '3 segments ready', unread: true, icon: 'server', time: '20m' },
           ]} />
@@ -401,10 +401,10 @@ export const LeadSlotStates: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expectNoEntranceOnLoad(canvasElement)
-    const title = () => c.getByText('Draft the Q1 launch email')
+    const title = () => c.getByText('Draft the client tax alert')
     const row = () => title().closest('.wsess-item')
     const left = title().getBoundingClientRect().left
-    const label = c.getByText('Q1 launch', { selector: '.wsess-group-label' })
+    const label = c.getByText('Tax alert', { selector: '.wsess-group-label' })
     await expect(label.getBoundingClientRect().left).toBe(left)
     await expect(c.getByText('Compare the two NDA templates').getBoundingClientRect().left).toBe(left)
     await expect(lead(row()).firstElementChild).toHaveClass('wsess-item-kind')
@@ -454,15 +454,15 @@ export const SidebarMarkDone: Story = {
   render: () => <WorkSidebar />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const group = c.getByRole('group', { name: 'Q1 launch' })
-    const brief = within(group).getByRole('button', { name: /^Tighten the Q1 launch brief/ }).closest<HTMLElement>('.wsess-item')!
+    const group = c.getByRole('group', { name: 'Tax alert' })
+    const brief = within(group).getByRole('button', { name: /^Tighten the tax alert brief/ }).closest<HTMLElement>('.wsess-item')!
     const next = within(group).getByRole('button', { name: /^Check the 248 active recipients/ }).closest<HTMLElement>('.wsess-item')!
     const above = c.getByRole('heading', { name: 'Work' })
     const headTop = above.getBoundingClientRect().top
     const button = within(brief).getByRole('button', { name: 'Mark as done' })
     const [x, y] = center(button)
     await userEvent.click(button)
-    const ghost = within(group).getByText('Tighten the Q1 launch brief').closest('[data-flip-key]')!
+    const ghost = within(group).getByText('Tighten the tax alert brief').closest('[data-flip-key]')!
     await expect(ghost).toHaveClass('exit-ghost')
     await expectMotion(ghost, { property: 'opacity', duration: '--duration-base', easing: '--ease-quad-out' })
     await expectMotion(next, { property: 'transform', duration: '--duration-shift', easing: '--ease-list-shift' })
@@ -474,7 +474,7 @@ export const SidebarMarkDone: Story = {
     const under = document.elementFromPoint(x, y)!
     await expect(under.closest('.wsess-item-action')).toBeNull()
     await userEvent.click(under)
-    await expect(c.getByRole('group', { name: 'Q1 launch' })).toContainElement(next)
+    await expect(c.getByRole('group', { name: 'Tax alert' })).toContainElement(next)
     await expect(next).toHaveClass('is-idle')
     glide(canvasElement, x, y)
     await expect(document.documentElement).not.toHaveAttribute('data-rows-held')
@@ -488,11 +488,11 @@ export const SidebarMarkDoneByKey: Story = {
   render: () => <WorkSidebar />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const group = within(c.getByRole('group', { name: 'Q1 launch' }))
-    const brief = group.getByRole('button', { name: /^Tighten the Q1 launch brief/ }).closest<HTMLElement>('.wsess-item')!
+    const group = within(c.getByRole('group', { name: 'Tax alert' }))
+    const brief = group.getByRole('button', { name: /^Tighten the tax alert brief/ }).closest<HTMLElement>('.wsess-item')!
     within(brief).getByRole('button', { name: 'Mark as done' }).focus()
     await userEvent.keyboard('{Enter}')
-    await expect(group.queryByRole('button', { name: /^Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
+    await expect(group.queryByRole('button', { name: /^Tighten the tax alert brief/ })).not.toBeInTheDocument()
     await expect(group.getByRole('button', { name: /^Check the 248 active recipients/ })).toHaveFocus()
     await expect(document.documentElement).not.toHaveAttribute('data-rows-held')
     await expect(canvasElement.getAnimations({ subtree: true }).filter(a => a.id === 'legan-flip')).toEqual([])
@@ -506,7 +506,7 @@ export const PinnedRow: Story = {
   render: () => (
     <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
       <WorkSessionItem title="Weekly revenue digest" subtitle="Runs every Monday" pinned icon="server" action={{ icon: 'check', label: 'Mark as done', onClick: fn() }} />
-      <WorkSessionItem title="Q1 launch email" subtitle="Ready to schedule" icon="server" />
+      <WorkSessionItem title="Tax alert email" subtitle="Ready to schedule" icon="server" />
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -517,7 +517,7 @@ export const PinnedRow: Story = {
     const pin = pinOf(row)
     await expect(pin).toBeVisible()
     await expect((pin!.firstChild as Element).getBoundingClientRect().width).toBe(12)
-    await expect(pinOf(c.getByRole('button', { name: /^Q1 launch email/ }).closest('.wsess-item'))).toBeUndefined()
+    await expect(pinOf(c.getByRole('button', { name: /^Tax alert email/ }).closest('.wsess-item'))).toBeUndefined()
     link.focus()
     await waitFor(() => expect(getComputedStyle(pin!).opacity).toBe('0'))
   },
@@ -570,7 +570,7 @@ export const DoneFoldWithCount: Story = {
 export const GroupArrives: Story = {
   parameters: { controls: { disable: true } },
   render: function Arrives() {
-    const [groups, setGroups] = useState(['Q1 launch'])
+    const [groups, setGroups] = useState(['Tax alert'])
     const arrived = useArrived(groups)
     return (
       <div style={{ width: 244, padding: '0 12px', background: 'var(--shell)' }}>
@@ -590,7 +590,7 @@ export const GroupArrives: Story = {
     const fresh = c.getByRole('group', { name: 'Q2 planning' })
     await expectMotion(fresh, { property: 'clip-path', duration: '--duration-shift', easing: '--ease-list-shift' })
     await expect(fresh.getAnimations().filter(a => a.id === 'legan-flip-in').map(a => a.effect!.getTiming().duration).sort()).toEqual([220, 250])
-    const old = c.getByRole('group', { name: 'Q1 launch' })
+    const old = c.getByRole('group', { name: 'Tax alert' })
     await expect(old.getAnimations().filter(a => a.id === 'legan-flip-in')).toEqual([])
   },
 }
@@ -601,22 +601,22 @@ export const StoppingHoldsTheSpinner: Story = {
     const [status, setStatus] = useState<WorkSessionStatus>('running')
     return (
       <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-        <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status={status} />
+        <WorkSessionItem title="Tax alert email" subtitle="Drafting the audience list" status={status} />
         <Button size="sm" onClick={() => setStatus('stopping')}>Stop</Button>
       </div>
     )
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const spinner = lead(c.getByRole('button', { name: /^Q1 launch email/ }).closest('.wsess-item')).firstChild as Element
+    const spinner = lead(c.getByRole('button', { name: /^Tax alert email/ }).closest('.wsess-item')).firstChild as Element
     await expect(spinner).toHaveAttribute('aria-hidden', 'true')
     await expect(spinner.getAnimations({ subtree: true }).some(a => a.playState === 'running')).toBe(true)
     await userEvent.click(c.getByRole('button', { name: 'Stop' }))
-    const held = lead(c.getByRole('button', { name: /^Q1 launch email/ }).closest('.wsess-item')).firstChild as Element
+    const held = lead(c.getByRole('button', { name: /^Tax alert email/ }).closest('.wsess-item')).firstChild as Element
     await expect(held).toBe(spinner)
     await expect(held).toHaveClass('is-static')
     await expect(held.getAnimations({ subtree: true })).toEqual([])
-    await expect(c.getByRole('button', { name: /^Q1 launch email/ })).toHaveAccessibleName(/Stopping$/)
+    await expect(c.getByRole('button', { name: /^Tax alert email/ })).toHaveAccessibleName(/Stopping$/)
   },
 }
 
@@ -634,8 +634,8 @@ export const MarksDifferAtAGlance: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
-      <WorkSessionItem title="Tighten the Q1 launch brief" subtitle="Keep Jan 15, or move to Jan 19?" status="needs-review" />
+      <WorkSessionItem title="Tax alert email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Tighten the tax alert brief" subtitle="Keep Jan 15, or move to Jan 19?" status="needs-review" />
       <WorkSessionItem title="Invoice reminders" subtitle="Waiting for a computer" status="waiting" />
       <WorkSessionItem title="Renewal notice" subtitle="The computer dropped out" status="lost" icon="server" />
       <WorkSessionItem title="Vendor list cleanup" subtitle="Stopped before the end" status="stopped" statusLabel="Stopped before finishing" icon="server" />
@@ -644,10 +644,10 @@ export const MarksDifferAtAGlance: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const markOf = (name: RegExp) => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstElementChild!
-    const spinner = markOf(/^Q1 launch email/)
+    const spinner = markOf(/^Tax alert email/)
     await expect(spinner).toHaveClass('wsess-spinner')
     await expect([...spinner.children].map(shape => shape.getAttribute('class'))).toEqual(['wsess-spinner-track', 'wsess-spinner-arc'])
-    const input = getComputedStyle(markOf(/^Tighten the Q1 launch brief/))
+    const input = getComputedStyle(markOf(/^Tighten the tax alert brief/))
     await expect(input.backgroundColor).toBe(colourOf('--pending'))
     const waiting = getComputedStyle(markOf(/^Invoice reminders/))
     await expect(waiting.backgroundColor).toBe('rgba(0, 0, 0, 0)')
@@ -664,7 +664,7 @@ export const MarksDifferAtAGlance: Story = {
     const scale = (svg: Element) => svg.getBoundingClientRect().width / 16
     const outer = {
       running: spinner.firstElementChild!.getBoundingClientRect().width + 2.12 * scale(spinner),
-      input: markOf(/^Tighten the Q1 launch brief/).getBoundingClientRect().width,
+      input: markOf(/^Tighten the tax alert brief/).getBoundingClientRect().width,
       waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
       lost: lost.getBoundingClientRect().width,
     }
@@ -679,7 +679,7 @@ export const RunningAndStopping: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Tax alert email" subtitle="Drafting the audience list" status="running" />
       <WorkSessionItem title="Invoice reminders" subtitle="Stopping…" status="stopping" />
     </div>
   ),
@@ -690,7 +690,7 @@ export const RunningAndStopping: Story = {
     await expect(held).toHaveClass('is-static')
     await expect(held.getAnimations({ subtree: true })).toEqual([])
     await expect(c.queryAllByRole('img')).toEqual([])
-    await expect(markOf(/^Q1 launch email ?, Working/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
+    await expect(markOf(/^Tax alert email ?, Working/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
   },
 }
 
@@ -698,7 +698,7 @@ export const StatusInTheName: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-      {(['running', 'stopping', 'done', 'stopped', 'lost'] satisfies WorkSessionStatus[]).map(status => <WorkSessionItem key={status} title={'Run ' + status} subtitle="Q1 launch" status={status} />)}
+      {(['running', 'stopping', 'done', 'stopped', 'lost'] satisfies WorkSessionStatus[]).map(status => <WorkSessionItem key={status} title={'Run ' + status} subtitle="Tax alert" status={status} />)}
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -718,7 +718,7 @@ export const SubtitleFadesOnStatus: Story = {
     const [status, setStatus] = useState<WorkSessionStatus>('running')
     return (
       <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-        <WorkSessionItem title="Q1 launch email" subtitle={status === 'running' ? 'Step ' + step + ' of 3' : 'Ready to review'} status={status} />
+        <WorkSessionItem title="Tax alert email" subtitle={status === 'running' ? 'Step ' + step + ' of 3' : 'Ready to review'} status={status} />
         <Button size="sm" onClick={() => setStep(s => s + 1)}>Next step</Button>
         <Button size="sm" onClick={() => setStatus('needs-review')}>Finish</Button>
       </div>
@@ -743,16 +743,16 @@ export const GroupFolds: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 244, padding: '0 12px', background: 'var(--shell)' }}>
-      <WorkSessionGroup label="Q1 launch">
-        <WorkSessionTree items={[{ id: 'a', title: 'Draft the Q1 launch email', subtitle: 'Ready to review' }, { id: 'b', title: 'Check the recipients', subtitle: 'Done' }]} />
+      <WorkSessionGroup label="Tax alert">
+        <WorkSessionTree items={[{ id: 'a', title: 'Draft the client tax alert', subtitle: 'Ready to review' }, { id: 'b', title: 'Check the recipients', subtitle: 'Done' }]} />
       </WorkSessionGroup>
     </div>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const head = c.getByRole('button', { name: 'Q1 launch' })
+    const head = c.getByRole('button', { name: 'Tax alert' })
     const caret = head.lastElementChild!
-    const body = c.getByText('Draft the Q1 launch email').closest('.collapse')!
+    const body = c.getByText('Draft the client tax alert').closest('.collapse')!
     await userEvent.click(head)
     await expect(head).toHaveAttribute('aria-expanded', 'false')
     await expectMotion(body, { property: 'grid-template-rows', duration: '--duration-shift', easing: '--ease-out' })
@@ -768,7 +768,7 @@ export const SyncPaused: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Tax alert email" subtitle="Drafting the audience list" status="running" />
       <div data-sync="paused">
         <WorkSessionItem title="Invoice reminders" subtitle="Waiting for the connection" status="running" />
       </div>
@@ -777,7 +777,7 @@ export const SyncPaused: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const spinnerOf = (name: RegExp) => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstChild as Element
-    await expect(spinnerOf(/^Q1 launch email/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
+    await expect(spinnerOf(/^Tax alert email/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
     await expect(spinnerOf(/^Invoice reminders/).getAnimations({ subtree: true })).toEqual([])
   },
 }
@@ -786,7 +786,7 @@ export const PreviewWorking: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 'min(100%, 320px)', background: 'var(--raised)' }}>
-      <WorkSessionPreview working state="Working" summary="Reading the 248 active customers." />
+      <WorkSessionPreview working state="Working" summary="Reading the 248 active clients." />
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -800,7 +800,7 @@ export const PreviewWorking: Story = {
 
 const WIDE: WideRow[] = [
   { id: 'run', title: 'Check the 248 active recipients against the unsubscribes', subtitle: 'Reading recipients.csv', status: 'running', icon: 'documents', iconLabel: 'Works on a document', action: { icon: 'clock', label: 'Snooze', onClick: () => {} } },
-  { id: 'idle', title: 'Draft the Q1 launch email for the 248 active customers', subtitle: 'Revision 2 is ready', status: 'idle', icon: 'server', iconLabel: 'Runs on this computer', action: { icon: 'check', label: 'Mark as done', onClick: () => {} } },
+  { id: 'idle', title: 'Draft the client tax alert for the 248 active clients', subtitle: 'Revision 2 is ready', status: 'idle', icon: 'server', iconLabel: 'Runs on this computer', action: { icon: 'check', label: 'Mark as done', onClick: () => {} } },
   { id: 'pin', title: 'Weekly revenue digest for the finance team', subtitle: 'Runs every Monday', status: 'idle', pinned: true, icon: 'server', iconLabel: 'Runs on this computer' },
   { id: 'ghost', title: 'Parent shown for context', status: 'idle', faded: true, icon: 'documents' },
 ]

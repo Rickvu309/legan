@@ -11,7 +11,7 @@ export const CalendarStart = {
     await userEvent.click(await screen.findByRole('button', { name: /^First day of the week:/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Saturday' }))
     navigate('/issues')
-    await c.findByRole('checkbox', { name: 'Select MKT-1' })
+    await c.findByRole('checkbox', { name: 'Select ADV-1' })
     await userEvent.keyboard('j{Shift>}D{/Shift}')
     const dialog = within(await screen.findByRole('dialog', { name: 'Due date' }))
     await expect(dialog.getAllByRole('columnheader')[0]).toHaveAccessibleName('saturday')
@@ -49,7 +49,7 @@ export const WorkAndInitiatives = {
     navigate('/settings/work')
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Work' }))
     navigate('/issues')
-    await c.findByRole('checkbox', { name: 'Select MKT-1' })
+    await c.findByRole('checkbox', { name: 'Select ADV-1' })
     await expect(c.queryByRole('link', { name: 'Initiatives' })).toBeNull()
     await expect(c.queryByRole('link', { name: 'Work' })).toBeNull()
     navigate('/workbench/email')
@@ -68,7 +68,7 @@ export const DisplayPreferences = {
     await select(/^Display names:/, 'First name')
     await select(/^Time format:/, '24-hour')
     await select(/^Language:/, 'Tiếng Việt')
-    navigate('/issue/MKT-1')
+    navigate('/issue/ADV-1')
     await expect(await c.findByRole('button', { name: /Assignee: Tuấn$/ })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Due date: Jan 15, 09:00 ICT' })).toBeVisible()
     await expect(c.getByRole('link', { name: 'Hộp thư' })).toBeVisible()
@@ -76,7 +76,7 @@ export const DisplayPreferences = {
     await expect(await c.findByRole('button', { name: 'Lọc' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Chỉ hiện mục chưa đọc' }))
     await expect(c.getByRole('option', { name: /FIN-32/ })).toBeVisible()
-    await waitFor(() => expect(c.queryByRole('option', { name: /MKT-1/ })).toBeNull())
+    await waitFor(() => expect(c.queryByRole('option', { name: /ADV-1/ })).toBeNull())
   },
 }
 
@@ -85,11 +85,11 @@ export const CollapsedReviewSources = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await screen.findByRole('switch', { name: 'Show sources beside drafts' }))
-    navigate('/review/MKT-1')
+    navigate('/review/ADV-1')
     const show = await c.findByRole('button', { name: 'Show sources' })
-    await expect(c.queryByRole('link', { name: /Q1 launch brief/ })).toBeNull()
+    await expect(c.queryByRole('link', { name: /Tax alert brief/ })).toBeNull()
     await userEvent.click(show)
-    await expect(c.getByRole('link', { name: /Q1 launch brief/ })).toBeVisible()
+    await expect(c.getByRole('link', { name: /Tax alert brief/ })).toBeVisible()
   },
 }
 

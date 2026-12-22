@@ -12,7 +12,7 @@ export function addCongVan({ missing = false }: { missing?: boolean } = {}) {
   const fields = missing ? { ...cv.fields, number: '', recipient: '' } : cv.fields
   update(s => ({ documents: [{
     id: cv.id, title: cv.title, owner: me, pinned: false, template: cv.template, fields, guidelines: cv.guidelines, body: cv.blocks as Block[],
-    project: 'q1-launch', team: 'mkt', visibility: 'Marketing', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body: cv.blocks as Block[] }],
+    project: 'q1-launch', team: 'mkt', visibility: 'Advisory', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body: cv.blocks as Block[] }],
     updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }
@@ -22,7 +22,7 @@ export function addDeck() {
   const me = getState().session.me
   const template = deckTemplates().find(t => t.id === 'storyline')!
   let deck = newDeckDoc({ id: 'market-entry-deck', template, title: 'Thâm nhập chuỗi nhà thuốc bán lẻ', me, at, newId: () => 'story-slide-' + ++n,
-    place: { project: 'q1-launch', team: 'mkt', visibility: 'Marketing', updated: 'Jan 15', group: 'week', touched: Date.now() } })
+    place: { project: 'q1-launch', team: 'mkt', visibility: 'Advisory', updated: 'Jan 15', group: 'week', touched: Date.now() } })
   deck = { ...deck, slides: deck.slides.map((s, i) => i === 1 ? { ...s, title: 'Mua lại 51% một chuỗi nhà thuốc nhanh hơn tự xây ba năm', body: 'Đạt 200 điểm bán trong 18 tháng\nRủi ro cấp phép thấp\nVốn ban đầu khoảng 900 tỷ đồng' } : s) }
   deck = { ...deck, ...withVersion(deck, { note: 'Wrote the answer slide', by: me, at: '2026-12-16T09:40:00' }) }
   update(s => ({ documents: [deck, ...s.documents], projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, resources: [...(p.resources || []), deck.id] } : p) }))
@@ -44,7 +44,7 @@ export function addProjectFiles() {
   update(s => ({
     projects: s.projects.map(p => p.id !== 'q1-launch' ? p : { ...p, files: [
       { id: 'f-brief', name: 'Client brief Q1.docx', kind: 'docx', size: 48213, addedAt: '2026-12-16', addedBy: 'me', usedByLegan: true,
-        excerpt: ['Client brief: Q1 launch', 'Goal: 248 recipients get the launch email on Jan 15 at 9:00 AM ICT.', 'Tone: warm, short, Vietnamese first.', 'Exclude anyone who unsubscribed in 2026.'] },
+        excerpt: ['Client brief: Tax alert', 'Goal: 248 recipients get the launch email on Jan 15 at 9:00 AM ICT.', 'Tone: warm, short, Vietnamese first.', 'Exclude anyone who unsubscribed in 2026.'] },
       { id: 'f-budget', name: 'Budget 2027.xlsx', kind: 'xlsx', size: 1310720, addedAt: '2026-12-14', addedBy: 'me', usedByLegan: false,
         excerpt: ['Item\tQ1\tQ2', 'Email\t12,000,000\t8,000,000', 'Webinar\t30,000,000\t0'] },
     ] }),

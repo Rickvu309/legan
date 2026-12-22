@@ -23,7 +23,7 @@ const MODELS = [
 
 const PROJECTS = [
   { value: 'none', label: 'Project', icon: 'project' },
-  { value: 'launch', label: 'Q1 launch', icon: 'project' },
+  { value: 'launch', label: 'Tax alert', icon: 'project' },
   { value: 'pricing', label: 'Pricing page', icon: 'project' },
 ]
 
@@ -158,7 +158,7 @@ function WriteMessage({ context = false, attachments = false, ...args }: WriteMe
         e.target.value = ''
       }} />}
       {menu.open && <Menu label="Add context" anchor={menu.anchor} onClose={menu.close} items={
-        ['Q1 launch brief', 'Pricing FAQ', 'Release notes'].map(label => ({
+        ['Tax alert brief', 'Pricing FAQ', 'Release notes'].map(label => ({
           label, icon: 'docRow', checked: files.includes(label),
           onSelect: () => files.includes(label) ? setFiles(files.filter(file => file !== label)) : attach(label),
         }))
@@ -189,13 +189,13 @@ export const PromptWork: Story = {
     await expect(c.getByRole('button', { name: 'Studio Mac' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
     await userEvent.click(c.getByRole('button', { name: 'Add context' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Q1 launch brief' }))
-    await expect(c.getByRole('button', { name: 'Remove Q1 launch brief' })).toBeVisible()
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Tax alert brief' }))
+    await expect(c.getByRole('button', { name: 'Remove Tax alert brief' })).toBeVisible()
     await userEvent.type(input, 'Add a dark mode toggle')
     await expect(send).toBeEnabled()
     await userEvent.click(send)
     await expect(args.onSubmit).toHaveBeenCalledWith('Add a dark mode toggle', { mode: 'chat' })
-    await expect(c.getByRole('log')).toHaveTextContent('Q1 launch brief')
+    await expect(c.getByRole('log')).toHaveTextContent('Tax alert brief')
     await expect(input).toHaveValue('')
     await expect(send).toBeDisabled()
   },
@@ -246,7 +246,7 @@ export const Disabled: Story = {
 
 export const AllowEmpty: Story = {
   name: 'Send with no text',
-  args: { modes: MODES, placeholder: 'Add instructions for MKT-84 (optional)', allowEmpty: true },
+  args: { modes: MODES, placeholder: 'Add instructions for ADV-84 (optional)', allowEmpty: true },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const send = c.getByRole('button', { name: 'Send' })
@@ -283,14 +283,14 @@ export const FixedName: Story = {
   args: { placeholder: 'Ask Legan…', label: 'Message Legan', 'aria-describedby': 'composer-state' },
   render: args => (
     <Stack gap={2}>
-      <Text id="composer-state" size="sm" tone="muted">Legan is working on MKT-84</Text>
+      <Text id="composer-state" size="sm" tone="muted">Legan is working on ADV-84</Text>
       <Composer {...args} />
     </Stack>
   ),
   play: async ({ canvasElement }) => {
     const box = within(canvasElement).getByRole('textbox', { name: 'Message Legan' })
     await expect(box).toHaveAttribute('placeholder', 'Ask Legan…')
-    await expect(box).toHaveAccessibleDescription('Legan is working on MKT-84')
+    await expect(box).toHaveAccessibleDescription('Legan is working on ADV-84')
     await userEvent.type(box, 'Draft the brief')
     await expect(within(canvasElement).getByRole('textbox', { name: 'Message Legan' })).toBe(box)
   },

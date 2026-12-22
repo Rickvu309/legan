@@ -38,7 +38,7 @@ function addHistory(revisions: Row[]) {
   update(s => ({
     people: [...s.people, { id: 'long', name: LONG_NAME, initials: 'NC', color: '#68628B', teams: ['mkt'] } as Person],
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]!).body, team: 'mkt', visibility: 'Marketing',
+      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]!).body, team: 'mkt', visibility: 'Advisory',
       revision: list[0]!.n, revisions: list, updated: 'Jan 15', group: 'week', touched: Date.now(),
     }, ...s.documents],
   }))
@@ -130,7 +130,7 @@ function addCompare() {
   const now: Block[] = [...middle, { id: 'c-3', type: 'p', text: TAB_LINE }]
   update(s => ({
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 3,
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Advisory', revision: 3,
       revisions: [
         { n: 3, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: now },
         { n: 2, who: 'legan', date: 'Jan 15, 2027', time: '8:10 PM', body: middle },
@@ -178,7 +178,7 @@ function addTwoWays() {
   const tab: Block[] = [...legan, { id: 'c-3', type: 'p', text: TAB_LINE }]
   update(s => ({
     documents: [{
-      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 4,
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Advisory', revision: 4,
       revisions: [
         { n: 4, who: me, date: 'Jan 15, 2027', time: '8:16 PM', reason: 'conflict', applied: false, body: tab },
         { n: 3, who: 'legan', date: 'Jan 15, 2027', time: '8:12 PM', reason: 'agent_not_applied', applied: false, body: legan },
@@ -384,7 +384,7 @@ function addDeckHistory() {
   const now = [...first, ...ADDED.map((title, i) => slideFrom({ layout: 'action', title, body: 'Proposed by Legan from the field notes' }, 'dh-add-' + i))]
   update(s => ({
     documents: [{
-      id: DECK, kind: 'deck', title: DECK_TITLE, autoTitle: false, template: 'storyline', owner: me, pinned: false, body: [], team: 'mkt', visibility: 'Marketing',
+      id: DECK, kind: 'deck', title: DECK_TITLE, autoTitle: false, template: 'storyline', owner: me, pinned: false, body: [], team: 'mkt', visibility: 'Advisory',
       slides: now, updatedAt: '2027-01-15T10:20:00', updatedBy: 'legan', touched: Date.now(),
       versions: [
         { n: 2, at: '2027-01-15T10:20:00', by: 'legan', note: 'Added two slides from the field notes', slides: now },

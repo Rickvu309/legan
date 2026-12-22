@@ -66,7 +66,7 @@ export const Playground: Story = {
   render: args => (
     <Conversation {...args}>
       <ActivityItem actor="mv" action="created the issue" time="5h ago" />
-      <ActivityItem actor="legan" action="drafted Q1 launch email, revision 2" time="4h ago" />
+      <ActivityItem actor="legan" action="drafted Tax alert email, revision 2" time="4h ago" />
     </Conversation>
   ),
 }
@@ -75,25 +75,25 @@ export const EventsAndComments: Story = {
   render: args => (
     <Conversation {...args}>
       <ActivityItem actor="mv" action="created the issue" time="Jan 3" />
-      <ActivityItem icon={<StatusIcon status="in-review" />} actorName="Lan Nguyen" action={<>moved from In Progress to <strong>In Review</strong></>} time="Jan 4" />
+      <ActivityItem icon={<StatusIcon status="in-review" />} actorName="Lan Nguyễn" action={<>moved from In Progress to <strong>In Review</strong></>} time="Jan 4" />
       <ActivityItem actor="ln" time="Jan 4" reactions={<Reactions />}
         footer={<Composer variant="reply" placeholder="Leave a reply…" submitLabel="Reply" leading={<Avatar id="mv" size={18} />} />}>
         <p>The draft reads well. Two things before we send it:</p>
         <ul>
           <li>Use the <strong>Jan 15</strong> date in the subject line.</li>
-          <li>Link the <a href="./?path=/story/pages--document-detail" target="_top">Q1 launch brief</a> instead of pasting it.</li>
+          <li>Link the <a href="./?path=/story/pages--document-detail" target="_top">Tax alert brief</a> instead of pasting it.</li>
         </ul>
         <blockquote>Keep it under 150 words.</blockquote>
       </ActivityItem>
       <ActivityItem actor="legan" action="replied" time="Jan 4">
-        <p>Updated the subject to <code>Q1 launch: Jan 15</code> and linked the brief. Revision 3 is ready for review.</p>
+        <p>Updated the subject to <code>Tax alert: Jan 15</code> and linked the brief. Revision 3 is ready for review.</p>
       </ActivityItem>
       <ActivityItem actor="mv" action="approved the draft" time="Jan 5" />
     </Conversation>
   ),
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await expect(c.getByRole('article', { name: 'Comment by Lan Nguyen' })).toBeInTheDocument()
+    await expect(c.getByRole('article', { name: 'Comment by Lan Nguyễn' })).toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Unsubscribe' }))
     await expect(args.onUnsubscribe).toHaveBeenCalled()
     await expect(c.getByRole('button', { name: 'Subscribe' })).toBeVisible()

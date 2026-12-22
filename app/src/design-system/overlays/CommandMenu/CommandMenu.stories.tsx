@@ -50,14 +50,14 @@ function IssueCommands({ onSelect, onClose, open, ...props }: CommandStoryArgs) 
       icon: 'checkCircle', shortcut: 'Alt M', onSelect: done },
     { id: 'favorite', label: issue.starred ? 'Remove from favorites' : 'Add to favorites',
       group: 'Issue', icon: 'star', shortcut: 'Alt S', onSelect: favorite },
-    { id: 'id', label: 'Copy issue ID', group: 'Copy', icon: 'copy', onSelect: copy('MKT-17') },
+    { id: 'id', label: 'Copy issue ID', group: 'Copy', icon: 'copy', onSelect: copy('ADV-17') },
     { id: 'title', label: 'Copy title', group: 'Copy', icon: 'copy', onSelect: copy(title) },
   ]
   return (
     <Stack gap={3} align="center" style={{ width: 'min(720px, 100%)' }}>
       <Inline gap={2} role="status" wrap>
         {issue.starred && <Icon name="star" />}
-        <Text variant="id" tone="muted">MKT-17</Text>
+        <Text variant="id" tone="muted">ADV-17</Text>
         <Text weight="medium" tone="heading">{title}</Text>
         <StatusIcon status={issue.status} />
         <Text>{statusLabel(issue.status)}</Text>
@@ -79,7 +79,7 @@ const meta = {
     open: { description: 'Shows the palette. Each open starts at the root with an empty query.' },
     inline: { description: 'Renders in place without the scrim, for docs and previews.' },
     placeholder: { control: 'text', description: 'Search field placeholder on the root page. A nested item can set its own `placeholder`.' },
-    context: { control: 'text', description: 'First breadcrumb chip, such as an issue key (MKT-17) or Help.' },
+    context: { control: 'text', description: 'First breadcrumb chip, such as an issue key (ADV-17) or Help.' },
     emptyText: { control: 'text', description: 'Shown when nothing matches the query.' },
     onClose: { description: 'Called on Esc at the root, a click on the scrim, or after a command runs.' },
     onSelect: { table: { disable: true } },
@@ -96,10 +96,10 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
 
-export const WithContextChip: Story = { args: { context: 'MKT-17' } }
+export const WithContextChip: Story = { args: { context: 'ADV-17' } }
 
 export const NestedSubmenu: Story = {
-  args: { context: 'MKT-17' },
+  args: { context: 'ADV-17' },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement)
     const input = canvas.getByRole('combobox')

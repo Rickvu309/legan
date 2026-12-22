@@ -59,15 +59,15 @@ export const COLORS: ColorGroupEntry[] = [
 const foregrounds = new Set(['--heading', '--body', '--muted', '--caption', '--ink'])
 const type: TypeRow[] = [
   ['3xl', 'semibold', 'Display', 'Kestrel Co'],
-  ['2xl', 'semibold', 'Document or issue title', 'Q1 launch brief'],
+  ['2xl', 'semibold', 'Document or issue title', 'Tax alert brief'],
   ['xl', 'semibold', 'Dialog title', 'Create a team'],
   ['editor-heading', 'semibold', 'Editor heading', 'Before sending', 'editor-heading'],
   ['lg', 'semibold', 'Section', 'No issues yet'],
   ['lg', 'normal', 'Reading', 'Review the changes before sending.'],
   ['md', 'regular', 'Supporting text', 'Legan drafts the first step.'],
-  ['sm', 'medium', 'Page or row title', 'Draft the Q1 launch email'],
+  ['sm', 'medium', 'Page or row title', 'Draft the client tax alert'],
   ['sm', 'normal', 'Menu item', 'Change status'],
-  ['sm', 'normal', 'Issue ID', 'MKT-126', 'id'],
+  ['sm', 'normal', 'Issue ID', 'ADV-126', 'id'],
   ['xs', 'normal', 'Caption', 'Updated Jan 12 by Lan'],
   ['2xs', 'medium', 'Small label', 'New'],
 ]
@@ -190,8 +190,8 @@ export function ContrastPicker() {
       </div>
       <Stack gap={2} align="center" justify="center" className="spec-preview"
         style={{ ...styleFor(background), color: variable(text) }}>
-        <Text size="2xl" weight="semibold" tone="inherit">Draft the Q1 launch email</Text>
-        <Text tone="inherit">MKT-84 updated yesterday by Lan</Text>
+        <Text size="2xl" weight="semibold" tone="inherit">Draft the client tax alert</Text>
+        <Text tone="inherit">ADV-84 updated yesterday by Lan</Text>
       </Stack>
       <Inline justify="between" wrap>
         <Inline gap={2} role="status" aria-live="polite">
