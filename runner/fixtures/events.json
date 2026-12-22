@@ -68,6 +68,82 @@
    "reason": "sandbox"
   }
  ],
+ "codex-document.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a29cb4-fc6e-7d41-9045-a7d25da747ab"
+  },
+  {
+   "type": "text",
+   "text": "I’ll write `brief.md` in the current folder and check its length and section headings."
+  },
+  {
+   "type": "step",
+   "id": "item_1",
+   "tool": "command_execution",
+   "label": "Ran a command",
+   "detail": "ls -a; if test -f brief.md; then cat brief.md; fi"
+  },
+  {
+   "type": "stepDone",
+   "id": "item_1",
+   "ok": true,
+   "label": "Ran a command",
+   "detail": "ls -a; if test -f brief.md; then cat brief.md; fi"
+  },
+  {
+   "type": "step",
+   "id": "item_2",
+   "tool": "command_execution",
+   "label": "Ran a command",
+   "detail": "cat > brief.md <<'EOF'\n# Product brief — Small team task tr…"
+  },
+  {
+   "type": "stepDone",
+   "id": "item_2",
+   "ok": true,
+   "label": "Ran a command",
+   "detail": "cat > brief.md <<'EOF'\n# Product brief — Small team task tr…"
+  },
+  {
+   "type": "text",
+   "text": "Created [brief.md](brief.md) with 156 lines of Markdown covering all seven requested sections."
+  },
+  {
+   "type": "done",
+   "text": "Created [brief.md](brief.md) with 156 lines of Markdown covering all seven requested sections.",
+   "tokens": {
+    "input": 43909,
+    "output": 1795
+   }
+  }
+ ],
+ "codex-reasoning.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a29cb7-3e27-7823-b810-9b55abea18dd"
+  },
+  {
+   "type": "text",
+   "text": "**Counting text manually**\n**Refining agenda instructions**\n**Refining task guidance**"
+  },
+  {
+   "type": "text",
+   "text": "**Comparing tradeoffs**\n**Starting with top proposals**"
+  },
+  {
+   "type": "text",
+   "text": "A weekly planning meeting should help the team decide what it can finish by the end of the week. Everyone should leave knowing which outcomes matter most, who owns each one, and what can wait. Reserve forty minutes for a team of six to eight people. Choose a regular time when everyone can attend and arrive prepared to make decisions.\n\nThe day before the meeting, the facilitator should share a short agenda and a link to the team’s work board. Ask everyone to update their tasks, flag anything that needs a decision, and note upcoming absences or holidays. For each proposed priority, ask the person suggesting it to explain who will benefit and why the work needs attention this week."
+  },
+  {
+   "type": "done",
+   "text": "A weekly planning meeting should help the team decide what it can finish by the end of the week. Everyone should leave knowing which outcomes matter most, who owns each one, and what can wait. Reserve forty minutes for a team of six to eight people. Choose a regular time when everyone can attend and arrive prepared to make decisions.\n\nThe day before the meeting, the facilitator should share a short agenda and a link to the team’s work board. Ask everyone to update their tasks, flag anything that needs a decision, and note upcoming absences or holidays. For each proposed priority, ask the person suggesting it to explain who will benefit and why the work needs attention this week.",
+   "tokens": {
+    "input": 14177,
+    "output": 2323
+   }
+  }
+ ],
  "codex-resume.jsonl": [
   {
    "type": "started",
