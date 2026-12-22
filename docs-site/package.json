@@ -8,7 +8,7 @@
     "test": "node --test test/*.test.mjs",
     "check:browser": "node scripts/check-browser.mjs",
     "check": "bun run build && bun run test && bun run check:browser",
-    "shots": "echo not set up yet",
+    "shots": "node scripts/shots.mjs",
     "deploy": "echo not set up yet"
   },
   "devDependencies": {
