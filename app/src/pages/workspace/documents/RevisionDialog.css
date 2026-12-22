@@ -1,0 +1,14 @@
+.ws-vr .ws-vh-title.ws-vh-b { max-width: none; margin-top: 0; }
+.ws-vr :is(.ws-vh-title, .ws-vh-b h2) { overflow-wrap: anywhere; }
+.ws-vr .ws-vh-link { height: auto; min-height: 28px; overflow-wrap: anywhere; }
+.ws-vr .ws-vh-doc > .callout { margin-block: var(--space-2) var(--space-4); }
+.ws-vr .ws-vh-rev { gap: var(--space-1); }
+@media (max-width: 760px) {
+  .ws-vr .ws-vh-body { flex-direction: column; }
+  .ws-vr .ws-vh-main { min-height: 0; }
+  .ws-vr .ws-vh-top { padding-inline: var(--space-4); }
+  .ws-vr .ws-vh-doc { padding: var(--space-2) var(--space-6) var(--space-6); }
+  .ws-vr .ws-vh-bar { position: static; flex: none; height: auto; transform: none; padding: var(--space-1-5) var(--space-3); border-top: 1px solid var(--separator); border-radius: 0; background: none; box-shadow: none; }
+  .ws-vr .ws-vh-bar label { display: inline; flex: 1; min-width: 0; white-space: normal; }
+  .ws-vr .ws-vh-rail { width: auto; max-height: 34%; padding: var(--space-2); border-top: 1px solid var(--separator); border-left: 0; }
+}

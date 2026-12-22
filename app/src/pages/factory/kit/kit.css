@@ -31,7 +31,7 @@
 .fac-count { font: var(--type-caption); color: var(--caption); font-variant-numeric: tabular-nums; }
 .fac-hint { margin-top: var(--space-1); font-size: var(--text-sm); color: var(--caption); text-wrap: pretty; }
 .fac-criteria, .fac-section { margin-top: var(--space-9); }
-.fac-section-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-md); }
+.fac-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: var(--control-md); }
 .fac-crit-list { margin: var(--space-2) calc(-1 * var(--space-2)) 0; padding: 0; list-style: none; }
 .fac-crit { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-1-5) var(--space-2); border-radius: var(--r-item); }
 .fac-crit:hover, .fac-crit:focus-within { background: var(--hover-row); }

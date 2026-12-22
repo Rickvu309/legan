@@ -1,7 +1,8 @@
-import type { Requirement } from '../../../../shared/index.ts'
+import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
-import { getState, insert, uid } from '../../lib/store.ts'
+import { getState, insert, patch, uid } from '../../lib/store.ts'
 import type { DraftCollection } from './kit/kinds.ts'
+import { markOf } from './kit/spec.ts'
 
 type FactoryApi = ReturnType<typeof api>['factory']
 
@@ -20,7 +21,50 @@ function nextKey(prefix: string, records: readonly { key: string }[] = []): stri
   return `${prefix}-${Math.max(0, ...records.map(r => Number(r.key.split('-')[1]) || 0)) + 1}`
 }
 
+function freeze(kind: SpecRevision['kind'], record: Requirement | Blueprint, pins: SpecPin[]): number {
+  const mark = markOf(record)
+  const kept = (getState().factoryRevisions ?? []).filter(r => r.of === record.id).toSorted((a, b) => b.n - a.n)[0]
+  if (kept?.mark === mark && JSON.stringify(kept.requirements) === JSON.stringify(pins)) return kept.n
+  const n = (kept?.n ?? 0) + 1
+  const revision: SpecRevisionContent = {
+    id: `${record.id}:${n}`, kind, of: record.id, key: record.key, project: record.project, n, title: record.title, body: record.body,
+    criteria: 'criteria' in record ? record.criteria : [], requirements: pins, mark, at: new Date().toISOString(), by: getState().session.me, cause: 'approved',
+  }
+  insert('factoryRevisions', revision)
+  patch(kind === 'requirement' ? 'requirements' : 'blueprints', record.id, { revision: n, revisionMark: mark })
+  return n
+}
+
+const refusal = (status: number, code: string, message: string) => new ApiError({ status, code, message })
+
 const standIns = {
+  createBlueprint: ({ requestId, project, title, body, requirements }) => once(requestId, () => {
+    const at = new Date().toISOString()
+    const blueprint = {
+      id: uid('bpr'), key: nextKey('BP', getState().blueprints), project, title, body: body ?? [], requirements: requirements ?? [],
+      revision: null, revisionMark: null, approved: null, createdAt: at, updatedAt: at,
+    } as Blueprint
+    insert('blueprints', blueprint)
+    return blueprint
+  }),
+  approveBlueprint: (id, { requestId, marks }) => once(requestId, () => {
+    const blueprint = getState().blueprints?.find(b => b.id === id)
+    if (!blueprint) throw refusal(404, 'not_found', 'Nothing is here.')
+    const seen = marks as Record<string, string>
+    const requirements = (getState().requirements ?? []).filter(r => blueprint.requirements.includes(r.id))
+    const changed = [blueprint, ...requirements].find(r => seen[r.id] !== markOf(r))
+    if (changed) throw refusal(409, 'blueprint_changed', `${changed.key} changed while you were approving. Read it again, then approve.`)
+    const pins = requirements.map(r => ({ id: r.id, revision: freeze('requirement', r, []) }))
+    const approved = { revision: freeze('blueprint', blueprint, pins), at: new Date().toISOString(), by: getState().session.me, requirements: pins }
+    patch('blueprints', id, { approved })
+    return { ...blueprint, approved }
+  }),
+  revision: async (id, n) => {
+    if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
+    const kept = getState().factoryRevisions?.find(r => r.of === id && r.n === n)
+    if (!standIn.reachable || !kept) throw refusal(standIn.reachable ? 404 : 0, standIn.reachable ? 'not_found' : 'network', 'Nothing is here.')
+    return { body: [], ...kept }
+  },
   createRequirement: ({ requestId, project, title, body, criteria }) => once(requestId, () => {
     const at = new Date().toISOString()
     const requirement = {

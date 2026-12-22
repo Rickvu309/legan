@@ -5,6 +5,8 @@ import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../../../lib/when.ts'
+import { blueprintState } from '../blueprints/state.ts'
+import { useRequirements } from '../blueprints/useRequirements.ts'
 import { compose, dialogs } from '../kit/compose.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { listPath, recordPath } from '../kit/kinds.ts'
@@ -31,6 +33,7 @@ function Page({ requirement: saved, asked }: { requirement: Requirement; asked: 
   const { id } = requirement
   const project = useStore(s => s.projects.find(p => p.id === requirement.project))
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
+  const requirements = useRequirements(requirement.project)
   const blueprints = useRecords('blueprints', requirement.project).filter(b => b.requirements.includes(id))
   const workOrders = useRecords('workOrders', requirement.project).filter(o => o.pins?.requirements.some(p => p.id === id))
   const attempts = useStore(s => s.workAttempts) ?? NONE
@@ -75,7 +78,7 @@ function Page({ requirement: saved, asked }: { requirement: Requirement; asked: 
       more={<>
         {(blueprints.length > 0 || newBlueprint) && (
           <PropertySection title="Blueprints" className={blueprints.length ? 'fac-side-only' : ''}>
-            {blueprints.map(b => <PropertyRow key={b.id} icon={<SpecMark state={specState(b, revisions).state} />} label="Blueprint" onClick={() => navigate(recordPath('blueprint', b.key))}>{`${b.key} ${b.title}`}</PropertyRow>)}
+            {blueprints.map(b => <PropertyRow key={b.id} icon={<SpecMark state={blueprintState(b, requirements, revisions).state} />} label="Blueprint" onClick={() => navigate(recordPath('blueprint', b.key))}>{`${b.key} ${b.title}`}</PropertyRow>)}
             {!blueprints.length && newBlueprint && <PropertyRow icon="plus" label="Blueprint" placeholder="Add blueprint" onClick={newBlueprint} />}
           </PropertySection>
         )}
@@ -94,7 +97,7 @@ function Page({ requirement: saved, asked }: { requirement: Requirement; asked: 
         <Section title="Blueprints" count={blueprints.length}>
           <div className="fac-refs">
             {blueprints.map(b => {
-              const state = specState(b, revisions)
+              const state = blueprintState(b, requirements, revisions)
               return <RefRow key={b.id} kind="blueprint" record={b} mark={<SpecMark state={state.state} />} end={state.words} />
             })}
           </div>
