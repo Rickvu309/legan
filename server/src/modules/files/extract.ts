@@ -6,7 +6,7 @@ export const EXTRACT_LIMITS = { ms: 30_000, heapMb: 512, concurrent: 2 }
 const IDLE_MS = 30_000
 const READABLE = new Set<FileKind>(['txt', 'md', 'csv', 'docx', 'pptx', 'xlsx', 'pdf'])
 const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
-const STATUSES: ReadonlySet<unknown> = new Set<TextStatus>(['ok', 'none', 'unsupported', 'failed'])
+const STATUSES: ReadonlySet<unknown> = new Set(Object.keys({ ok: true, none: true, unsupported: true, failed: true } satisfies Record<TextStatus, true>))
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
