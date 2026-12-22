@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Icon, LeganLogo } from '../../../app/src/design-system/index.ts'
-import { SearchButton, SearchDialog } from '../search/SearchButton.tsx'
+import { SearchButton } from '../search/SearchButton.tsx'
 import { PageActions } from '../actions/PageActions.tsx'
+import { searchAttributes } from '../search/attributes.ts'
 import type { FolderNode, PageNode, ShellProps, Tab, TreeNode } from './types.ts'
 
 const firstUrl = (tab: Tab) => tab.pages[0]?.url ?? tab.base
@@ -197,7 +198,7 @@ export function Shell({ tabs, page, outline, prev, next, children }: ShellProps)
       <div className="docs-layout">
         <Sidebar tab={tab} current={page.url} />
         <main id="docs-main" className="docs-main">
-          <article className="docs-article">
+          <article className="docs-article" {...searchAttributes(tab, page)}>
             <header className="docs-page-head">
               <h1 className="docs-title">{page.title}</h1>
               <PageActions url={page.url} />
@@ -210,7 +211,6 @@ export function Shell({ tabs, page, outline, prev, next, children }: ShellProps)
         </main>
         <Outline items={outline} />
       </div>
-      <SearchDialog />
     </>
   )
 }
@@ -226,7 +226,6 @@ export function NotFound({ tabs }: { tabs: ShellProps['tabs'] }) {
         <p className="docs-description">This page does not exist or has moved.</p>
         <p><a className="docs-inline-link" href="/">Go to the docs home</a></p>
       </main>
-      <SearchDialog />
     </>
   )
 }
