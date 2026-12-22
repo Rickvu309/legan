@@ -1,36 +1,27 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import type { Mirror } from './mirror.ts'
-import { installCommands, isBehind, type InstallCommands } from './install.ts'
-import { HttpError, newId, type AccountId, type MachineId, type Platform } from '../../platform/index.ts'
+import type { Computer as SharedComputer } from '../../../../shared/index.ts'
+import { HttpError, newId, type AccountId, type MachineId, type Platform, type Tx } from '../../platform/index.ts'
+import { installCommands, type InstallCommands } from './install.ts'
+import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
+import type { ChangeHandler, MachineRef, Part } from './parts.ts'
+import type { Report } from './poll.ts'
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 const CODE_LENGTH = 8
 const CODE_TTL_MS = 10 * 60_000
-export const OFFLINE_AFTER_MS: number = 45_000
 const PAIR_FAILURE_LIMIT = 10
 const PAIR_FAILURE_WINDOW_MS = 10 * 60_000
 const TOKEN_PREFIX = 'lgn_'
 
-export type ComputerStatus = 'online' | 'offline'
+export type ComputerAgent = SharedComputer['agents'][number]
 
-export type ComputerAgent = { id: string; name: string; version: string; model: string | null; problem?: string; models?: string[] }
-
-export type Computer = {
-  id: MachineId
-  name: string
-  os: string
-  status: ComputerStatus
-  lastSeenAt: string | null
-  agents: ComputerAgent[]
-  runnerVersion: string | null
-  updateAvailable: boolean
-}
+export type Computer = Shown & { id: MachineId }
 
 export type PairingCode = { code: string; expiresAt: string; commands: InstallCommands }
 
 export type PairInput = { code: string; name: string; os: string; previousToken?: string | undefined }
 
-type ComputerRow = { id: MachineId; name: string; os: string; agents: ComputerAgent[]; last_seen_at: Date | null; runner_version: string | null }
+type ListedRow = ComputerRow & { id: MachineId }
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -50,28 +41,31 @@ export type Store = {
   createPairingCode(accountId: AccountId): Promise<PairingCode>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId }>
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
-  heartbeat(machineId: MachineId, agents: ComputerAgent[], runnerVersion: string | null): Promise<boolean>
+  heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
+  setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
+  mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
 
-export function createStore(platform: Platform, mirror: Mirror): Store {
+export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>): Store {
   const { db, clock } = platform
 
-  const toComputer = (row: ComputerRow): Computer => {
-    const seen = row.last_seen_at
-    const online = seen !== null && clock.now().getTime() - seen.getTime() < OFFLINE_AFTER_MS
-    return {
-      id: row.id, name: row.name, os: row.os, status: online ? 'online' : 'offline', lastSeenAt: seen?.toISOString() ?? null, agents: row.agents,
-      runnerVersion: row.runner_version, updateAvailable: seen !== null && isBehind(row.runner_version),
-    }
-  }
+  const toComputer = ({ id, ...row }: ListedRow): Computer => ({ id, ...shownComputer(row, clock.now()) })
 
-  const COLUMNS = 'id, name, os, agents, last_seen_at, runner_version'
+  const COLUMNS = `id, ${COMPUTER_COLUMNS}`
+
+  async function drop(tx: Tx, machine: MachineRef, onRevoked: () => void) {
+    await tx.query('update machines_computers set revoked_at = $2 where id = $1', [machine.machineId, clock.now()])
+    await changed(tx, machine, 'revoked')
+    await mirror.reconcile(tx, machine.machineId)
+    await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, machine.machineId])
+    tx.afterCommit(onRevoked)
+  }
 
   return {
     async createPairingCode(accountId: AccountId): Promise<PairingCode> {
@@ -110,15 +104,11 @@ export function createStore(platform: Platform, mirror: Mirror): Store {
         )
         await mirror.reconcile(tx, machineId)
         if (input.previousToken) {
-          const replaced = await tx.query<{ id: MachineId }>(
-            'update machines_computers set revoked_at = $3 where token_hash = $1 and account_id = $2 and revoked_at is null returning id',
-            [sha256(input.previousToken), accountId, now],
+          const replaced = await tx.query<{ id: MachineId; name: string }>(
+            'select id, name from machines_computers where token_hash = $1 and account_id = $2 and revoked_at is null for update',
+            [sha256(input.previousToken), accountId],
           )
-          for (const { id } of replaced.rows) {
-            await mirror.reconcile(tx, id)
-            await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, id])
-            tx.afterCommit(() => onRevoked(id))
-          }
+          for (const { id, name } of replaced.rows) await drop(tx, { accountId, machineId: id, name }, () => onRevoked(id))
         }
         return true
       })
@@ -139,20 +129,23 @@ export function createStore(platform: Platform, mirror: Mirror): Store {
       return row ? { machineId: row.id, accountId: row.account_id, name: row.name } : null
     },
 
-    async heartbeat(machineId: MachineId, agents: ComputerAgent[], runnerVersion: string | null): Promise<boolean> {
+    async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
-        const { rowCount } = await tx.query(
-          'update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4 where id = $1 and revoked_at is null',
-          [machineId, clock.now(), JSON.stringify(agents), runnerVersion],
+        const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
+          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7
+           where id = $1 and revoked_at is null returning account_id, name`,
+          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands],
         )
-        if (rowCount !== 1) return false
+        const row = rows[0]
+        if (!row) return false
+        await reported(tx, { accountId: row.account_id, machineId, name: row.name }, report)
         await mirror.reconcile(tx, machineId)
         return true
       })
     },
 
     async list(accountId: AccountId): Promise<Computer[]> {
-      const { rows } = await db.query<ComputerRow>(
+      const { rows } = await db.query<ListedRow>(
         `select ${COLUMNS} from machines_computers where account_id = $1 and revoked_at is null order by created_at, id`,
         [accountId],
       )
@@ -160,7 +153,7 @@ export function createStore(platform: Platform, mirror: Mirror): Store {
     },
 
     async get(accountId: AccountId, machineId: MachineId): Promise<Computer | null> {
-      const { rows } = await db.query<ComputerRow>(
+      const { rows } = await db.query<ListedRow>(
         `select ${COLUMNS} from machines_computers where account_id = $1 and id = $2 and revoked_at is null`,
         [accountId, machineId],
       )
@@ -169,19 +162,37 @@ export function createStore(platform: Platform, mirror: Mirror): Store {
 
     async revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean> {
       return db.tx(async tx => {
-        const { rows } = await tx.query<{ revoked_at: Date | null }>(
-          'select revoked_at from machines_computers where account_id = $1 and id = $2 for update',
+        const { rows } = await tx.query<{ revoked_at: Date | null; name: string }>(
+          'select revoked_at, name from machines_computers where account_id = $1 and id = $2 for update',
           [accountId, machineId],
         )
         const row = rows[0]
         if (!row) return false
         if (row.revoked_at) return true
-        await tx.query('update machines_computers set revoked_at = $2 where id = $1', [machineId, clock.now()])
-        await mirror.reconcile(tx, machineId)
-        await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, machineId])
-        tx.afterCommit(onRevoked)
+        await drop(tx, { accountId, machineId, name: row.name }, onRevoked)
         return true
       })
+    },
+
+    async setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null> {
+      return db.tx(async tx => {
+        const { rows } = await tx.query<ListedRow>(
+          `select ${COLUMNS} from machines_computers where account_id = $1 and id = $2 and revoked_at is null for update`,
+          [accountId, machineId],
+        )
+        const row = rows[0]
+        if (!row || (row.paused_at !== null) === paused) return row ? toComputer(row) : null
+        const next = { ...row, paused_at: paused ? clock.now() : null }
+        await tx.query('update machines_computers set paused_at = $2 where id = $1', [machineId, next.paused_at])
+        await changed(tx, { accountId, machineId, name: row.name }, paused ? 'paused' : 'resumed')
+        await mirror.reconcile(tx, machineId)
+        return toComputer(next)
+      })
+    },
+
+    async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {
+      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null and paused_at is null for share', [machineId])
+      return rowCount === 1
     },
 
     async revokedAmong(machineIds: MachineId[]): Promise<MachineId[]> {
