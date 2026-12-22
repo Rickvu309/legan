@@ -16,12 +16,19 @@ home.writeState = state => {
 const logs = []
 const marks = {}
 const startAt = now()
-const runner = createRunner({ home, api: createApi(home.readConfig()), commands: { claude, codex }, log: line => logs.push({ at: now(), line }) })
+const posts = []
+const api = createApi(home.readConfig())
+const events = api.events
+api.events = (runId, leaseToken, batch) => {
+  posts.push({ at: now(), seqs: batch.map(e => e.seq) })
+  return events(runId, leaseToken, batch)
+}
+const runner = createRunner({ home, api, commands: { claude, codex }, log: line => logs.push({ at: now(), line }) })
 runner.run().catch(error => logs.push({ at: now(), line: `run() threw: ${error.message}` }))
 
 process.on('message', async message => {
   if (message.type === 'mark') marks[message.name] = process.cpuUsage()
-  if (message.type === 'report') process.send({ type: 'report', startAt, writes, logs, marks, cpu: process.cpuUsage() })
+  if (message.type === 'report') process.send({ type: 'report', startAt, writes, posts, logs, marks, cpu: process.cpuUsage() })
   if (message.type === 'close') {
     await runner.close()
     process.exit(0)

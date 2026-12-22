@@ -1,27 +1,27 @@
 {
   "claude": {
     "version": {
-      "ms": 52,
+      "ms": 30,
       "code": 0,
       "stdout": "2.1.347 (Claude Code)"
     },
     "auth": {
-      "ms": 353,
+      "ms": 190,
       "code": 0
     }
   },
   "codex": {
     "version": {
-      "ms": 241,
+      "ms": 163,
       "code": 0,
       "stdout": "codex-cli 0.177.3"
     },
     "auth": {
-      "ms": 384,
+      "ms": 231,
       "code": 0
     },
     "sandbox": {
-      "ms": 551,
+      "ms": 274,
       "code": 1
     }
   }

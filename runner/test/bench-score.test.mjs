@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { median, percentile, score, summarize, table } from './score.mjs'
+import { median, percentile, score, summarize, table } from '../bench/score.mjs'
 
 const request = (route, arrive, status = 200, bytesIn = 100, bytesOut = 10) => ({ route, arrive, status, bytesIn, bytesOut })
 

@@ -70,8 +70,8 @@ export function score({ runnerStartAt, queuedAt, claimAt, requests, events, even
   }
 }
 
-export function summarize(results) {
-  return Object.fromEntries(ROWS.map(([key]) => {
+export function summarize(results, rows = ROWS) {
+  return Object.fromEntries(rows.map(([key]) => {
     const values = results.map(r => r[key]).filter(v => v != null)
     return [key, { median: round(median(values)), min: round(values.length ? Math.min(...values) : null), max: round(values.length ? Math.max(...values) : null), n: values.length }]
   }))
@@ -79,11 +79,11 @@ export function summarize(results) {
 
 const cell = s => s.median == null ? '–' : s.n > 1 && s.min !== s.max ? `${s.median} (${s.min}–${s.max})` : String(s.median)
 
-export function table(sides) {
+export function table(sides, rows = ROWS) {
   const names = Object.keys(sides)
   const head = ['row', ...names.map(n => `${n} median (range)`)]
-  const rows = ROWS.map(([key, label, unit]) => [`${label}${unit ? ` [${unit}]` : ''}`, ...names.map(n => cell(sides[n][key]))])
-  const widths = head.map((h, i) => Math.max(h.length, ...rows.map(r => r[i].length)))
+  const lines = rows.map(([key, label, unit]) => [`${label}${unit ? ` [${unit}]` : ''}`, ...names.map(n => cell(sides[n][key]))])
+  const widths = head.map((h, i) => Math.max(h.length, ...lines.map(r => r[i].length)))
   const line = r => '| ' + r.map((c, i) => c.padEnd(widths[i])).join(' | ') + ' |'
-  return [line(head), '|' + widths.map(w => '-'.repeat(w + 2)).join('|') + '|', ...rows.map(line)].join('\n')
+  return [line(head), '|' + widths.map(w => '-'.repeat(w + 2)).join('|') + '|', ...lines.map(line)].join('\n')
 }

@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { benchBackend } from './backend.mjs'
-import { score, summarize, table } from './score.mjs'
+import { E2E_ROWS, e2eOnce, openStack, stackUp } from './e2e.mjs'
+import { ROWS, score, summarize, table } from './score.mjs'
 import { TIMELINES, inCwd, readTimeline, timelinePath } from './timeline.mjs'
 
 const HERE = import.meta.dirname
@@ -36,7 +37,18 @@ function bins(dir, env) {
   return { claude: make('claude'), codex: make('codex') }
 }
 
-const extraInputs = (count, mb) => Array.from({ length: count }, (_, i) => ({ path: `inputs/data-${i + 1}.bin`, bytes: randomBytes(Math.round(mb * 1024 * 1024)) }))
+function csv(bytes) {
+  const rows = ['date,office,seats,price_vnd,note']
+  let size = rows[0].length + 1
+  for (let i = 0; size < bytes; i++) {
+    const row = `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')},site-${i % 37},${(i * 7) % 120},${randomBytes(4).readUInt32BE() % 9000000},${randomBytes(9).toString('hex')}`
+    rows.push(row)
+    size += row.length + 1
+  }
+  return Buffer.from(rows.join('\n') + '\n').subarray(0, bytes)
+}
+
+const extraInputs = (count, mb) => Array.from({ length: count }, (_, i) => ({ path: `inputs/data-${i + 1}.csv`, bytes: csv(Math.round(mb * 1024 * 1024)) }))
 
 export async function benchOnce({ runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1, keep = false }) {
   const timelineFile = existsSync(timelineName) ? resolve(timelineName) : timelinePath(timelineName)
@@ -92,12 +104,21 @@ export async function benchOnce({ runnerDir, timelineName = 'document', speed = 
   }
 }
 
+export async function e2eRun({ stack, runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1 }) {
+  const timelineFile = existsSync(timelineName) ? resolve(timelineName) : timelinePath(timelineName)
+  const timeline = readTimeline(timelineFile)
+  const probe = join(TIMELINES, 'probe.json')
+  const files = [...Object.entries(timeline.inputs ?? {}).map(([path, text]) => ({ path, bytes: Buffer.from(text) })), ...extraInputs(inputs, inputMb)]
+  const eventLines = await eventLinesOf(runnerDir, timeline, join(tmpdir(), 'legan-bench-cwd'))
+  return e2eOnce({ stack, runnerDir, timeline, timelineFile, eventLines, inputs: files, bins: (dir, env) => bins(dir, { LEGAN_BENCH_SPEED: speed, LEGAN_BENCH_PROBE: probe, ...env }) })
+}
+
 export async function bench({ sides, runs, ...options }, progress = () => {}) {
   const names = Object.keys(sides)
   const results = Object.fromEntries(names.map(n => [n, []]))
   for (let i = 0; i < runs; i++) {
     for (const name of i % 2 ? names.toReversed() : names) {
-      const result = await benchOnce({ ...options, runnerDir: sides[name] })
+      const result = await (options.stack ? e2eRun : benchOnce)({ ...options, runnerDir: sides[name] })
       results[name].push(result)
       progress(name, i, result)
     }
@@ -115,23 +136,28 @@ if (import.meta.main) {
       speed: { type: 'string', default: '1' },
       runs: { type: 'string' },
       inputs: { type: 'string', default: '3' },
-      'input-mb': { type: 'string', default: '1' },
+      'input-mb': { type: 'string' },
       json: { type: 'boolean', default: false },
       keep: { type: 'boolean', default: false },
+      e2e: { type: 'boolean', default: false },
     },
   })
   const paired = values.before || values.after
   if (paired && !(values.before && values.after)) throw new Error('Give both --before <runner dir> and --after <runner dir>.')
   const sides = paired ? { before: resolve(values.before), after: resolve(values.after) } : { runner: resolve(values.runner) }
   const runs = Number(values.runs ?? (paired ? 5 : 1))
-  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb']), keep: values.keep }
+  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb'] ?? (values.e2e ? 0.5 : 1)), keep: values.keep }
+  const stack = values.e2e ? openStack(await stackUp()) : null
+  if (stack) { await stack.ready(); options.stack = stack }
+  const rows = stack ? E2E_ROWS : ROWS
   const load = loadavg()[0].toFixed(1)
-  const results = await bench(options, (name, i, r) => process.stderr.write(`run ${i + 1}/${runs} ${name}: ${r.status}, first step ${Math.round(r.firstStep ?? -1)} ms, done ${Math.round(r.sendToDone ?? -1)} ms\n`))
-  const summary = Object.fromEntries(Object.entries(results).map(([n, r]) => [n, summarize(r)]))
-  const meta = { timeline: values.timeline, speed: options.speed, runs, inputs: `${options.inputs} × ${options.inputMb} MB`, loadAtStart: Number(load), node: process.version, sides }
+  const results = await bench(options, (name, i, r) => process.stderr.write(`run ${i + 1}/${runs} ${name}: ${r.status}, first step ${Math.round(r.firstStep ?? r.screenFirstStep ?? -1)} ms, done ${Math.round(r.sendToDone ?? r.screenDone ?? -1)} ms\n`))
+  const summary = Object.fromEntries(Object.entries(results).map(([n, r]) => [n, summarize(r, rows)]))
+  const meta = { mode: stack ? `e2e ${stack.site}` : 'fake backend', timeline: values.timeline, speed: options.speed, runs, inputs: `${options.inputs} × ${options.inputMb} MB`, loadAtStart: Number(load), node: process.version, sides }
   if (values.json) console.log(JSON.stringify({ meta, summary, runs: results }, null, 2))
   else {
     console.log(`timeline ${meta.timeline} at ${meta.speed}x, ${runs} run(s) per side${paired ? ' alternating' : ''}, inputs ${meta.inputs}, load ${load}`)
-    console.log(table(summary))
+    console.log(table(summary, rows))
   }
+  stack?.close()
 }
