@@ -303,12 +303,12 @@ export const SessionPendingStop: Story = {
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopping\b/))
     held.start!.resolve({ id: PENDING_RUN, state: 'queued' })
     held.stop!.resolve({ id: PENDING_RUN, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await expect(c.getByRole('button', { name: 'Send' })).toBeVisible()
     update(s => ({ agentSessions: [stoppedSession(s), ...s.agentSessions] }))
     await waitFor(() => expect(getState().stoppedWork?.[PENDING]).toBeUndefined())
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
     await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
     await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopped\b/))
   },
@@ -352,7 +352,7 @@ export const SessionStopped: Story = {
   name: 'Session stopped',
   play: async ({ canvasElement }) => {
     const t = within(thread(canvasElement))
-    await waitFor(() => expect(t.getByText('You stopped this run.')).toBeVisible())
+    await waitFor(() => expect(t.getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
     await expect(t.queryByText('Stopped before finishing.')).toBeNull()
     await expect(endActions(canvasElement)).toEqual(['Continue'])
     await userEvent.click(t.getByRole('button', { name: 'Continue' }))
@@ -1056,15 +1056,15 @@ export const SessionHostedStartStopEarly: Story = {
     held.start!.resolve({ id: START.run, requestId: START.requestId, state: 'queued' })
     await waitFor(() => expect(held.stopped).toBe(START.run))
     held.stop!.resolve({ id: START.run, state: 'stopped' })
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
     await expect(prompt.isConnected).toBe(true)
 
-    const note = within(thread(canvasElement)).getByText('You stopped this run.')
+    const note = within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })
     update(s => filledRecord(s, 'stopped'))
     await waitFor(() => expect(getState().stoppedWork?.[START.id]).toBeUndefined())
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(prompt.isConnected).toBe(true)
-    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.')).toBeVisible())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('You stopped this run.', { selector: '.ses-note' })).toBeVisible())
     await expect(note.isConnected).toBe(true)
     await expect(endActions(canvasElement)).toEqual(['Continue'])
   },
@@ -1574,6 +1574,48 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
   const live = [...thread(canvasElement).querySelectorAll<HTMLElement>('[role="status"], [aria-live]')].filter(el => el.textContent.includes('Launch email plan'))
   await expect(live).toEqual([status])
 })
+
+const setRun = (changes: Partial<Run>) => update(s => ({
+  agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => r.id === 'run-story-2' ? { ...r, ...changes } : r) } : x),
+}))
+
+export const SessionEndHeardBeforeSaved: Story = {
+  ...page('/workbench', { setup: () => { const to = savingSession(); setRun({ state: 'running', saving: undefined }); return to + '?pane=details' } }),
+  name: 'Session end is heard in full before its result is saved',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const status = await waitFor(() => threadStatus(canvasElement)!)
+    await waitFor(() => expect(runStatus(within(thread(canvasElement)))).toBeVisible())
+    const said: { text: string; at: number }[] = []
+    const listen = new MutationObserver(() => said.push({ text: status.textContent, at: performance.now() }))
+    listen.observe(status, { childList: true, subtree: true, characterData: true })
+    setRun({ state: 'done', endedAt: ago(0), saving: true })
+    await waitFor(() => expect(status).toHaveTextContent(/^Legan finished\. Saving the result…$/))
+    saved()
+    await within(thread(canvasElement)).findByRole('button', { name: /^Launch email plan/ })
+    await waitFor(() => expect(status).toHaveTextContent(/^Launch email plan saved$/), { timeout: 6000 })
+    listen.disconnect()
+    await expect(said.map(x => x.text)).toEqual(['Legan finished. Saving the result…', 'Launch email plan saved'])
+    await expect(said[1]!.at - said[0]!.at).toBeGreaterThan(2500)
+  },
+}
+
+export const SessionEndInTwoThreads: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2, live: true, issue: 'MKT-84' })
+      update({ agentPanel: { key: 'panel-two-threads', path: to, session: 'story-theme', issue: 'MKT-84' } })
+      return to
+    },
+  }),
+  name: 'Session end is announced once with the same session open in two threads',
+  play: async ({ canvasElement }) => {
+    const lines = () => [...canvasElement.querySelectorAll<HTMLElement>('.ses-thread > [role="status"]')].map(el => el.textContent)
+    await waitFor(() => expect(lines()).toEqual(['', '']))
+    setRun({ state: 'done', endedAt: ago(0) })
+    await waitFor(() => expect(lines().filter(Boolean)).toEqual(['Legan finished.']))
+  },
+}
 
 const NOT_SAVED = 'The result wasn’t saved as a document.'
 

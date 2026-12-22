@@ -168,7 +168,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
-      <p className="sr-only" role="status">{savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')}</p>
+      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.at(-1)) : ''} />
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -221,6 +221,38 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
       })}
     </div>
   )
+}
+
+const END_HEARD_MS = 3000
+const announced = new Set<string>()
+
+function ThreadStatus({ runId = '', live, line, end }: { runId?: string | undefined; live: boolean; line: string; end: string }) {
+  const [text, setText] = useState(line)
+  const now = useRef<{ watching: boolean; line: string; hold?: ReturnType<typeof setTimeout> | undefined }>({ watching: live, line })
+  useEffect(() => {
+    const at = now.current
+    at.line = line
+    const ended = at.watching && !live && !announced.has(runId)
+    at.watching = live
+    if (live) {
+      announced.delete(runId)
+      clearTimeout(at.hold)
+      at.hold = undefined
+    }
+    if (ended) {
+      announced.add(runId)
+      setText([end, line].filter(Boolean).join(' '))
+      at.hold = setTimeout(() => {
+        at.hold = undefined
+        if (at.line !== line) setText(at.line)
+      }, END_HEARD_MS)
+    } else if (at.hold === undefined) setText(line)
+  }, [runId, live, line]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const at = now.current
+    return () => clearTimeout(at.hold)
+  }, [])
+  return <p className="sr-only" role="status">{text}</p>
 }
 
 function useRequest(session: Session, show: boolean) {
@@ -295,6 +327,15 @@ function triedLine(run: Run, end: Shown | null | undefined, n: number, machine: 
   if (kind === 'interrupted') return `${tryName(n)} stopped before finishing at ${at}.`
   if (kind === 'stopped') return `You stopped the ${tryName(n).toLowerCase()} at ${at}.`
   return `${tryName(n)} finished at ${at}.`
+}
+
+function endLine(run: Run, last: Shown | undefined) {
+  const title = last?.type === 'error' ? last.title : undefined
+  if (run.state === 'waiting_input') return 'Legan needs your input.'
+  if (run.state === 'lost') return `${title ?? STATE_LABEL.lost}.`
+  if (run.state === 'failed') return `${title ?? 'Legan couldn’t finish'}.`
+  if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped this run.'
+  return 'Legan finished.'
 }
 
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]

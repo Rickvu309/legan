@@ -136,6 +136,48 @@ export const SessionToolsHosted: Story = {
   },
 }
 
+const ENDINGS: [state: RunState, last: Partial<SessionActivity>, said: string, interrupted?: true][] = [
+  ['done', { type: 'response', body: 'The total is 42.' }, 'Legan finished.'],
+  ['waiting_input', { type: 'elicitation', body: 'Which budget should I use?' }, 'Legan needs your input.'],
+  ['stopped', { type: 'response', signal: 'stop', body: 'You stopped this run.' }, 'You stopped this run.'],
+  ['stopped', { type: 'response', signal: 'stop', body: 'Stopped before finishing.' }, 'Legan stopped before finishing.', true],
+  ['failed', { type: 'error', body: 'The agent exited.' }, 'Legan couldn’t finish.'],
+  ['lost', { type: 'error', title: 'Lost contact with “Studio laptop”', body: 'It may have done part of the work.' }, 'Lost contact with “Studio laptop”.'],
+]
+
+export const SessionEndingsAnnounced: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session endings are each announced once',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const status = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-thread > [role="status"]')!)
+    const said: string[] = []
+    const listen = new MutationObserver(() => { if (status.textContent) said.push(status.textContent) })
+    listen.observe(status, { childList: true, subtree: true, characterData: true })
+    const set = (run: Partial<AgentSession['runs'][number]>, last: SessionActivity[] = []) => update(s => ({
+      agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, activities: [prompt, ...last], runs: [{ id: RUN, startedAt: ago(60), agent: 'claude' as const, state: 'running' as const, ...run }] } : x)),
+    }))
+
+    server!.push({ type: 'started' })
+    for (const word of ['The ', 'total ', 'is ', '42.']) {
+      server!.push({ type: 'textDelta', id: 'text-1', text: word })
+      await waitFor(() => expect(canvasElement.querySelector('.ses-thought')).toHaveTextContent(word.trim()))
+    }
+    await expect(said).toEqual([])
+
+    for (const [state, last, words, interrupted] of ENDINGS) {
+      set({ state, endedAt: ago(0), ...(interrupted && { interrupted }) }, [{ id: RUN + '-end', runId: RUN, at: ago(0), type: 'response', ...last }])
+      await waitFor(() => expect(status).toHaveTextContent(words))
+      set({})
+      await waitFor(() => expect(status).toBeEmptyDOMElement())
+      await canvas.findByText('Working…', { selector: '.ses-status *' })
+    }
+    listen.disconnect()
+    await expect(said).toEqual(ENDINGS.map(([, , words]) => words))
+    await expect(canvasElement.querySelector('.ses-thread > [role="status"]')).toBe(status)
+  },
+}
+
 const drawnWith = (el: Element) => Reflect.get(el, Object.keys(el).find(key => key.startsWith('__reactProps$'))!) as unknown
 
 export const SessionCountingHosted: Story = {
