@@ -23,6 +23,8 @@ async function run<R extends Row>(client: pg.Pool | pg.PoolClient, sql: string, 
 const DEFAULT_POOL_MAX = 20
 const MIN_POOL_MAX = 1
 const MAX_POOL_MAX = 200
+const LISTEN_CHECK_MS = 5000
+const LISTEN_ANSWER_MS = 3000
 
 function resolvePoolMax(explicit: number | undefined): number {
   const raw = explicit ?? (process.env['LEGAN_PG_POOL_MAX']?.trim() ? Number(process.env['LEGAN_PG_POOL_MAX']) : DEFAULT_POOL_MAX)
@@ -30,18 +32,44 @@ function resolvePoolMax(explicit: number | undefined): number {
   return Math.min(MAX_POOL_MAX, Math.max(MIN_POOL_MAX, Math.trunc(raw)))
 }
 
-export function createDb(url: Secret<string>, log: Log, options: { max?: number } = {}): Db {
+export function createDb(url: Secret<string>, log: Log, options: { max?: number; listenCheckMs?: number; listenAnswerMs?: number } = {}): Db {
   const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis: 3000 })
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
 
   const listeners = new Set<() => Promise<void>>()
+  const checkMs = options.listenCheckMs ?? LISTEN_CHECK_MS
+  const answerMs = options.listenAnswerMs ?? LISTEN_ANSWER_MS
 
   async function listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>> {
     if (!/^[a-z_][a-z0-9_]{0,62}$/.test(channel)) throw new Error(`Invalid channel name ${JSON.stringify(channel)}`)
     let client: pg.Client | null = null
     let stopped = false
     let retry: NodeJS.Timeout | undefined
+    let check: NodeJS.Timeout | undefined
 
+    const subscribe = async (asked: pg.Client): Promise<void> => {
+      const { promise: silent, reject } = Promise.withResolvers<never>()
+      const deadline = setTimeout(() => reject(new Error(`No answer to listen within ${answerMs} ms`)), answerMs)
+      try {
+        await Promise.race([asked.query(`listen ${channel}`), silent])
+      } finally {
+        clearTimeout(deadline)
+      }
+    }
+    const watch = (watched: pg.Client) => {
+      check = setTimeout(async () => {
+        const askedAt = performance.now()
+        try {
+          await subscribe(watched)
+        } catch (error) {
+          if (stopped || client !== watched) return
+          log.warn('db.listen_lost', { channel, waitedMs: Math.round(performance.now() - askedAt), error: error instanceof Error ? error.message : String(error) })
+          lose(watched)
+          return
+        }
+        if (!stopped && client === watched) watch(watched)
+      }, checkMs)
+    }
     const connect = async (): Promise<void> => {
       const next = new pg.Client({ connectionString: url.reveal(), connectionTimeoutMillis: 3000 })
       next.on('notification', message => {
@@ -54,14 +82,18 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number 
       next.on('end', () => lose(next))
       try {
         await next.connect()
-        await next.query(`listen ${channel}`)
+        await subscribe(next)
       } catch (error) {
         next.removeAllListeners('end')
         await next.end().catch(() => {})
         throw error
       }
-      if (stopped) await next.end().catch(() => {})
-      else client = next
+      if (stopped) {
+        await next.end().catch(() => {})
+        return
+      }
+      client = next
+      watch(next)
     }
     const schedule = (delay: number) => {
       retry = setTimeout(async () => {
@@ -78,6 +110,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number 
     const lose = (lost: pg.Client) => {
       if (stopped || client !== lost) return
       client = null
+      clearTimeout(check)
       lost.removeAllListeners('end')
       void lost.end().catch(() => {})
       schedule(250)
@@ -87,6 +120,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number 
     const stop = async () => {
       stopped = true
       clearTimeout(retry)
+      clearTimeout(check)
       listeners.delete(stop)
       const current = client
       client = null

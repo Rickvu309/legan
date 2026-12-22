@@ -1,4 +1,5 @@
 const MAX_BACKOFF = 30_000
+const OVERDUE_MS = 500
 
 export interface RunEvent {
   seq: number
@@ -55,10 +56,18 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
   let failures = 0
   let tailing = false
   let controller: AbortController | null = null
+  let caughtUp = false
 
   function cut() {
     controller?.abort()
     controller = null
+  }
+
+  async function hurry(): Promise<void> {
+    const asked = controller
+    if (!asked || !caughtUp) return
+    await wait(OVERDUE_MS)
+    if (controller === asked && have < wanted) cut()
   }
 
   function take(page: RunEvent[]): boolean {
@@ -80,6 +89,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
         let page: RunEventsPage
         const asked = new AbortController()
         controller = asked
+        caughtUp = have >= wanted
         try {
           page = await api.runs.events(runId, have, { wait: true, signal: asked.signal })
         } catch (error) {
@@ -121,6 +131,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
       if (last <= wanted && have >= wanted) return
       if (last > wanted) wanted = last
       void pull()
+      void hurry()
     },
     hold() {
       held = true
