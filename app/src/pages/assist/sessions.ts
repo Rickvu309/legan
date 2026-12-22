@@ -13,16 +13,17 @@ import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
 import type { createApi } from '../../lib/remote/index.ts'
 import { actions } from '../../shell/actions.ts'
-import { clearStart, forgetKept, keptStart, keptStarts, pendingOf, pendingStarts, setStart, startKey, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
+import { clearStart, forgetKept, keptStart, keptStarts, pendingOf, pendingStarts, setElsewhere, setStart, startKey, stopStart, stoppedStart, restartStart, unstopStart } from './pendingWork.ts'
 import { blockLines } from '../workspace/documents/documentBlocks.ts'
 import type { Start } from './pendingWork.ts'
+import { holdWhileSending, watchSending } from './sendLock.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
 import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
-import { promptTitle, withQuote } from './quote.ts'
+import { promptTitle, splitQuote, withQuote } from './quote.ts'
 import { followUpInput } from './followUpInput.ts'
 import { available } from '../../lib/available.ts'
 
@@ -283,14 +284,45 @@ const fileGone = (fileId: string): Promise<boolean> => scriptedGone?.(fileId) ??
 
 const starts = new Map<string, Promise<RunReply | boolean>>()
 const trips = new Map<string, Trip>()
+const FULL_AFTER_MS = 1000
+const NO_ROOM = 'This device is out of space, so this message will be lost if you reload before it’s sent.'
+
+function isStored(key: string, text: string): boolean {
+  try {
+    return Object.entries(localStorage).some(([name, kept]) => name.startsWith('legan.drafts.') && JSON.parse(kept)?.composerDrafts?.[key] === text)
+  } catch {
+    return false
+  }
+}
+
+function hasRoom(text: string): boolean {
+  try {
+    localStorage.setItem('legan.room', text)
+    localStorage.removeItem('legan.room')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function keepStart(id: string, input: StartInput, at: string): void {
+  const saved = keptStart(input, at)
+  saveDraft(startKey(id), saved)
+  setTimeout(() => {
+    const waiting = getState().pendingWork?.[id]
+    if (waiting && !waiting.sent && inputOf(waiting).requestId === input.requestId && !isStored(startKey(id), saved) && !hasRoom(saved)) toast(NO_ROOM, { tone: 'error', replaceKey: 'start-room-' + id })
+  }, FULL_AFTER_MS)
+}
+
 function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
   const trip = newTrip()
   trips.set(id, trip)
   const at = getState().pendingWork?.[id]?.at
-  if (at) saveDraft(startKey(id), keptStart(input, at))
+  if (at) keepStart(id, input, at)
   const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start(input), trip), async error => (trip.cancelled ? false : unsent(id, await namingFiles(error, input))))
   void started.then(sent => { if (sent) update(forgetKept(id)) })
   starts.set(id, started)
+  holdWhileSending(id, started)
   return started
 }
 
@@ -299,16 +331,34 @@ const heldBack = (id: string): PendingStart | null => {
   return stopped?.stoppedAt && trips.get(id)?.cancelled ? stopped : null
 }
 
-const unsentStart = (id: string): boolean => !!getState().pendingWork?.[id]?.error || !!heldBack(id) || !!pendingOf(getState(), id)?.unsent
+const unsentStart = (id: string): boolean => !!getState().pendingWork?.[id]?.error || !!heldBack(id) || isUnsent(pendingOf(getState(), id))
+const isUnsent = (start: Start | null): boolean => !!start?.unsent && !start.elsewhere
 
-export function retryStart(id: string, message?: string): Promise<RunReply | boolean> | undefined {
+type Reply = { text: string; quote?: Quote | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
+
+function withReplyAdded(input: StartInput, { text, quote = null, sources = [], files = [] }: Reply): StartInput {
+  const first = input.message?.trim() ?? ''
+  const join = (reply: string) => (text === first ? first : [first, reply].filter(Boolean).join('\n\n'))
+  const message = splitQuote(first) ? join(withQuote(quote, text)) : withQuote(quote, join(text))
+  const known = new Set(((input.files ?? []) as SentFile[]).map(file => file.fileId))
+  const added = (files as SentFile[]).filter(file => !known.has(file.fileId)).map(({ fileId, name }) => ({ fileId, ...(name && { name }) }))
+  const more = sources.filter(id => !input.sources?.includes(id))
+  if (text === first && !quote && !added.length && !more.length) return input
+  return {
+    ...input, requestId: newRequestId(), message,
+    ...(more.length > 0 && { sources: [...(input.sources ?? []), ...more] }),
+    ...(added.length > 0 && { files: [...(input.files ?? []), ...added] }),
+  }
+}
+
+export function retryStart(id: string, reply?: Reply): Promise<RunReply | boolean> | undefined {
   const stopped = heldBack(id)
   if (stopped) update(restartStart(id, now()))
   const kept = pendingOf(getState(), id)
-  if (kept?.unsent) setPending(id, () => ({ input: kept.input, at: kept.at, error: null }))
+  if (kept?.unsent) setPending(id, () => ({ input: kept.input, at: kept.at!, error: null }))
   const pending = getState().pendingWork?.[id]
   if (!pending) return
-  const input = message && message !== inputOf(pending).message ? { ...inputOf(pending), message, requestId: newRequestId() } : inputOf(pending)
+  const input = reply ? withReplyAdded(inputOf(pending), reply) : inputOf(pending)
   setPending(id, p => ({ ...p, input, error: null }))
   return queue(id, input)
 }
@@ -317,18 +367,27 @@ export { pendingOf, pendingStarts }
 export { runModel } from './runModel.ts'
 
 export function discardStart(id: string): void {
-  if (getRoute().path === '/workbench/' + id) navigate('/workbench', { replace: true })
+  const start = pendingOf(getState(), id)
+  const here = getRoute().path === '/workbench/' + id
+  if (here) navigate('/workbench', { replace: true })
   clearPending(id)
+  if (!start) return
+  toast('Message discarded', { action: 'Undo', onAction: () => {
+    saveDraft(startKey(id), keptStart(start.input, start.at!))
+    if (here) navigate('/workbench/' + id, { replace: true })
+  } })
 }
 
 const NOT_SENT = 'This page closed before Legan got your message.'
 
 export function pendingSession(id: string, pending: Start) {
-  const { at, error, sent = false, stopping, stoppedAt, unsent } = pending
+  const { at, error, sent = false, stopping, stoppedAt, elsewhere } = pending
+  const unsent = isUnsent(pending)
   const input = inputOf(pending)
   const runId = id + '-start'
   const request = input.requestId ? { requestId: input.requestId } : {}
-  const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message }] : []
+  const names = ((input.files ?? []) as SentFile[]).flatMap(file => file.name ?? [])
+  const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message, ...(names.length > 0 && { files: names }) }] : []
   const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
   const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error || unsent ? 'failed' : 'queued'
@@ -337,7 +396,7 @@ export function pendingSession(id: string, pending: Start) {
     sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed, ...stopped],
     runs: [{
       id: runId, ...request, state, agent: input.agent, ...(input.model && { model: input.model }), startedAt: at,
-      ...(state === 'queued' && !sent && { sending: true }), ...(input.machineId && { requestedMachine: input.machineId }), ...(stoppedAt && { endedAt: stoppedAt }),
+      ...(state === 'queued' && !sent && { sending: true, ...(elsewhere && { elsewhere: true }) }), ...(input.machineId && { requestedMachine: input.machineId }), ...(stoppedAt && { endedAt: stoppedAt }),
     }],
   }
 }
@@ -350,13 +409,41 @@ export function clearPending(id: string): void {
 
 export const caughtUp = (session: Pick<AgentSession, 'runs'>, pending: PendingStart | null | undefined): boolean => !(pending && inputOf(pending).requestId) || session.runs.some(r => r.requestId === inputOf(pending!).requestId)
 
-subscribe(() => {
-  const state = getState()
+const MOST_TEXT = 100_000
+const MOST_ADDED = 50
+
+function tooMuch(first: StartInput, { message, files = [], sources = [] }: StartInput): string | null {
+  if ((first.message?.length ?? 0) > MOST_TEXT) return 'Your first message is too long to send. Discard it and start again with a shorter one.'
+  if ((message?.length ?? 0) > MOST_TEXT) return 'Your first message and this reply are too long to send as one. Shorten the reply.'
+  if (files.length > MOST_ADDED) return `One message can carry ${MOST_ADDED} files, and these two have ${files.length}. Remove some from the reply.`
+  if (sources.length > MOST_ADDED) return `One message can carry ${MOST_ADDED} sources, and these two have ${sources.length}. Remove some from the reply.`
+  return null
+}
+
+const watched = new Set<string>()
+globalThis.document?.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !watched.size) return
+  watched.clear()
+  update({})
+})
+function tendKept(): void {
+  const state = getState() as AppState | undefined
+  if (!state) return
   for (const [id, kept] of Object.entries(keptStarts(state))) {
     const session = sessionById(state, id)
     if (session && caughtUp(session, kept)) update(forgetKept(id))
+    else if (!watched.has(id) && !state.pendingWork?.[id] && !state.stoppedWork?.[id]) {
+      watched.add(id)
+      watchSending(id, busy => {
+        setElsewhere(id, busy)
+        if (!busy) watched.delete(id)
+        update({})
+      })
+    }
   }
-})
+}
+subscribe(tendKept)
+tendKept()
 
 function startRemote({ issue, ask, project, document, agent, model, sources, files }: RemoteStart): string | null {
   const s = getState()
@@ -440,7 +527,15 @@ export function followUp(id: string, text: string, { documentId, quote = null, s
   const session = sessionById(getState(), id)
   const ask = text.trim()
   if (!session && hostedRuns() && unsentStart(id) && ask) {
-    retryStart(id, ask)!.then(sent => { if (sent) clearDraftIf(id, ask) })
+    const reply = { text: ask, quote, sources, files }
+    const first = inputOf(pendingOf(getState(), id)!)
+    const refused = tooMuch(first, withReplyAdded(first, reply))
+    if (refused) {
+      toast(refused, { tone: 'error', replaceKey: 'reply-too-much' })
+      return false
+    }
+    void retryStart(id, reply)
+    clearDraftIf(id, ask)
     return true
   }
   if (!session || !ask) return false
@@ -502,6 +597,7 @@ export function stopRun(id: string): Promise<void> {
   const pending = getState().pendingWork?.[id]
   const stored = sessionById(getState(), id)
   if (pending && !(stored && caughtUp(stored, pending))) return stopPending(id, pending)
+  if (!stored && pendingOf(getState(), id)?.elsewhere) return Promise.resolve(void toast('This message is being sent in another tab. Stop it there.'))
   const runs = hostedRuns()
   if (!runs) {
     return runner.stop(id).then(() => {
