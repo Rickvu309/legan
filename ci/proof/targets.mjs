@@ -1,5 +1,5 @@
 import { noteProblem } from '../verify/core/annotate.mjs'
-import { ROLES } from '../verify/core/steps.mjs'
+import { ROLES } from '../verify/core/roles.mjs'
 
 export const THEMES = ['light', 'dark']
 export const WIDTH = { min: 320, max: 2560, fallback: 1440 }
