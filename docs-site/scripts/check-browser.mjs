@@ -119,12 +119,12 @@ async function checkInteractive() {
 }
 
 function bodyOnlyWord() {
-  const words = html => new Set((html.toLowerCase().replace(/<[^>]+>/g, ' ').replace(/&[#\w]+;/g, ' ').match(/[a-z]{6,}/g) ?? []))
+  const words = html => new Set((html.toLowerCase().split(/<[^>]+>/).join(' ').replace(/&[#\w]+;/g, ' ').match(/[a-z]{6,}/g) ?? []))
   const article = path => readFileSync(join(dist, path, 'index.html'), 'utf8').match(/<article[\s\S]*?<\/article>/)?.[0] ?? ''
   const texts = pages.map(path => {
     const html = article(path)
     const headings = words((html.match(/<h[1-6][\s\S]*?<\/h[1-6]>/g) ?? []).join(' ') + (html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? ''))
-    const title = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<[^>]+>/g, '').trim() ?? ''
+    const title = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1].split(/<[^>]+>/).join('').trim() ?? ''
     return { path, title, all: words(html), headings }
   })
   for (const page of texts) {

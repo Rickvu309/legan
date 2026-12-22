@@ -13,10 +13,10 @@ test('segments split an excerpt into plain and highlighted parts', () => {
   ])
 })
 
-test('segments drop any other markup and never return empty parts', () => {
-  assert.deepEqual(segments('<mark>Run</mark><b>s</b> &lt;here&gt;'), [
+test('segments keep escaped text as text and never return empty parts', () => {
+  assert.deepEqual(segments('<mark>Run</mark>s &lt;script&gt;'), [
     { text: 'Run', mark: true },
-    { text: 's <here>', mark: false },
+    { text: 's <script>', mark: false },
   ])
   assert.deepEqual(segments(''), [])
 })

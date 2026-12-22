@@ -52,11 +52,11 @@ export function segments(excerpt: string): Segment[] {
   const pattern = /<mark>([\s\S]*?)<\/mark>/g
   let last = 0
   for (const match of excerpt.matchAll(pattern)) {
-    if (match.index > last) out.push({ text: decode(excerpt.slice(last, match.index).replace(/<[^>]*>/g, '')), mark: false })
-    out.push({ text: decode(match[1].replace(/<[^>]*>/g, '')), mark: true })
+    if (match.index > last) out.push({ text: decode(excerpt.slice(last, match.index)), mark: false })
+    out.push({ text: decode(match[1]), mark: true })
     last = match.index + match[0].length
   }
-  if (last < excerpt.length) out.push({ text: decode(excerpt.slice(last).replace(/<[^>]*>/g, '')), mark: false })
+  if (last < excerpt.length) out.push({ text: decode(excerpt.slice(last)), mark: false })
   return out.filter(part => part.text)
 }
 
