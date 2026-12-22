@@ -11,7 +11,7 @@ import type { Data } from './records.ts'
 type Ask = NonNullable<AppState['askedChanges']>[number]
 type Row = Data & { id: string }
 type State = { issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
-type Fate = 'answered' | 'cut' | 'landed'
+type Fate = 'answered' | 'cut' | 'landed' | 'landed, 503'
 
 const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setTimeout(resolve, 0)) }
 const copy = <T>(value: T): T => structuredClone(value)
@@ -109,6 +109,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
     posts.push(mutations)
     const fate = net.offline ? 'cut' : net.fates.shift() ?? 'answered'
     if (fate === 'landed') { server.mutate(mutations); return never }
+    if (fate === 'landed, 503') { server.mutate(mutations); echo(); return { status: 503, ok: false, json: async () => ({}) } }
     if (fate === 'cut') { late.push(() => { server.mutate(mutations) }); return never }
     if (net.status !== 200) return { status: net.status, ok: false, json: async () => ({}) }
     const results = server.mutate(mutations)
@@ -135,7 +136,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   let asks: Ask[] = []
   let edits: readonly unknown[] = []
   let keeping: Promise<unknown> | null = null
-  const client = createClient({ store, fetch, EventSource: Stream, defaults: () => ({ ...base() }), cache: browser.cache, before: browser.keep().length ? () => keep() : null, now, every: () => () => {}, visible: () => () => {}, sleep: () => never })
+  const client = createClient({ store, fetch, EventSource: Stream, defaults: () => ({ ...base() }), cache: browser.cache, before: browser.keep().length ? () => keep() : null, now, every: () => () => {}, visible: () => () => {}, sleep: () => turn(2) })
   const keep = () => {
     if (!keeping) {
       keeper = client.keep(queue => keepChanges((edits = queue.edits, queue), { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, tell: next => { asks = next }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
@@ -150,9 +151,10 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const add = (key: 'issues' | 'projects' | 'documents' | 'auditLog', row: Row) => store.update({ [key]: [row, ...state[key]] })
   const drop = (key: 'issues' | 'projects' | 'documents', id: string) => store.update({ [key]: state[key].filter(x => x.id !== id) })
   const say = (issue: string, text: string) => store.update({ activity: { ...state.activity, [issue]: [...(state.activity[issue] ?? []), { id: `act-${text}`, text }] } })
-  const hear = (collection: string, id: string) => {
+  const echo = () => { for (const { id: mutationId, k } of server.log) if (posts.flat().some(m => m.mutationId === mutationId)) { const at = k.indexOf('/'); hear(k.slice(0, at), k.slice(at + 1), mutationId) } }
+  const hear = (collection: string, id: string, mutationId = `heard-${++clock}`) => {
     const row = server.rows.get(`${collection}/${id}`)!
-    for (const fn of heard) fn({ data: JSON.stringify({ seq: 1e6, mutationId: `heard-${++clock}`, collection, id, ...row }) })
+    for (const fn of heard) fn({ data: JSON.stringify({ seq: 1e6, mutationId, collection, id, ...row }) })
   }
   const tick = () => { for (const fn of Array.from(timers)) { timers.delete(fn); fn() } }
   const crash = () => { page.dead = true; browser.gone(page) }
@@ -460,6 +462,25 @@ test('a change answered at once is never written, waiting changes share one writ
   const next = await openPage(server, browser)
   await turn()
   assert.equal(next.questions().length, 0)
+})
+
+test('an item whose resend landed but lost its answer is on screen once the retry is answered', async () => {
+  for (const made of [true, false]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const id = made ? 'ISS-2' : 'ISS-1'
+    const first = await openPage(server, browser)
+    first.net.fates.push('cut')
+    if (made) first.add('issues', { id, title: 'Mine', status: 'backlog' })
+    else first.change('issues', id, { title: 'Mine' })
+    await turn()
+    first.close()
+    const next = await openPage(server, browser, { restore: false })
+    next.net.fates.push('landed, 503')
+    await next.keep()
+    await turn(40)
+    assert.deepEqual([made, server.get('issues', id)?.['title'], next.find('issues', id)?.['title'], next.questions(), server.log.filter(e => e.k === `issues/${id}`).length], [made, 'Mine', 'Mine', [], made ? 1 : 2])
+  }
 })
 
 test('an edit made before the keeping code has loaded still asks when a newer value came in first', async () => {

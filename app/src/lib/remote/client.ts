@@ -1143,7 +1143,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   return {
     start,
-    keep: (make: (queue: Queue) => Keeper) => (keeper = make({ server, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })),
+    keep: (make: (queue: Queue) => Keeper) => (keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })),
     stop() {
       keeper?.stop()
       stopped = true

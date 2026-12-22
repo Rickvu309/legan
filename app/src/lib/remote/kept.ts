@@ -13,6 +13,7 @@ export type Edit = { k: string; data: Data; at: number }
 
 export type Queue = {
   server: Map<string, ServerRecord>
+  echoed: Map<string, ServerRecord>
   pending: PendingEntry[]
   pendingByRk: Map<string, PendingEntry[]>
   pendingIds: Set<string>
@@ -121,7 +122,7 @@ const laterTimer = (fn: () => void, ms: number) => {
 }
 
 export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), delay = 300, later = laterTimer }: KeptOptions) {
-  const { server, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: send, landed, keyOf, rk, same } = queue
+  const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: send, landed, keyOf, rk, same } = queue
   const prefix = `${KEPT_PREFIX}${account}.`
   const mine = prefix + tab
   const items = new Map<PendingEntry, Kept | null>()
@@ -306,8 +307,10 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     }
     if (outcome.status === 'applied') {
       const was = over.has(entry)
+      const echo = echoed.get(entry.m.mutationId)
       end(true)
       if (!past || server.has(entry.rk)) setServer(outcome.record)
+      else if (echo) setServer(echo)
       landed()
       const copy = server.get(entry.rk)?.data
       const back = Object.fromEntries(fieldsOf(item).flatMap(f => {
