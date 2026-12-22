@@ -130,6 +130,21 @@ test('the stage follows the attempt, its review and its delivery, each recorded 
   await assert.rejects(t.start(), { code: 'work_order_delivered' })
 })
 
+test('after a failed delivery the order can be built again, and the new attempt needs its own review', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const first = attemptOf(await t.start(), { state: 'done' })
+  await t.record({ attempt: first })
+  await t.record({ review: reviewOf(first, 'accepted') })
+  await assert.rejects(t.start(), { code: 'work_order_accepted' })
+  await t.record({ delivery: deliveryOf(first, 1, 'failed') })
+  assert.equal((await t.act(t.an, t.id, 'pins', { revision: 1 })).body.error?.code, 'work_order_undelivered')
+  const second = attemptOf(await t.start(), { state: 'done' })
+  const after = await t.record({ attempt: second })
+  assert.deepEqual([after.stage, after.attempts, after.acceptedAttempt], ['review', 2, null])
+  assert.equal((await t.record({ review: reviewOf(second, 'accepted') })).stage, 'accepted')
+})
+
 test('a late result from an older attempt is saved and leaves the order alone', async () => {
   const t = await ready()
   await t.act(t.an, t.id, 'ready')
