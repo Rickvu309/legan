@@ -376,6 +376,7 @@ test('a run its computer’s runner restarted under says which computer restarte
 test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   assert.deepEqual(await s.claim(token), [])
@@ -386,6 +387,90 @@ test('a lost run is never rerun by the server, and once the person runs it again
   assert.equal(late.status, 409)
   assert.equal((await s.runs.get(accountId, again.id))?.text, null)
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'lost')
+})
+
+test('a run its computer never confirmed goes back to the queue when the lease ends, is never lost, and runs on the next poll under a new lease', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  const back = await s.runs.get(accountId, spec.id)
+  assert.deepEqual([back?.state, back?.machineId, back?.lostAt], ['queued', null, null])
+  assert.equal((await s.record(accountId, 'agentRuns', spec.id))?.['state'], 'queued')
+  assert.equal(await s.record(accountId, 'inbox', back?.sessionId ?? ''), null)
+  assert.equal(await errorCode(await s.report(token, spec.id, spec.leaseToken, [])), 'not_found')
+  const [again] = await s.claim(token)
+  assert.equal(again?.id, spec.id)
+  assert.notEqual(again?.leaseToken, spec.leaseToken)
+  assert.equal((await s.report(token, spec.id, again?.leaseToken ?? '', [{ seq: 1, type: 'done', text: 'Xong.' }])).status, 200)
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'done')
+})
+
+test('an unconfirmed run that goes back to the queue keeps its chosen computer, and an unpinned one goes to any of the account’s computers', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const desk = await s.pair(accountId, 'Desk')
+  const laptop = await s.pair(accountId, 'Laptop')
+  const pinned = await s.start(accountId, { machineId: laptop.machineId })
+  assert.equal((await s.claim(laptop.token))[0]?.id, pinned.id)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.deepEqual(await s.claim(desk.token), [])
+  assert.equal((await s.claim(laptop.token))[0]?.id, pinned.id)
+
+  const loose = await s.start(accountId)
+  assert.equal((await s.claim(laptop.token, [pinned.id]))[0]?.id, loose.id)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.deepEqual((await s.claim(desk.token)).map(r => r.id), [loose.id])
+})
+
+test('a stop on a run its computer never confirmed ends it as stopped, at the lease end or once that computer polls without it', async () => {
+  const s = await setup()
+  const first = await claimedRun(s)
+  assert.equal((await s.runs.stop(first.accountId, first.spec.id))?.state, 'stopping')
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(first.accountId, first.spec.id))?.state, 'stopped')
+
+  const second = await claimedRun(s)
+  await s.runs.stop(second.accountId, second.spec.id)
+  s.platform.clock.advance(1000)
+  assert.deepEqual(await s.poll(second.token, [second.spec.id]), [{ type: 'stop', runId: second.spec.id }])
+  assert.equal((await s.runs.get(second.accountId, second.spec.id))?.state, 'stopping')
+  assert.deepEqual(await s.poll(second.token, []), [])
+  assert.equal((await s.runs.get(second.accountId, second.spec.id))?.state, 'stopped')
+  assert.equal(await errorCode(await s.report(second.token, second.spec.id, second.spec.leaseToken, [{ seq: 1, type: 'started' }])), 'lease_lost')
+})
+
+test('a poll that came after the claim and lacks the run gets it again at once under a new lease, and a poll that lists it never does, however late', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  s.platform.clock.advance(1000)
+  assert.deepEqual(await s.poll(token, [spec.id]), [])
+  const [again] = await s.claim(token)
+  assert.equal(again?.id, spec.id)
+  assert.notEqual(again?.leaseToken, spec.leaseToken)
+  assert.equal(await errorCode(await s.report(token, spec.id, spec.leaseToken, [])), 'lease_lost')
+  s.platform.clock.advance(30_000)
+  assert.deepEqual(await s.poll(token, [spec.id]), [])
+  assert.equal((await s.report(token, spec.id, again?.leaseToken ?? '', [{ seq: 1, type: 'started' }])).status, 200)
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
+})
+
+test('a poll that was already waiting when another poll of the same computer took the run never hands that run out again', async () => {
+  const s = await setup()
+  setPollHold(s.platform, 1500)
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const older = s.poll(token, [])
+  await new Promise(resolve => setTimeout(resolve, 200))
+  s.platform.clock.advance(1)
+  const newer = s.poll(token, [])
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const run = await s.start(accountId)
+  const handed = [...(await older), ...(await newer)].filter(c => c.type === 'run' && c.run.id === run.id)
+  assert.equal(handed.length, 1)
 })
 
 test('run again after a lost computer restates the work item, the request and its sources in a fresh agent session, and says the earlier files may be in the folder', async () => {
@@ -750,6 +835,7 @@ test('a run waiting for a computer that gets removed moves to the account’s ot
   const lost = await s.start(accountId, { sessionId: 'ses-lost-left', machineId: removed.machineId })
   const [lostSpec] = await s.claim(removed.token)
   if (!lostSpec) throw new Error('nothing claimed')
+  await s.report(removed.token, lost.id, lostSpec.leaseToken, [])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   assert.equal((await s.runs.get(accountId, lost.id))?.state, 'lost')
@@ -798,6 +884,7 @@ test('stop: a queued run stops at once, a running one waits for the runner to co
 test('a lease that expires while stopping is named as lost while stopping, and a return finishes the stop', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [])
   await s.runs.stop(accountId, spec.id)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
@@ -1277,6 +1364,7 @@ test('the Inbox row of a conversation says only what the server has confirmed: w
   const [two] = await s.claim(token)
   if (!two) throw new Error('nothing claimed')
   assert.deepEqual(await line(), ['working', 'Legan is working on this', true])
+  await s.report(token, again.id, two.leaseToken, [])
 
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
@@ -1370,6 +1458,7 @@ test('a conversation whose first outcome is lost contact gets one unread Inbox r
   const run = await s.start(accountId, { sessionId: 'ses-lost-first', issueId: 'MKT-7' })
   const [spec] = await s.claim(token)
   if (!spec) throw new Error('nothing claimed')
+  await s.report(token, run.id, spec.leaseToken, [])
   assert.equal(await s.record(accountId, 'inbox', 'ses-lost-first'), null)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
@@ -1615,7 +1704,7 @@ async function endWithFile(s: Setup, end: 'done' | 'failed' | 'stopped' | 'none'
   const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
   const { fileId } = (await res.json()) as { fileId: string }
   const last = end === 'done' ? { type: 'done', text: 'Xong.', files: [fileId] } : end === 'failed' ? { type: 'failed', error: 'The agent crashed.' } : end === 'stopped' ? { type: 'stopped' } : null
-  if (last) assert.equal((await s.report(token, run.id, spec.leaseToken, [{ seq: 1, ...last }])).status, 200)
+  assert.equal((await s.report(token, run.id, spec.leaseToken, last ? [{ seq: 1, ...last }] : [])).status, 200)
   return { accountId, runId: run.id, sessionId: run.sessionId }
 }
 
