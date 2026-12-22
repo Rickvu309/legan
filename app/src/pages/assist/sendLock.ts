@@ -26,3 +26,11 @@ export function watchSending(id: string, tell: Watch, settle = SETTLE_MS): void 
     return all.request(NAME + id, () => {}).then(() => { setTimeout(() => tell(false), settle) })
   }).catch(() => tell(false))
 }
+
+export async function exclusively(id: string, work: () => Promise<void>): Promise<void> {
+  const all = locks()
+  if (!all) return work()
+  let began = false
+  const run = () => { began = true; return work() }
+  await all.request('legan-back:' + id, run).catch((error: unknown) => { if (began) throw error; return work() })
+}

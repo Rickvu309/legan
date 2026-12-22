@@ -12,7 +12,7 @@ type Saved = Omit<Upload, 'progress'>
 const UNFINISHED = 'Didn’t finish uploading. Attach it again.'
 const GONE = 'No longer in Legan. Attach it again.'
 
-const keyFor = (draft: string): string => `${draft}:files:unsent`
+export const filesKey = (draft: string): string => `${draft}:files:unsent`
 
 let progress: ReadonlyMap<string, number> = new Map()
 const seen = new Set<string>()
@@ -58,7 +58,7 @@ function change(key: string, fn: (list: Upload[]) => Upload[]): void {
 }
 
 export function useKeptUploads(draft: string): Uploads {
-  const key = keyFor(draft)
+  const key = filesKey(draft)
   const [saved] = useDraft(key)
   const going = useSyncExternalStore(listen, () => progress)
   const files = useMemo(() => shown(saved, going), [saved, going])
@@ -73,11 +73,13 @@ export function useKeptUploads(draft: string): Uploads {
 }
 
 export function putBackFiles(draft: string, files: readonly IssueFile[]): void {
-  change(keyFor(draft), list => [
+  change(filesKey(draft), list => [
     ...files.filter(file => !list.some(f => f.fileId === file.fileId)).map((file): Upload => ({ ...file, key: file.fileId, state: 'ready', progress: 0 })),
     ...list,
   ])
 }
+
+export const savedFiles = (saved: string): IssueFile[] => shown(saved, progress).filter(f => f.state === 'ready') as unknown as IssueFile[]
 
 export function forgetProgress(): void {
   progress = new Map()

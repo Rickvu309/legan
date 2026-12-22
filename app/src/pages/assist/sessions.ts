@@ -17,8 +17,9 @@ import { clearStart, elsewhereNow, forgetKept, keptStart, keptStarts, pendingOf,
 import { blockLines } from '../workspace/documents/documentBlocks.ts'
 import type { Start } from './pendingWork.ts'
 import { holdWhileSending, sendingNow, watchSending } from './sendLock.ts'
-import { putBackFiles } from './keptUploads.ts'
-import { extrasOf, keepExtras } from './keptExtras.ts'
+import { filesKey, putBackFiles, savedFiles } from './keptUploads.ts'
+import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
+import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { fileGone } from './sentFiles.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { arrived, forgetReply, haltReply, keptReplies, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
@@ -291,7 +292,7 @@ const NO_ROOM = 'This device is out of space, so this message will be lost if yo
 
 function isStored(key: string, text: string): boolean {
   try {
-    return Object.entries(localStorage).some(([name, kept]) => name.startsWith('legan.drafts.') && JSON.parse(kept)?.composerDrafts?.[key] === text)
+    return storedDraft(key) === text
   } catch {
     return false
   }
@@ -443,8 +444,27 @@ function putBack(session: AgentSession, tried: NonNullable<Start['tried']>): voi
   keepExtras(draft, { sources: [...new Set([...late.flatMap(reply => reply.sources ?? []), ...held.sources])], ...(inPlace && { quote: quotes[0] ?? null }) })
   putBackFiles(draft, late.flatMap(reply => (reply.files ?? []) as IssueFile[]))
   clearPending(session.id)
-  const path = '/workbench/' + session.id
-  toast(HAD_FIRST, { replaceKey: 'reply-back-' + session.id, ...(getRoute().path !== path && { action: 'Open', onAction: () => navigate(path) }) })
+  sayPutBack(session.id)
+}
+
+function sayPutBack(id: string): void {
+  const path = '/workbench/' + id
+  toast(HAD_FIRST, { replaceKey: 'reply-back-' + id, ...(getRoute().path !== path && { action: 'Open', onAction: () => navigate(path) }) })
+}
+
+function followPutBack(id: string): void {
+  const draft = replyDraftKey(id)
+  const text = storedDraft(draft) ?? ''
+  const extras = extrasOf(draft, storedDraft(extrasKey(draft)) ?? '')
+  const files = savedFiles(storedDraft(filesKey(draft)) ?? '')
+  const held = extrasOf(draft)
+  const typed = getState().composerDrafts?.[draft] ?? ''
+  clearPending(id)
+  if (!text && !files.length && !extras.sources.length && !extras.quote) return
+  saveDraft(draft, text.endsWith(typed) ? text : [text, typed].filter(part => part.trim()).join('\n\n'))
+  keepExtras(draft, { sources: [...new Set([...extras.sources, ...held.sources])], quote: held.quote ?? extras.quote })
+  putBackFiles(draft, files)
+  sayPutBack(id)
 }
 
 const AGAIN_MS = 1000
@@ -452,13 +472,28 @@ const asking = new Set<string>()
 async function tendArrived(id: string): Promise<void> {
   if (asking.has(id)) return
   asking.add(id)
-  const busy = (await sendingNow()).has(id)
-  asking.delete(id)
-  if (busy) return void setTimeout(tend, AGAIN_MS)
-  const state = getState()
-  const start = pendingOf(state, id)
-  const session = sessionById(state, id)
-  if (session && start?.tried && isIdle(start) && !caughtUp(session, start)) putBack(session, start.tried)
+  await settleArrived(id).finally(() => asking.delete(id))
+}
+
+async function settleArrived(id: string): Promise<void> {
+  if ((await sendingNow()).has(id)) return void setTimeout(tend, AGAIN_MS)
+  const start = arrivedStart(id)
+  if (!start) return
+  const draft = replyDraftKey(id)
+  await putBackOnce(inputOf(start).requestId, start.tried!.map(({ requestId }) => requestId), {
+    put: () => {
+      const now = arrivedStart(id)
+      if (now) putBack(sessionById(getState(), id)!, now.tried!)
+    },
+    follow: () => { if (arrivedStart(id)) followPutBack(id) },
+    stored: () => storedDraft(startKey(id)) === null && (storedDraft(draft) ?? '') === (getState().composerDrafts?.[draft] ?? ''),
+  })
+}
+
+function arrivedStart(id: string): Start | null {
+  const start = pendingOf(getState(), id)
+  const session = sessionById(getState(), id)
+  return session && start?.tried && isIdle(start) && !caughtUp(session, start) && start.tried.some(({ requestId }) => session.runs.some(run => run.requestId === requestId)) ? start : null
 }
 
 const isIdle = (start: Start): boolean => !!start.error || !!start.stoppedAt || isUnsent(start)

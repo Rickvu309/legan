@@ -240,6 +240,31 @@ export const UnsentStartReplyPutBack = unsentStory('Unsent start that Legan alre
   await waitFor(() => expect(box(canvasElement)).toHaveValue(''))
 })
 
+const heardLate = async (canvasElement: HTMLElement, stored: Record<string, string>) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  server.answer = busyWithIt
+  followUp(ID, REPLY)
+  await c.findByText('Legan couldn’t start')
+  localStorage.setItem('legan.drafts.back', JSON.stringify([server.calls[1]!.requestId]))
+  localStorage.setItem('legan.drafts.story', JSON.stringify({ composerDrafts: stored }))
+  try {
+    running('req-story-unsent', ASK)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    await waitFor(() => expect(c.queryByText('Legan couldn’t start')).toBeNull())
+    await expect(box(canvasElement)).toHaveValue(stored['session:' + ID] ?? '')
+  } finally {
+    localStorage.removeItem('legan.drafts.back')
+    localStorage.removeItem('legan.drafts.story')
+  }
+}
+
+export const UnsentStartReplySentFromOtherTab = unsentStory('Unsent start whose reply another tab already put back and sent does not come back here', undefined, ({ canvasElement }) => heardLate(canvasElement, {}))
+
+export const UnsentStartReplyEditedInOtherTab = unsentStory('Unsent start whose reply another tab already put back shows it as edited there', undefined, ({ canvasElement }) => heardLate(canvasElement, { ['session:' + ID]: REPLY + ' And the totals.' }))
+
 export const UnsentStartReplyLeftToOtherTab = unsentStory('Unsent start with a reply another tab is sending is left alone, and gives way when it lands', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)
   await c.findByText('Sending…', { selector: '.ses-status *' })
