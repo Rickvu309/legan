@@ -1,0 +1,74 @@
+---
+title: What a build can do on your computer
+description: What an agent and your checks can reach during a build, what Legan receives, and what never happens.
+icon: shield
+---
+
+A build runs an agent and your own commands on your computer. This page says what they can reach. For everything else Legan does there, see [What runs where](/your-computer/what-runs-where).
+
+## You allow it on the computer
+
+Nothing can be built until you run `~/.legan/bin/legan repo add` on that computer. Legan's app can't add a repository, a check or a tool folder. It can only use what you added.
+
+## What a build can reach
+
+| | The agent | Your checks |
+| --- | --- | --- |
+| Its own copy of the repository | Read and write | Read and write |
+| Your own folder of the repository | No | No |
+| The rest of your home folder | No, apart from the folders of common tools | No, apart from the folders of common tools |
+| Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
+| Commands | Only inside the sandbox | Only inside the sandbox |
+| The internet | No. Only the agent itself talks to its model | Only a check you added with `--online-check` |
+
+Passwords, keys and tokens in your environment are taken out before a command runs.
+
+Without a working sandbox, no command runs at all. Claude Code can then only edit files, your checks show as **Not run**, and Codex doesn't start.
+
+<Callout tone="neutral" title="On a Mac">
+A check can still reach servers that run on the same computer, such as a local database.
+</Callout>
+
+## What changes in your repository
+
+Your files, your current branch and your uncommitted work are never touched. Two things are added:
+
+- The newest commits of the remote's default branch, as `git fetch` does.
+- One branch for each finished attempt, such as `legan/wo-1-attempt-1`, with one commit in your name.
+
+Build folders are in `~/.legan/work` and are removed after seven days. The branches stay until you delete them.
+
+## What Legan's server receives
+
+- The address of the repository, its default branch, and the names and commands of your checks.
+- What the agent does and says, as it works.
+- The changed files as a list and a diff, and the log of each check.
+
+It doesn't get a copy of your repository. Text that looks like a password, key or token is hidden before it's sent. That catches known shapes, not every secret, so keep secrets out of your repository.
+
+Claude Code sends what it reads to Anthropic, and Codex to OpenAI, under your own plan.
+
+## What never happens
+
+- Legan never merges a pull request and never deploys.
+- Legan never pushes anything until you select **Deliver**, and never to your default branch.
+- Legan never reads, copies or stores your Claude Code or Codex sign-in. It sees how you are signed in, your plan, and a shortened form of your address.
+- Nobody else can use your computers or your accounts.
+- A build never moves to a computer or an account you didn't choose.
+
+## Take it back
+
+| To stop | Do this |
+| --- | --- |
+| One build | Select **Stop** on the work order |
+| New work on a computer | Turn off **Take new work** on its page in **Settings**, **Computers** |
+| Builds in one repository | Run `~/.legan/bin/legan repo remove .` in its folder |
+| The use of an account | Select **Disconnect account** on the computer's page |
+| Everything on a computer | Select **Remove** on its page |
+
+## See also
+
+<Cards>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="server">What stays on your computer in all of Legan.</Card>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">Allow a repository and its checks.</Card>
+</Cards>

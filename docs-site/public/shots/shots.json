@@ -19,6 +19,10 @@
     "source": "src/pages/settings/Computer.stories.tsx",
     "hash": "4809b9d82f83a21f"
   },
+  "pages--factory-requirement": {
+    "source": "src/pages/factory/requirements/Requirements.stories.tsx",
+    "hash": "8d6ecd54b8de76e5"
+  },
   "pages--issue": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
     "hash": "1573b7ff2fb1c10e"
@@ -95,6 +99,18 @@
     "source": "src/pages/assist/work/NewSession.stories.tsx",
     "hash": "61c7158ee62dc32e"
   },
+  "pages-accounts--ready-and-found": {
+    "source": "src/pages/settings/Accounts.stories.tsx",
+    "hash": "6dfbee90a29a60e5"
+  },
+  "pages-attempts--ready": {
+    "source": "src/pages/factory/attempts/Attempts.stories.tsx",
+    "hash": "95e8f1423ba3c2a3"
+  },
+  "pages-attempts--running": {
+    "source": "src/pages/factory/attempts/Attempts.stories.tsx",
+    "hash": "95e8f1423ba3c2a3"
+  },
   "pages-deck-being-made--planned-held": {
     "source": "src/pages/assist/work/BuildingDeck.stories.tsx",
     "hash": "e1a1c7f4ff21e79b"
@@ -118,6 +134,18 @@
   "pages-document-surface--reading": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
     "hash": "4f34f95f7fe8b7d3"
+  },
+  "pages-factory--blueprint-approved": {
+    "source": "src/pages/factory/blueprints/Blueprints.stories.tsx",
+    "hash": "fd4abd42c6306907"
+  },
+  "pages-factory-delivery--delivered": {
+    "source": "src/pages/factory/delivery/Delivery.stories.tsx",
+    "hash": "8da1ccc2f600f529"
+  },
+  "pages-factory-review--ordinary": {
+    "source": "src/pages/factory/review/Review.stories.tsx",
+    "hash": "22077fc578728b2b"
   },
   "pages-remote-email--held-mail": {
     "source": "src/pages/settings/RemoteEmail.stories.tsx",

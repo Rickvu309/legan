@@ -1,0 +1,53 @@
+---
+title: Write and approve a blueprint
+description: Say how a requirement will be built, approve one exact revision, and see what changed since.
+icon: checkCircle
+---
+
+A blueprint says how one or more requirements will be built: the parts, the data and the choices you made. You approve it before any work starts, so the agent builds what you agreed to and nothing newer.
+
+## Write one
+
+<Steps>
+<Step title="Start from the requirement">
+Open the requirement and select **New blueprint**. It's already linked. You can also start from the **Blueprints** tab, or press <Kbd>N</Kbd> then <Kbd>B</Kbd>.
+</Step>
+<Step title="Say how it will be built">
+Give it a title, describe the approach, and select **Create blueprint**.
+</Step>
+<Step title="Link the requirements">
+On the blueprint's page, **Requirements** lists what it covers. Select **Add requirement** to add or remove some. They have to be in the same project, and one blueprint can cover up to 50.
+</Step>
+</Steps>
+
+## Approve it
+
+Read the blueprint and its requirements, then select **Approve**. Legan freezes both as they are now and tells you which revision you approved.
+
+If the button can't be used, the reason is written under it:
+
+| What it says | What to do |
+| --- | --- |
+| Link a requirement first. | Select **Add requirement** |
+| Write how it will be built first. | Add text to the blueprint |
+| REQ-1 has no acceptance criteria yet. | Open the requirement and add one |
+| REQ-1 is archived. Remove the link first. | Remove the link, or restore the requirement |
+
+If someone changes the text while you approve, for example in another tab, nothing is approved. Legan names what changed. Read it again, then approve.
+
+<Screenshot story="pages-factory--blueprint-approved" alt="An approved blueprint with the requirement revision it was approved with" />
+
+## When something changes afterwards
+
+You can keep editing an approved blueprint. The approval stays on the revision you approved.
+
+The page shows **Edited since revision 1** when its text, its links or one of its requirements changed. Work orders keep using the approved revision. Select **See changes** to compare the approved text with the text now. When you agree with it, select **Approve revision 2**.
+
+An approval can't be taken back, because work orders may already be built from it. To replace it, edit and approve again. To stop using the blueprint, open the **⋯** menu and select **Archive**.
+
+## See also
+
+<Cards>
+<Card title="Make a work order" href="/software-factory/make-a-work-order" icon="folder">Cut out the first piece to build.</Card>
+<Card title="Write a requirement" href="/software-factory/write-a-requirement" icon="docRow">Add criteria that can be checked.</Card>
+</Cards>
