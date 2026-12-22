@@ -269,7 +269,7 @@ export const AgentPanelCardAfterRestore: Story = {
   name: 'Agent panel, result card after a restore',
   play: async () => {
     const root = await panel()
-    const card = await within(root).findByRole('button', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
+    const card = await within(root).findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
     await expect(card).not.toHaveTextContent(/Updated/)
   },
 }
