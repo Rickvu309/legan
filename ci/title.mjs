@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url'
 
 export const TYPES = ['feat', 'fix', 'perf', 'refactor', 'test', 'docs', 'build', 'chore', 'revert']
 export const SCOPES = [
-  'identity', 'workspace', 'files', 'machines', 'runs', 'documents', 'channels',
+  'identity', 'workspace', 'files', 'machines', 'runs', 'documents', 'factory', 'channels',
   'platform', 'auth', 'mail', 'server',
   'app', 'design-system', 'storybook', 'site', 'runner', 'cli',
   'ci', 'deploy', 'repo',

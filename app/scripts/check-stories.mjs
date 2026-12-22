@@ -35,6 +35,7 @@ const candidates = Object.values(index.entries).filter(entry => {
   if (filter) return filter.test(entry.id)
   if (!a11y) return true
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
+  if (process.env.LEGAN_A11Y_CHECKS && entry.id.startsWith('checks-')) return true
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
 if (!candidates.length) throw new Error('No matching entries in ' + root)

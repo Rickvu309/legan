@@ -21,6 +21,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   machines: ['/machines', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   documents: ['/documents'],
+  factory: ['/factory'],
   channels: ['/channels'],
 }
 

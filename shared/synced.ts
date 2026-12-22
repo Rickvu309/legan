@@ -1,5 +1,6 @@
 import type { AgentChat, AgentProfile, AgentRun, AgentSession, Automation, AutomationRun, Channels, ChannelMessage, Computer, ComputerSettings, ThisComputer } from './agents.ts'
 import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTemplate, DocumentVersion, DocumentViewChoice, HomeDocumentView, LibraryItem } from './documents.ts'
+import type { AgentAccount, Blueprint, GuidanceNote, Requirement, SpecProposal, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from './factory.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
 import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
@@ -36,6 +37,16 @@ export type SyncedRecords = {
   deletedDocuments: DeletedDocument
   library: LibraryItem
   updates: Update
+  requirements: Requirement
+  blueprints: Blueprint
+  factoryRevisions: SpecRevision
+  workOrders: WorkOrder
+  workAttempts: WorkAttempt
+  workReviews: WorkReview
+  specProposals: SpecProposal
+  guidanceNotes: GuidanceNote
+  workDeliveries: WorkDelivery
+  agentAccounts: AgentAccount
 }
 
 export type SyncedValues = {
@@ -82,7 +93,9 @@ export type SyncedKinds = { [K in keyof SyncedRecords]: 'records' } & { [K in ke
 
 export type SyncedState = { [K in keyof SyncedRecords]: SyncedRecords[K][] } & { [K in keyof SyncedValues]: SyncedValues[K] } & { [K in keyof SyncedMaps]: Record<string, SyncedMaps[K]> }
 
-export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'documentVersions'
+export type FactoryKey = 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'agentAccounts'
+
+export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'documentVersions' | FactoryKey
 
 export type Synced = Omit<SyncedState, UnseededKey> & Partial<Pick<SyncedState, UnseededKey>>
 

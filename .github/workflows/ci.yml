@@ -150,6 +150,7 @@ jobs:
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
       LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}
+      LEGAN_A11Y_CHECKS: ${{ github.event_name == 'push' && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:
