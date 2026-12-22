@@ -1,0 +1,91 @@
+---
+title: Quickstart
+description: Create your workspace, connect your computer, send a first request and download the document Legan writes.
+---
+
+This page takes you from a new account to a finished Word document. It takes about ten minutes, most of it while Legan works.
+
+## Before you start
+
+You need:
+
+- A computer running macOS, Windows or Linux that you can leave on while Legan works.
+- [Claude Code](https://claude.com/product/claude-code) or [Codex](https://openai.com/codex) installed on that computer, and signed in with your own account. Legan does the work through one of them.
+- An email address you can open now. Legan signs you in with a code, not a password.
+
+## Get your first document
+
+<Steps>
+<Step title="Sign in">
+Go to [legan.app/login](https://legan.app/login). Enter your email address and select **Continue with email**. If you are new to Legan, this creates your account.
+
+Open the email from Legan and type the 6-digit code under **Check your email**, then select **Continue**. You can also open the link in that email instead. The code works for 10 minutes.
+
+<Screenshot story="pages--log-in-email" alt="Log in to Legan: an email address field and the Continue with email button." />
+</Step>
+<Step title="Create your workspace">
+The first time you sign in, Legan asks you to **Create your workspace**. Enter a **Workspace name**, such as your company or practice. Legan suggests an address under `legan.app/` from the name. Select **Create workspace**.
+
+Your projects, documents and runs live in this workspace.
+
+<Screenshot story="pages--log-in-workspace-typed" alt="Create your workspace, with Tran Advisory typed as the workspace name." />
+</Step>
+<Step title="Connect your computer">
+Open **Settings**, then **Computers**, and select **Add computer**. Choose **macOS / Linux** or **Windows**, then select **Copy command**. Paste it into Terminal or PowerShell on your computer and press <Kbd>Enter</Kbd>.
+
+When the computer joins, it appears in the dialog. Select **Done**. [Connect your computer](/get-started/connect-your-computer) covers each screen and what to do if a step fails.
+</Step>
+<Step title="Send your first request">
+Open **Work** in the sidebar. Type your request in the message box, where it says **Ask Legan…**. Keep the mode on **Chat**.
+
+To give Legan files to work from, select **Add to chat**, then **Upload files…**. You can also drop files onto the message box.
+
+Check that the computer chip under the message box shows your computer. Then press <Kbd>Enter</Kbd> or select **Start chat**.
+
+```text
+Turn the attached workshop notes into a one-page brief for the client. Use short headings and end with the next steps.
+```
+
+<Screenshot story="pages--work-home-computer" alt="The Work page: a message box, the Chat and Code modes, and the computer that will run the work." />
+</Step>
+<Step title="Follow the run">
+Legan opens the chat and sends the request to your computer. While it works, the chat shows each step as it happens. When Legan starts a document, it opens beside the chat and you see the text appear as Legan writes it.
+
+You can close the page. The work keeps running on your computer. To end it early, select **Stop**.
+</Step>
+<Step title="Review the document">
+When the run finishes, select the document in the chat to open it beside the conversation. Read it and edit it in place, like any document.
+
+To change more than a line, send a follow-up in the same chat, such as `Make the next steps a numbered list`. Legan writes a new version. When it changes text that was already there, the document opens on what changed, so you can keep Legan's version or restore the previous one.
+
+<Screenshot story="pages--session-with-document" alt="A finished chat with the document Legan wrote open beside it." />
+</Step>
+<Step title="Download it">
+With the document open beside the chat, select **Document options**, then **Download as Word**. For a deck, select **Download as PowerPoint**. The file downloads to your computer, ready to send.
+</Step>
+</Steps>
+
+You now have a workspace, a connected computer and your first document from Legan.
+
+## If something goes wrong
+
+<Accordion title="The code email did not arrive">
+Check your spam folder. Then select **Resend code** under the code field. A new code replaces the old one, so use the code from the newest email.
+</Accordion>
+
+<Accordion title="Start chat is greyed out">
+The line above the message box says why. **Add a computer so Legan can start** means no computer is connected yet. If it says your computer is offline, wake it, or run the command from **Add computer** on it again.
+</Accordion>
+
+<Accordion title="The computer shows Not signed in or Not installed">
+Legan found the runner but not a working Claude Code or Codex. Install one, then sign in on that computer: run `claude` for Claude Code, or `codex login` for Codex. Legan checks again within 10 minutes. See [Troubleshooting](/your-computer/troubleshooting).
+</Accordion>
+
+## See also
+
+<Cards>
+<Card title="Connect your computer" href="/get-started/connect-your-computer" icon="computer">Every step of Add computer, and how to check it is online.</Card>
+<Card title="How it fits together" href="/how-it-works/how-it-fits-together" icon="views">What happens between your request and the finished document.</Card>
+<Card title="The agent" href="/product/agent" icon="railWorkbench">Chats, follow-ups and the run steps in detail.</Card>
+<Card title="Email" href="/channels/email" icon="mail">Send the same kind of request by email.</Card>
+</Cards>

@@ -1,0 +1,97 @@
+---
+title: Troubleshooting
+description: Fix a computer that shows offline, work that does not start, a run that failed, or a result that was not applied.
+icon: alertCircle
+---
+
+Most problems show up on the **Computers** page or on the issue itself, in Legan's own words. Find the message you see below. If none fits, the runner's log on your computer says what happened: `.legan/runner.log` in your home folder.
+
+## Quick check
+
+| What you see | Likely cause | Fix |
+| --- | --- | --- |
+| The computer shows **Offline** | The computer is asleep, off, or the runner stopped | See [Computer and runner](#computer-and-runner) |
+| Work has not started yet | No computer is online, or the agent is not ready | See [Work and results](#work-and-results) |
+| An agent shows **is not signed in.** | Claude Code or Codex was signed out | Run the command shown on that computer |
+| The work failed | The agent or the runner hit an error | See [Work and results](#work-and-results) |
+| Legan’s changes were not applied | Someone edited the document while Legan worked | See [Work and results](#work-and-results) |
+
+## Computer and runner
+
+<Accordion title="The computer shows Offline">
+The **Computers** page shows **Offline** and **Last seen** with a time. The runner is not reaching Legan.
+
+1. Wake the computer and log in to your user account. The runner starts by itself when you log in.
+2. Check that the computer is online.
+3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
+4. If that does not help, copy a fresh command from **Settings**, **Computers**, **Add computer** and run it again. This keeps your task folders.
+</Accordion>
+
+<Accordion title="The runner says this computer was disconnected">
+Someone removed the computer on the **Computers** page, so the runner stopped and does not start by itself. To connect it again, copy a fresh command from **Add computer** and run it on the computer.
+</Accordion>
+
+<Accordion title="The install command stopped with an error">
+The terminal says which step stopped. Run the same command again first. Common messages:
+
+- **missing its connection code**: copy the whole command from the app, not part of it.
+- **without sudo** or **not opened as administrator**: open a normal terminal or PowerShell window and run it as yourself.
+- **This command has expired or was used already**: each command works once, for 10 minutes. Copy a fresh one from **Add computer**.
+
+If it stops at the same step again, send the message to Legan support.
+</Accordion>
+
+<Accordion title="The runner needs an update">
+The **Computers** page shows **Update available** under the computer. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
+</Accordion>
+
+## Work and results
+
+<Accordion title="Work does not start">
+The issue says why the work is waiting, and email or Telegram tell you once. The work starts by itself when the cause is gone.
+
+- **No computer is connected yet**: [install the runner](/your-computer/install).
+- **None of your computers is online**: wake one up, or see **The computer shows Offline** above.
+- **No online computer has Claude Code ready** (or Codex): install the agent or sign in to it on a computer, or run the work with the other agent.
+- **The chosen computer is offline**: wake it, or make another computer the default on the **Computers** page.
+</Accordion>
+
+<Accordion title="An agent is not ready">
+Under each online computer, the **Computers** page shows a line for Claude Code and Codex.
+
+- **is not installed.**: install it, using **How to install**.
+- **is not signed in.**: on that computer, run the command shown, such as `claude` or `codex login`, and sign in.
+- **can't start its safety sandbox on that computer.**: Legan will not run that agent there. Use the other agent on that computer, or update the agent and check again.
+
+See [Claude Code and Codex](/your-computer/claude-code-and-codex).
+</Accordion>
+
+<Accordion title="A run failed">
+The issue shows what went wrong. Fix the cause, then select **Run again** on the work. By email or Telegram, reply to Legan's message to try again.
+
+Common causes:
+
+- **is not installed on this computer**: install the agent, or switch the **Default agent**.
+- **Another run is still working in this session's folder**: wait for it to finish, then run again.
+- **Couldn't get the input files** or **Couldn't send the result files**: the computer lost its connection to Legan. Check the connection and run again.
+- An error from Claude Code or Codex itself, such as a usage limit on your plan: fix it in the agent, then run again.
+</Accordion>
+
+<Accordion title="The result was not applied">
+If someone edited a document or deck while Legan worked on it, Legan does not overwrite their edit. The issue says that Legan’s changes to the document were not applied, and Legan’s version is saved in the document's history. Open the history to compare it with the current text, and restore it if you want it.
+
+If the document was deleted while Legan worked, Legan attaches its file to the issue instead.
+</Accordion>
+
+<Accordion title="An email or Telegram message did not become work">
+For email, open **Settings**, **Integrations**, **Email** and look under **Held mail**. It lists mail Legan held back in the last 30 days, and why. Select **Allow this sender** for someone you know. See [Email](/channels/email#mail-that-does-not-become-work).
+
+For Telegram, check that the **Telegram** page shows **Connected**. If it waits for **Start**, select **Start in Telegram** and press **Start** in the chat. See [Telegram](/channels/telegram).
+</Accordion>
+
+## See also
+
+<Cards>
+<Card title="Install the runner" href="/your-computer/install" icon="computer">Add, update or remove a computer.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What stays on your computer and what Legan receives.</Card>
+</Cards>

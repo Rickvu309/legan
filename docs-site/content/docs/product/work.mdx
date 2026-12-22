@@ -1,0 +1,143 @@
+---
+title: Issues
+description: Track your work as issues, sort it in a list or on a board, and hand an issue to Legan.
+icon: issues
+---
+
+Each piece of work in Legan is an **issue**. An issue has a title, a description, files and a status. It belongs to a team, and it can sit in a project. You track issues yourself, or you hand one to Legan and it does the work on your computer.
+
+| Part | What it holds |
+| --- | --- |
+| **Title and description** | What the work is. Write the description the way you would brief a colleague. |
+| **Properties** | **Status**, **Team**, **Priority**, **Assignee**, **Labels**, **Project** and **Due date**. |
+| **Files** | Files you attach. Legan reads them when it works on the issue. |
+| **Sub-issues** | Smaller pieces of the same work, each with its own status. |
+| **Activity** | Comments, changes and the replies Legan posts while it works. |
+
+## Create an issue
+
+<Steps>
+<Step title="Open the composer">
+Press <Kbd>C</Kbd> anywhere in the app, or select **New issue** at the top of the sidebar.
+</Step>
+<Step title="Write the title and description">
+Fill in **Issue title**, then the description. Use **Attach file** to add files.
+</Step>
+<Step title="Set the properties">
+Use the chips under the description to pick the team, status, priority, assignee, labels, project and due date.
+</Step>
+<Step title="Create it">
+Select **Create issue**. To have Legan start at once, open the menu next to it and choose **Create issue & build** (<Kbd>⌃</Kbd> <Kbd>⇧</Kbd> <Kbd>B</Kbd>).
+</Step>
+</Steps>
+
+<Screenshot story="pages--new-issue-composer" alt="The new issue composer" />
+
+## Find your issues
+
+**My issues** in the sidebar (<Kbd>G</Kbd> then <Kbd>M</Kbd>) lists the issues that involve you, in four tabs:
+
+| Tab | Shows |
+| --- | --- |
+| **Assigned** | Issues assigned to you. |
+| **Created** | Issues you created. |
+| **Following** | Issues you follow. |
+| **Activity** | Issues with recent changes. |
+
+Each team under **Your teams** has its own **Issues** page, with the tabs **Active**, **Backlog** and **All issues**.
+
+<Screenshot story="pages--my-issues" alt="The My issues list" />
+
+## List and board
+
+Every issue page can show issues as a list or as a board. Select **Display options** at the top right, then choose a layout.
+
+| Layout | Use it to |
+| --- | --- |
+| **List** | Scan many issues, one per row, grouped by status or another field. |
+| **Board** | See work as columns. Drag a card to another column to change its status, priority, assignee or project. |
+
+In **Display options** you also set:
+
+- **Grouping** and **Sub-grouping**: by **Status**, **Priority**, **Assignee**, **Project**, **Labels** or **Due date**.
+- **Ordering**: by **Due date**, **Priority**, **Status**, **ID** or **Title**.
+- **Completed issues**: show all, the past day, week or month, or none.
+- **Display properties**: which fields each row or card shows.
+
+**Reset to default** puts the view back as it was. To narrow the list, press <Kbd>F</Kbd> or select **Filter**.
+
+<Screenshot story="pages--marketing-board" alt="Issues on a board, grouped by status" />
+
+## Status and priority
+
+Status tells you where the work stands. Priority tells you what to do first.
+
+| Status | Meaning |
+| --- | --- |
+| **Triage** | New work that came in by email or Telegram and waits for you to accept it. |
+| **Backlog** | Work you plan to do later. |
+| **Todo** | Work that is ready to start. |
+| **In Progress** | Work that has started. |
+| **In Review** | Work that is done and waits for a check. |
+| **Done** | Finished work. |
+| **Canceled** | Work you decided not to do. |
+
+Priority is one of **Urgent**, **High**, **Medium**, **Low** or **No priority**.
+
+To change either, open the issue and select **Status** or **Priority** under **Properties**. From a list, select the row and press <Kbd>S</Kbd> to change the status.
+
+## Labels on issues
+
+Labels group issues across teams and projects, such as a client name or a kind of work. Open an issue and select **Labels** under **Properties**, then pick a label or type a new one. To manage labels for the whole workspace, see [Labels and lists](/product/labels-and-lists).
+
+## Open an issue
+
+Select a row or card to open it. The issue shows its title and description on the left and **Properties** on the right.
+
+- Leave a comment in **Leave a comment…** at the bottom.
+- Add files with **Attach files**. They appear under **Files**.
+- Add smaller pieces with **Add sub-issue**.
+- Move through the list with **Previous issue** and **Next issue**.
+- Copy a link with **Copy issue URL** in **Issue options**.
+
+<Screenshot story="pages--issue" alt="An open issue with its properties" />
+
+## Hand an issue to Legan
+
+When an issue is ready, Legan can do the work. It reads the title, the description, the files and the documents you link, then runs on your computer.
+
+<Steps>
+<Step title="Open the issue">
+Check that the description says what you want back, such as a memo, a summary or a deck.
+</Step>
+<Step title="Select Build">
+**Build** sits at the top of the issue. It starts a run on your computer with the agent and model shown next to it.
+</Step>
+<Step title="Follow the run">
+The button changes to **Open session**. Legan posts its progress and its reply in the issue's activity.
+</Step>
+</Steps>
+
+The menu next to **Build** has more ways to start:
+
+| Action | What it does |
+| --- | --- |
+| **Plan the steps** | Asks Legan to plan the work, without doing it. |
+| **Draft an email** | Asks Legan to draft an email about the issue. |
+| **Open in Work** | Opens the issue's session in **Work**. |
+| **Copy as prompt** | Copies the title and description, to paste elsewhere. |
+
+You can also mention `@Legan` in a comment to ask about the issue. Legan replies in the thread.
+
+<Callout tone="neutral" title="When Build is off">
+If **Build** is greyed out, Legan can't work on that team's issues. If you see **Share with Legan** instead, the issue was imported as private: select it to let Legan read the issue.
+</Callout>
+
+## See also
+
+<Cards>
+<Card title="The agent" href="/product/agent" icon="agent">Ask Legan, follow a run and send a follow-up.</Card>
+<Card title="Documents and decks" href="/product/documents-and-decks" icon="documents">Review what Legan drafts and export it.</Card>
+<Card title="Labels and lists" href="/product/labels-and-lists" icon="views">Labels, filters and saved views.</Card>
+<Card title="Search" href="/product/search" icon="search">Find any issue, project or document.</Card>
+</Cards>
