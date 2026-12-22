@@ -101,5 +101,5 @@ export default {
       },
     },
   },
-  initialGlobals: { theme: 'light', backgrounds: { value: 'panel' } },
+  initialGlobals: { theme: 'light', backgrounds: { value: 'panel' }, a11y: { manual: window.__leganAxReady === true } },
 }
