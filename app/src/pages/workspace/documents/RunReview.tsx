@@ -180,7 +180,8 @@ export function bringIntoView(target: Element, bar: Element | null = null) {
   const view = box.getBoundingClientRect()
   const r = target.getBoundingClientRect()
   const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || ROOM
-  const floor = (bar ? bar.getBoundingClientRect().top : view.bottom) - ROOM
+  const fade = parseFloat(getComputedStyle(box).getPropertyValue('--scroll-fade-end')) || 0
+  const floor = Math.min((bar ? bar.getBoundingClientRect().top : view.bottom) - ROOM, view.bottom - fade)
   const shift = r.top < view.top + margin || r.bottom > floor ? r.top - view.top - margin : 0
   if (shift) box.scrollBy({ top: shift, behavior: reduced() ? 'instant' : 'smooth' })
 }
