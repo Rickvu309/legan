@@ -40,5 +40,6 @@ export function untested(attempt: Checked): string | null {
 export function originLines({ builtOn, evidence }: Pick<WorkAttempt, 'builtOn' | 'evidence'>): string[] {
   const from = builtOn && (builtOn.how === 'commit' ? `Built on what attempt ${builtOn.attempt} changed.` : `Started again from the default branch, with attempt ${builtOn.attempt}’s report.`)
   const same = evidence?.unchanged && (builtOn ? `The agent found nothing more to change, so this is the same as attempt ${builtOn.attempt}.` : 'The agent found nothing more to change.')
-  return [from, same].filter(line => !!line) as string[]
+  const hidden = evidence?.redacted && 'Something in this change looks like a key or a password. Legan hides it here, but it is still in the commit. Read the review before you accept.'
+  return [from, same, hidden].filter(line => !!line) as string[]
 }

@@ -47,6 +47,11 @@ test('an attempt says what it was built on, and when nothing changed', () => {
   assert.deepEqual(originLines({ builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ unchanged: true }) }), ['Built on what attempt 1 changed.', 'The agent found nothing more to change, so this is the same as attempt 1.'])
 })
 
+test('a change that holds what looks like a key says so', () => {
+  assert.match(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }).join(), /looks like a key.*still in the commit/)
+  assert.deepEqual(originLines({ builtOn: null, evidence: evidence({ redacted: false }) }), [])
+})
+
 test('a log is shown without colors, from its end', () => {
   const red = String.fromCharCode(27) + '[31m'
   assert.deepEqual(shownLog(`${red}error\r\n10%\r100%\n\n`), { text: 'error\n100%', hidden: 0 })
