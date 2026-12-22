@@ -11,7 +11,7 @@ export const REACHES = {
   app: ['shared'],
   server: ['shared'],
   site: ['app', 'runner', 'server'],
-  ci: ['app', 'runner', 'site'],
+  ci: ['app', 'runner', 'site', 'services'],
   '.agents': ['ci'],
 }
 const SOURCE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/

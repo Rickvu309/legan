@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { join, matchesGlob, normalize } from 'node:path'
+import { join, matchesGlob, normalize, posix } from 'node:path'
 import { UI_TEST_FILES } from '../remote/ui-tests.mjs'
 import { DEV_TESTS, GROUPS } from '../tests.mjs'
 
@@ -39,8 +39,15 @@ function packageLanes(root, pkg) {
   })
 }
 
-export function lanes(root, files) {
-  const packages = [...new Set(files.filter(f => f.includes('/')).map(f => f.split('/')[0]))].sort()
+const NOT_PACKAGES = /(^|\/)node_modules\/|^ci\/nx\//
+
+export const packageDirs = files => [...new Set(files
+  .filter(f => posix.basename(f) === 'package.json' && f.includes('/') && !NOT_PACKAGES.test(f))
+  .map(f => posix.dirname(f)))].sort()
+
+export const ownPackage = (packages, file) => packages.filter(pkg => file.startsWith(`${pkg}/`)).sort((a, b) => b.length - a.length)[0] ?? null
+
+export function lanes(root, packages) {
   return [
     ...GROUPS.map(group => ({ name: `ci/tests.mjs ${group.name}`, globs: group.globs })),
     { name: 'ci/tests.mjs DEV_TESTS', globs: [DEV_TESTS] },
@@ -50,14 +57,17 @@ export function lanes(root, files) {
 }
 
 export function check({ root }) {
-  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
-    .filter(f => f && isTest(f) && !/(^|\/)node_modules\//.test(f) && existsSync(join(root, f)))
+  const listed = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
+    .filter(f => f && !/(^|\/)node_modules\//.test(f) && existsSync(join(root, f)))
     .sort()
-  const all = lanes(root, files)
+  const packages = packageDirs(listed)
+  const files = listed.filter(isTest)
+  const all = lanes(root, packages)
   return files
     .filter(file => !all.some(lane => lane.globs.some(glob => matchesGlob(file, glob))))
     .map(file => {
-      const own = all.filter(lane => lane.name.startsWith(`${file.split('/')[0]}/package.json `)).map(lane => lane.name)
+      const pkg = ownPackage(packages, file)
+      const own = pkg ? all.filter(lane => lane.name.startsWith(`${pkg}/package.json `)).map(lane => lane.name) : []
       return `${file} is run by no lane: no glob in ${own.length ? own.join(', ') : 'ci/tests.mjs or ci/remote/ui-tests.mjs'} matches it.`
     })
 }

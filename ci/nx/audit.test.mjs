@@ -52,7 +52,7 @@ test('inputs expand through nx.json namedInputs and the project root, and skip r
 
 test('every cached registry target expands to file globs the audit can check', () => {
   const targets = cachedTargets(registry, nxJson)
-  assert.deepEqual(targets.map(target => target.id), ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'app:test-contracts', 'server:typecheck', 'server:lint', 'runner:test', 'cli:test', 'railway:typecheck', 'ci:boundaries'])
+  assert.deepEqual(targets.map(target => target.id), ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'app:test-contracts', 'server:typecheck', 'server:lint', 'runner:test', 'cli:test', 'railway:typecheck', 'nx-cache:test', 'ci:boundaries'])
   for (const target of targets) {
     assert.ok(target.include.includes('ci/nx/*') && target.include.includes('nx.json'), `${target.id} carries the toolchain globs`)
     assert.match(target.command, /^node ci\/nx\/task\.mjs /)

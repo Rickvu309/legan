@@ -291,6 +291,7 @@ const STEPS = {
     cached('app:lint', inApp('lint', 'bun run --silent lint')),
     cached('app:typecheck', inApp('typecheck', 'bun run --silent typecheck')),
     cached('app:test-contracts', inApp('test:contracts', 'bun run --silent test:contracts')),
+    cached('nx-cache:test', atRoot('nx-cache:test', 'bun --cwd services/nx-cache run test')),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
   ui: only
@@ -334,8 +335,10 @@ const STEPS = {
   'nx-audit': [atRoot('nx:audit', 'node ci/nx.mjs audit')],
 }
 const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
+const REMOTE_CACHE = /^NX_SELF_HOSTED_REMOTE_CACHE_/
+const remoteCache = Object.fromEntries(Object.entries(process.env).filter(([name]) => REMOTE_CACHE.test(name)))
 const env = {
-  ...process.env,
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !REMOTE_CACHE.test(name))),
   ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
@@ -391,7 +394,7 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   let error = null
   try {
     nx ??= await import('./nx.mjs')
-    tasks = await nx.runNxBatch(root, claimed.map(step => step.nx), { fresh: live, env: stepEnv })
+    tasks = await nx.runNxBatch(root, claimed.map(step => step.nx), { fresh: live, env: { ...stepEnv, ...remoteCache } })
   } catch (e) {
     error = e
   }

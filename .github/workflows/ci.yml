@@ -49,6 +49,8 @@ jobs:
       - uses: ./.github/actions/setup-app
       - run: node ci/run.mjs static
         env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
           LEGAN_CI_TESTS: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).tests) }}
 
   ui:
@@ -224,6 +226,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
       - run: node ci/run.mjs cli-unit
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -273,6 +278,9 @@ jobs:
       - if: hashFiles('runner/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd runner
       - run: node ci/run.mjs server
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -368,6 +376,9 @@ jobs:
             ${{ runner.os }}-bun-railway-
       - run: bun install --frozen-lockfile --cwd .railway
       - run: node ci/run.mjs image
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
 
   nx-audit:
     needs: changes

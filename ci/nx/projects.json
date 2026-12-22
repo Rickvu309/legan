@@ -134,6 +134,19 @@
       }
     },
     {
+      "name": "nx-cache",
+      "root": "services/nx-cache",
+      "implicitDependencies": [],
+      "targets": {
+        "test": {
+          "command": "node ci/nx/task.mjs services/nx-cache bun run test",
+          "cache": true,
+          "inputs": ["toolchain", "{workspaceRoot}/services/nx-cache/**/*"],
+          "outputs": []
+        }
+      }
+    },
+    {
       "name": "ci",
       "root": "ci",
       "implicitDependencies": ["app", "runner", "site"],

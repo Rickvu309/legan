@@ -149,6 +149,15 @@ test('a change to a test of the cached app:test-contracts, cli:test or runner:te
   assertSelects(['runner/test/runner.test.mjs'], audited(runner))
 })
 
+test('the nx-cache service runs only the static lane, and nx-audit when its tests or its manifest change, never a deploy lane', () => {
+  for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/wrangler.jsonc', 'services/nx-cache/README.md']) assertSelects([path], staticOnly)
+  for (const path of ['services/nx-cache/src/worker.test.mjs', 'services/nx-cache/package.json']) assertSelects([path], audited(staticOnly))
+  for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/package.json']) {
+    for (const lane of ['site', 'server', 'image', 'journeys', 'install', 'windows']) assert.ok(!changes([path]).lanes.includes(lane), `${path} ${lane}`)
+  }
+  assert.ok(assertSelects(['services/other/index.mjs'], everything).includes('matches no row'), 'a service with no row of its own runs everything until it gets one')
+})
+
 test('the remote workflow runs the static lane, where ci/remote.test.mjs reads it', () => {
   assertSelects(['.github/workflows/remote.yml'], staticOnly)
 })
