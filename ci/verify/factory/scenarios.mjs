@@ -110,6 +110,20 @@ export const SCENARIOS = {
       assert.ok(unproved.some(gap => gap.kind === 'check' && gap.status === 'failed'), JSON.stringify(unproved))
     },
   },
+  'accept-unseen-changes': {
+    what: 'accepting changes the person was not shown is refused until they say so, though every check passed',
+    async run(w) {
+      const { order, attempt } = await built(w, 'good')
+      assert.deepEqual(statuses(attempt), ['passed', 'passed'])
+      const met = { decision: 'accepted', criteria: [{ id: 'low', verdict: 'met' }] }
+      const unseen = refused(await w.review(order, 1, { ...met, changesShown: false }), 422)
+      assert.equal(unseen.code, 'unproved')
+      assert.equal(await w.stage(order), 'review')
+      const seen = await w.review(order, 1, met)
+      assert.equal(seen.status, 200, seen.message)
+      assert.deepEqual(seen.data.review.unproved, [])
+    },
+  },
   'review-twice': {
     what: 'an accept and a request for changes at the same moment give one review, and the other is told',
     async run(w) {
@@ -537,7 +551,7 @@ export const SCENARIOS = {
       assert.equal(w.agentCalls('account').length, 0)
       refused(await w.press(order, target), 409)
       await w.start('build')
-      const ended = await w.reached(order, 1, ['failed', 'lost'], 30_000)
+      const ended = await w.reached(order, 1, ['failed'], 30_000)
       assert.ok(ended.error, 'the attempt says what happened')
       const again = await w.press(order, target)
       assert.equal(again.status, 200, again.message)

@@ -144,7 +144,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     return now && states.includes(now.state) && now
   }, `attempt ${n} to be ${states.join(' or ')}`, ms)
   const ended = (id, n = 1, ms = 60_000) => reached(id, n, [...ENDED], ms)
-  const review = (id, n, input) => ask('POST', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}/review`, { requestId: requestId(), after: null, ...input })
+  const review = (id, n, input) => ask('POST', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}/review`, { requestId: requestId(), after: null, changesShown: true, ...input })
   const accept = async (id, n = 1) => {
     const answer = await review(id, n, { decision: 'accepted', criteria: [{ id: 'low', verdict: 'met' }], acceptUnproved: true })
     if (answer.status !== 200) throw new Error(`accept answered ${answer.status} ${answer.code} ${answer.message}`)
