@@ -9,10 +9,14 @@ import { createStreamParser } from './stream-json.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 
-export function claudeArgs({ model = 'sonnet', sessionId } = {}) {
+const DECK_SERVER = JSON.stringify({ mcpServers: { legan: { type: 'http', url: '${LEGAN_TOOLS_URL}', headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } } } })
+const OWN_SETUP_OFF = JSON.stringify({ disableAllHooks: true })
+
+export function claudeArgs({ model = 'sonnet', sessionId, tools } = {}) {
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
-    '--tools', TOOLS.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', TOOLS.join(' '),
+    '--tools', TOOLS.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...TOOLS, ...(tools?.allow ?? [])].join(' '),
+    ...(tools ? ['--mcp-config', DECK_SERVER, '--settings', OWN_SETUP_OFF, '--disable-slash-commands'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
 }
@@ -30,6 +34,15 @@ export function codexArgs({ model, sessionId, windowsSandbox } = {}) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', env: { CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE ?? '1', CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1' } },
   codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
+}
+
+const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
+
+export function toolsOf(run, server) {
+  const { path, token, allow } = run.tools ?? {}
+  if (ownSafeMode() || run.agent !== 'claude' || typeof path !== 'string' || !path.startsWith('/') || typeof token !== 'string') return null
+  if (!Array.isArray(allow) || !allow.every(name => /^mcp__legan__[a-z_]+$/.test(name))) return null
+  return { allow, env: { CLAUDE_CODE_SAFE_MODE: process.env.CLAUDE_CODE_SAFE_MODE, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', LEGAN_TOOLS_URL: server + path, LEGAN_TOOLS_TOKEN: token } }
 }
 
 const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i

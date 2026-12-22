@@ -3,6 +3,7 @@
 !bun.lock
 !docker-entrypoint.sh
 !src/
+!vendor/
 src/**/*.test.ts
 src/**/testing/
 src/**/fixtures/

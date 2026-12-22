@@ -1,31 +1,54 @@
-import type { Computer, ComputerAgent } from '../../../../shared/index.ts'
+import type { Computer as SharedComputer, ComputerAgent, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
 import { isBehind } from './install.ts'
 
 export const COLLECTION = 'computers'
-export const SHOWN_FIELDS: readonly string[] = ['name', 'os', 'status', 'lastSeenAt', 'agents', 'runnerVersion', 'updateAvailable']
 
-type Shown = Omit<Computer, 'id'>
+export type Shown = Required<Omit<SharedComputer, 'id'>>
 
-type Row = {
-  account_id: AccountId
+export type ComputerRow = {
   name: string
   os: string
   agents: ComputerAgent[]
+  repos: MachineRepository[] | null
+  commands: boolean | null
+  proxy: MachineProxy | null
   last_seen_at: Date | null
   runner_version: string | null
-  revoked_at: Date | null
-  shown: Shown | null
-  shown_rev: number
+  paused_at: Date | null
 }
+
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, last_seen_at, runner_version, paused_at'
+
+export function shownComputer(row: ComputerRow, now: Date): Shown {
+  const seen = row.last_seen_at
+  return {
+    name: row.name,
+    os: row.os,
+    ...freshness(seen, now),
+    lastSeenAt: seen?.toISOString() ?? null,
+    pausedAt: row.paused_at?.toISOString() ?? null,
+    agents: row.agents,
+    repos: row.repos,
+    commands: row.commands,
+    proxy: row.proxy,
+    runnerVersion: row.runner_version,
+    updateAvailable: seen !== null && isBehind(row.runner_version),
+  }
+}
+
+const SHOWN: Record<keyof Shown, true> = {
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, pausedAt: true, agents: true, repos: true, commands: true, proxy: true, runnerVersion: true, updateAvailable: true,
+}
+export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
+
+type Row = ComputerRow & { account_id: AccountId; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
-  if (a.name !== b.name || a.os !== b.os || a.status !== b.status) return false
-  if (a.runnerVersion !== b.runnerVersion || a.updateAvailable !== b.updateAvailable) return false
-  if (JSON.stringify(a.agents) !== JSON.stringify(b.agents)) return false
-  return a.status === 'online' || a.lastSeenAt === b.lastSeenAt
+  return (Object.keys(SHOWN) as Array<keyof Shown>).every(key => (key === 'lastSeenAt' && b.status === 'online') || JSON.stringify(a[key]) === JSON.stringify(b[key]))
 }
 
 export type Mirror = {
@@ -33,24 +56,17 @@ export type Mirror = {
   sweep(): Promise<number>
 }
 
-export function createMirror(platform: Platform, workspace: WorkspaceHandle, offlineAfterMs: number): Mirror {
+export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mirror {
   const { db, clock, log } = platform
 
   async function reconcile(tx: Tx, machineId: MachineId) {
     const { rows } = await tx.query<Row>(
-      'select account_id, name, os, agents, last_seen_at, runner_version, revoked_at, shown, shown_rev from machines_computers where id = $1 for update',
+      `select account_id, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for update`,
       [machineId],
     )
     const row = rows[0]
     if (!row) return
-    const seen = row.last_seen_at
-    const online = seen !== null && clock.now().getTime() - seen.getTime() < offlineAfterMs
-    const next: Shown | null = row.revoked_at
-      ? null
-      : {
-          name: row.name, os: row.os, status: online ? 'online' : 'offline', lastSeenAt: seen?.toISOString() ?? null, agents: row.agents,
-          runnerVersion: row.runner_version ?? null, updateAvailable: seen !== null && isBehind(row.runner_version ?? null),
-        }
+    const next = row.revoked_at ? null : shownComputer(row, clock.now())
     if (same(row.shown, next)) return
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`
@@ -69,10 +85,11 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle, off
   return {
     reconcile,
     async sweep() {
-      const cutoff = new Date(clock.now().getTime() - offlineAfterMs)
+      const now = clock.now().getTime()
       const { rows } = await db.query<{ id: MachineId }>(
-        `select id from machines_computers where revoked_at is null and shown->>'status' = 'online' and last_seen_at <= $1`,
-        [cutoff],
+        `select id from machines_computers where revoked_at is null
+           and ((shown->>'status' = 'online' and last_seen_at <= $1) or (coalesce(shown->>'detailsOld', 'false') = 'false' and last_seen_at <= $2))`,
+        [new Date(now - OFFLINE_AFTER_MS), new Date(now - OLD_AFTER_MS)],
       )
       for (const { id } of rows) await db.tx(tx => reconcile(tx, id))
       return rows.length

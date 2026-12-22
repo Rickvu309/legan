@@ -1,10 +1,11 @@
+import type { MachineProxy, MachineRepository, WorkFailure, WorkTarget } from './factory.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused'
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 
@@ -240,7 +241,12 @@ export type Computer = {
   os: string
   status: 'online' | 'offline'
   lastSeenAt: string | null
+  detailsOld?: boolean
+  pausedAt?: string | null
   agents: ComputerAgent[]
+  repos?: MachineRepository[] | null
+  commands?: boolean | null
+  proxy?: MachineProxy | null
   runnerVersion: string | null
   updateAvailable: boolean
 }
@@ -318,3 +324,15 @@ export type ChannelMessage = {
   demo?: boolean
   autoReply?: boolean
 }
+
+export type WorkBlock = { reason: WorkFailure; about: 'computer' | 'account'; text: string; detail?: string }
+
+export type WorkAvailability = { block: WorkBlock | null; warning: string | null }
+
+export type TargetAsk = { machine: string; account: string; repository: string; model: string | null }
+
+export type TargetAnswer = { target: WorkTarget; warning: string | null } | { target: null; block: WorkBlock }
+
+export type TargetComputer = WorkAvailability & { id: string; accounts: Record<string, WorkAvailability> }
+
+export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability> }

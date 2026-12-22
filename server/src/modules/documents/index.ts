@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type Env, type MachineId, type Module } from '../../platform/index.ts'
+import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
@@ -66,11 +67,12 @@ export const documents: Module<DocumentsHandle> = {
     const records = use(workspace)
     const stored = use(files)
     const agentRuns = use(runs)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides'] })
+    const engine = use(decks)
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'] })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const store = createStore(platform, records)
-    const work = createAgentWork(platform, store, records, stored, agentRuns)
-    const exportFor = createExporter(store, records, platform.clock, platform.db)
+    const work = createAgentWork(platform, store, records, stored, agentRuns, engine)
+    const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
     agentRuns.keepResults()
@@ -100,6 +102,21 @@ export const documents: Module<DocumentsHandle> = {
           if (!version) throw notFound()
           return c.json({ version })
         })
+        app.get('/documents/:id/slides', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const doc = await store.read(accountId, documentParam(c))
+          if (!doc || !('design' in doc.content)) throw notFound()
+          c.header('cache-control', 'no-store')
+          return c.json({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
+        })
+        app.get('/documents/:id/versions/:n/slides', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const id = documentParam(c)
+          const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
+          if (!version?.design) throw notFound()
+          c.header('cache-control', 'no-store')
+          return c.json({ rev: version.n, ...(await engine.paint(`version:${accountId}:${id}:${version.n}:${version.at}`, version.design)) })
+        })
         app.post('/documents/:id/versions/:n/restore', async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
@@ -116,7 +133,7 @@ export const documents: Module<DocumentsHandle> = {
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)
-          const file = await exportFor(accountId, documentParam(c), { nameProject: true })
+          const file = await exportFor(accountId, documentParam(c), { nameProject: true, format: c.req.query('format') === 'pdf' ? 'pdf' : undefined })
           if (!file) throw notFound()
           return new Response(new Blob([file.bytes as Uint8Array<ArrayBuffer>]), {
             headers: {

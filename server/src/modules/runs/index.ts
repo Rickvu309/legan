@@ -25,6 +25,7 @@ import {
   type RunState,
   type RunView,
   type StartInput,
+  type ToolsProvider,
 } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -45,10 +46,12 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
-  session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
+  tools(provider: ToolsProvider): void
+  session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
   keepResults(): void
@@ -191,9 +194,10 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { provider: PromptRules | null; keeper: boolean } = { provider: null, keeper: false }
+    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; keeper: boolean } = { provider: null, tools: null, keeper: false }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
+    computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
 
     let sweeps = 0
     const sweepOnce = async () => {
@@ -295,8 +299,8 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const session = async (accountId: AccountId, sessionId: string): Promise<SessionView | null> => {
-      const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId)
+    const session = async (accountId: AccountId, sessionId: string, options: { tx?: Tx } = {}): Promise<SessionView | null> => {
+      const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId, options)
       if (!record?.data || record.deleted) return null
       const data = record.data
       return { id: sessionId, title: text(data['title'])?.trim() ?? '', issueId: text(data['issue']), documentId: text(data['document']), documentIds: documentsOf(data), projectId: text(data['project']) }
@@ -335,6 +339,7 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       get: (accountId, runId) => store.find(accountId, runId),
+      holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       sweep,
       session,
@@ -347,6 +352,10 @@ export const runs: Module<RunsHandle> = {
       promptRules(provider) {
         if (rules.provider) throw new Error('runs already has a prompt rules provider')
         rules.provider = provider
+      },
+      tools(provider) {
+        if (rules.tools) throw new Error('runs already has a tools provider')
+        rules.tools = provider
       },
     }
 

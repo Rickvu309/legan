@@ -1,0 +1,118 @@
+import type { AgentAccount, AgentId, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
+import type { Computer } from './store.ts'
+
+export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
+
+const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
+
+const onComputer = (reason: WorkFailure, text: string, detail?: string): WorkBlock => ({ reason, about: 'computer', text, ...(detail && { detail }) })
+const onAccount = (reason: WorkFailure, text: string): WorkBlock => ({ reason, about: 'account', text })
+const blocked = (block: WorkBlock): WorkAvailability => ({ block, warning: null })
+
+const REMOVED = onComputer('machine_revoked', 'The computer chosen for this work was removed from Legan. Choose another one, or add it again.')
+const NO_ACCOUNT = onAccount('account_disconnected', 'The account chosen for this work is no longer in Legan. Choose another account.')
+
+function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock | null {
+  const say = (reason: WorkFailure, text: string): WorkBlock => ({ reason, about, text })
+  if (/^windows\b/i.test(computer.os)) return say('machine_unsupported', `${computer.name} runs Windows, and builds need macOS or Linux. Choose a Mac or a Linux computer.`)
+  if (computer.pausedAt) return say('machine_paused', `${computer.name} is paused, so it takes no new work. Resume it in Settings, Computers.`)
+  if (computer.status !== 'online') return say('machine_offline', `${computer.name} is offline. Turn it on and check that it’s connected to the internet.`)
+  return null
+}
+
+function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
+  if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. Run the command from Settings, Computers on it again.`)
+  if (!repository) return null
+  const found = computer.repos.find(repo => repo.key === repository)
+  if (!found) return onComputer('repo_missing', `${computer.name} doesn’t have ${repository} added. Run legan repo add . in its folder there.`)
+  return found.problem ? onComputer('repo_missing', `${repository} on ${computer.name} can’t be used. ${found.problem}`, found.problem) : null
+}
+
+function accountStateBlock({ agent, state }: AgentAccount, computer: Computer): WorkBlock | null {
+  const label = AGENT_NAMES[agent]
+  switch (state) {
+    case 'ready': return null
+    case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run legan account login ${agent} there.`)
+    case 'signed_out': return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run legan account login ${agent} there.`)
+    case 'changed': return onAccount('account_changed', `A different person signed in to ${label} on ${computer.name}. Connect it again if builds may use the new sign-in.`)
+    case 'disconnected': return onAccount('account_disconnected', `${label} on ${computer.name} isn’t connected to Legan. Connect it to use it for builds.`)
+    case 'unknown': return onAccount('machine_offline', `Legan can’t check the ${label} sign-in on ${computer.name}. Turn that computer on and check that it’s connected to the internet.`)
+  }
+}
+
+function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
+  const label = AGENT_NAMES[id]
+  const agent = computer.agents.find(a => a.id === id)
+  if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
+  if (agent.problem === 'outdated') return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
+  if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run legan account login ${id} there.`)
+  if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
+  return null
+}
+
+function warningFor(computer: Computer, agentComputer: Computer): string | null {
+  const elsewhere = agentComputer.id !== computer.id
+  if (computer.commands === false) return elsewhere
+    ? `${computer.name} can’t run commands, so your checks will show as not run.`
+    : `${computer.name} can’t run commands, so the agent only edits files and your checks will show as not run.`
+  if (elsewhere && agentComputer.commands === false) return `${agentComputer.name} can’t run commands, so the agent there only edits files.`
+  if (computer.commands === null) return `Legan doesn’t know yet whether ${computer.name} can run your checks.`
+  return null
+}
+
+export function workAvailability({ computer, repository, account, accountComputer }: WorkAsk): WorkAvailability {
+  if (!computer) return blocked(REMOVED)
+  const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+  if (here) return blocked(here)
+  if (!account || !accountComputer) return blocked(NO_ACCOUNT)
+  const elsewhere = accountComputer.id !== computer.id
+  const there = (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
+  if (there) return blocked(there)
+  if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run legan proxy on there.`))
+  return { block: null, warning: warningFor(computer, accountComputer) }
+}
+
+export function targetFor(ask: TargetAsk, computers: readonly Computer[], account: AgentAccount | null): TargetAnswer {
+  const computer = computers.find(c => c.id === ask.machine) ?? null
+  const accountComputer = computers.find(c => c.id === account?.machine) ?? null
+  const { block, warning } = workAvailability({ computer, repository: ask.repository, account, accountComputer })
+  if (block) return { target: null, block }
+  if (!computer || !account || !accountComputer) return { target: null, block: NO_ACCOUNT }
+  return {
+    target: {
+      machine: computer.id,
+      machineName: computer.name,
+      account: account.id,
+      accountLabel: account.label,
+      accountMachine: accountComputer.id,
+      accountMachineName: accountComputer.name,
+      agent: account.agent,
+      model: ask.model,
+    },
+    warning,
+  }
+}
+
+function accountAlone(account: AgentAccount, computer: Computer): WorkAvailability {
+  return { block: computerBlock(computer, 'account') ?? accountStateBlock(account, computer) ?? agentBlock(account.agent, computer), warning: null }
+}
+
+export function workTargets(computers: readonly Computer[], accounts: readonly AgentAccount[], repository: string | null): WorkTargets {
+  const known = accounts.flatMap(account => {
+    const home = computers.find(c => c.id === account.machine)
+    return home ? [{ account, home }] : []
+  })
+  return {
+    repository,
+    computers: computers.map((computer): TargetComputer => {
+      const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+      return {
+        id: computer.id,
+        block,
+        warning: block ? null : warningFor(computer, computer),
+        accounts: Object.fromEntries(known.map(({ account, home }) => [account.id, workAvailability({ computer, repository, account, accountComputer: home })])),
+      }
+    }),
+    accounts: Object.fromEntries(known.map(({ account, home }) => [account.id, accountAlone(account, home)])),
+  }
+}
