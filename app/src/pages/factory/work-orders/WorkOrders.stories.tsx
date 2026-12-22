@@ -1,0 +1,193 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { WorkOrderStage } from '../../../../../shared/index.ts'
+import { getState, update } from '../../../lib/store.ts'
+import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { standIn } from '../api.ts'
+import { addNewerRevision, addOrder, addRepositories, startOver } from './samples.ts'
+
+const meta = {
+  title: 'Pages/Work orders',
+  id: 'pages-work-orders',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+  beforeEach: () => () => { Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 }) },
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const LIST = '/project/invoices?tab=work-orders'
+const LONG = 'Gửi một email nhắc thanh toán cho từng khách hàng trước ngày đến hạn ba ngày, kể cả khách hàng có nhiều hóa đơn trong cùng một tuần và khách hàng dùng tiếng Anh'
+
+const order = (stage: WorkOrderStage, ...rest: [extra?: Parameters<typeof addOrder>[1], state?: Parameters<typeof addOrder>[2]]) => page('/work-order/WO-1', { setup: () => { startOver(); addOrder(stage, ...rest) } })
+const phone = (story: string) => inFrame('pages-work-orders--' + story, 390, 'Work order on a phone')
+const field = (canvas: HTMLElement, name: string) => within(canvas).findByRole('textbox', { name })
+const current = () => getState().workOrders!.find(one => one.key === 'WO-1')!
+
+const STAGES: WorkOrderStage[] = ['draft', 'ready', 'queued', 'running', 'needs_input', 'failed', 'review', 'changes_requested', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'canceled']
+
+export const List: Story = {
+  ...page(LIST, { setup: () => { startOver(); for (const stage of STAGES) addOrder(stage); addOrder('failed', {}, 'stopped'); addOrder('failed', { title: LONG }, 'lost') } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('group', { name: 'Needs you' })
+    await expect(canvas.getAllByRole('group').map(one => one.getAttribute('aria-label')).filter(name => name && ['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'].includes(name))).toEqual(['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'])
+    await expect(canvas.getByText('Build failed')).toBeVisible()
+    await expect(canvas.getByText('Stopped')).toBeVisible()
+    await expect(canvas.getByText('Lost contact')).toBeVisible()
+  },
+}
+export const ListOnAPhone: Story = { ...phone('list') }
+
+export const EmptyList: Story = {
+  ...page(LIST, { setup: startOver }),
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('No work orders yet')).toBeVisible() },
+}
+
+export const NothingApproved: Story = {
+  ...page(LIST, { setup: () => { startOver(); update(s => ({ blueprints: s.blueprints!.map(one => ({ ...one, approved: null })) })) } }),
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('button', { name: 'See blueprints' })).toBeVisible() },
+}
+
+export const Draft: Story = {
+  ...order('draft'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Mark ready' }))
+    await waitFor(() => expect(current().stage).toBe('ready'))
+    await expect(canvas.queryByRole('button', { name: 'Mark ready' })).toBeNull()
+  },
+}
+
+export const DraftWithoutCriteria: Story = {
+  ...order('draft', { criteria: [] }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Mark ready' })).toBeDisabled()
+    await expect(canvas.getByText('Add an acceptance criterion first.')).toBeVisible()
+  },
+}
+
+export const ReadOrder: Story = {
+  ...order('draft'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const scope = await field(canvasElement, 'Out of scope')
+    await userEvent.type(scope, ' Refunds.')
+    await waitFor(() => expect(current().outOfScope).toMatch(/Refunds\.$/))
+    await expect(canvas.getByText('BP-1, revision 2')).toBeVisible()
+    await userEvent.click(canvas.getByText('REQ-1, revision 2'))
+    await expect(await field(canvasElement, 'Requirement title')).toBeVisible()
+  },
+}
+
+export const Ready: Story = { ...order('ready') }
+export const Queued: Story = { ...order('queued') }
+export const Running: Story = { ...order('running') }
+export const NeedsInput: Story = { ...order('needs_input') }
+export const Failed: Story = { ...order('failed') }
+export const Stopped: Story = {
+  ...order('failed', {}, 'stopped'),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Stopped')).toBeVisible()
+    await expect(within(canvasElement).queryByText('Build failed')).toBeNull()
+  },
+}
+export const Review: Story = { ...order('review') }
+export const ChangesRequested: Story = { ...order('changes_requested') }
+export const Accepted: Story = { ...order('accepted') }
+export const Delivering: Story = { ...order('delivering') }
+export const DeliveryFailed: Story = { ...order('delivery_failed') }
+export const Delivered: Story = { ...order('delivered') }
+export const Canceled: Story = { ...order('canceled') }
+
+export const DraftOnAPhone: Story = { ...phone('draft-without-criteria') }
+export const ReadyOnAPhone: Story = { ...phone('ready') }
+export const ReviewOnAPhone: Story = { ...phone('review') }
+
+export const CancelIt: Story = {
+  ...order('ready'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Work order options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Cancel work order/ }))
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Cancel WO-1?' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel work order' }))
+    await waitFor(() => expect(current().stage).toBe('canceled'))
+  },
+}
+
+export const NewerRevision: Story = {
+  ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); addNewerRevision() } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use revision 3' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What revision 3 changes in WO-1' }))
+    await expect(current().pins?.blueprint.revision).toBe(2)
+    await userEvent.click(dialog.getByRole('checkbox', { name: /^New: Finance sees/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Use revision 3' }))
+    await waitFor(() => expect(current().pins).toMatchObject({ blueprint: { revision: 3 }, requirements: [{ id: 'rqm-1', revision: 3 }] }))
+    await expect(current().criteria.map(one => [one.id, one.text.includes('five days')])).toEqual([['c1', true], ['c2', false]])
+  },
+}
+
+export const NewerRevisionOpen: Story = {
+  ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); addNewerRevision() } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'See changes' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'What revision 3 changes in WO-1' })).toBeVisible())
+  },
+}
+export const NewerRevisionOnAPhone: Story = { ...phone('newer-revision-open') }
+
+export const NewerWhileBuilding: Story = {
+  ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('running'); addNewerRevision() } }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: 'Use revision 3' })).toBeDisabled()
+    await expect(within(canvasElement).getByText(/Wait for attempt 1 to finish\./)).toBeVisible()
+  },
+}
+
+export const LongText: Story = { ...order('failed', { title: LONG, outOfScope: 'khôngcókhoảngtrắng'.repeat(20), repository: `github.com/kestrel/${'client-portal-'.repeat(8)}web` }) }
+
+export const Composer: Story = {
+  ...page(LIST, { setup: () => { startOver(); addRepositories() } }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New work order' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New work order' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Work order title' }), 'Add the reminder job')
+    await userEvent.click(dialog.getByRole('button', { name: 'Blueprint' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /BP-1/ }))
+    await expect(await dialog.findAllByText('REQ-1')).toHaveLength(4)
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove criterion 3' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Repository' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /kestrel\/client-portal/ }))
+  },
+}
+export const ComposerOnAPhone: Story = { ...phone('composer') }
+
+export const CreateOne: Story = {
+  ...Composer,
+  play: async context => {
+    await Composer.play!(context)
+    const dialog = within(screen.getByRole('dialog', { name: 'New work order' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
+    await waitFor(() => expect(screen.getByText('WO-1 created')).toBeVisible())
+    await expect(current().criteria.map(one => one.id)).toEqual(['c1', 'c2', 'c4'])
+    await expect(current().pins?.blueprint).toEqual({ id: 'bpr-1', revision: 2 })
+  },
+}
+
+export const CreateRefused: Story = {
+  ...Composer,
+  play: async context => {
+    await Composer.play!(context)
+    standIn.reachable = false
+    const dialog = within(screen.getByRole('dialog', { name: 'New work order' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Create work order' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Legan can’t be reached. Your text is kept here.')
+    await expect(dialog.getByRole('textbox', { name: 'Work order title' })).toHaveValue('Add the reminder job')
+  },
+}
+
+export const NotFound: Story = { ...page('/work-order/WO-99', { setup: startOver }) }

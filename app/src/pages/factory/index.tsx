@@ -6,6 +6,8 @@ import { compose } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { RequirementPage } from './requirements/RequirementPage.tsx'
+import { openNewWorkOrder } from './work-orders/NewWorkOrder.tsx'
+import { WorkOrderPage } from './work-orders/WorkOrderPage.tsx'
 
 type RouteProps = { params: Record<string, string>; query: Record<string, string>; path: string }
 
@@ -13,9 +15,11 @@ type Route = { path: string; area: 'home'; layout: 'home'; Component: ComponentT
 
 export const routes: Route[] = [
   { path: '/requirement/:id', area: 'home', layout: 'home', Component: RequirementPage },
+  { path: '/work-order/:id', area: 'home', layout: 'home', Component: WorkOrderPage },
 ]
 
 compose.requirement = openNewRequirement
+compose.workOrder = openNewWorkOrder
 
 export function Host() {
   const enabled = useStore(factoryOn)

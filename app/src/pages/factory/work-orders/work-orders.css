@@ -1,0 +1,19 @@
+.wo-from { flex: none; align-self: center; font-size: var(--text-xs); color: var(--caption); }
+.wo-scope { display: block; width: 100%; margin-top: var(--space-2); color: var(--body); overflow-wrap: anywhere; resize: none; }
+.wo-scope::placeholder { color: var(--caption); }
+
+.wo-sources { display: grid; gap: var(--space-1); margin: 0 0 var(--space-6); padding: 0; list-style: none; font-size: var(--text-sm); color: var(--body); }
+.wo-sources li { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.wo-sources a { min-width: 54px; color: var(--heading); text-decoration: underline; text-underline-offset: 2px; }
+.wo-changes { margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+.wo-change { display: flex; align-items: flex-start; gap: var(--space-3); padding-block: var(--space-2); border-top: 1px solid var(--rule); }
+.wo-change-text { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--body); overflow-wrap: anywhere; }
+.wo-change-text p { margin: 0; }
+.wo-change-text del { display: block; color: var(--muted); }
+.wo-change-end { flex: none; font: var(--type-caption); color: var(--muted); }
+.wo-problem { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .wo-change { flex-wrap: wrap; }
+  .wo-change-text { flex-basis: calc(100% - var(--space-9)); }
+  .wo-change-end { margin-inline-start: var(--space-7); }
+}
