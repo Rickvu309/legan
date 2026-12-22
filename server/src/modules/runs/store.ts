@@ -15,7 +15,7 @@ import type { Wake } from './wake.ts'
 
 export type Agent = 'claude' | 'codex'
 export type { RunState }
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held'
 export type Waiting = { cause: QueuedCause; text: string }
 
 export type RunView = {
@@ -123,6 +123,7 @@ type RunRow = {
   not_kept_at: Date | null
   streamed: boolean
   confirmed_at: Date | null
+  held_since: Date | null
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -143,6 +144,7 @@ const EVENTS_PAGE = 500
 const EVENTS_CHANNEL = 'runs_events'
 const FOLDS_KEPT = 200
 const DELTAS = new Set(['textDelta', 'writeDelta'])
+const HELD_AFTER_MS = 40_000
 const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
@@ -185,6 +187,7 @@ function reasonChange(computers: readonly Computer[], row: RunRow) {
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
   const waiting = waitingFor(computers, row.agent, target.machineId, moved)
+  if (!target.moved && !waiting && row.queued_cause === 'still_held') return null
   if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
   return { target, waiting }
 }
@@ -272,6 +275,8 @@ function recordInputs(inputs: RunFile[]): { inputs?: RunFile[] } {
   return Buffer.byteLength(JSON.stringify(inputs)) > RECORD_INPUT_BYTES ? {} : { inputs }
 }
 
+const unconfirmed = (row: RunRow): boolean => row.state === 'running' && !row.confirmed_at && row.last_seq === 0
+
 function recordData(row: RunRow): Stored<AgentRun> {
   const v = view(row)
   return {
@@ -304,6 +309,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
     events: v.lastSeq,
     createdAt: v.createdAt,
     claimedAt: v.claimedAt,
+    ...(unconfirmed(row) && { unconfirmed: true as const }),
     lostAt: v.lostAt,
     endedAt: v.endedAt,
     saving: v.saving,
@@ -339,11 +345,11 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, held_since`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'held_since',
 ] as const
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
@@ -869,8 +875,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           continue
         }
         const next = lease()
+        const shown = unconfirmed(row)
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null })
-        await save(tx, row)
+        if (shown) await save(tx, row)
+        else await show(tx, row, false)
         commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row)) })
         logFor(row).info('runs.redelivered', {})
       }
@@ -881,6 +889,22 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
       )
       for (const { id } of stopping.rows) commands.push({ type: 'stop', runId: id })
+      const held = await tx.query<RunRow>(
+        `select ${COLUMNS} from runs_runs where account_id = $1 and claimed_by = $2 and state = 'queued' and id = any($3)
+           and (held_since is null or (held_since <= $4 and queued_cause is distinct from 'still_held')) for update skip locked`,
+        [poll.accountId, poll.machineId, poll.running, new Date(now.getTime() - HELD_AFTER_MS)],
+      )
+      for (const row of held.rows) {
+        if (!row.held_since) {
+          row.held_since = now
+          await save(tx, row)
+          continue
+        }
+        const name = await computerName(row)
+        Object.assign(row, { queued_cause: 'still_held', queued_reason: `${name ? `“${name}”` : 'A computer'} took this work but hasn’t reported back. Stop it, then send it again.` })
+        await show(tx, row, false)
+        logFor(row).warn('runs.still_held', {})
+      }
       const usable = poll.agents.filter(a => !a.problem && (a.id === 'claude' || a.id === 'codex')).map(a => a.id)
       if (usable.length) {
         const queued = await tx.query<RunRow>(
@@ -890,7 +914,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           const next = lease()
-          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, confirmed_at: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, confirmed_at: null, held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, 'inbox-claim')
@@ -937,6 +961,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         throw leaseLost()
       }
       const now = clock.now()
+      const confirms = unconfirmed(row)
       row.confirmed_at ??= now
       const named = events.some(e => e.type === 'failed') ? await computerName(row) : null
       const fresh = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(e, named))
@@ -952,7 +977,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { state: row.lost_while ?? 'running', lost_while: null })
         log.info('runs.back', { state: row.state })
       } else if (row.state === 'queued') {
-        Object.assign(row, { state: 'running', queued_reason: null, queued_cause: null })
+        Object.assign(row, { state: 'running', queued_reason: null, queued_cause: null, held_since: null })
         log.info('runs.back', { state: row.state, queued: true })
       }
       const files = new Map<string, RunFile>()
@@ -988,6 +1013,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         await show(tx, row, true)
         await notice(tx, row, `inbox-back-${row.rev}`)
       } else if (significant) await show(tx, row, true)
+      else if (confirms) await show(tx, row, false)
       else if (row.last_seq > row.shown_seq && (!row.shown_at || now.getTime() - row.shown_at.getTime() >= SHOW_EVERY_MS)) await show(tx, row, false)
       else await save(tx, row)
       return row.state === 'stopping' ? { stop: true as const } : {}
@@ -1118,7 +1144,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await settle(tx, row)
       return
     }
-    Object.assign(row, { state: 'queued', lease_expires_at: null })
+    Object.assign(row, { state: 'queued', lease_expires_at: null, held_since: null })
     await show(tx, row, true)
     await notice(tx, row, `inbox-requeued-${row.rev}`)
     await wake.notify(tx, row.account_id)
