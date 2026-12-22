@@ -55,6 +55,7 @@ export interface CommandMenuProps {
   placeholder?: string
   context?: ReactNode
   emptyText?: ReactNode
+  fallback?: (query: string) => CommandItem & { hint?: string }
   inline?: boolean
   className?: string
   label?: string
@@ -63,7 +64,7 @@ export interface CommandMenuProps {
   onQueryChange?: (query: string) => void
 }
 
-export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', inline = false, className = '', label = 'Command menu', filter = true, toolbar, onQueryChange }: CommandMenuProps) {
+export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', fallback, inline = false, className = '', label = 'Command menu', filter = true, toolbar, onQueryChange }: CommandMenuProps) {
   const [stack, setStack] = useState<CommandItem[]>([])
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -84,6 +85,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     return groupItems(list).flatMap(g => g.items)
   }, [level, q, filter])
   const groups = useMemo(() => groupItems(flat), [flat])
+  const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
 
   useEffect(() => { setActive(0) }, [q, stack.length, items])
   useEffect(() => {
@@ -119,7 +121,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       setActive(a => (a + step + flat.length) % flat.length)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      run(flat[active])
+      run(flat[active] ?? last)
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -147,7 +149,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       <Input bare ref={input} className="cmdm-input" value={q} onChange={e => { setQ(e.target.value); onQueryChange?.(e.target.value) }}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
-        aria-activedescendant={flat.length ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
+        aria-activedescendant={flat.length || last ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
       {toolbar}
       <div ref={listRef} id={`${id}-list`} className="cmdm-list" role="listbox" aria-label="Commands">
         {groups.map(g => (
@@ -170,7 +172,14 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
             })}
           </div>
         ))}
-        {flat.length === 0 && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
+        {last && (
+          <div id={optionId(0)} role="option" aria-selected className="cmdm-item active" onMouseDown={e => e.preventDefault()} onClick={() => run(last)}>
+            <span className="cmdm-icon">{last.icon && <Icon name={last.icon} />}</span>
+            <span>{last.label}</span>
+            {last.hint && <span className="cmdm-label cmdm-hint">{last.hint}</span>}
+          </div>
+        )}
+        {flat.length === 0 && !last && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
       </div>
     </div>
   )

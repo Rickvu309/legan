@@ -12,7 +12,7 @@ const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch',
 export function claudeArgs({ model = 'sonnet', sessionId } = {}) {
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
-    '--tools', TOOLS.join(','), '--strict-mcp-config', '--allowedTools', TOOLS.join(' '),
+    '--tools', TOOLS.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', TOOLS.join(' '),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
   ]
 }
