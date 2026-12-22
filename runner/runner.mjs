@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, toolsOf, withModels } from './agents.mjs'
+import { deliver } from './deliver.mjs'
 import { CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
@@ -231,12 +232,14 @@ export function createRunner({
   }
 
   function jobProblem(run) {
+    if (run.job.action === 'deliver') return null
     if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     return invalidRun({ ...run, resumeSessionId: null }) ?? invalidJob(run.job)
   }
 
   function prepare(run) {
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    if (run.job?.action === 'deliver') return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
@@ -262,7 +265,25 @@ export function createRunner({
     run.working = work(run).then(event => jobEnded(run, event), error => jobFailed(run, error))
   }
 
+  async function deliverJob(run) {
+    dispatch(run, { type: 'spawned' })
+    let steps = 0
+    let open = null
+    const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
+    const event = await deliver(run.job, {
+      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, signal: run.work.signal,
+      onStep(label) {
+        finish(true)
+        open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
+        emit(run, { type: 'step', ...open })
+      },
+    })
+    finish(event.type === 'done')
+    return event
+  }
+
   async function work(run) {
+    if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
     const refusal = buildProblem({ agent: run.agent, version: agents.find(a => a.id === run.agent)?.version, commands: !blocked })
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
