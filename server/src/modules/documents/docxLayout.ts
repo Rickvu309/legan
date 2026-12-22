@@ -1,4 +1,5 @@
-import { AlignmentType, BorderStyle, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
+import { AlignmentType, BorderStyle, LineRuleType, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
+import type { HouseLook, LayoutNumbering, PageNumbering, TemplateFormats } from '../../../../shared/index.ts'
 import { nfc, withoutControls } from './inline.ts'
 
 export type PageFormat = {
@@ -15,7 +16,31 @@ export type PageFormat = {
 
 export type DocxTemplate = { layout: string; format: PageFormat; fields: Record<string, string>; guidelines: string[] }
 
-export const BLANK_FORMAT: PageFormat = { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
+export const HOUSE_LOOK: HouseLook = {
+  paper: 'A4',
+  width: 210,
+  height: 297,
+  margins: { top: 25, bottom: 25, left: 25, right: 25, header: 12.7, footer: 12.7 },
+  font: 'Calibri',
+  headingColors: ['0E4A2E', '0E4A2E', '173117'],
+  colors: { body: '2F2F31', title: '173117', caption: '5C5C5E', rule: 'CCD3CE', tableHead: { fill: 'EEF2EA', text: '173117' }, link: '0E4A2E', accent: '0E4A2E', panel: 'F7F7F4' },
+  size: 11,
+  line: 1.2,
+  after: 6,
+  title: 26,
+  headings: [18, 14, 12],
+  cover: { fromWords: 800, fromHeadings: 2 },
+  pageNumber: { place: 'footer', firstPage: true, size: 9, color: '5C5C5E' },
+}
+
+export const BLANK_FORMAT: Omit<TemplateFormats['blank'], 'paper'> = { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
+
+const NUMBERING: LayoutNumbering = {
+  'cong-van': { place: 'header', firstPage: false },
+  'legal-memo': { place: 'footer', firstPage: true },
+  'consulting-memo': { place: 'footer', firstPage: true },
+  plain: { place: 'footer', firstPage: true },
+}
 
 export const mmToTwips = (mm: number): number => Math.round(mm * 1440 / 25.4)
 export const half = (pt: number): number => Math.round(pt * 2)
@@ -75,7 +100,7 @@ function runs(format: PageFormat, text: string, opts: LineOptions = {}): TextRun
 function line(format: PageFormat, text: string, opts: LineOptions = {}): Paragraph {
   return new Paragraph({
     alignment: opts.align ?? AlignmentType.LEFT,
-    spacing: { before: opts.before ?? 0, after: opts.after ?? 0, line: 240 },
+    spacing: { before: opts.before ?? 0, after: opts.after ?? 0, line: 240, lineRule: LineRuleType.AUTO },
     ...(opts.indent ? { indent: opts.indent } : {}),
     ...(opts.border ? { border: opts.border } : {}),
     children: text === '' ? [] : runs(format, text, opts),
@@ -121,26 +146,28 @@ function memoFields(format: PageFormat, rows: [string, string][]): Table {
   })
 }
 
+const LEFT_SHARE = 0.42
+
 type Block = Paragraph | Table
-export type Layout = { before: Block[]; after: Block[]; numberOnFirstPage: boolean; numberInHeader: boolean }
+export type Layout = { before: Block[]; after: Block[]; numbering: PageNumbering }
 
 function congVan(_title: string, t: DocxTemplate): Layout {
   const { format } = t
   const f = (k: string) => t.fields[k] ?? ''
   const width = textWidth(format)
-  const leftWidth = Math.round(width * 0.4)
+  const leftWidth = Math.round(width * LEFT_SHARE)
   const C = AlignmentType.CENTER
-  const header = columns(format, 0.4, [
+  const header = columns(format, LEFT_SHARE, [
     ...(f('parentOrg') ? [line(format, f('parentOrg'), { align: C, size: 13, caps: true })] : []),
     line(format, f('org'), { align: C, size: 13, bold: true, caps: true }),
     rule(format, leftWidth, 0.4),
     line(format, `Số: ${f('number')}`, { align: C, size: 13, before: 120 }),
-    line(format, f('subject'), { align: C, size: 12, before: 60 }),
+    line(format, f('subject'), { align: C, size: 12, before: 120 }),
   ], [
     line(format, 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { align: C, size: 12, bold: true }),
     line(format, 'Độc lập - Tự do - Hạnh phúc', { align: C, size: 13, bold: true }),
     rule(format, width - leftWidth, 0.55),
-    line(format, `${f('place')}, ${longVietnameseDate(f('date'))}`, { align: C, size: 14, italics: true, before: 120 }),
+    line(format, `${f('place')}, ${longVietnameseDate(f('date'))}`, { align: C, size: 13, italics: true, before: 120 }),
   ])
   const recipients = f('recipient').split('\n').map(r => r.trim()).filter(Boolean)
   const to = recipients.length > 1
@@ -155,7 +182,7 @@ function congVan(_title: string, t: DocxTemplate): Layout {
     line(format, '', { after: 1200 }),
     line(format, f('signer'), { align: C, size: 14, bold: true }),
   ])
-  return { before: [header, ...to], after: [signature], numberOnFirstPage: false, numberInHeader: true }
+  return { before: [header, ...to], after: [signature], numbering: NUMBERING['cong-van'] }
 }
 
 function legalMemo(_title: string, t: DocxTemplate): Layout {
@@ -170,8 +197,7 @@ function legalMemo(_title: string, t: DocxTemplate): Layout {
       line(format, '', { border: { bottom: LINE }, after: 240 }),
     ],
     after: [],
-    numberOnFirstPage: true,
-    numberInHeader: false,
+    numbering: NUMBERING['legal-memo'],
   }
 }
 
@@ -186,13 +212,12 @@ function consultingMemo(title: string, t: DocxTemplate): Layout {
       line(format, '', { border: { bottom: LINE }, after: 200 }),
     ],
     after: [],
-    numberOnFirstPage: true,
-    numberInHeader: false,
+    numbering: NUMBERING['consulting-memo'],
   }
 }
 
 function plain(title: string, t: DocxTemplate): Layout {
-  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numberOnFirstPage: true, numberInHeader: false }
+  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numbering: NUMBERING.plain }
 }
 
 const LAYOUTS: Readonly<Record<string, (title: string, t: DocxTemplate) => Layout>> = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo': consultingMemo }

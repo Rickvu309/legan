@@ -1,4 +1,5 @@
 import type { Block, BlockType, DocumentGuideline, DocumentTemplate } from '../../../../../shared/index.ts'
+import { TEMPLATE_FORMATS } from './pageFormats.ts'
 
 const HOUR = 3600e3
 const DAY = 24 * HOUR
@@ -17,7 +18,7 @@ export const docTemplates: DocumentTemplate[] = [
     name: 'Công văn',
     summary: 'Official letter in the Vietnamese administrative format.',
     standard: 'Nghị định 30/2020/NĐ-CP',
-    format: { paper: 'A4', width: 210, height: 297, margins: { top: 20, bottom: 20, left: 30, right: 15 }, font: 'Times New Roman', size: 14, line: 1.15, indent: 10, after: 6, align: 'justify' },
+    format: TEMPLATE_FORMATS['cong-van'],
     fields: [
       { id: 'parentOrg', label: 'Parent body', placeholder: 'Parent body (optional)' },
       { id: 'org', label: 'Issuing body', required: true },
@@ -42,7 +43,7 @@ export const docTemplates: DocumentTemplate[] = [
     name: 'Legal memo',
     summary: 'Privileged advice to a client, with issues, legal basis and recommendations.',
     standard: 'House style',
-    format: { paper: 'A4', width: 210, height: 297, margins: { top: 25, bottom: 25, left: 30, right: 20 }, font: 'Times New Roman', size: 13, line: 1.3, indent: 0, after: 6, align: 'justify' },
+    format: TEMPLATE_FORMATS['legal-memo'],
     fields: [
       { id: 'to', label: 'To', required: true, placeholder: 'Client and contact person' },
       { id: 'from', label: 'From', required: true, placeholder: 'Lawyer and firm' },
@@ -62,7 +63,7 @@ export const docTemplates: DocumentTemplate[] = [
     name: 'Consulting memo',
     summary: 'Recommendation first, then evidence and next steps, for a board or sponsor.',
     standard: 'House style',
-    format: { paper: 'A4', width: 210, height: 297, margins: { top: 20, bottom: 20, left: 20, right: 20 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' },
+    format: TEMPLATE_FORMATS['consulting-memo'],
     fields: [
       { id: 'to', label: 'To', required: true, placeholder: 'Board, sponsor or client' },
       { id: 'from', label: 'From', required: true, placeholder: 'Team or author' },
@@ -81,7 +82,7 @@ export const docTemplates: DocumentTemplate[] = [
     name: 'Blank',
     summary: 'No fixed structure. Exports as a plain A4 document.',
     standard: 'Basic',
-    format: { paper: 'A4', width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' },
+    format: TEMPLATE_FORMATS['blank'],
     fields: [],
     guidelines: [],
     blocks: [p('')],
