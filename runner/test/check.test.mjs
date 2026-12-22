@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { eventually, setup, types } from './harness.mjs'
@@ -160,10 +160,14 @@ test('a deck’s check that takes too long ends, and the person gets the note as
 })
 
 test('a report check after a deck’s check in the same folder starts from its own note, and the other way round', async t => {
-  const { backend, start } = await setup(t)
+  const { backend, start, home } = await setup(t)
   start()
+  const go = join(home.tasks, 'check-turns', '.go')
   const steps = async prompt => {
-    const run = backend.queueRun({ prompt, folder: 'check-turns' })
+    rmSync(go, { force: true })
+    const run = backend.queueRun({ prompt: `${prompt} [hold]`, folder: 'check-turns' })
+    await backend.until(() => backend.events(run.id).some(e => e.type === 'stepDone' && e.label.startsWith('Checking')), 30000, 'the check on screen')
+    writeFileSync(go, '')
     await backend.settled(run.id)
     return [backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label), drafts(backend, run).map(([path]) => path)]
   }
