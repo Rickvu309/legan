@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { remote, startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
@@ -98,5 +98,40 @@ export const TypedWithNoOtherWriter: Story = {
     expect(saves(), 'one save, on the revision the text was typed over').toEqual([{ id: ID, baseRev: rev }])
     expect(textOf(sync!.record('documents', ID)!.data!['body']), 'the typed text is the server body').toBe(OURS + TYPED)
     expect(versions('conflict'), 'no conflict version').toHaveLength(0)
+  },
+}
+
+export const RefusedTitle: Story = {
+  render: () => <Synced />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(sync?.record('documents', ID)?.data!['viewed'], 'the opened document reached the stand-in server').toBeTruthy(), { timeout: 5000 })
+    const box = await c.findByRole('textbox', { name: 'Title' })
+    const saved = () => sync!.record('documents', ID)!.data!['title']
+    sync!.refuseTitles('too_large')
+    await userEvent.type(box, ' for March')
+    const notice = await c.findByRole('alert')
+    await expect(notice).toHaveTextContent('This title isn’t saved, because the document has reached its size limit.')
+    await userEvent.tab()
+    await waitFor(() => expect(stored()?.title, 'the rest of the page shows the saved title').toBe('Kiosk plan'))
+    await expect(box, 'leaving the box keeps the typed title').toHaveValue('Kiosk plan for March')
+
+    sync!.refuseTitles('invalid_mutation')
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent('Couldn’t save this title. Try again in a moment.'))
+    sync!.refuseTitles(null)
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(saved(), 'trying again sent the typed title').toBe('Kiosk plan for March'))
+    await waitFor(() => expect(c.queryByRole('alert')).toBeNull())
+    await expect(box).toHaveValue('Kiosk plan for March')
+
+    sync!.refuseTitles('too_large')
+    await userEvent.type(box, ' and April')
+    await userEvent.click(within(await c.findByRole('alert')).getByRole('button', { name: 'Discard' }))
+    await expect(box, 'Discard goes back to the saved title').toHaveValue('Kiosk plan for March')
+    await expect(c.queryByRole('alert')).toBeNull()
+
+    await userEvent.type(box, ' and May')
+    await expect(await c.findByRole('alert')).toBeVisible()
   },
 }
