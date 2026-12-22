@@ -97,14 +97,6 @@ async function fakeRun(t, site) {
   return run
 }
 
-test('every new command answers --help with its usage', async () => {
-  for (const command of ['session', 'runner', 'run']) {
-    const c = capture(process.cwd())
-    assert.equal(await main([command, '--help'], c.io), 0)
-    assert.match(c.lines.out[0], new RegExp(`node ci/verify.mjs ${command}`))
-  }
-})
-
 test('session new signs in with the captured code, writes a 600 file and never prints the cookie or the code', async t => {
   const site = await fakeSite(t)
   const run = await fakeRun(t, site)

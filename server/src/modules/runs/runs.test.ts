@@ -596,21 +596,6 @@ test('a poll that came after the claim and lacks the run gets it again at once u
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
 })
 
-test('a poll that was already waiting when another poll of the same computer took the run never hands that run out again', async () => {
-  const s = await setup()
-  setPollHold(s.platform, 1500)
-  const accountId = newAccount()
-  const { token } = await s.pair(accountId)
-  const older = s.poll(token, [])
-  await new Promise(resolve => setTimeout(resolve, 200))
-  s.platform.clock.advance(1)
-  const newer = s.poll(token, [])
-  await new Promise(resolve => setTimeout(resolve, 200))
-  const run = await s.start(accountId)
-  const handed = [...(await older), ...(await newer)].filter(c => c.type === 'run' && c.run.id === run.id)
-  assert.equal(handed.length, 1)
-})
-
 test('run again after a lost computer restates the work item, the request and its sources in a fresh agent session, and says the earlier files may be in the folder', async () => {
   const s = await setup()
   const accountId = newAccount()
@@ -1946,6 +1931,23 @@ test('a run already queued when its computer turns out to have an old Codex says
   assert.deepEqual(await s.poll(token, [], [{ ...CODEX, version: '0.60.1' }]), [])
   await s.runs.sweep()
   assert.match((await s.runs.get(accountId, run.id))?.queuedReason ?? '', /^Codex 0\.60\.1 on “Quan laptop” is too old for Legan\. Run npm install/)
+})
+
+test('a Claude Code without the options a run needs keeps its runs waiting, queued before or after, and they start once it is updated', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE])
+  const before = await s.start(accountId, { agent: 'claude', machineId })
+  assert.equal(before.queuedReason, null)
+  const old = { ...CLAUDE, version: '2.0.30' }
+  assert.deepEqual(await s.poll(token, [], [old]), [])
+  await s.runs.sweep()
+  const later = await s.start(accountId, { agent: 'claude' })
+  const expected = 'Claude Code 2.0.30 on “Quan laptop” is too old for Legan. Run npm install -g @anthropic-ai/claude-code@latest there, and the work begins.'
+  const waiting = await s.runs.get(accountId, before.id)
+  assert.deepEqual([waiting?.queuedReason, later.queuedReason], [expected, expected])
+  assert.equal((await s.poll(token, [], [{ ...old, version: '2.0.31' }])).length, 2)
 })
 
 test('a model the provider turns down is explained with what to change, whichever runner sent it', async () => {

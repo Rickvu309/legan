@@ -1,3 +1,4 @@
+.pd-below { display: contents; }
 .pd-notes { margin: 0; font-size: var(--text-sm); line-height: 20px; color: var(--body); white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
 .pd-held-slide.skel { height: auto; aspect-ratio: 16 / 9; border-radius: var(--r-xs); }
 :is(.pd-held, .dk-doc[data-growing]) .dk-slidebar { min-height: calc(var(--control-sm) + var(--space-2)); }

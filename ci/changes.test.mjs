@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { PAGES_STORIES, changes, staticRoots } from './changes.mjs'
 import { LANE } from './journeys-lane.mjs'
 
-const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'nx-audit'], stories: 'all' }
+const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys'], stories: 'all' }
 const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
 const appAffected = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'affected' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
@@ -24,7 +24,6 @@ const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }
 const nothing = { lanes: [], stories: null }
-const audited = ({ lanes, stories }) => ({ lanes: [...lanes.filter(lane => !['install', 'windows'].includes(lane)), 'nx-audit', ...lanes.filter(lane => ['install', 'windows'].includes(lane))], stories })
 
 function assertSelects(paths, want) {
   const { reason, ...got } = changes(paths)
@@ -35,17 +34,17 @@ function assertSelects(paths, want) {
 
 test('each row selects its lanes', () => {
   for (const [path, want] of [
-    ['app/package.json', audited(withDocs(appEverything))], ['app/bun.lock', audited(withDocs(appEverything))], ['cli/package.json', everything],
+    ['app/package.json', withDocs(appEverything)], ['app/bun.lock', withDocs(appEverything)], ['cli/package.json', everything],
     ['ci/acceptance.mjs', staticOnly], ['ci/acceptance.test.mjs', staticOnly], ['ci/acceptance/agent.mjs', standIns], ['ci/acceptance/local.mjs', standIns],
     ['ci/smoke.mjs', smoke], ['ci/smoke.test.mjs', smoke], ['ci/local-site.mjs', smoke],
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything], ['ci/run.mjs', everything],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
     ['.github/pull_request_template.md', nothing],
     ['.agents/skills/verify-legan/SKILL.md', nothing], ['.agents/skills/show-legan/bin/tree.mjs', staticOnly], ['.claude/skills/verify-legan', staticOnly],
-    ['app/oxlint.config.ts', audited(staticOnly)], ['app/lint/outtrue-baseline.json', staticOnly],
-    ['packwerk.yml', audited({ lanes: ['static', 'cli-unit', 'server'], stories: null })], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
+    ['app/oxlint.config.ts', staticOnly], ['app/lint/outtrue-baseline.json', staticOnly],
+    ['packwerk.yml', { lanes: ['static', 'cli-unit', 'server'], stories: null }], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
     ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
-    ['cli/check.js', audited(cli)],
+    ['cli/check.js', cli],
     ['app/src/design-system/index.js', withDocs(appAffected)],
     ['app/src/design-system/tokens/tokens.css', withDocs(appAffected)], ['app/src/design-system/fonts/InterVariable.woff2', withDocs(appAffected)],
     ['app/src/data/seed.ts', appAffected],
@@ -54,10 +53,10 @@ test('each row selects its lanes', () => {
     ['app/src/shell/Shell.jsx', appAffected],
     ['app/src/pages/org/Views.tsx', app], ['app/src/lib/store.ts', app], ['app/src/App.jsx', app],
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
-    ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', audited(appAffected)],
-    ['app/scripts/check-ui.mjs', audited(appEverything)], ['app/scripts/check-stories.mjs', audited(appEverything)],
+    ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
+    ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
     ['server/src/main.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', server], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
-    ['.railway/railway.ts', image], ['.railway/package.json', audited(image)], ['.railway/pg-backup.sh', image],
+    ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
     ['docs-site/content/docs/index.mdx', docsSite], ['docs-site/src/page/Shell.tsx', docsSite], ['docs-site/AGENTS.md', docsSite],
   ]) assertSelects([path], want)
@@ -87,14 +86,14 @@ test('the chart values and page text rules the export shares with the app run bo
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) assertSelects([path], server)
-  for (const path of ['server/package.json', 'server/bun.lock']) assertSelects([path], audited(server))
-  for (const path of ['runner/package.json', 'runner/bun.lock']) assertSelects([path], audited(runner))
-  for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], audited(image))
-  for (const path of ['site/package.json', 'site/bun.lock']) assertSelects([path], audited(site))
-  for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], audited(docsSite))
+  for (const path of ['server/package.json', 'server/bun.lock']) assertSelects([path], server)
+  for (const path of ['runner/package.json', 'runner/bun.lock']) assertSelects([path], runner)
+  for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
+  for (const path of ['site/package.json', 'site/bun.lock']) assertSelects([path], site)
+  for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], docsSite)
   assertSelects(['site/README.md'], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
-  assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'image', 'journeys', 'nx-audit'], stories: null })
+  assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'image', 'journeys'], stories: null })
   assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'journeys', 'install', 'windows'], stories: null })
   assert.equal(assertSelects(['server/src/main.ts', 'app/package.json'], everything), null)
 })
@@ -148,19 +147,6 @@ test('a change to the Nx config, its pinned tools or its adapter runs every lane
   assert.equal(assertSelects(['.gitignore'], everything), '.gitignore matches no row')
 })
 
-test('a change that can move what a cached check reads also runs the nx-audit lane, and docs never do', () => {
-  for (const path of ['server/scripts/test.mjs', 'app/scripts/check-tokens.mjs', 'cli/legan-ds.js', 'cli/test/cli.test.js']) assert.ok(changes([path]).lanes.includes('nx-audit'), path)
-  for (const path of ['app/tsconfig.json', 'server/tsconfig.json', '.railway/tsconfig.json', 'app/oxlint.config.ts', 'server/oxlint.config.ts', 'packwerk.yml']) assert.ok(changes([path]).lanes.includes('nx-audit'), path)
-  for (const path of ['nx.json', 'ci/nx/projects.json', 'ci/nx/boundaries.mjs', 'ci/nx.mjs', 'ci/nx/bun.lock']) assert.ok(changes([path]).lanes.includes('nx-audit'), path)
-  for (const path of ['cli/README.md', 'docs/a.md', 'app/src/pages/org/Views.tsx', 'server/src/main.ts', 'shared/synced.ts', 'site/src/worker.ts']) assert.ok(!changes([path]).lanes.includes('nx-audit'), path)
-})
-
-test('a change to a test of the cached app:test-contracts, cli:test or runner:test also runs the nx-audit lane, so a new cross-folder read is caught on the PR', () => {
-  for (const path of ['app/src/lib/time.test.ts', 'app/src/pages/org/Views.test.tsx', 'app/scripts/check-tokens.test.mjs', 'cli/test/create.test.js', 'runner/test/runner.test.mjs', 'runner/test/harness.mjs', 'runner/test/fixtures/a.json']) assert.ok(changes([path]).lanes.includes('nx-audit'), path)
-  for (const path of ['app/src/lib/time.ts', 'app/src/lib/test.ts', 'runner/runner.mjs', 'runner/install/install.sh', 'server/src/modules/runs/states.test.ts', 'runner/test/NOTES.md']) assert.ok(!changes([path]).lanes.includes('nx-audit'), path)
-  assertSelects(['runner/test/runner.test.mjs'], audited(runner))
-})
-
 test('the docs lane runs for docs-site/, the design system the docs render and the app install, and never for a server-only change', () => {
   for (const path of ['docs-site/content/learn/index.mdx', 'docs-site/scripts/build.mjs', 'app/src/design-system/components/Button.tsx', 'app/src/design-system/tokens/tokens.css', 'app/package.json', 'app/bun.lock']) {
     assert.ok(changes([path]).lanes.includes('docs'), path)
@@ -171,9 +157,9 @@ test('the docs lane runs for docs-site/, the design system the docs render and t
   for (const lane of ['site', 'journeys', 'server', 'image', 'static']) assert.ok(!changes(['docs-site/content/docs/index.mdx']).lanes.includes(lane), lane)
 })
 
-test('the nx-cache service runs only the static lane, and nx-audit when its tests or its manifest change, never a deploy lane', () => {
+test('the nx-cache service runs only the static lane, never a deploy lane', () => {
   for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/wrangler.jsonc', 'services/nx-cache/README.md']) assertSelects([path], staticOnly)
-  for (const path of ['services/nx-cache/src/worker.test.mjs', 'services/nx-cache/package.json']) assertSelects([path], audited(staticOnly))
+  for (const path of ['services/nx-cache/src/worker.test.mjs', 'services/nx-cache/package.json']) assertSelects([path], staticOnly)
   for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/package.json']) {
     for (const lane of ['site', 'server', 'image', 'journeys', 'install', 'windows']) assert.ok(!changes([path]).lanes.includes(lane), `${path} ${lane}`)
   }
@@ -222,9 +208,9 @@ test('an empty diff runs nothing', () => {
 })
 
 test('a change runs the union of its paths, in canonical lane order', () => {
-  assertSelects(['docs/a.md', 'cli/check.js'], audited(cli))
-  assertSelects(['cli/check.js', 'app/src/pages/org/Views.tsx'], audited(appAffected))
-  assertSelects(['app/src/pages/org/Views.tsx', 'cli/check.js'], audited(appAffected))
+  assertSelects(['docs/a.md', 'cli/check.js'], cli)
+  assertSelects(['cli/check.js', 'app/src/pages/org/Views.tsx'], appAffected)
+  assertSelects(['app/src/pages/org/Views.tsx', 'cli/check.js'], appAffected)
   assertSelects(['app/src/pages/org/Views.tsx', 'app/src/design-system/index.js'], withDocs(appAffected))
   assertSelects(['app/src/pages/org/Views.tsx', 'app/vite.config.js'], appEverything)
 })
@@ -260,7 +246,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     git('add', '.')
     git('commit', '-qm', 'ci')
     const first = JSON.parse(run('--json'))
-    assert.deepEqual(first.lanes, ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys', 'nx-audit'])
+    assert.deepEqual(first.lanes, ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'docs', 'image', 'journeys'])
     assert.equal(first.stories, 'all')
     assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3, 4, 5], parity: [1, 2, 3] })
     assert.equal(first.selection.all, true)
@@ -276,7 +262,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
       env: { ...envWithoutGitHookVars, GITHUB_STEP_SUMMARY: summaryFile },
       encoding: 'utf8',
     }).trim()
-    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, docs, image, journeys, nx-audit. Main runs every lane after merge.')
+    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, docs, image, journeys. Main runs every lane after merge.')
     assert.match(out.split('\n').at(-1), /^Passed as run [0-9a-f]{12}\. Land it without checking again: node ci\/dev\.mjs land --checked [0-9a-f]{12}$/)
     const summary = readFileSync(summaryFile, 'utf8')
     assert.match(summary, /\| Step \| Status \| Duration \|/)
@@ -284,10 +270,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","nx-audit"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
     mkdirSync(join(dir, 'server'))
     writeFileSync(join(dir, 'server/bun.lock'), '{}')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","image","journeys","nx-audit"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"journeys":${J},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -307,8 +293,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['nx-audit', '--json'], '{"lanes":["nx-audit"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","docs","image","journeys","nx-audit"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3,4,5],"parity":[1,2,3]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","docs","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3,4,5],"parity":[1,2,3]},"journeys":${J},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))

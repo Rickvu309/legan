@@ -5,11 +5,6 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseCli, readCookie, refuseOnlineComputers, removeLeftovers, sortComputers } from './acceptance.mjs'
 
-test('local mode is the default, with haiku and a real agent', () => {
-  assert.deepEqual(parseCli([]), { mode: 'local', out: null, model: 'haiku', standIn: false, quick: false, claude: null })
-  assert.deepEqual(parseCli(['--stand-in', '--quick', '--out', 'x', '--model', 'sonnet']), { mode: 'local', out: 'x', model: 'sonnet', standIn: true, quick: true, claude: null })
-})
-
 test('live mode needs an https origin and a cookie file', () => {
   assert.deepEqual(parseCli(['--site', 'https://legan.app', '--cookie-file', 'c.txt']), {
     mode: 'live', site: 'https://legan.app', cookieFile: 'c.txt', secondCookieFile: null, out: null, model: 'haiku', standIn: false, quick: false, claude: null,

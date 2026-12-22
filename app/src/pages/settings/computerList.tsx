@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
-import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, Spinner, copyText, toast } from '../../design-system/index.ts'
+import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
+import { useDates } from './channels.ts'
+import { problemWords } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
@@ -40,7 +42,7 @@ export function CopyMark({ copied }: { copied: boolean }) {
   )
 }
 
-function CopyChip({ text }: { text: string }) {
+export function CopyChip({ text }: { text: string }) {
   const [copied, copy] = useCopy(text)
   return (
     <>
@@ -59,11 +61,20 @@ export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: Agent
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
   if (agent.problem === 'outdated') return { ok: false, text: <>{label} needs an update. On that computer, run: <span className="pc-run"><CopyChip text={install + '@latest'} /></span></> }
   if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
+  if (agent.problem) return { ok: false, text: `${label} isn’t ready on that computer.` }
   return { ok: true, text: `${label} is ready.` }
 }
 
 export function State({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className="pc-state"><Badge dot tone={tone} />{children}</span>
+}
+
+export type DetailProps = { computer: Computer }
+
+export function DetailSection({ computer, ...props }: DetailProps & Omit<ComponentProps<typeof SettingsSection>, 'actions' | 'className'>) {
+  const d = useDates()
+  const old = computer.status !== 'online' && computer.lastSeenAt
+  return <SettingsSection {...props} className="s-section" actions={old ? <time className="pc-asof" dateTime={old} title={d.full(old)}>As of {d.when(old)}</time> : undefined} />
 }
 
 function Agents({ computer }: { computer: Listed }) {
@@ -114,8 +125,6 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
   )
 }
 
-const PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
-
 function agentLine(computers: Listed[], id: AgentId): { tone: Tone; state: string; note: ReactNode } {
   if (!computers.length) return { tone: 'neutral', state: 'No computer', note: 'Add a computer that has it.' }
   const reported = computers.filter(c => c.lastSeenAt)
@@ -124,7 +133,7 @@ function agentLine(computers: Listed[], id: AgentId): { tone: Tone; state: strin
   if (ready.length) return { tone: 'review', state: 'Ready', note: `On ${ready.map(c => c.name).join(', ')}` }
   const first = reported[0]!
   const problem = first.agents?.find(a => a.id === id)?.problem ?? 'missing'
-  return { tone: 'pending', state: PROBLEM[problem] ?? 'Not ready', note: reported.length > 1 ? <>{readiness(first, id).text} ({first.name})</> : readiness(first, id).text }
+  return { tone: 'pending', state: problemWords(problem), note: reported.length > 1 ? <>{readiness(first, id).text} ({first.name})</> : readiness(first, id).text }
 }
 
 export function AgentList({ computers = [] }: { computers?: Listed[] }) {

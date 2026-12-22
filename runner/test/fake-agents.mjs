@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { newer } from '../update.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -31,6 +32,9 @@ export function fakeClaude(dir) {
 if (process.argv.includes('--version')) gate('claude-version')
 if (process.argv[2] === 'auth') gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+const planted = ${JSON.stringify(join(dir, 'claude.account.json'))}
+if (process.argv[2] === 'auth' && process.argv[3] === 'login') { fs.appendFileSync(${JSON.stringify(join(dir, 'claude.logins'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n'); process.exit(Number(process.env.LEGAN_FAKE_LOGIN_EXIT ?? 0)) }
+if (process.argv[2] === 'auth' && fs.existsSync(planted)) { const { stderr, garbage, ...status } = JSON.parse(fs.readFileSync(planted, 'utf8')); if (stderr) console.error(stderr); console.log(garbage ?? JSON.stringify(status)); process.exit(status.loggedIn ? 0 : 1) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: { url: process.env.LEGAN_TOOLS_URL ?? null, token: process.env.LEGAN_TOOLS_TOKEN ?? null } }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
@@ -126,8 +130,23 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     write('c1', deck ? '.legan-check-deck.md' : '.legan-check.md', NOTE, 1)
     if (editing) setTimeout(() => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'd1', content: 'ok' }] } }), 900)
+    if (prompt.includes('[then-report]')) setTimeout(() => { write('w2', 'report.md', '# Draft\\n', 2); write('c2', '.legan-check.md', NOTE, 3); say('Checking report.') }, 300)
+    if (prompt.includes('[mid-edit]')) setTimeout(() => {
+      out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id: 'w2', name: 'Write', input: { file_path: process.cwd() + '/report.md', content: '' } }] } })
+      fs.writeFileSync('report.md', '# Cor')
+      write('c2', '.legan-check-deck.md', NOTE, 2)
+      setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'w2', content: 'ok' }] } }) }, 900)
+    }, 300)
+    if (prompt.includes('[two-edits]')) setTimeout(() => {
+      const open = id => out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: process.cwd() + '/report.md', content: '' } }] } })
+      const shut = id => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+      open('w2'); write('c2', '.legan-check-deck.md', NOTE, 2)
+      setTimeout(() => open('w3'), 300); setTimeout(() => shut('w2'), 500)
+      setTimeout(() => { shut('w3'); say('Edits done.') }, 700)
+      if (prompt.includes('[then-crash]')) setTimeout(() => process.exit(1), 1500)
+    }, 300)
     if (prompt.includes('[then-deck]')) setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); write('c2', '.legan-check-deck.md', 'The slides are ready, but their check did not finish.\\n', 2); say('Checking slides.') }, 300)
-    if (prompt.includes('[then-deck]') || editing) return setInterval(() => {}, 1000)
+    if (/\\[(then-deck|then-report|mid-edit|two-edits)\\]/.test(prompt) || editing) return setInterval(() => {}, 1000)
     const copied = () => { if (deck) return true; try { return fs.readFileSync('.legan-draft.md', 'utf8') === '# Draft\\n' } catch { return false } }
     const checked = () => {
       if (!copied() || (prompt.includes('[hold]') && !fs.existsSync('.go'))) return setTimeout(checked, 20)
@@ -178,6 +197,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     for (let i = 1; i <= 8; i++) fs.writeFileSync('out-' + i + '.md', '# ' + i + '\\n')
     init(); say('Wrote eight files.'); result('Wrote eight files.'); return
   }
+  if (prompt.includes('[refused]')) {
+    init(); out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired. Please obtain a new token or refresh your existing token."}}' }); process.exitCode = 1; return
+  }
   if (prompt.includes('[fail]')) { init(); console.error('boom: the agent fell over'); process.exit(1) }
   if (prompt.includes('[summarize]')) {
     const brief = fs.readFileSync('inputs/brief.md', 'utf8')
@@ -190,12 +212,13 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume']
+const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume', '--settings', '--mcp-config']
 
-export function fakeOldClaude(dir) {
+export function fakeOldClaude(dir, version = '2.1.168') {
+  const options = [...OLD_OPTIONS, ...(newer('2.0.60', version) ? [] : ['--disable-slash-commands'])]
   const claude = fakeClaude(dir)
-  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('2.1.168 (Claude Code)'); process.exit(0) }
-const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(OLD_OPTIONS)}.includes(a))
+  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('${version} (Claude Code)'); process.exit(0) }
+const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(options)}.includes(a))
 if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1) }
 require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
@@ -216,6 +239,18 @@ if (process.argv[2] === 'debug') {
   if (mode === 'shape') { console.log(JSON.stringify({ models: { 'gpt-6.3-astra': true } })); process.exit(0) }
   if (mode === 'items') { console.log(JSON.stringify({ models: [null, 7, { slug: 5, visibility: 'list' }, { slug: '--yolo', visibility: 'list' }, { slug: 'gpt-hidden' }] })); process.exit(0) }
   console.log(JSON.stringify({ models: [model('gpt-6.3-astra'), model('gpt-6.2-sol'), model('gpt-chat-only', 'list', false), model('codex-auto-review', 'hide')] }))
+  return
+}
+const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
+if (process.argv[2] === 'app-server') {
+  if (!fs.existsSync(planted)) process.exit(2)
+  const { stderr, ...result } = JSON.parse(fs.readFileSync(planted, 'utf8'))
+  if (stderr) console.error(stderr)
+  require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method, params } = JSON.parse(line)
+    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
+    if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
+  })
   return
 }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }

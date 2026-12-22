@@ -100,10 +100,16 @@ test('the score is the weighted share of passed checks', () => {
   assert.equal(deterministicScore([{ weight: 3, pass: true }, { weight: 1, pass: false }]), 75)
 })
 
-test('a verdict maps 1..5 to 0..100 and a malformed one is refused', () => {
-  const verdict = score => `Here:\n${JSON.stringify({ criteria: CRITERIA.map(c => ({ id: c.id, score, why: 'slide 1' })) })}`
-  assert.equal(parseVerdict(verdict(5)).score, 100)
+const verdict = (score, worst = 'page 2: a table splits') => `Here:\n${JSON.stringify({ criteria: CRITERIA.map(c => ({ id: c.id, worst, why: 'x', score })) })}`
+
+test('a verdict maps levels 1..5 to 0..100', () => {
+  assert.equal(parseVerdict(verdict(5, 'none')).score, 100)
   assert.equal(parseVerdict(verdict(3)).score, 50)
+  assert.match(parseVerdict(verdict(3)).criteria[0].why, /page 2: a table splits/)
+})
+
+test('a malformed verdict is refused', () => {
   assert.throws(() => parseVerdict(verdict(9)), /not an integer/)
+  assert.throws(() => parseVerdict(verdict(4, '')), /no worst fault/)
   assert.throws(() => parseVerdict('no'), /no JSON/)
 })

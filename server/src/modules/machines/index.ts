@@ -4,12 +4,14 @@ import { HttpError, parseId, type AccountId, type Env, type FileId, type Machine
 import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
+import { createAccounts, type AccountNow } from './accounts.ts'
 import { targetFor, workTargets } from './availability.ts'
+import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
-import { pollBody } from './poll.ts'
+import { pollBody, text } from './poll.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -54,6 +56,8 @@ export type MachinesHandle = {
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
+  account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
+  grants: Grants
   sweep(): Promise<number>
 }
 
@@ -67,8 +71,6 @@ export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BE
   holds.set(platform, { holdMs, beatMs })
 }
 
-const text = (max: number) => z.string().trim().min(1).max(max)
-
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const pauseBody = z.object({ paused: z.boolean() })
@@ -80,8 +82,6 @@ function bearer(c: Context<Env>): string | null {
 const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This computer is not linked to Legan, or it was removed. Pair it again with a new code.')
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
-
-const PARTS: ReadonlyArray<(context: PartContext) => Part> = []
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -100,7 +100,10 @@ export const machines: Module<MachinesHandle> = {
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
-    const parts = PARTS.map(create => create(context))
+    const signIns = createAccounts(context)
+    const permits = createGrants(context, signIns.now)
+    const parts: Part[] = [signIns.part, permits.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep())
     const store = createStore(
       platform,
       mirror,
@@ -113,7 +116,7 @@ export const machines: Module<MachinesHandle> = {
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
-      mirror.sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
+      sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
     })
     const held = new Map<MachineId, Set<AbortController>>()
     let handler: PollHandler | null = null
@@ -154,7 +157,7 @@ export const machines: Module<MachinesHandle> = {
 
     async function poll(c: Context<Env>) {
       const { machineId, accountId } = await requireMachine(c)
-      const body = pollBody.parse(await c.req.json())
+      const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
       if (!(await store.heartbeat(machineId, body))) throw unauthorized()
       listen()
       const running = body.running.flatMap(id => parseId('run', id) ?? [])
@@ -200,7 +203,9 @@ export const machines: Module<MachinesHandle> = {
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
-      sweep: () => mirror.sweep(),
+      account: signIns.now,
+      grants: permits.grants,
+      sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
       async target(tx, accountId, ask) {

@@ -440,6 +440,7 @@ async function extractDeck(zip) {
 }
 
 async function extractReport(zip) {
+  const docRels = await rels(zip, 'word/document.xml').catch(() => ({}))
   const doc = await zip.read('word/document.xml')
   const stylesXml = (await zip.read('word/styles.xml')) ?? ''
   const theme = themeFonts(await zip.read('word/theme/theme1.xml'))
@@ -485,7 +486,8 @@ async function extractReport(zip) {
     const level = name === 'title' ? 0 : /^heading \d$/.test(name) ? Number(name.slice(8)) : style?.outline != null ? Number(style.outline) + 1 : null
     if (level === 0) title ??= text.trim()
     else if (level) headings.push({ level, text, where })
-    if (text.trim()) blocks.push({ where, text })
+    const links = [...new Set(all(p, /<w:hyperlink\b[^>]*r:id="([^"]+)"/g).map(m => docRels[m[1]]?.match(/https?:\/+([^/]+)/)?.[1]).filter(Boolean))]
+    if (text.trim()) blocks.push({ where, text, ...(links.length && { links }) })
     for (const piece of pieces) runs.push({ where, ...piece })
   }
   title ??= decode((await zip.read('docProps/core.xml'))?.match(/<dc:title>([^<]*)<\/dc:title>/)?.[1] ?? '') || null
@@ -533,13 +535,13 @@ export async function extract(file, { kind, lang, pages = [] }) {
   return { kind, lang, ...parts, fonts: await fontCoverage(families), pages }
 }
 
-export function plainText(model) {
+export function plainText(model, { links = false } = {}) {
   const lines = []
   let last = null
   for (const b of model.blocks) {
     if (b.where !== last) lines.push(`\n[${b.where}]`)
     last = b.where
-    lines.push(b.text)
+    lines.push(links && b.links ? `${b.text} [cites ${b.links.join(', ')}]` : b.text)
   }
   return lines.join('\n').trim()
 }

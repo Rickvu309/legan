@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
-export const LANES = [...BROWSER_LANES, 'server', 'site', 'docs', 'image', 'journeys', 'nx-audit']
+export const LANES = [...BROWSER_LANES, 'server', 'site', 'docs', 'image', 'journeys']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
@@ -13,27 +13,11 @@ const everything = { lanes: LANES, stories: 'all' }
 const appAffected = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'affected' }
 const withDocs = selects => ({ ...selects, lanes: [...selects.lanes, 'docs'] })
 const nothing = { lanes: [], stories: null }
-const nxAudit = { lanes: ['nx-audit'], stories: null }
 
 const REGISTRY = join(import.meta.dirname, 'nx/projects.json')
 const NEW_PACKAGE = /^(apps|packages|services)\/[^/]+$/
 export const staticRoots = projects => projects.filter(p => NEW_PACKAGE.test(p.root) && (p.tags ?? []).includes('lane:static')).map(p => p.root)
 const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects : [])
-const inStaticRoot = p => STATIC_ROOTS.some(root => p.startsWith(root + '/'))
-
-const CACHED_CHECK_CONFIGS = new Set([
-  'nx.json',
-  'ci/nx.mjs',
-  'packwerk.yml',
-  'app/tsconfig.json',
-  'server/tsconfig.json',
-  '.railway/tsconfig.json',
-  'app/oxlint.config.ts',
-  'server/oxlint.config.ts',
-])
-export const readsOfCachedChecks = p => !p.endsWith('.md') && (CACHED_CHECK_CONFIGS.has(p) || p.startsWith('ci/nx/')
-  || /(^|\/)(package\.json|bun\.lock)$/.test(p) || /^(app|server)\/scripts\//.test(p) || p.startsWith('cli/')
-  || /^app\/.*\.test\.[^/]+$/.test(p) || (inStaticRoot(p) && /\.test\.[^/]+$/.test(p)) || p.startsWith('runner/test/'))
 
 const ROWS = [
   {
@@ -124,7 +108,6 @@ export function changes(paths) {
     if (!row) reason ??= `${path} matches no row`
     else if (row.selects === everything) reason ??= `${path} matches the ${row.name} row`
     else picked.push(row.selects)
-    if (readsOfCachedChecks(path)) picked.push(nxAudit)
   }
   if (reason) return { lanes: [...LANES, ...OPT_IN_LANES.filter(lane => picked.some(s => s.lanes.includes(lane)))], stories: 'all', reason }
   return {

@@ -179,9 +179,14 @@ async function checkNarrowPreview(id, inventory) {
       for (const control of controls) {
         const rect = control.getBoundingClientRect()
         if (!rect.width || !rect.height) continue
+        const strip = control.closest('[role=tablist]')
+        const scrolls = strip && bar.contains(strip) && ['auto', 'scroll'].includes(getComputedStyle(strip).overflowX)
+        const edges = scrolls ? strip.getBoundingClientRect() : rect
         const name = control.ariaLabel || control.textContent || control.className
-        if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) return 'Clipped control: ' + name
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        if (edges.left < bounds.left - 1 || edges.right > bounds.right + 1) return 'Clipped control: ' + name
+        const middle = rect.left + rect.width / 2
+        if (middle < edges.left || middle > edges.right) continue
+        const hit = document.elementFromPoint(middle, rect.top + rect.height / 2)
         if (hit && (bar.contains(hit) || (bar.matches('.ap-head') && hit.closest('.side-toggle'))) && !control.contains(hit) && hit.closest('button, a[href], input, [role=tab]')) {
           return 'Covered control: ' + name
         }
@@ -489,6 +494,7 @@ const inventory = {
 
 let scaledChecked = 0
 const reread = new Map()
+const leftToStories = new Set()
 const scaledAllowed = new Set()
 async function checkEntry(tab, entry) {
   const { id, type, title } = entry
@@ -501,6 +507,7 @@ async function checkEntry(tab, entry) {
   const missing = r.links?.filter(target => !index.entries[target])
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
   if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
+  if (a11y && (r.error || r.play || r.timeout)) return { owned: r.error || r.play || 'timed out' }
   if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
     r.error = await tab.evalJS(`(${settleVisuals})()`)
   }
@@ -549,17 +556,17 @@ async function checkEntry(tab, entry) {
     }
   }
   const errors = tab.takeErrors()
-  if (errors.length && !r.error && !r.play && !r.timeout) r.error = errors.join('\n    ')
-  if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
+  if (errors.length && !a11y && !r.error && !r.play && !r.timeout) r.error = errors.join('\n    ')
+  if (id === 'introduction-overview--docs' && !a11y && !r.error && !r.timeout) {
     r.error = await checkFonts(tab, url.origin)
   }
-  if (id === 'components-forms-input--playground' && !capture && !r.error && !r.play && !r.timeout) {
+  if (id === 'components-forms-input--playground' && !capture && !a11y && !r.error && !r.play && !r.timeout) {
     r.error = await checkInputPreview(tab, url.origin, id)
   }
   if (id === 'pages-workflows--pin-documents' && !capture && !r.error && !r.play && !r.timeout) {
     r.error = await checkPageNavigation(tab, url.origin, id)
   }
-  if (id === 'pages--issue' && !capture && !r.error && !r.play && !r.timeout) {
+  if (id === 'pages--issue' && !capture && !a11y && !r.error && !r.play && !r.timeout) {
     r.error = await checkPreviewRetry(tab, url)
   }
   return r
@@ -571,8 +578,9 @@ const pooled = ordered.filter(e => !SEQUENTIAL.has(e.id))
 const results = []
 const problemOf = r => r.error || r.play || r.timeout
 async function runEntry(tab, entry) {
-  const { result: r, shaky } = await onceMore(() => checkEntry(tab, entry), problemOf)
-  if (shaky) noteShaky({ lane: a11y ? 'a11y' : 'stories', name: entry.id, files: [join('app', entry.importPath)], error: problemOf(shaky) || 'timed out' })
+  const { result: r, shaky } = await onceMore(() => checkEntry(tab, entry), r => problemOf(r) || r.owned)
+  if (r.owned) leftToStories.add(entry.id)
+  if (shaky && !shaky.owned) noteShaky({ lane: a11y ? 'a11y' : 'stories', name: entry.id, files: [join('app', entry.importPath)], error: problemOf(shaky) || 'timed out' })
   const problem = problemOf(r)
   if (problem) {
     results[ordered.indexOf(entry)] = { id: entry.id, type: entry.type, ...r }
@@ -600,6 +608,7 @@ for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs
   if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
 }
 if (a11y) {
+  if (leftToStories.size) console.log(`a11y: left ${leftToStories.size} ${leftToStories.size === 1 ? 'entry' : 'entries'} to the stories lane, which reports their render, play and console failures: ${[...leftToStories].join(', ')}.`)
   const line = `a11y: read ${reread.size} ${reread.size === 1 ? 'entry' : 'entries'} again after the page changed during the check${reread.size ? ': ' + [...reread].map(([entry, changed]) => entry + ' (' + changed + ')').join('; ') : ''}.`
   console.log(line)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${line}\n`)

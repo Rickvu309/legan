@@ -3,7 +3,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import { ActionMenu, Button, Icon } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
+import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
 import { fillFields } from './fillFields.ts'
 import { KIND, OUTCOME, coverOf, explains, outcomeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
 import type { Cover, ResultItem } from './resultCard.ts'
@@ -51,6 +51,7 @@ function Thumbnail({ cover: { slide, count } }: { cover: Cover }) {
 }
 
 function Preview({ doc }: { doc: Doc }) {
+  if (doc.design) return <div className="ses-doc-page is-slides"><SlideRow doc={doc} /></div>
   if (doc.kind === 'deck') {
     const cover = coverOf(doc)
     return cover && <Thumbnail cover={cover} />

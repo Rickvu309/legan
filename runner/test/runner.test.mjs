@@ -6,7 +6,7 @@ import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { alive } from '../home.mjs'
 import { calls, fakeOldClaude } from './fake-agents.mjs'
-import { eventually, setup, sleep, types, WIDE } from './harness.mjs'
+import { eventually, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
@@ -532,12 +532,39 @@ test('Codex, and tools this runner does not know, start as if no tools were give
   assert.ok(!call.args.includes('--mcp-config'))
 })
 
-test('a Claude Code that refuses options newer than 2.1.168 still finishes a run', async t => {
+test('a Claude Code without safe mode starts without the person’s own setup through the switches its version has', async t => {
   const { backend, start, dir, commands } = await setup(t)
+  for (const [version, skills] of [['2.1.168', true], ['2.0.60', true], ['2.0.59', false], ['2.0.31', false]]) {
+    const { runner } = start({ commands: { ...commands, claude: fakeOldClaude(dir, version) } })
+    for (const tools of [undefined, DECK_TOOLS]) {
+      const run = backend.queueRun({ prompt: 'write a note', folder: `old-${version}-${tools ? 'deck' : 'plain'}`, tools })
+      await backend.settled(run.id)
+      assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined], version)
+      const call = calls(dir).at(-1)
+      assert.deepEqual(JSON.parse(call.args[call.args.indexOf('--settings') + 1]), { disableAllHooks: true })
+      assert.equal(call.args.filter(arg => arg === '--settings').length, 1)
+      assert.deepEqual([call.noMemory, call.args.includes('--disable-slash-commands')], ['1', skills], version)
+      assert.equal(call.args.includes('--mcp-config'), !!tools)
+    }
+    await runner.close()
+  }
+})
+
+test('a Claude Code with safe mode, or one whose owner turned safe mode off, starts with no other switch', async t => {
+  const { backend, start, dir, commands } = await setup(t)
+  const plain = async folder => {
+    const run = backend.queueRun({ prompt: 'write a note', folder })
+    await backend.settled(run.id)
+    const call = calls(dir).at(-1)
+    assert.deepEqual([run.status, call.noMemory, call.args.includes('--settings'), call.args.includes('--disable-slash-commands')], ['done', null, false, false])
+    return call.safeMode
+  }
+  const { runner } = start({ commands: { ...commands, claude: fakeOldClaude(dir, '2.1.169') } })
+  assert.equal(await plain('safe-2'), '1')
+  await runner.close()
+  withEnv(t, { CLAUDE_CODE_SAFE_MODE: '0' })
   start({ commands: { ...commands, claude: fakeOldClaude(dir) } })
-  const run = backend.queueRun({ prompt: 'write a note', folder: 'old-1' })
-  await backend.settled(run.id)
-  assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined])
+  assert.equal(await plain('own-1'), '0')
 })
 
 test('an input with the longest name a folder allows comes down', async t => {

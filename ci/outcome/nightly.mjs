@@ -11,10 +11,10 @@ export const GROUPS = [
   ['gia-nhap-thi-truong-thu-cung', 'ra-soat-hop-dong-thue', 'family-office-follow-up'],
   ['tham-dinh-thuong-vu-bao-bi', 'family-office-follow-up'],
 ]
-export const SHAPES = ['server/src/modules/documents', 'server/src/modules/runs', 'server/package.json', 'server/bun.lock', 'shared', 'runner', 'ci/outcome/tasks.mjs', 'ci/outcome/sources']
-export const LIMITS = { night: 15, week: 40 }
+export const SHAPES = ['server/src/modules/documents', 'server/src/modules/decks', 'server/src/modules/runs', 'server/deck-engine', 'server/vendor', 'server/package.json', 'server/bun.lock', 'shared', 'runner', 'ci/outcome/tasks.mjs', 'ci/outcome/sources']
+export const LIMITS = { night: 18, week: 45 }
 export const WEEK_NIGHTS = 3
-export const holdFor = artefacts => 1 + 1.3 * artefacts
+export const holdFor = artefacts => 1 + 2.2 * artefacts
 export const SMALLEST = holdFor(1) + 0.9
 export const BUSY = 0.5
 const WEEK = 6.5 * 24 * 3600_000

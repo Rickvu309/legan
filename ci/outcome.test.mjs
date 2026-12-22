@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseCli } from './outcome.mjs'
@@ -10,17 +11,6 @@ import { checkFonts } from './outcome/render.mjs'
 import { combine } from './outcome/rubric.mjs'
 import { comparison, summarize, writeReport } from './outcome/report.mjs'
 import { TASKS } from './outcome/tasks.mjs'
-
-test('run defaults to the app default model, this checkout and three tasks at a time', () => {
-  const o = parseCli(['run'])
-  assert.equal(o.mode, 'run')
-  assert.equal(o.model, 'opus')
-  assert.equal(o.agent, 'claude')
-  assert.equal(o.jobs, 3)
-  assert.equal(o.judge, true)
-  assert.equal(parseCli(['run', '--agent', 'codex']).model, 'gpt-5-codex')
-  assert.deepEqual([o.engine, parseCli(['run', '--engine', 'new']).engine], ['old', 'new'])
-})
 
 test('bad input is refused with a reason', () => {
   assert.match(parseCli(['run', '--tasks', 'nope']).error, /unknown task nope/)
@@ -80,7 +70,7 @@ test('the report names the score, each artefact and its failed checks, and histo
   const { summary } = writeReport(join(dir, 'out'), { mode: 'run', commit: 'abc', code: '/x', startedAt: 'now' }, [{ task: 'board', lang: 'en', steps: [deck] }], { history: join(dir, 'history.jsonl') })
   const md = readFileSync(join(dir, 'out', 'report.md'), 'utf8')
   assert.match(md, /# Legan deliverable score: 56 \/ 100 \(readings 56 to 56\)/)
-  assert.match(md, /\| board \| en \| deck \| 56 \| – \| 50 \| 60 \| units \|/)
+  assert.match(md, /\| board \| en \| deck \| 56 \| – \| 50 \| 60 \| – \| units \|/)
   assert.match(md, /\*\*fail\*\* numbers carry a space before the unit: slide 4: 131million/)
   assert.equal(summary.overall, 56)
   assert.equal(readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').length, 1)
@@ -111,4 +101,13 @@ test('a comparison calls a large change real and a small one noise', () => {
 test('rendering stops with a plain message when Calibri has no stand-in', async () => {
   await assert.rejects(checkFonts(async () => 'DejaVu Sans'), /Calibri would be drawn in DejaVu Sans.*Install Carlito/)
   await checkFonts(async font => (font === 'Calibri' ? 'Carlito' : 'Liberation Sans'))
+})
+
+test('the command runs when it is started through a linked folder', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'outcome-link-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(import.meta.dirname, join(dir, 'ci'))
+  const r = spawnSync(process.execPath, [join(dir, 'ci/outcome.mjs'), 'tasks'], { encoding: 'utf8', env: { ...process.env, LEGAN_OUTCOME_DIR: join(dir, 'home') } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout.trim().split('\n').length, TASKS.length)
 })

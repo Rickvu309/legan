@@ -91,6 +91,7 @@ export type WorkOrder = FactoryRecord & {
   attempts: number
   latestAttempt: string | null
   acceptedAttempt: string | null
+  latestDelivery: string | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -122,6 +123,7 @@ export type WorkEvidence = {
   patch: string | null
   patchTruncated: boolean
   redacted: boolean
+  unchanged?: true
   checks: WorkCheck[]
 }
 
@@ -140,6 +142,7 @@ export type WorkSpec =
     from: string | null
     account: string
     proxy: WorkProxy | null
+    acceptUnchanged?: true
   }
   | {
     action: 'deliver'
@@ -177,6 +180,7 @@ export type WorkFailure =
   | 'proxy_cut'
   | 'tree_too_large'
   | 'repo_missing'
+  | 'fetch_failed'
   | 'repo_unclean'
   | 'repo_unsupported'
   | 'timed_out'
@@ -290,7 +294,7 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
-  checks: { name: string; command: string }[]
+  checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
 
@@ -314,6 +318,7 @@ export type AgentAccount = {
   method: string
   plan: string | null
   label: string
+  person?: string | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null

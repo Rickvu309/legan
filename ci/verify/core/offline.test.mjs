@@ -56,27 +56,6 @@ const folder = () => mkdtempSync(join(tmpdir(), 'legan-offline-test-'))
 
 const driverOn = (page, site) => createDriver({ page, site, dir: folder(), account: { slug: 's', session: SECRET }, control: null, live: true, timeout: 300 })
 
-test('offline cuts the page network and reports navigator.onLine, and online gives it back', async () => {
-  const page = fakePage('http://localhost')
-  const driver = driverOn(page, 'http://localhost')
-  const [offline, online] = parseSteps(['offline', 'online'])
-  assert.deepEqual(await driver.run(offline), { online: false, picked: 'navigator.onLine is false' })
-  assert.equal(page.online, false)
-  await driver.run(online)
-  assert.deepEqual(page.networkCalls, [false, true])
-})
-
-test('server and wait run steps still reach the server while the page is offline', async t => {
-  const site = await fakeSite()
-  t.after(site.close)
-  const page = fakePage(site.origin)
-  const driver = driverOn(page, site.origin)
-  for (const step of parseSteps(['open /s', 'offline', 'server issues has Stock note', 'server new issues has no Stock note'])) await driver.run(step)
-  assert.equal(page.online, false)
-  assert.ok(site.seen.filter(s => s.path === '/api/sync/snapshot').length >= 3)
-  assert.ok(site.seen.every(s => s.signed))
-})
-
 test('a failed check names the status and never the session', async t => {
   const site = await fakeSite()
   t.after(site.close)

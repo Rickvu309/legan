@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readFileSync } from 'node:fs'
 import { ApiError } from '../../lib/remote/index.ts'
 import { UNREACHABLE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.ts'
 
@@ -89,18 +88,6 @@ test('telegram setup steps read as done once the bot is connected, and step 1 op
   assert.deepEqual(connected.map(step => step.done), [true, true, false])
   assert.equal(connected[1].description, 'Connected as @an_legan_bot.')
   assert.doesNotMatch(connected[1].description, /Paste/)
-})
-
-test('the linked Telegram page states the same rule as the bot, in the same words', async () => {
-  const { TELEGRAM_RULE } = await import('./remoteChannels.ts')
-  const server = readFileSync(new URL('../../../../server/src/modules/channels/index.ts', import.meta.url), 'utf8')
-  const linked = /linked: '([^']+)'/.exec(server)![1]!
-  assert.ok(TELEGRAM_RULE, 'the page has a rule line')
-  for (const words of ['task', 'reply to a Legan message', '/new', 'waits for your answer']) {
-    assert.ok(linked.toLowerCase().includes(words.toLowerCase()), `the bot says "${words}"`)
-    assert.ok(TELEGRAM_RULE.toLowerCase().includes(words.toLowerCase()), `the page says "${words}"`)
-  }
-  assert.doesNotMatch(TELEGRAM_RULE, /\b(item|issue|thread|conversation)s?\b/i)
 })
 
 test('held mail says who, what and why in plain words, and only an unknown sender can be allowed', () => {

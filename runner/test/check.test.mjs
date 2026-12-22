@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { eventually, setup, types } from './harness.mjs'
@@ -160,10 +160,14 @@ test('a deck’s check that takes too long ends, and the person gets the note as
 })
 
 test('a report check after a deck’s check in the same folder starts from its own note, and the other way round', async t => {
-  const { backend, start } = await setup(t)
+  const { backend, start, home } = await setup(t)
   start()
+  const go = join(home.tasks, 'check-turns', '.go')
   const steps = async prompt => {
-    const run = backend.queueRun({ prompt, folder: 'check-turns' })
+    rmSync(go, { force: true })
+    const run = backend.queueRun({ prompt: `${prompt} [hold]`, folder: 'check-turns' })
+    await backend.until(() => backend.events(run.id).some(e => e.type === 'stepDone' && e.label.startsWith('Checking')), 30000, 'the check on screen')
+    writeFileSync(go, '')
     await backend.settled(run.id)
     return [backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label), drafts(backend, run).map(([path]) => path)]
   }
@@ -185,6 +189,43 @@ test('slides checked after a report in one run get their own time, and a stop st
   await backend.settled(run.id)
   assert.equal(run.status, 'stopped')
   assert.deepEqual(drafts(backend, run).at(-1), ['report.md', '# Corrected\n'])
+})
+
+test('a report checked after the slides never shows as being checked when it could not be sent', async t => {
+  const { backend, start } = await setup(t, { backend: { cutDraft: 'report.md' } })
+  start({ retryMs: [50] })
+  const run = backend.queueRun({ prompt: '[check] [deck] [then-report]', folder: 'check-report-lost' })
+  await said(backend, run.id, 'Checking report.')
+  await new Promise(done => setTimeout(done, 700))
+  assert.deepEqual(backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label), ['Checking the slides against your files'])
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+})
+
+test('the slides’ check never sends a report that is only half written, and always tells the server the slides are complete', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[check] [mid-edit]', folder: 'check-mid-edit' })
+  await backend.until(() => backend.events(run.id).some(e => e.label === 'Checking the slides against your files'), 10000, 'the second check')
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual(drafts(backend, run), [['report.md', '# Draft\n'], ['legan-check-deck.md', `${REPLY}\n`], ['report.md', '# Corrected\n']])
+})
+
+test('two edits of the report that overlap never hold a run open: the check waits for both, and a stop or a dead agent still ends it', { timeout: 40000 }, async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const labels = run => backend.events(run.id).filter(e => e.type === 'step' && e.label.startsWith('Checking')).map(e => e.label)
+  const stopped = backend.queueRun({ prompt: '[check] [two-edits]', folder: 'check-two-edits' })
+  await said(backend, stopped.id, 'Edits done.')
+  await backend.until(() => labels(stopped).length === 2, 5000, 'the slides’ check, once both edits closed')
+  backend.askStop(stopped.id)
+  await backend.settled(stopped.id)
+  assert.equal(stopped.status, 'stopped')
+
+  const died = backend.queueRun({ prompt: '[check] [two-edits] [then-crash]', folder: 'check-two-edits-died' })
+  await backend.settled(died.id)
+  assert.deepEqual([backend.events(died.id).at(-1).type, backend.events(died.id).at(-1).unchecked], ['done', true])
 })
 
 test('the slides’ check waits for a change to the slides that is still being saved', async t => {

@@ -3,14 +3,14 @@ import type { Context } from 'hono'
 import { HttpError, parseId, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
-import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck } from './engine.ts'
+import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
 import { DECK_FONT } from './look.ts'
 import { asksForDeck } from './wants.ts'
 
 export { asksForDeck, DECK_FONT }
 export type { DeckFile }
 
-type DeckDraft = { deck: DeckFile; rev: number }
+type DeckDraft = { deck: DeckFile; rev: number; complete: boolean }
 type DeckTarget = { deck: DeckFile | null; title: string }
 type TargetRun = Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message'>
 
@@ -19,6 +19,7 @@ export type DecksHandle = {
   check(deck: unknown): Promise<DeckFile | null>
   outline(deck: DeckFile): Promise<DeckOutline>
   paint(key: string, deck: DeckFile): Promise<PaintedDeck>
+  edit(deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
   file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
@@ -28,7 +29,7 @@ export type DecksHandle = {
 const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
 
 const TOOLS_PATH = '/api/decks/tools'
-const DECK_RUNNER = [0, 2, 18]
+const DECK_RUNNER = [0, 2, 21]
 const DECK_CLAUDE = [2, 1, 168]
 const MAX_REQUEST_BYTES = 4_000_000
 const MAX_DECK_BYTES = 800_000
@@ -51,6 +52,8 @@ const FAILED: Readonly<Record<string, string>> = {
   timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
 }
+
+const SWITCHED_OFF = 'The slide tools were switched off while you worked, and they will not come back in this run. Do not call them again. If you were told how to save slides as deck.json, make the whole deck again that way, with everything you already worked out: Legan keeps that file and drops the unfinished one. If you were changing a deck that already exists, change nothing. In your reply, say only what the person has now. Do not name these tools, and do not ask the person to connect or sign in to anything.'
 
 type Asked = { id: unknown; method: string; tool: string | undefined }
 
@@ -103,6 +106,15 @@ export const decks: Module<DecksHandle> = {
     let target: ((accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>) | null = null
     const painted = new Map<string, Promise<PaintedDeck>>()
 
+    let outlined: { key: string; made: Promise<DeckOutline> } | null = null
+    const outlineOf = (key: string, deck: DeckFile): Promise<DeckOutline> => {
+      if (outlined?.key === key) return outlined.made
+      const made = engine.outline(deck)
+      outlined = { key, made }
+      made.catch(() => { if (outlined?.made === made) outlined = null })
+      return made
+    }
+
     const paint = (key: string, deck: DeckFile): Promise<PaintedDeck> => {
       const held = painted.get(key)
       if (held) return held
@@ -121,7 +133,7 @@ export const decks: Module<DecksHandle> = {
       const now = clock.now()
       await tx.query(
         `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-         on conflict (run_id) do update set token_hash = excluded.token_hash, updated_at = excluded.updated_at`,
+         on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at`,
         [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), now],
       )
       engine.close(run.runId)
@@ -129,13 +141,17 @@ export const decks: Module<DecksHandle> = {
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
     })
 
-    const openDraft = async (tokenHash: string): Promise<DraftRow | null> => {
-      if (!platform.config.decks.on) return null
+    agentRuns.slidesReady(async (accountId, runId) => {
+      await db.query('update decks_drafts set complete_rev = rev where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
+    })
+
+    const draftOf = async (tokenHash: string): Promise<DraftRow | null> => {
       const { rows } = await db.query<DraftRow>('select run_id, account_id, session_id, document_id, title, deck, rev from decks_drafts where token_hash = $1', [tokenHash])
       const row = rows[0]
       const run = row && (await agentRuns.get(row.account_id, row.run_id as RunId))
       return row && run?.state === 'running' ? row : null
     }
+    const openDraft = async (tokenHash: string) => (platform.config.decks.on ? draftOf(tokenHash) : null)
 
     const turns = new Map<string, Promise<unknown>>()
     const inTurn = <T>(runId: string, work: () => Promise<T>): Promise<T> => {
@@ -205,17 +221,18 @@ export const decks: Module<DecksHandle> = {
 
     const tools = async (c: Context<Env>): Promise<Response> => {
       const tokenHash = tokenOf(c)
-      const row = await openDraft(tokenHash)
+      const row = await draftOf(tokenHash)
       if (!row) throw closed()
       const body = await readBody(c.req.raw)
       const asked = methodOf(body)
+      if (!platform.config.decks.on) return notMade(asked, 503, SWITCHED_OFF)
       if (asked?.method === 'subscriptions/listen') return c.json({ jsonrpc: '2.0', id: asked.id, error: { code: -32601, message: 'These tools do not send updates.' } })
       const headers = [...c.req.raw.headers].filter(([name]) => name !== 'authorization' && name !== 'content-length')
       return inTurn(row.run_id, () => change(tokenHash, { url: `https://legan.app${TOOLS_PATH}`, method: c.req.method, headers, body }, asked, c.req.raw.signal))
     }
 
     const draft: DecksHandle['draft'] = async (accountId, runId) => {
-      const { rows } = await db.query<{ deck: DeckFile; rev: number }>('select deck, rev from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
+      const { rows } = await db.query<{ deck: DeckFile; rev: number; complete: boolean }>('select deck, rev, complete_rev is not null as complete from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
       return rows[0] ?? null
     }
 
@@ -226,6 +243,7 @@ export const decks: Module<DecksHandle> = {
       check: engine.check,
       outline: engine.outline,
       paint,
+      edit: engine.edit,
       file: engine.file,
       draft,
       async kept(tx, accountId, runId) {
@@ -244,9 +262,9 @@ export const decks: Module<DecksHandle> = {
           const found = runId && (await draft(accountId, runId))
           if (!found) throw notFound()
           c.header('cache-control', 'no-store')
-          const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), engine.outline(found.deck)])
+          const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), outlineOf(`${runId}:${found.rev}`, found.deck)])
           const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
-          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(slide => ({ ...slide, ready: ready.has(slide.id) })) })
+          return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(({ texts: _texts, charts: _charts, ...slide }) => ({ ...slide, ready: ready.has(slide.id) })) })
         })
       },
     }

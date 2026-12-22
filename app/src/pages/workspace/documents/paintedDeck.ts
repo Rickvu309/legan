@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Doc, PaintedDeck } from '../../../../../shared/index.ts'
+import type { Doc, PaintedDeck, SlideEdit } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { api } from '../../../lib/remote/index.ts'
+import { api, newRequestId } from '../../../lib/remote/index.ts'
 
 export type Painting =
   | { status: 'loading'; deck: null }
-  | { status: 'ready'; deck: PaintedDeck }
+  | { status: 'ready'; deck: PaintedDeck; show: (deck: PaintedDeck) => void }
   | { status: 'error'; deck: null; error: unknown; retry: () => void }
 
 export const fetchSlides = (id: string, { version, signal }: { version?: number; signal?: AbortSignal } = {}) =>
   api().request<PaintedDeck>('GET', `/documents/${encodeURIComponent(id)}${version ? '/versions/' + version : ''}/slides`, { signal })
+
+export const slideServer = {
+  newId: () => newRequestId('edit'),
+  save: (id: string, edit: SlideEdit, options: { requestId: string; keepalive: boolean }) => api().documents.editSlide(id, edit, options),
+}
 
 const seen = new Map<string, PaintedDeck>()
 
@@ -20,6 +25,8 @@ export function usePaintedDeck(doc: Pick<Doc, 'id' | 'design'> | undefined, buil
   const stored = !!doc?.design
   const [loaded, setLoaded] = useState<Loaded>({ id, deck: null, error: null })
   const [attempt, setAttempt] = useState(0)
+  const shown = useRef({ id, rev: 0 })
+  if (shown.current.id !== id) shown.current = { id, rev: 0 }
   const live = useRef(building)
   live.current = building
   const retry = () => setAttempt(n => n + 1)
@@ -31,7 +38,7 @@ export function usePaintedDeck(doc: Pick<Doc, 'id' | 'design'> | undefined, buil
     const leave = new AbortController()
     setLoaded(now => (now.id === id && !now.error ? now : { id, deck: null, error: null }))
     fetchSlides(id, { signal: leave.signal }).then(deck => {
-      if (leave.signal.aborted) return
+      if (leave.signal.aborted || deck.rev < shown.current.rev) return
       seen.set(id, deck)
       setLoaded({ id, deck, error: null })
     }, (error: unknown) => {
@@ -46,6 +53,13 @@ export function usePaintedDeck(doc: Pick<Doc, 'id' | 'design'> | undefined, buil
   }, [id, stored, doc?.design, !building, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!id || (!stored && !building)) return null
   const deck = building ?? (loaded.id === id ? loaded.deck : null) ?? seen.get(id)
-  if (deck) return { status: 'ready', deck }
+  const show = (next: PaintedDeck) => {
+    if (next.rev < (seen.get(id)?.rev ?? 0)) return
+    seen.set(id, next)
+    if (shown.current.id !== id) return
+    shown.current.rev = next.rev
+    setLoaded({ id, deck: next, error: null })
+  }
+  if (deck) return { status: 'ready', deck, show }
   return loaded.id === id && loaded.error ? { status: 'error', deck: null, error: loaded.error, retry } : { status: 'loading', deck: null }
 }
