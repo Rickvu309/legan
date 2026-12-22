@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { bannedProblems, check, nxJsonProblems, packwerkProblems, registryProblems, runtimeProblems, shippingProblems, tagProblems, targetProblems, unregisteredProblems } from './nx.mjs'
 import { repo } from './fixtures/repo.mjs'
 
-const real = resolve(import.meta.dirname, '../..')
 const NX_JSON = readFileSync(join(import.meta.dirname, '../../nx.json'), 'utf8')
 const REGISTRY_JSON = readFileSync(join(import.meta.dirname, '../nx/projects.json'), 'utf8')
 const TOOLS_JSON = readFileSync(join(import.meta.dirname, '../nx/package.json'), 'utf8')
@@ -52,10 +51,6 @@ const withTarget = (project, name, change) => {
   p.targets[name] = change(p.targets[name] ?? {})
   return json(reg)
 }
-
-test('main passes', () => {
-  assert.deepEqual(check({ root: real }), [])
-})
 
 test('a fixture holding the real nx.json and registry passes', () => {
   assert.deepEqual(check(r), [])

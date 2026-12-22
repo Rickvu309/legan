@@ -70,6 +70,14 @@ export function createApi({ server, token, log = () => {} }) {
 
   const send = async (method, path, options) => body(await call(method, path, options))
 
+  const word = value => typeof value === 'string' && value !== ''
+
+  async function grant(step, json, sound) {
+    const answer = await send('POST', `/api/runner/grants/${step}`, { json })
+    if (!sound(answer)) throw new Unreachable(`Something other than Legan answered at ${origin}.`)
+    return answer
+  }
+
   async function poll(report, signal) {
     const quiet = new AbortController()
     const patient = unheard >= QUIET_CUTS
@@ -120,6 +128,18 @@ export function createApi({ server, token, log = () => {} }) {
       if (!res.ok) await body(res)
     },
     poll,
+    accounts: () => send('GET', '/api/runner/accounts'),
+    async disconnectAccount(agent) {
+      const res = await call('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`)
+      if (!res.ok) await body(res)
+    },
+    grants: {
+      open: json => grant('open', json, answer => word(answer.proof) && word(answer.computer)),
+      check: json => grant('redeem', json, answer => answer.ok === true),
+      redeem: json => grant('redeem', json, answer => word(answer.proof) && word(answer.agent)),
+      beat: json => grant('beat', json, answer => answer.ok === true),
+      finish: json => send('POST', '/api/runner/grants/finish', { json }),
+    },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })

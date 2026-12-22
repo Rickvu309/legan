@@ -7,7 +7,7 @@ type Content = { body?: unknown; slides?: unknown; title?: unknown }
 
 export type SaveInput = { requestId: string; baseRev: number; newVersion?: true } & Content
 
-type Held = { hold: number; fields: Data; baseRev: number; data: Data | null; base: Data }
+type Held = { hold: number; fields: Data; baseRev: number; data: Data | null; base: Data; passed: boolean }
 
 type Kept = { requestId?: unknown; baseRev?: unknown; content?: Content | null; base?: unknown; conflict?: unknown; at?: unknown }
 
@@ -31,10 +31,15 @@ export type SaverClient = {
   current(collection: string, id: string): { data: Data | null; rev: number }
   copy(collection: string, id: string): { data: Data | null; rev: number } | null
   gone(collection: string, id: string): boolean
-  restore(collection: string, id: string, fields: Data): boolean
+  restore(collection: string, id: string, fields: Data, sent?: Data[], baseRev?: number): boolean
   reached(collection: string, id: string, rev: number): Promise<unknown>
+  sentText(collection: string, id: string, text: Data, baseRev: number, hold: number | null): (fate: 'landed' | 'refused' | 'conflict' | 'unknown', rev?: number) => void
+  mayLand(collection: string, id: string, options?: { hold?: number | null; from?: number }): Data[]
+  moveOnNow(collection: string, id: string): Promise<void>
+  whenChecked(): Promise<void> | null
+  typing(collection: string, id: string): boolean
   release(collection: string, id: string, sent?: Data, rev?: number, holdId?: number | null): void
-  onHeld(fn: (collection: string, id: string) => void): () => void
+  onHeld(fn: (collection: string, id: string, edited?: boolean) => void): () => void
 }
 
 export type SaverApi = { documents: { save(id: string, input: SaveInput, options?: { keepalive?: boolean }): Promise<unknown> } }
@@ -49,6 +54,7 @@ export type SaverOptions = {
   emit?: (event: SaveEvent) => void
   delay?: number
   settleWithin?: number
+  checkWithin?: number
   retries?: number[]
   patience?: number
   wait?: ((ms: number) => Promise<unknown>) | undefined
@@ -62,10 +68,13 @@ export type SaverOptions = {
 }
 
 const COLLECTION = 'documents'
+const textOf = (input: SaveInput): Data => ('slides' in input ? { slides: input.slides } : { body: input.body })
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
 const UNHELD = ['kept', 'replay']
 export const KEEPALIVE_BYTES = 60_000
 const LEFT_PREFIX = 'legan.drafts.documents.'
+const ASIDE = '\n'
+const MOST_ASIDE = 10
 
 function leftBehind(storage: KeptStorage | null, account: string | null) {
   const key = LEFT_PREFIX + account
@@ -86,12 +95,34 @@ function leftBehind(storage: KeptStorage | null, account: string | null) {
       return false
     }
   }
+  const aside = (all: Record<string, Kept | null>, id: string | null = null) => {
+    const at = (slot: string) => Number(all[slot]?.at) || 0
+    return Object.keys(all).filter(slot => slot.includes(ASIDE) && (id === null || slot.split(ASIDE)[0] === id)).sort((a, b) => at(a) - at(b))
+  }
   return {
     all: read,
-    keep(id: string, entry: Kept) {
+    keep(id: string, entry: Kept, own: string | null = null, saved: (content: Content) => boolean = () => false) {
       if (!storage || !account) return false
       const all = read()
-      return write({ ...all, [id]: entry }) || write({ ...all, [id]: { ...entry, base: null } })
+      const before = all[id]
+      if (before && before.requestId !== own && before.requestId !== entry.requestId) all[id + ASIDE + String(before.requestId)] = before
+      all[id] = entry
+      for (const slot of aside(all, id)) {
+        const content = all[slot]?.content
+        if (!content || saved(content) || Object.entries(all).some(([other, kept]) => other !== slot && other.split(ASIDE)[0] === id && same(kept?.content, content))) delete all[slot]
+      }
+      for (const slot of aside(all, id).slice(0, -MOST_ASIDE)) delete all[slot]
+      for (const slot of [...aside(all), null]) {
+        if (write(all) || write({ ...all, [id]: { ...entry, base: null } })) return true
+        if (slot !== null) delete all[slot]
+      }
+      return false
+    },
+    done(request: string) {
+      if (!storage || !account) return
+      const all = read()
+      const rest = Object.fromEntries(Object.entries(all).filter(([, entry]) => entry?.requestId !== request))
+      if (Object.keys(rest).length !== Object.keys(all).length) write(rest)
     },
     put(id: string, entry: Kept) {
       return !!storage && !!account && write({ ...read(), [id]: entry })
@@ -118,6 +149,7 @@ export function createSaver({
   emit = () => {},
   delay = 1500,
   settleWithin = 10_000,
+  checkWithin = 2000,
   retries = [1000, 3000, 8000, 15_000, 30_000],
   patience = 3,
   wait,
@@ -141,6 +173,8 @@ export function createSaver({
   const stuck = new Map<string, unknown>()
   const watchers = new Set<(id: string, error: unknown) => void>()
   const waitingOn = new Map<string, unknown>()
+  const doubted = new Set<string>()
+  const touched = new Set<string>()
   const refusals = new Map<string, { [kind: string]: Refusal }>()
   let refusedCount = 0
   const wrote = new Map<string, { requestId: string; hold: number }>()
@@ -237,6 +271,7 @@ export function createSaver({
           return await api.documents.save(id, input)
         } catch (error) {
           if (!refusedForNow(error) || !retries.length || stopped) throw error
+          doubted.add(input.requestId)
           if (attempt === 0) {
             waitingOn.set(id, error)
             changed()
@@ -274,41 +309,72 @@ export function createSaver({
     })
   }
 
+  async function caughtUp(id: string, rev: number) {
+    const settled = pause(settleWithin)
+    try {
+      await Promise.race([client.reached(COLLECTION, id, rev), settled.promise])
+    } finally {
+      settled.cancel()
+    }
+  }
+
   async function finish(id: string, input: SaveInput, held: Held | null | undefined, sending: Promise<unknown>, older: string | null = null): Promise<SaveAnswer> {
     const newVersion = !!input.newVersion
     let result: SaveAnswer
     const ask = { input, held, n: ++asks }
     asking.set(id, ask)
+    const settle = client.sentText(COLLECTION, id, input, input.baseRev, held ? held.hold : null)
     try {
       result = (await sending) as SaveAnswer
     } catch (error) {
       if (asking.get(id) === ask) asking.delete(id)
       const forNow = refusedForNow(error)
+      if (forNow) doubted.add(input.requestId)
       if (!forNow && pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
       if (!forNow) refuse(id, newVersion ? 'version' : held ? 'save' : 'replay', error, intentOf(input), input.baseRev)
       emit({ id, status: forNow ? 'waiting' : 'error', error, newVersion })
-      if (forNow && !stopped && client.held(COLLECTION, id)) schedule(id)
+      settle(forNow || doubted.has(input.requestId) ? 'unknown' : 'refused')
+      letGoOfDraft(id)
+      if ((forNow || doubted.has(input.requestId)) && !stopped && client.held(COLLECTION, id)) schedule(id)
       throw error
+    }
+    if (result.status === 'conflict' && held) {
+      const unsure = client.mayLand(COLLECTION, id).some(text => !same(text, textOf(input)))
+      await caughtUp(id, result.rev)
+      const ours = client.held(COLLECTION, id)
+      const again = ours && ours.hold === held.hold && ours.baseRev > input.baseRev && !ours.passed && !stopped ? prepare(id, newVersion, ours) : null
+      if (again) {
+        settle('conflict')
+        if (pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
+        return finish(id, again, ours, send(id, again, { endless: !newVersion }), older)
+      }
+      if (ours && unsure && (client.copy(COLLECTION, id)?.rev ?? 0) < result.rev) {
+        for (const hear of [...answers]) hear(id, ask, result)
+        if (asking.get(id) === ask) asking.delete(id)
+        settle('unknown')
+        if (!stopped) schedule(id)
+        return result
+      }
     }
     for (const hear of [...answers]) hear(id, ask, result)
     if (asking.get(id) === ask) asking.delete(id)
     if (pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
-    if (left.forget(id, intentOf(input), result.status === 'saved' ? older : null)) wrote.delete(id)
+    const open = !!held && result.status === 'saved' && client.mayLand(COLLECTION, id, { from: result.rev }).some(text => !same(text, textOf(input)))
+    if (!open && left.forget(id, intentOf(input), result.status === 'saved' ? older : null)) wrote.delete(id)
     if (titles.get(id) === input.title) titles.delete(id)
     if (result.status === 'saved') {
       const answer = { fields: held?.fields ?? {}, rev: result.rev, hold: held ? held.hold : null, input }
       answered.set(id, answer)
-      const settled = pause(settleWithin)
-      try {
-        await Promise.race([client.reached(COLLECTION, id, result.rev), settled.promise])
-      } finally {
-        settled.cancel()
-        if (answered.get(id) === answer) answered.delete(id)
-      }
+      await caughtUp(id, result.rev)
+      if (answered.get(id) === answer) answered.delete(id)
       client.release(COLLECTION, id, held?.fields ?? {}, result.rev, answer.hold)
+      settle('landed', result.rev)
+      letGoOfDraft(id)
     } else {
       client.release(COLLECTION, id, held?.fields, undefined, held ? held.hold : null)
+      settle(doubted.has(input.requestId) ? 'unknown' : 'conflict')
     }
+    doubted.delete(input.requestId)
     if (refusals.has(id) && !refusedHeld(id)) {
       refusals.delete(id)
       changed()
@@ -327,6 +393,24 @@ export function createSaver({
     if (!input) return null
     if (!newVersion && refusedAlready(id, intentOf(input), input.baseRev)) return null
     return finish(id, input, held, send(id, input, { endless: !newVersion }), older)
+  }
+
+  function letGoOfDraft(id: string) {
+    const own = wrote.get(id)
+    const entry = left.all()[id]
+    if (!own || client.held(COLLECTION, id)) return
+    if (entry?.requestId !== own.requestId) return void wrote.delete(id)
+    const copy = client.copy(COLLECTION, id)
+    const { title, ...text } = entry.content ?? {}
+    if (title === undefined || title === copy?.data?.['title']) {
+      left.forget(id)
+      return void wrote.delete(id)
+    }
+    const now = Object.fromEntries(Object.keys(text).map(field => [field, copy?.data?.[field]]))
+    if (same(now, text)) return
+    const next = requestId()
+    left.put(id, { ...entry, requestId: next, baseRev: copy?.rev, content: { ...now, title }, base: [now] })
+    wrote.set(id, { requestId: next, hold: own.hold })
   }
 
   function track(id: string, run: Promise<SaveAnswer | null>) {
@@ -359,6 +443,8 @@ export function createSaver({
   }
 
   function stored(id: string): Promise<SaveAnswer | null> | null {
+    const drafts = afterDrafts(id)
+    if (drafts) return drafts.then(() => stored(id))
     const held = client.held(COLLECTION, id)
     const holds = (sent: { hold: number | null; fields: Data } | null | undefined) => !held || (!!sent && sent.hold === held.hold && same(sent.fields, held.fields))
     const waiting = Object.entries(client.parked(COLLECTION, id)).filter(([field]) => RUN_READS[COLLECTION]!.includes(field))
@@ -398,6 +484,23 @@ export function createSaver({
     }))
   }
 
+  function undoneWhileOut(id: string, held: Held) {
+    return same(held.fields, held.base) && client.mayLand(COLLECTION, id, { from: client.copy(COLLECTION, id)?.rev ?? 0 }).some(text => !same(text, held.fields))
+  }
+
+  function keepDraft(id: string, held: Held, draft: SaveInput) {
+    const { requestId: ask, baseRev, ...content } = draft
+    const unanswered = asking.get(id)?.input
+    const typedOn = unanswered && unanswered.baseRev !== 0 && asking.get(id)?.held?.hold === held.hold
+    const mine = textOf(draft)
+    const others = client.mayLand(COLLECTION, id, { hold: held.hold }).filter((text, i, all) => !same(text, mine) && all.findIndex(one => same(one, text)) === i)
+    const bases = [held.base, ...(typedOn && !others.some(text => same(text, textOf(unanswered))) ? [textOf(unanswered)] : []), ...others]
+    const data = client.copy(COLLECTION, id)?.data
+    const saved = ({ title, ...text }: Content) => (title === undefined || title === data?.['title']) && Object.entries(text).every(([field, value]) => same(data?.[field], value))
+    if (left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now() }, wrote.get(id)?.requestId, saved)) wrote.set(id, { requestId: ask, hold: held.hold })
+    else wrote.delete(id)
+  }
+
   function hide() {
     let budget = keepaliveBytes
     const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys()])
@@ -414,13 +517,10 @@ export function createSaver({
       if (!draft) continue
       const { requestId: ask, baseRev, ...content } = draft
       const unanswered = asking.get(id)?.input
-      const strict = (input: SaveInput) => ('slides' in input ? { slides: input.slides } : { body: input.body })
-      const typedOn = unanswered && unanswered.baseRev !== 0 && asking.get(id)?.held?.hold === held.hold
-      const bases = [held.base, ...(typedOn ? [strict(unanswered)] : [])]
       const refused = refusedAlready(id, content, baseRev)
-      if (left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now() })) wrote.set(id, { requestId: ask, hold: held.hold })
-      else wrote.delete(id)
-      const replay = unanswered && Object.entries(strict(unanswered)).every(([f, value]) => same(value, content[f as 'slides' | 'body']))
+      keepDraft(id, held, draft)
+      if (undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
+      const replay = unanswered && Object.entries(textOf(unanswered)).every(([f, value]) => same(value, content[f as 'slides' | 'body']))
       if ((unanswered && !replay) || client.answering(COLLECTION, id) || refused) continue
       const input = replay && unanswered ? unanswered : draft
       const from = replay ? asking.get(id)?.held : held
@@ -439,14 +539,80 @@ export function createSaver({
     return Promise.all(out)
   }
 
+  function putBack(id: string, entry: Kept, confirmed: boolean): boolean {
+    const content = entry.content
+    const field = content && ('slides' in content ? 'slides' : 'body' in content ? 'body' : null)
+    const copy = client.copy(COLLECTION, id)
+    const data = copy?.data
+    if (!field || !data || !Array.isArray(entry.base) || !Number.isSafeInteger(entry.baseRev)) return false
+    if (client.held(COLLECTION, id) || client.typing(COLLECTION, id) || touched.has(id)) return false
+    const bases = entry.base.filter((b): b is Data => isData(b) && field in b)
+    if (bases.length !== entry.base.length || !bases.some(b => same(b[field], data[field]))) return false
+    const text = { [field]: content[field] }
+    const sent = bases.slice(1)
+    const undone = same(data[field], content[field])
+    if (undone && ((entry.baseRev as number) < copy.rev || sent.every(b => same(b[field], content[field])))) return false
+    const title = typeof content.title === 'string' ? content.title : data['title']
+    const retitled = title !== data['title'] && typeof title === 'string' && title.trim()
+    if (retitled) titles.set(id, title)
+    if (!client.restore(COLLECTION, id, text, confirmed && !undone && (entry.baseRev as number) < copy.rev ? [] : [...sent, text], entry.baseRev as number)) {
+      if (retitled && titles.get(id) === title) titles.delete(id)
+      return false
+    }
+    const held = client.held(COLLECTION, id)
+    if (held && typeof entry.requestId === 'string' && held.baseRev === entry.baseRev && same(intended(id, held.data!), content)) {
+      pinned.set(id, { requestId: entry.requestId, baseRev: held.baseRev, fields: held.fields, title: content.title, kind: held.data!['kind'] ?? null, field })
+    }
+    wrote.delete(id)
+    left.forget(id)
+    if (!undone || retitled) emit({ id, status: 'restored', title, at: entry.at })
+    return true
+  }
+
+  let draftsWait: Promise<void> | null = null
+  function afterDrafts(id: string): Promise<unknown> | null {
+    const entry = left.all()[id]
+    if (!draftsWait || !entry || wrote.get(id)?.requestId === entry.requestId) return null
+    if (client.held(COLLECTION, id) || client.typing(COLLECTION, id) || touched.has(id)) return null
+    const limit = pause(checkWithin)
+    const late = limit.promise.then(() => {
+      throw Object.assign(new Error('Legan is still checking for unsaved text in this document, so nothing was sent. Try again in a moment.'), { code: 'drafts_unchecked' })
+    })
+    return Promise.race([draftsWait, late]).finally(() => limit.cancel())
+  }
+
   async function restore() {
     const out: string[] = []
+    const mine = (id: string, entry: Kept | null) => !!entry && wrote.get(id)?.requestId === entry.requestId
+    const check = client.whenChecked()
+    if (check) {
+      for (const [id, entry] of Object.entries(left.all())) if (!id.includes(ASIDE) && entry && !mine(id, entry) && putBack(id, entry, false)) out.push(id)
+      draftsWait = check
+      await check
+      draftsWait = null
+    }
+    if (stopped) return out
     const sending: Promise<unknown>[] = []
     const forget = (id: string) => {
       wrote.delete(id)
       left.forget(id)
     }
-    for (const [id, entry] of Object.entries(left.all())) {
+    const replay = (id: string, input: SaveInput) => sending.push(queue(id, () => finish(id, input, null, send(id, input))).then(() => left.done(input.requestId)).catch(() => null))
+    const kept = Object.entries(left.all())
+    for (const [slot, entry] of kept.filter(([slot]) => slot.includes(ASIDE))) {
+      const id = slot.split(ASIDE)[0]!
+      const content = entry?.content
+      const field = content && ('slides' in content ? 'slides' : 'body' in content ? 'body' : null)
+      const copy = client.copy(COLLECTION, id)
+      if (!field || typeof entry?.requestId !== 'string' || (!copy && client.gone(COLLECTION, id)) || (copy && same(copy.data![field], content[field]))) {
+        left.forget(slot)
+        continue
+      }
+      if (!copy) continue
+      out.push(id)
+      replay(id, { requestId: entry.requestId, baseRev: 0, ...content })
+    }
+    for (const [id, entry] of kept.filter(([slot, entry]) => !slot.includes(ASIDE) && !mine(slot, entry))) {
       const content = entry?.content
       const field = content && ('slides' in content ? 'slides' : 'body' in content ? 'body' : null)
       if (!field || !entry || !Number.isSafeInteger(entry.baseRev) || typeof entry.requestId !== 'string') {
@@ -461,28 +627,20 @@ export function createSaver({
       if (entry.conflict === true && entry.baseRev === 0) {
         const input = { requestId: entry.requestId, baseRev: 0, ...content }
         out.push(id)
-        sending.push(queue(id, () => finish(id, input, null, send(id, input))).catch(() => null))
+        replay(id, input)
         continue
       }
       const data = copy.data!
       const sameText = same(data[field], content[field])
       const sameTitle = typeof content.title !== 'string' || content.title === data['title']
       if (sameText && sameTitle) {
-        forget(id)
+        if (!putBack(id, entry, true)) forget(id)
         continue
       }
       const title = typeof content.title === 'string' ? content.title : data['title']
       const bases: Data[] | null = Array.isArray(entry.base) && entry.base.every(b => b && typeof b === 'object' && field in b) ? entry.base : null
-      const apart = client.held(COLLECTION, id) !== null
-      if (!sameText && !apart && bases && bases.some(b => same(b[field], data[field]))) {
-        const retitled = title !== data['title'] && typeof title === 'string' && title.trim()
-        if (retitled) titles.set(id, title)
-        if (!client.restore(COLLECTION, id, { [field]: content[field] })) {
-          if (retitled && titles.get(id) === title) titles.delete(id)
-          continue
-        }
-        forget(id)
-        emit({ id, status: 'restored', title, at: entry.at })
+      const apart = client.held(COLLECTION, id) !== null || client.typing(COLLECTION, id) || touched.has(id)
+      if (!apart && putBack(id, entry, true)) {
         out.push(id)
         continue
       }
@@ -494,14 +652,21 @@ export function createSaver({
         continue
       }
       out.push(id)
-      sending.push(queue(id, () => finish(id, input, null, send(id, input))).catch(() => null))
+      replay(id, input)
     }
     await Promise.all(sending)
     return out
   }
 
-  const off = client.onHeld((collection, id) => {
-    if (collection === COLLECTION) schedule(id)
+  const off = client.onHeld((collection, id, edited = true) => {
+    if (collection !== COLLECTION) return
+    if (!edited) return letGoOfDraft(id)
+    touched.add(id)
+    letGoOfDraft(id)
+    const held = client.held(COLLECTION, id)
+    const own = wrote.get(id)
+    if (own && held && left.stamp(id) !== own.requestId && undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
+    schedule(id)
   })
 
   function state(id: string): DocumentSaveState {
@@ -525,12 +690,19 @@ export function createSaver({
       return () => listeners.delete(fn)
     },
     flush(id: string): Promise<SaveAnswer | null> {
+      const drafts = afterDrafts(id)
+      if (drafts) return drafts.then(() => this.flush(id))
       const run = running.get(id)
       if (!timers.has(id) && !client.held(COLLECTION, id)) return run ? awaited(id, run) : Promise.resolve(null)
       return awaited(id, save(id))
     },
     flushAll() {
-      return Promise.allSettled([...timers.keys()].map(id => save(id)))
+      const out = [...new Set([...timers.keys(), ...running.keys()])].filter(id => {
+        const held = client.held(COLLECTION, id)
+        return !!held && undoneWhileOut(id, held)
+      })
+      const moves = out.map(id => client.moveOnNow(COLLECTION, id))
+      return Promise.allSettled([...moves, ...[...timers.keys()].map(id => save(id))])
     },
     stop() {
       stopped = true

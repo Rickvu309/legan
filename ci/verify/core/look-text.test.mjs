@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { TOKENS, item, paint, whole } from '../fixtures/look.mjs'
-import { LOOK_FORMAT, axisOf, compareLooks, describeLook, lengthNames, readCost, summarize, tokenIndex } from './look-text.mjs'
+import { LOOK_FORMAT, axisOf, compareLooks, describeLook, lengthNames, tokenIndex } from './look-text.mjs'
 
 const toolbar = (gaps = [6, 6, 6]) => {
   let x = 1200
@@ -122,20 +122,6 @@ test('comparing two region looks names the child whose gap changed', () => {
   const { text } = compareLooks(toolbar([6, 6, 6]), toolbar([6, 8, 6]))
   assert.match(text, /^button "Group" gap\n {2}A 6 --space-1-5\n {2}B 8 --space-2$/m)
   assert.match(text, /^rhythm gaps\n/m)
-})
-
-test('a dark look with no opaque background assumes black behind it and says so', () => {
-  const look = button()
-  look.target.theme = 'dark'
-  look.target.backdrop = []
-  assert.match(summarize(look).rows.find(r => r.key === 'colour').text, /no opaque background found; page default assumed/)
-})
-
-test('reading a 1x crop costs a few tokens where a 2x full window costs the most a picture can', () => {
-  assert.equal(readCost({ width: 44, height: 44 }), 3)
-  assert.equal(readCost({ width: 2880, height: 1800 }), readCost({ width: 1568, height: 980 }))
-  assert.ok(readCost({ width: 2880, height: 1800 }) > 1400)
-  assert.equal(readCost({ width: 0, height: 10 }), 0)
 })
 
 test('alignment compares a control with neighbours on its own row or column, never with one on another line', () => {
