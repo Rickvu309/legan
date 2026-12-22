@@ -1,0 +1,99 @@
+---
+title: Templates
+description: Set up document templates in your house style and issue templates for repeat work, and see how Legan picks a template.
+---
+
+Templates are starting points. A document template gives every letter, memo or report the same page, fonts, fields and outline, so what Legan drafts already matches your house style when you export it to Word. An issue template fills in a new issue with the same title and description each time.
+
+Find them under **Settings**, then **Templates**. The **Template kind** control switches between **Issue** and **Document** templates.
+
+| Part | What it sets |
+| --- | --- |
+| **Name** and **Description** | How the template shows in menus, and what it is for. |
+| **Standard** | The rule the format follows, for example `Nghị định 30/2020/NĐ-CP`. Leave it empty for your house style. |
+| **Page** | Margins in millimetres, the font and its size in points. The Word export uses this page. |
+| **Fields** | Named values printed above the body, such as a recipient or a reference number. Each can be **Required**. |
+| **Starting outline** | The headings and lists every new document starts with. |
+
+<Screenshot story="pages--settings-templates" alt="The Templates settings page listing document templates" />
+
+## Create a document template
+
+<Steps>
+<Step title="Start a new template">
+Open **Settings**, then **Templates**. Choose **New template**, then **Document template**.
+</Step>
+<Step title="Name it">
+Enter a **Name**, and a **Description** that says when to use it. If the format follows an official standard, enter it under **Standard**.
+</Step>
+<Step title="Set the page">
+Under **Page**, set the top, bottom, left and right margins, the **Font** and the **Size**.
+</Step>
+<Step title="Add fields">
+Choose **Add field** for each value the document needs, such as `Recipient` or `Reference number`. Tick **Required** for the ones that must be filled in before export.
+</Step>
+<Step title="Write the starting outline">
+Under **Starting outline**, write one block per line. Start a line with `#` for a heading, `-` for a bullet or `1.` for a numbered item.
+</Step>
+<Step title="Save">
+Choose **Save template**.
+</Step>
+</Steps>
+
+<Screenshot story="pages--settings-document-template" alt="Editing a document template: name, standard, page, fields and starting outline" />
+
+To change a template later, open its row menu and choose **Edit template**. **Duplicate** makes a copy to start a variant. **Delete template** removes it: documents already made from it keep their text, and export to Word as plain documents.
+
+## Start a document from a template
+
+<Steps>
+<Step title="Open the new document menu">
+Open **Documents** and choose **New**. In a project, use **Add a document, deck or file…** under **Resources**.
+</Step>
+<Step title="Pick the template">
+Under **From a template**, choose the template.
+</Step>
+<Step title="Fill in the fields">
+The document opens with the template's fields above its outline. Fill them in, then write or ask Legan to draft the body.
+</Step>
+</Steps>
+
+<Screenshot story="pages--templated-document" alt="A document made from a template, with its fields above the body" />
+
+When you download a templated document as Word, it uses the template's page and prints the fields above the body. If a required field is empty, Legan asks you to **Fill in fields** or **Export anyway**. See [Documents and decks](/product/documents-and-decks).
+
+## How Legan uses document templates
+
+When you ask Legan for a new document, it sees the list of your workspace's document templates. It uses one only when you name it or plainly ask for that kind of document. It never picks one by guess. If it uses a template, it fills in the fields your request gives, and the document is made from that template. Without one, the document is plain.
+
+When Legan edits a document made from a template, it sees the template's fields and their values and keeps them apart from the body. Legan cannot change a field. To change one, edit it on the document.
+
+<Callout tone="accent" title="Name the template in your request">
+Say which template to use, for example "Draft a reply to the client as an official letter". Legan does not guess.
+</Callout>
+
+## Create an issue template
+
+An issue template fills in a new issue's title and description.
+
+<Steps>
+<Step title="Start a new template">
+Open **Settings**, then **Templates**. Choose **New template**, then **Issue template**.
+</Step>
+<Step title="Fill it in">
+Enter a **Name**, the **Issue title** and the **Description** new issues should start with. Use the team name at the top to choose which team the template belongs to.
+</Step>
+<Step title="Save">
+Choose **Save template**.
+</Step>
+</Steps>
+
+To use it, open the new issue form and choose **Templates**, or press <Kbd>⌃</Kbd> <Kbd>⌥</Kbd> <Kbd>T</Kbd>. Pick the template from the **Apply template…** list.
+
+## See also
+
+<Cards>
+<Card title="Documents and decks" href="/product/documents-and-decks">Edit, review and export what Legan drafts.</Card>
+<Card title="Labels and lists" href="/product/labels-and-lists">Sort and find work by type or client.</Card>
+<Card title="The agent" href="/product/agent">Send requests and follow each run.</Card>
+</Cards>

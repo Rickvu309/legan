@@ -1,50 +1,45 @@
 ---
-title: Introduction
-description: Legan is a private AI agent for professionals that drafts documents and decks on your own computer.
+title: Legan
+description: A private AI agent for professionals. It drafts your documents and decks on your own computer.
 ---
 
-Legan is a private AI agent for professionals. You send work in the app, by email or by Telegram. Claude Code or Codex runs it on your own computer. You review the documents and decks it drafts and export them to Word or PowerPoint.
+Legan handles the legwork around your work: briefs, reports, proposals, summaries and slide decks. You send a request in the Legan app, by email or by Telegram. Claude Code or Codex does the work on your own computer. You review the draft in Legan and download it as a Word document or a PowerPoint deck.
 
-<Callout tone="neutral" title="This page is a placeholder">The full introduction is on its way.</Callout>
+Legan is for professionals who write for clients and colleagues. [What Legan is](/how-it-works/what-legan-is) explains the idea in more detail, and [How it fits together](/how-it-works/how-it-fits-together) shows the parts.
 
 ## Start here
 
+Four steps, in order. The [Quickstart](/get-started/quickstart) walks through every screen.
+
 <Steps>
-<Step title="Connect your computer">Install the Legan runner on the computer that does the work.</Step>
-<Step title="Send a request">Write what you need in **Work**, then press <Kbd>⌘</Kbd> <Kbd>Enter</Kbd>.</Step>
-<Step title="Review the result">Open the draft, check it, and export it.</Step>
+<Step title="Sign in and create your workspace">
+Go to [legan.app/login](https://legan.app/login), enter your email address and type the 6-digit code from the email. The first time, name your workspace and select **Create workspace**.
+</Step>
+<Step title="Connect your computer">
+Open **Settings**, then **Computers**, and select **Add computer**. Paste the command it shows into Terminal or PowerShell. See [Connect your computer](/get-started/connect-your-computer).
+</Step>
+<Step title="Send your first request">
+Open **Work**, type what you need in the message box, add any files, and press <Kbd>Enter</Kbd>. You can also send work [by email](/channels/email) or [by Telegram](/channels/telegram).
+</Step>
+<Step title="Review and export the result">
+Open the document Legan wrote, check it and edit it. Then select **Download as Word**, or **Download as PowerPoint** for a deck. See [Documents and decks](/product/documents-and-decks).
+</Step>
 </Steps>
 
-## Install the runner
-
-<Tabs items={["macOS", "Windows", "Linux"]}>
-<Tab value="macOS">
-
-```bash
-curl -fsSL https://legan.app/install | sh
-```
-
-</Tab>
-<Tab value="Windows">Windows steps are on their way.</Tab>
-<Tab value="Linux">Run the same command as on macOS.</Tab>
-</Tabs>
-
-### What runs where
-
-| Part | Where it runs |
-| --- | --- |
-| The app | In your browser |
-| The agent | On your own computer |
-
-<Accordion title="Does my work leave my computer?">The agent runs on your computer. See [Support](/resources/support) if you have questions.</Accordion>
-
-<Screenshot story="pages-work--work-list" alt="The Work page" />
-
-<Callout tone="accent">Press <Kbd>⌘</Kbd> <Kbd>K</Kbd> to search the docs. Jump back to [Start here](#start-here).</Callout>
-
-## See also
+## What do you want to do?
 
 <Cards>
-<Card title="Learn" href="/learn" icon="book">Tutorials and best practices.</Card>
-<Card title="Use Cases" href="/use-cases" icon="sparkle">What people do with Legan.</Card>
+<Card title="The agent" href="/product/agent" icon="railWorkbench">Start a request, follow each step of the run and send follow-ups.</Card>
+<Card title="Issues" href="/product/work" icon="issues">Track your work as issues and hand one to Legan.</Card>
+<Card title="Documents and decks" href="/product/documents-and-decks" icon="documents">Review what Legan wrote, compare versions and export to Word or PowerPoint.</Card>
+<Card title="Email" href="/channels/email" icon="mail">Forward an email to your workspace address and get the draft back by reply.</Card>
+<Card title="Telegram" href="/channels/telegram" icon="telegram">Send work to your own Telegram bot from your phone.</Card>
+<Card title="Your computer" href="/your-computer/install" icon="computer">Install the Legan runner and choose Claude Code or Codex.</Card>
+</Cards>
+
+## Learn one thing at a time
+
+<Cards>
+<Card title="Learn" href="/learn" icon="book">Step-by-step tutorials, best practices and reading paths, one task at a time.</Card>
+<Card title="Use cases" href="/use-cases" icon="views">Real work people hand to Legan, from meeting notes to board decks.</Card>
 </Cards>

@@ -21,10 +21,9 @@ test('the build renders every page as a full document', async () => {
   assert.ok(existsSync(join(dist, '404.html')))
   assert.ok(existsSync(join(dist, 'favicon.svg')))
   const home = readFileSync(join(dist, 'index.html'), 'utf8')
-  for (const part of ['class="callout', 'class="mdx-steps"', 'class="mdx-cards"', '<kbd', 'role="tablist"', 'class="mdx-accordion"', 'class="cblock', '<table>', 'id="start-here"', 'On this page']) {
-    assert.ok(home.includes(part), part)
-  }
-  assert.ok(home.includes('<kbd class="kbd "><!-- -->⌘') || home.includes('>⌘</kbd>'), 'the ⌘ key prints as written')
+  for (const part of ['id="start-here"', 'On this page', 'class="mdx-steps"', 'class="mdx-cards"']) assert.ok(home.includes(part), part)
+  const site = tree.pages.map(page => readFileSync(join(dist, page.url, 'index.html'), 'utf8')).join('\n')
+  assert.ok(site.includes('<kbd class="kbd "><!-- -->⌘') || site.includes('>⌘</kbd>'), 'the ⌘ key prints as written')
 })
 
 test('the kitchen sink renders every content kit part', () => {
