@@ -46,7 +46,20 @@ const OLD_RESTARTED = 'The runner on this computer restarted while this run was 
 export const restartedBody = (computer: string | null): string =>
   `${computer ? `“${computer}”` : 'The computer'} restarted while Legan was working, so this did not finish.`
 
+export const UPDATE_COMMANDS = { claude: 'npm install -g @anthropic-ai/claude-code@latest', codex: 'npm install -g @openai/codex@latest' }
+
+function refusedModel(error: unknown, computer: string | null): string | null {
+  if (typeof error !== 'string') return null
+  const there = computer ? ` on “${computer}”` : ''
+  const refused = /'([^']{1,64})' model is not supported when using Codex with a ChatGPT account/.exec(error)?.[1]
+  if (refused) return `The ChatGPT account Codex uses${there} can’t run ${refused}. Pick another Codex model, or update Codex there with ${UPDATE_COMMANDS.codex}.`
+  const newer = /'([^']{1,64})' model requires a newer version of Codex/.exec(error)?.[1]
+  return newer ? `Codex${there} is too old to run ${newer}. Update it there with ${UPDATE_COMMANDS.codex}, then try again.` : null
+}
+
 export function inLeganWords<T extends { type: string } & Record<string, unknown>>(event: T, computer: string | null): T {
+  const refused = event.type === 'failed' ? refusedModel(event['error'], computer) : null
+  if (refused) return { ...event, error: refused }
   if (event.type !== 'failed' || (event['reason'] !== 'runner_restarted' && event['error'] !== OLD_RESTARTED)) return event
   return { ...event, reason: 'runner_restarted', error: restartedBody(computer) }
 }

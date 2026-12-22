@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
+import { withModels } from '../agents.mjs'
 import { alive } from '../home.mjs'
 import { calls, fakeOldClaude } from './fake-agents.mjs'
 import { eventually, setup, sleep, types } from './harness.mjs'
@@ -86,6 +87,67 @@ test('a Codex run uses the workspace-write sandbox and names the model it was gi
   assert.equal(call.args[call.args.indexOf('-m') + 1], 'gpt-5-codex-mini')
   if (process.platform === 'win32') assert.ok(call.args.includes('windows.sandbox=mxc'), 'Codex is told which Windows sandbox passed the check')
   else assert.ok(!call.args.some(a => a.startsWith('windows.sandbox')))
+})
+
+const machineOf = backend => [...backend.machines.values()][0]
+const codexOf = backend => machineOf(backend).agents?.find(a => a.id === 'codex')
+
+function fakeEnv(t, name, value) {
+  process.env[name] = value
+  t.after(() => { delete process.env[name] })
+}
+
+test('the runner reports the Codex models this sign-in may use, and only those an API key may use on an API key', async t => {
+  fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'listed')
+  const { backend, start, commands, dir } = await setup(t, { modelListMs: 60000 })
+  start()
+  await backend.until(() => codexOf(backend)?.models, 60000, 'the Codex models')
+  assert.deepEqual(codexOf(backend).models, ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-chat-only'])
+  assert.ok(!('models' in machineOf(backend).agents.find(a => a.id === 'claude')), 'Claude Code takes its own names')
+  fakeEnv(t, 'LEGAN_FAKE_API_KEY', '1')
+  const [codex] = await withModels(commands, [{ id: 'codex' }], dir, { timeout: 60000 })
+  assert.deepEqual(codex.models, ['gpt-6.3-astra', 'gpt-6.2-sol'])
+})
+
+for (const mode of ['missing', 'garbage', 'shape', 'items', 'hang']) {
+  test(`a Codex whose model list is no use (${mode}) reports no models, is not called broken, and still runs`, async t => {
+    fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', mode)
+    const { backend, start, commands, dir } = await setup(t, { modelListMs: 600000 })
+    const { lines } = start()
+    const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-list' })
+    await backend.settled(run.id, 60000)
+    assert.equal(backend.events(run.id).at(-1).type, 'done', 'the run did not wait for the list')
+    const polls = machineOf(backend).polls
+    await backend.until(() => machineOf(backend).polls >= polls + 2, 60000, 'two more polls')
+    assert.deepEqual([codexOf(backend).problem, codexOf(backend).models], [process.platform === 'win32' ? codexOf(backend).problem : undefined, undefined])
+    assert.ok(!lines.some(l => /problem|Couldn't list/.test(l)), lines.join('\n'))
+    const [codex] = await withModels(commands, [{ id: 'codex', models: ['gpt-old'] }], dir, { timeout: 300 })
+    assert.deepEqual(codex, { id: 'codex' }, 'an unusable list also clears the last one')
+  })
+}
+
+test('a runner that closes ends the model list it is still waiting for, so no process is left behind', async t => {
+  fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'hang')
+  const { start, dir } = await setup(t, { modelListMs: 600000 })
+  const { runner } = start()
+  const file = join(dir, 'codex.hung')
+  await eventually(() => existsSync(file) && readFileSync(file, 'utf8'), 'the list command', 60000)
+  const pid = Number(readFileSync(file, 'utf8'))
+  assert.ok(alive(pid))
+  await runner.close()
+  await eventually(() => !alive(pid), 'the list command to end', 60000)
+})
+
+test('checks that find nothing new cut no open poll, and the models are saved with the agents', async t => {
+  fakeEnv(t, 'LEGAN_FAKE_MODEL_LIST', 'listed')
+  const { backend, home, start } = await setup(t, { backend: { holdMs: 600000 }, probeEveryMs: 2000, modelListMs: 60000 })
+  const { lines } = start()
+  await backend.until(() => codexOf(backend)?.models, 60000, 'the Codex models')
+  const checks = () => lines.filter(l => l.startsWith('Agents on this computer')).length
+  const [polls, before] = [machineOf(backend).polls, checks()]
+  await eventually(() => checks() >= before + 3, 'three more checks', 60000)
+  assert.equal(machineOf(backend).polls, polls)
+  assert.deepEqual(home.readState().agents.find(a => a.id === 'codex').models, codexOf(backend).models)
 })
 
 test('a Codex whose sandbox cannot start is reported as not usable, and the runner never starts it', async t => {

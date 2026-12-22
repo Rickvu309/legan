@@ -2,12 +2,12 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
-import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
+import type { Computer, ComputerAgent, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentRun, Stored } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
-import { foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
+import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { buildPrompt, type PromptMessage } from './prompt.ts'
 import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
@@ -195,22 +195,30 @@ function reasonChange(computers: readonly Computer[], row: RunRow) {
 export function waitingFor(computers: readonly Computer[], agent: Agent, machineId: MachineId | null, moved = false): Waiting | null {
   const name = AGENT_NAMES[agent]
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
+  const old = (c: Computer) => c.agents.find(a => a.id === agent && a.problem === 'outdated')
   if (machineId) {
     const chosen = computers.find(c => c.id === machineId)
     if (!chosen) return waitingFor(computers, agent, null, true)
     if (chosen.status !== 'online') return { cause: 'chosen_offline', text: `“${chosen.name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.` }
+    if (old(chosen)) return { cause: 'chosen_not_ready', text: tooOld(agent, old(chosen)?.version, chosen.name) }
     if (!ready(chosen)) return { cause: 'chosen_not_ready', text: `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.` }
     return null
   }
-  const any = waitingForAny(computers, name, ready)
+  const any = waitingForAny(computers, agent, ready, old)
   return any && moved ? { cause: 'chosen_removed', text: `${MOVED} ${any.text}` } : any
 }
 
-function waitingForAny(computers: readonly Computer[], name: string, ready: (c: Computer) => boolean): Waiting | null {
+function tooOld(agent: Agent, version: string | undefined, computer: string): string {
+  return `${AGENT_NAMES[agent]} ${version ?? ''} on “${computer}” is too old for Legan. Run ${UPDATE_COMMANDS[agent]} there, and the work begins.`
+}
+
+function waitingForAny(computers: readonly Computer[], agent: Agent, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined): Waiting | null {
   if (!computers.length) return { cause: 'no_computer', text: 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.' }
   const online = computers.filter(c => c.status === 'online')
   if (!online.length) return { cause: 'all_offline', text: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.' }
-  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${name} ready. Install it on one, or run this with another agent.` }
+  const outdated = online.find(old)
+  if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
+  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${AGENT_NAMES[agent]} ready. Install it on one, or run this with another agent.` }
   return null
 }
 
@@ -374,13 +382,23 @@ async function readEvents(tx: Queryable, runId: RunId, after: number, limit = 10
   return rows.map(toEvent)
 }
 
-function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[]): RunSpec {
+const OWN_DEFAULT = 'default'
+
+function sentModel(row: RunRow, agents: readonly ComputerAgent[]): string | null {
+  if (row.agent !== 'codex' || row.model === null) return row.model
+  return agents.find(a => a.id === row.agent)?.models?.includes(row.model) ? row.model : null
+}
+
+const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | null =>
+  row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
+
+function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[]): RunSpec {
   return {
     id: row.id,
     leaseToken,
     sessionId: row.session_id,
     agent: row.agent,
-    model: row.model,
+    model: sentModel(row, agents),
     prompt: row.prompt,
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
@@ -876,10 +894,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         }
         const next = lease()
         const shown = unconfirmed(row)
-        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null })
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, agent_model: droppedModel(row, poll.agents) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row)) })
+        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -914,11 +932,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
         for (const row of queued.rows) {
           const next = lease()
-          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, confirmed_at: null, held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, 'inbox-claim')
-          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row)) })
+          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }

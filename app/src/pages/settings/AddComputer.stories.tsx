@@ -29,7 +29,7 @@ const removable: Removable = navigator
 const seen = '2027-01-15T09:12:00.000Z'
 const ready: ComputerAgent[] = [
   { id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' },
-  { id: 'codex', name: 'Codex', version: '0.71.0', model: null },
+  { id: 'codex', name: 'Codex', version: '0.177.3', model: null },
 ]
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
 const THINKPAD: Computer = { id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }

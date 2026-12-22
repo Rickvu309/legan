@@ -7,8 +7,8 @@ import {
 } from '../../design-system/index.ts'
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
-  AGENTS, AGENT_IDS, AGENT_STATE, agentOf, agentIssue, modelOf, isEnabled, setEnabled, switchTo, setDefaultAgent, setModel,
-  checkAgent, computerOf,
+  AGENTS, AGENT_IDS, AGENT_STATE, agentOf, agentIssue, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
+  checkAgent, computerOf, setComputer,
 } from '../../lib/agent/computer.ts'
 import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.ts'
 import './computer.css'
@@ -121,8 +121,8 @@ function AgentCard({ c, id }: { c: ThisComputer; id: AgentId }) {
   const tone: Tone = state.tone as Tone
   const on = isEnabled(c, id)
   const model = modelOf(c, id)
-  const choices: readonly typeof model[] = a.models
-  const options = choices.includes(model) ? a.models : [model, ...a.models]
+  const choices: typeof model[] = modelsOf(c, id)
+  const options = choices.some(m => m.value === model.value) ? choices : [model, ...choices]
   return (
     <SettingsCard flush aria-label={a.label} role="group">
       <SettingsRow label={a.label}
@@ -134,7 +134,7 @@ function AgentCard({ c, id }: { c: ThisComputer; id: AgentId }) {
         <Select {...fieldPick} value={model.value} ariaLabel={`${a.label} model`} width={260}
           options={options}
           onChange={(v, o) => {
-            setModel(id, a.models.some(m => m.value === v) ? v : NO_MODEL)
+            setModel(id, choices.some(m => m.value === v) ? v : NO_MODEL)
             toast(`${a.label} sessions use ${o.label}`)
           }} />
       </SettingsRow>
@@ -151,7 +151,7 @@ function Agents({ c }: { c: ThisComputer }) {
         <SettingsRow label="Default agent" description="Sessions you start with Legan use this agent">
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200}
             options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
-            onChange={v => { const agent: AgentId = v as AgentId; setDefaultAgent(agent); toast(`Legan uses ${AGENTS[agent].label}`) }} />
+            onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
         </SettingsRow>
       </SettingsCard>
       {AGENT_IDS.map(id => <AgentCard key={id} c={c} id={id} />)}

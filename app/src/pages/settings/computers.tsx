@@ -4,7 +4,7 @@ import { useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
 import { Page, RowMenu, confirmDialog } from './kit.tsx'
-import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, setComputer, setDefaultAgent, setModel } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, setComputer, setModel, workTarget } from '../../lib/agent/computer.ts'
 import { useDates } from './channels.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
@@ -74,17 +74,17 @@ function ComputerRow({ computer, chosen, many }: { computer: ComputerRecord; cho
 
 const hasAgent = (list: ComputerRecord[], id: AgentId): boolean => list.some(c => c.agents?.some(a => a.id === id))
 
-function ModelRow({ c, id, off, list }: { c: ThisComputer; id: AgentId; off: boolean; list: ComputerRecord[] }) {
+function ModelRow({ c, id, off, list }: { c: Pick<ThisComputer, 'agents' | 'models'>; id: AgentId; off: boolean; list: ComputerRecord[] }) {
   const a = AGENTS[id]
   const model = modelOf(c, id)
-  const choices: readonly typeof model[] = a.models
-  const options = choices.includes(model) ? a.models : [model, ...a.models]
+  const choices: typeof model[] = modelsOf(c, id)
+  const options = choices.some(m => m.value === model.value) ? choices : [model, ...choices]
   const none = !off && list.some(x => x.lastSeenAt) && !hasAgent(list, id)
   return (
     <SettingsRow label={`${a.label} model`} description={none ? `No computer has ${a.label} yet.` : model.description} disabled={off || none}>
       <Select {...fieldPick} value={model.value} ariaLabel={`${a.label} model`} width={260} options={options} disabled={off || none}
         onChange={(v, o) => {
-          setModel(id, a.models.some(m => m.value === v) ? v : NO_MODEL)
+          setModel(id, choices.some(m => m.value === v) ? v : NO_MODEL)
           toast(`${a.label} uses ${o.label}`)
         }} />
     </SettingsRow>
@@ -93,15 +93,16 @@ function ModelRow({ c, id, off, list }: { c: ThisComputer; id: AgentId; off: boo
 
 function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
   const c = useStore(s => s.computer)
+  const { target } = workTarget(c, list)
   return (
     <SettingsSection className="s-section" title="Agents" description={off ? 'Add a computer to choose its agent and models.' : 'New work uses these unless you pick others when you start it.'}>
       <SettingsCard flush>
         <SettingsRow label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}
             options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label }))}
-            onChange={v => { const agent: AgentId = v as AgentId; setDefaultAgent(agent); toast(`Legan uses ${AGENTS[agent].label}`) }} />
+            onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
         </SettingsRow>
-        {AGENT_IDS.map(id => <ModelRow key={id} c={c} id={id} off={off} list={list} />)}
+        {AGENT_IDS.map(id => <ModelRow key={id} c={target} id={id} off={off} list={list} />)}
       </SettingsCard>
     </SettingsSection>
   )

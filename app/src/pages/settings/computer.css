@@ -34,6 +34,12 @@
 .pc-agent { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr); align-items: center; column-gap: var(--space-3); min-height: var(--space-6); font-size: var(--text-xs); line-height: 16px; color: var(--body); }
 .pc-mark { display: grid; place-items: center; width: var(--space-4); height: var(--space-4); }
 .btn.pc-chip { position: relative; height: 22px; margin-left: var(--space-1); padding: 0 var(--space-6) 0 var(--space-1-5); border-radius: var(--r-sm); background: var(--pressed); color: var(--heading); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--weight-normal); vertical-align: baseline; margin-block: -3px; }
+.pc-run { display: block; margin-top: var(--space-1); }
+.pc-run .btn.pc-chip { max-width: 100%; height: auto; min-height: 22px; margin: 0; white-space: normal; text-align: start; }
+.pc-run code { min-width: 0; overflow-wrap: anywhere; }
+.pc-ready:has(.pc-run) > :last-child { min-width: 0; }
+.pc-agent:has(.pc-run), .pc-ready:has(.pc-run) { align-items: start; }
+.pc-ready:has(.pc-run) > :first-child { margin-top: 5px; }
 .btn.pc-chip:hover { background: var(--pressed); color: var(--heading); }
 .btn.pc-chip .ac-cmd-icon { right: 1px; width: var(--space-5); height: var(--space-5); }
 @media (hover: hover) {

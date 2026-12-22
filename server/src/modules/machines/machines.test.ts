@@ -159,6 +159,36 @@ test('a computer is online while it polls and offline 45 seconds after its last 
   assert.equal(await status(), 'offline')
 })
 
+test('a poll keeps the models an agent reports, and a list it cannot read never costs the computer its link', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
+  const kept = async (models: unknown) => {
+    assert.equal((await poll(token, { agents: [{ ...codex, models }], running: [] })).status, 200)
+    return (await handle.get(account, machineId))?.agents
+  }
+  assert.deepEqual(await kept(['gpt-6.3-astra', 'gpt-6.2-sol']), [{ ...codex, models: ['gpt-6.3-astra', 'gpt-6.2-sol'] }])
+  for (const bad of [[], 'gpt-6.3-astra', [7], ['--yolo'], Array.from({ length: 51 }, (_, i) => `gpt-${i}`)]) assert.deepEqual(await kept(bad), [codex])
+})
+
+test('an agent older than Legan can use is kept as outdated, and a problem the runner found stays', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const problems = async (id: string, version: string, problem?: string) => {
+    await poll(token, { agents: [{ id, name: id, version, model: null, ...(problem && { problem }) }], running: [] })
+    return (await handle.get(account, machineId))?.agents[0]?.problem
+  }
+  assert.equal(await problems('codex', '0.78.0'), 'outdated')
+  assert.equal(await problems('codex', '0.79.0'), undefined)
+  assert.equal(await problems('codex', '0.78.0', 'signed_out'), 'signed_out')
+  assert.equal(await problems('claude', '1.0.88'), 'outdated')
+  assert.equal(await problems('claude', '2.0.0'), undefined)
+})
+
 test('a poll keeps the agents the runner reports and refuses a malformed list', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)

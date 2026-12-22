@@ -150,6 +150,17 @@ test('a Write whose streamed input is broken JSON ends as a failed step, and the
   assert.deepEqual(events.filter(e => e.type !== 'writeDelta').map(e => [e.type, e.ok, e.label ?? e.text]), [['step', undefined, 'Writing bad.md'], ['stepDone', false, undefined], ['done', undefined, 'I could not write bad.md.']])
 })
 
+test('a Codex that does not label its last message still gives it as the answer', () => {
+  const message = (id, text, phase) => JSON.stringify({ type: 'item.completed', item: { id, type: 'agent_message', text, ...(phase && { phase }) } })
+  const answer = lines => {
+    const parse = createCodexParser({ cwd: FIXTURE_CWD })
+    return [...lines, JSON.stringify({ type: 'turn.completed', usage: {} })].flatMap(parse).at(-1).text
+  }
+  assert.equal(answer([message('item_0', 'I will look first.'), message('item_1', 'The answer is 42.')]), 'The answer is 42.')
+  assert.equal(answer([message('item_0', 'I will look first.', 'commentary'), message('item_1', 'The answer is 42.', 'final_answer')]), 'The answer is 42.')
+  assert.equal(answer([message('item_0', 'I will look first.', 'commentary')]), '')
+})
+
 test('Claude Code never gets a shell, and Codex stays in its workspace-write sandbox', () => {
   const claude = claudeArgs({ model: 'haiku', sessionId: 'session-42' })
   assert.ok(claude.includes('--include-partial-messages'))

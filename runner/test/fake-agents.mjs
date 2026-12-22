@@ -154,6 +154,18 @@ if (process.argv.includes('--version')) gate('codex-version')
 else if (process.argv[2] === 'login') gate('codex-sign-in')
 else if (process.argv.includes('sandbox')) gate('codex-sandbox')
 if (process.argv.includes('--version')) { console.log('codex-cli 0.177.3'); process.exit(0) }
+if (process.argv[2] === 'debug') {
+  const mode = process.env.LEGAN_FAKE_MODEL_LIST
+  const model = (slug, visibility = 'list', supported_in_api = true) => ({ slug, visibility, supported_in_api, base_instructions: 'x'.repeat(400000) })
+  if (mode === 'hang') { fs.writeFileSync(${JSON.stringify(join(dir, 'codex.hung'))}, String(process.pid)); return setInterval(() => {}, 1000) }
+  if (!mode || mode === 'missing') { console.error("error: unrecognized subcommand 'models'"); process.exit(2) }
+  if (mode === 'garbage') { console.log('Here are your models'); process.exit(0) }
+  if (mode === 'shape') { console.log(JSON.stringify({ models: { 'gpt-6.3-astra': true } })); process.exit(0) }
+  if (mode === 'items') { console.log(JSON.stringify({ models: [null, 7, { slug: 5, visibility: 'list' }, { slug: '--yolo', visibility: 'list' }, { slug: 'gpt-hidden' }] })); process.exit(0) }
+  console.log(JSON.stringify({ models: [model('gpt-6.3-astra'), model('gpt-6.2-sol'), model('gpt-chat-only', 'list', false), model('codex-auto-review', 'hide')] }))
+  return
+}
+if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 if (process.argv.includes('sandbox')) {
   if (process.env.LEGAN_FAKE_NO_SANDBOX) { console.error('bwrap: setting up uid map: Permission denied'); process.exit(1) }

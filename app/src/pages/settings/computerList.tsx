@@ -53,11 +53,11 @@ function CopyChip({ text }: { text: string }) {
 }
 
 export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: AgentId): Readiness {
-  const { label, signIn, installUrl } = AGENTS[id]
+  const { label, signIn, installUrl, install } = AGENTS[id]
   const agent = computer.agents?.find(a => a.id === id)
   if (!agent) return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
-  if (agent.problem === 'outdated') return { ok: false, text: `${label} needs an update.` }
+  if (agent.problem === 'outdated') return { ok: false, text: <>{label} needs an update. On that computer, run: <span className="pc-run"><CopyChip text={install + '@latest'} /></span></> }
   if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
   return { ok: true, text: `${label} is ready.` }
 }
@@ -114,7 +114,7 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
   )
 }
 
-const PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed' }
+const PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
 
 function agentLine(computers: Listed[], id: AgentId): { tone: Tone; state: string; note: ReactNode } {
   if (!computers.length) return { tone: 'neutral', state: 'No computer', note: 'Add a computer that has it.' }
