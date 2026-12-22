@@ -95,7 +95,7 @@ function cutShort(): Sample {
 const retry = fn()
 
 const meta = {
-  title: 'Pages/Factory/Review changes',
+  title: 'Pages/Factory review changes',
   tags: ['!autodocs'],
   parameters: { layout: 'fullscreen' },
   args: { sample: ordinary, width: 680 },
@@ -121,7 +121,9 @@ const sidewaysRoom = (page: HTMLElement) => page.scrollWidth - page.clientWidth
 const topOf = (element: Element) => element.getBoundingClientRect().top
 
 async function goToFile(root: HTMLElement, typed: string, name: RegExp) {
-  await userEvent.click(await within(root).findByRole('button', { name: 'Go to file' }))
+  const open = await within(root).findByRole('button', { name: 'Go to file' })
+  await waitFor(() => expect(open).toBeEnabled(), { timeout: 5000 })
+  await userEvent.click(open)
   await userEvent.type(await screen.findByRole('textbox', { name: 'Find a file…' }), typed)
   await userEvent.click(await screen.findByRole('menuitem', { name }))
 }
