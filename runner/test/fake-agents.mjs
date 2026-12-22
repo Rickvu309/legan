@@ -31,6 +31,9 @@ export function fakeClaude(dir) {
 if (process.argv.includes('--version')) gate('claude-version')
 if (process.argv[2] === 'auth') gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+const planted = ${JSON.stringify(join(dir, 'claude.account.json'))}
+if (process.argv[2] === 'auth' && process.argv[3] === 'login') { fs.appendFileSync(${JSON.stringify(join(dir, 'claude.logins'))}, JSON.stringify(process.argv.slice(2)) + '\\n'); process.exit(Number(process.env.LEGAN_FAKE_LOGIN_EXIT ?? 0)) }
+if (process.argv[2] === 'auth' && fs.existsSync(planted)) { const { stderr, garbage, ...status } = JSON.parse(fs.readFileSync(planted, 'utf8')); if (stderr) console.error(stderr); console.log(garbage ?? JSON.stringify(status)); process.exit(status.loggedIn ? 0 : 1) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
@@ -169,6 +172,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     for (let i = 1; i <= 8; i++) fs.writeFileSync('out-' + i + '.md', '# ' + i + '\\n')
     init(); say('Wrote eight files.'); result('Wrote eight files.'); return
   }
+  if (prompt.includes('[refused]')) {
+    init(); out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired. Please obtain a new token or refresh your existing token."}}' }); process.exitCode = 1; return
+  }
   if (prompt.includes('[fail]')) { init(); console.error('boom: the agent fell over'); process.exit(1) }
   if (prompt.includes('[summarize]')) {
     const brief = fs.readFileSync('inputs/brief.md', 'utf8')
@@ -207,6 +213,18 @@ if (process.argv[2] === 'debug') {
   if (mode === 'shape') { console.log(JSON.stringify({ models: { 'gpt-6.3-astra': true } })); process.exit(0) }
   if (mode === 'items') { console.log(JSON.stringify({ models: [null, 7, { slug: 5, visibility: 'list' }, { slug: '--yolo', visibility: 'list' }, { slug: 'gpt-hidden' }] })); process.exit(0) }
   console.log(JSON.stringify({ models: [model('gpt-6.3-astra'), model('gpt-6.2-sol'), model('gpt-chat-only', 'list', false), model('codex-auto-review', 'hide')] }))
+  return
+}
+const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
+if (process.argv[2] === 'app-server') {
+  if (!fs.existsSync(planted)) process.exit(2)
+  const { stderr, ...result } = JSON.parse(fs.readFileSync(planted, 'utf8'))
+  if (stderr) console.error(stderr)
+  require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method, params } = JSON.parse(line)
+    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
+    if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
+  })
   return
 }
 if (process.argv[2] === 'login' && process.env.LEGAN_FAKE_API_KEY) { console.log('API key configured'); process.exit(0) }

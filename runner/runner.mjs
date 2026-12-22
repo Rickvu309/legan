@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet, withModels } from './agents.mjs'
 import { CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
@@ -36,6 +37,8 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
+  const accounts = watchAccounts({ commands, home, log, onChange: () => refreshPoll() })
+  let gathering = false
   let probing = null
   let polling = null
   let finished
@@ -329,14 +332,16 @@ export function createRunner({
       }
       if (run.state !== 'running') return
       if (outcome?.type === 'done' && !run.overdue) {
+        accounts.ended(run.agent, null)
         const question = questionOf(outcome.text)
         if (question) return dispatch(run, { type: 'ended', event: { type: 'question', text: question } })
         run.outcome = outcome
         return dispatch(run, { type: 'finished' })
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
+      const refused = accounts.ended(run.agent, error)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? NOT_SENT : error } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? NOT_SENT : error, ...refused } })
     }
   }
 
@@ -491,7 +496,8 @@ export function createRunner({
   }
 
   async function probe() {
-    const fresh = await probeAgents(commands, home.tasks)
+    gathering = true
+    const [fresh] = await Promise.all([probeAgents(commands, home.tasks), accounts.check()]).finally(() => { gathering = false })
     const known = new Map((agents ?? []).map(a => [a.id, a.models]))
     learned(fresh.map(a => ({ ...a, ...(known.get(a.id) && { models: known.get(a.id) }) })))
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
@@ -506,7 +512,13 @@ export function createRunner({
     agents = list
     if (lifetime.signal.aborted) return
     snapshot()
-    if (polling && JSON.stringify(shown()) !== polling.sent) polling.cut.abort()
+    refreshPoll()
+  }
+
+  const facts = () => ({ agents: shown(), accounts: accounts.report() })
+
+  function refreshPoll() {
+    if (polling && !gathering && agents && JSON.stringify(facts()) !== polling.sent) polling.cut.abort()
   }
 
   function shown() {
@@ -547,8 +559,9 @@ export function createRunner({
       const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        polling = { sent: JSON.stringify(shown()), cut }
-        answer = await api.poll({ agents: shown(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        if (accounts.due()) await accounts.check()
+        polling = { sent: JSON.stringify(facts()), cut }
+        answer = await api.poll({ ...facts(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
+import { account } from './accounts.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { createRunner } from './runner.mjs'
@@ -26,6 +27,7 @@ const USAGE = `Usage:
   legan pair [code] --server <url> [--name <name>]   the code may also come in LEGAN_CODE
   legan start                                        take work until Ctrl-C
   legan status                                       what is connected and usable here
+  legan account list | login | disconnect            the Claude Code and Codex sign-ins here
   legan version`
 
 const print = line => console.log(line)
@@ -41,6 +43,7 @@ export async function main(argv, home = legan()) {
   if (command === 'background') return background(home)
   if (command === 'status') return status(home)
   if (command === 'forget') return forget(home)
+  if (command === 'account') return account(home, rest, { commands: commands(), print })
   if (command === 'version') { print(VERSION); return 0 }
   print(USAGE)
   return 64

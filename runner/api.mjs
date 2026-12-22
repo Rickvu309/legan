@@ -70,7 +70,7 @@ export function createApi({ server, token, log = () => {} }) {
 
   const send = async (method, path, options) => body(await call(method, path, options))
 
-  async function poll({ agents, running, version }, signal) {
+  async function poll({ agents, accounts, running, version }, signal) {
     const quiet = new AbortController()
     const patient = unheard >= QUIET_CUTS
     let heard = false
@@ -82,7 +82,7 @@ export function createApi({ server, token, log = () => {} }) {
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
     try {
-      const res = await call('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      const res = await call('POST', '/api/runner/poll', { json: { agents, ...(accounts && { accounts }), running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
       heard = true
       unheard = 0
       if (!res.ok) return await body(res)
@@ -120,6 +120,11 @@ export function createApi({ server, token, log = () => {} }) {
       if (!res.ok) await body(res)
     },
     poll,
+    accounts: () => send('GET', '/api/runner/accounts'),
+    async disconnectAccount(agent) {
+      const res = await call('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`)
+      if (!res.ok) await body(res)
+    },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
