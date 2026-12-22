@@ -7,6 +7,7 @@ export const ROWS = {
   reviews: ['Require approval', 'Default approver', 'Expire unreviewed drafts'],
   initiatives: ['Enable initiatives', 'Initiative updates', 'Nested initiatives'],
   documents: ['Default access', 'Version history', 'Allow export'],
+  factory: ['Enable the software factory'],
   connections: ['Outlook', 'Microsoft Teams', 'Dropbox', 'Zoom'],
   gmail: ['Mailbox permissions', 'Read linked threads', 'Delete or archive mail', 'Sign in to Gmail'],
   email: ['Forwarding address', 'Allowed senders', 'Send a test message', 'Out of office and other automatic mail', 'Disconnect Email'],
