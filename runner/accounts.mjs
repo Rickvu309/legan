@@ -1,0 +1,334 @@
+import { spawn } from 'node:child_process'
+import { createHmac, randomBytes } from 'node:crypto'
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { AGENTS, quiet } from './agents.mjs'
+import { Revoked, createApi } from './api.mjs'
+import { launch, resolveCommand } from './launch.mjs'
+
+const READ_MS = 10_000
+const OUT = { state: 'out' }
+const UNCLEAR = { state: 'unclear' }
+
+const METHODS = {
+  'claude.ai': { label: 'Claude account', person: true },
+  chatgpt: { label: 'ChatGPT account', person: true },
+  oauth_token: { label: 'Token set on this computer' },
+  api_key: { label: 'API key' },
+  api_key_helper: { label: 'API key from a script' },
+  third_party: { label: 'Cloud provider' },
+  other: { label: 'Another sign-in method' },
+}
+const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party' }
+const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'] }
+
+const REFUSED = {
+  claude: /OAuth session expired|\blogin expired|reached its time limit|OAuth (?:access )?token (?:revoked|has expired)|Invalid API key|API Error: 401\b|authentication_error/i,
+  codex: /access token could not be refreshed|session could not be refreshed automatically|refresh token (?:has expired|was revoked|was already used)|401 Unauthorized/i,
+}
+
+export const signInRefused = (agent, error) => typeof error === 'string' && !!REFUSED[agent]?.test(error)
+
+function refusal(agent, method, computer) {
+  const { name } = AGENTS[agent]
+  const here = computer ? `“${computer}”` : 'this computer'
+  const error = method && !METHODS[method].person
+    ? `${name} on ${here} was refused: its key or token no longer works. Replace it on that computer, then try again.`
+    : `Your ${name} sign-in on ${here} has expired. To sign in again, run this on that computer: legan account login ${agent}`
+  return { error, reason: 'account_expired' }
+}
+
+const EMAIL = /^([\p{L}\p{N}_])[^\s@]*@([\p{L}\p{N}])[^\s@]*\.(\p{L}{2,24}|xn--[a-z0-9-]{2,20})$/u
+
+export function maskEmail(email) {
+  const parts = typeof email === 'string' ? EMAIL.exec(email.trim()) : null
+  return parts ? `${parts[1]}•••@${parts[2]}•••.${parts[3].toLowerCase()}` : null
+}
+
+const planOf = value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,23}$/i.test(value) ? value.toLowerCase() : null)
+const dateOf = value => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null)
+const parsed = text => { try { return JSON.parse(text) } catch { return null } }
+
+function keyOf(home) {
+  const file = join(home.home, 'accounts.key')
+  const read = () => {
+    try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
+  }
+  const usable = key => key !== null && /^[0-9a-f]{64}$/.test(key)
+  const saved = read()
+  if (usable(saved)) return saved
+  home.ensure()
+  const temp = `${file}.${process.pid}.tmp`
+  try {
+    writeFileSync(temp, randomBytes(32).toString('hex'), { mode: 0o600 })
+    if (saved === null) linkSync(temp, file)
+    else renameSync(temp, file)
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+  } finally {
+    rmSync(temp, { force: true })
+  }
+  const key = read()
+  if (!usable(key)) throw new Error(`${file} could not be written.`)
+  return key
+}
+
+function signedIn(home, agent, { method, email, organization, plan, expiresAt }) {
+  const known = Object.hasOwn(METHODS, method) ? method : 'other'
+  const { label, person } = METHODS[known]
+  const masked = person ? maskEmail(email) : null
+  const who = person && typeof email === 'string' && email.trim() && JSON.stringify([agent, email.trim().toLowerCase(), typeof organization === 'string' ? organization : null])
+  return {
+    state: 'in',
+    account: {
+      agent, method: known, plan: person ? planOf(plan) : null, label: masked ?? label,
+      fingerprint: who ? createHmac('sha256', keyOf(home)).update(who).digest('hex') : null,
+      expiresAt: dateOf(expiresAt),
+    },
+  }
+}
+
+async function readClaude(command, home) {
+  const { stdout } = await quiet(command, AGENTS.claude.signInCheck, home.tasks, READ_MS)
+  const status = parsed(stdout)
+  if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
+  if (!status.loggedIn) return OUT
+  return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt })
+}
+
+async function askCodex(command, cwd) {
+  const started = launch(command, ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+  if (!started) return null
+  const { child } = started
+  const ended = new AbortController()
+  const timer = setTimeout(() => ended.abort(), READ_MS)
+  child.on('error', () => ended.abort())
+  child.on('close', () => ended.abort())
+  child.stdin.on('error', () => {})
+  const say = message => child.stdin.write(`${JSON.stringify(message)}\n`)
+  const answer = new Promise(ok => {
+    ended.signal.addEventListener('abort', () => ok(null), { once: true })
+    createInterface({ input: child.stdout }).on('line', line => {
+      const message = parsed(line)
+      if (message?.id === 1) {
+        say({ method: 'initialized' })
+        say({ id: 2, method: 'account/read', params: { refreshToken: false } })
+      } else if (message?.id === 2) ok(message.result && 'account' in message.result ? message.result : null)
+    })
+  })
+  say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legan', version: '1' } } })
+  try {
+    return await answer
+  } finally {
+    clearTimeout(timer)
+    child.kill()
+  }
+}
+
+async function readCodex(command, home) {
+  if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
+  const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
+  const said = stdout + stderr
+  if (failed) return /not logged in/i.test(said) ? OUT : UNCLEAR
+  const answer = await askCodex(command, home.tasks)
+  if (answer?.account) return signedIn(home, 'codex', { method: CODEX_METHODS[answer.account.type], email: answer.account.email, plan: answer.account.planType })
+  return signedIn(home, 'codex', { method: /chatgpt/i.test(said) ? 'chatgpt' : /api key/i.test(said) ? 'api_key' : 'other' })
+}
+
+const READERS = { claude: readClaude, codex: readCodex }
+
+export async function readAccount(agent, { command, home }) {
+  mkdirSync(home.tasks, { recursive: true })
+  return command && READERS[agent] ? READERS[agent](command, home) : OUT
+}
+
+const markFile = home => join(home.home, 'accounts.signed-in')
+const stateFile = home => join(home.home, 'accounts.json')
+
+export function markSignedIn(home) {
+  home.ensure()
+  writeFileSync(markFile(home), `${new Date().toISOString()}\n`, { mode: 0o600 })
+}
+
+function markedAt(home) {
+  try { return statSync(markFile(home)).mtimeMs } catch { return 0 }
+}
+
+function readKept(home) {
+  try { return JSON.parse(readFileSync(stateFile(home), 'utf8')) ?? {} } catch { return {} }
+}
+
+function writeKept(home, kept) {
+  home.ensure()
+  const temp = `${stateFile(home)}.${process.pid}.tmp`
+  writeFileSync(temp, `${JSON.stringify(kept)}\n`, { mode: 0o600 })
+  renameSync(temp, stateFile(home))
+}
+
+const renewed = (before, after) => after !== null && Date.parse(after) > Date.parse(before ?? 0)
+const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && !renewed(a.expiresAt, b.expiresAt)
+
+export function follow(kept, seen, marked) {
+  if (seen.state === 'unclear') return kept
+  const refused = kept?.refusedAt && Date.parse(kept.refusedAt) >= marked
+  if (seen.state === 'out') return refused ? { ...kept, cleared: true } : null
+  return refused && !kept.cleared && sameSignIn(kept.account, seen.account) ? kept : { account: seen.account }
+}
+
+const shown = kept => (kept?.refusedAt ? { ...kept.account, expiresAt: kept.refusedAt } : kept?.account ?? null)
+
+export async function signedInNow(agent, { command, home }) {
+  const seen = await readAccount(agent, { command, home })
+  if (seen.state !== 'in') return null
+  const { method, fingerprint, expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
+  return { method, fingerprint, expiresAt }
+}
+
+export function watchAccounts({ commands, home, log = () => {}, onChange = () => {} }) {
+  let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && Object.hasOwn(METHODS, k?.account?.method ?? '')))
+  let marked = markedAt(home)
+  let checking = null
+  let doubted = false
+
+  const report = () => Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
+
+  function keep(changes) {
+    const before = JSON.stringify(report())
+    const was = JSON.stringify(kept)
+    kept = { ...kept, ...changes }
+    if (JSON.stringify(kept) !== was) writeKept(home, kept)
+    if (JSON.stringify(report()) !== before) onChange()
+  }
+
+  async function checkAll() {
+    marked = markedAt(home)
+    doubted = false
+    const began = kept
+    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await readAccount(agent, { command: commands[agent], home })]))
+    keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
+  }
+
+  function check() {
+    checking ??= checkAll()
+      .catch(error => log(`Couldn't check the accounts on this computer: ${error.message}`))
+      .finally(() => { checking = null })
+    return checking
+  }
+
+  return {
+    report,
+    check,
+    due: () => markedAt(home) !== marked || doubted,
+    ended(agent, error) {
+      const now = kept[agent]
+      if (error === null) {
+        if (now?.refusedAt && !now.cleared) keep({ [agent]: { account: now.account } })
+        return null
+      }
+      if (!signInRefused(agent, error)) return null
+      if (now && !now.refusedAt) {
+        log(`${AGENTS[agent].name} was refused: its sign-in on this computer no longer works.`)
+        doubted = true
+        keep({ [agent]: { account: now.account, refusedAt: new Date().toISOString() } })
+      }
+      return refusal(agent, now?.account.method, home.readConfig()?.name)
+    },
+  }
+}
+
+const USAGE = `Usage:
+  legan account list                    the Claude Code and Codex sign-ins on this computer
+  legan account login claude|codex      sign in with the official command, then check it
+  legan account disconnect claude|codex stop Legan from using it; the sign-in stays`
+
+const WORDS = {
+  ready: 'Connected to Legan.',
+  unknown: 'Connected to Legan. The runner has not checked in lately.',
+  signed_out: 'Connected to Legan, but signed out here.',
+  expired: 'Connected to Legan, but the sign-in has expired.',
+  changed: 'A different sign-in than the one connected. Connect it again in Legan (Settings, Computers).',
+  disconnected: 'Not connected to Legan. Connect it in Legan (Settings, Computers).',
+}
+
+const planName = plan => (plan ? `, ${plan} plan` : '')
+const describe = account => `${account.label}${planName(account.plan)}`
+const expired = account => account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()
+
+export async function account(home, [action, agent, ...options], { commands, print }) {
+  const known = Object.hasOwn(SIGN_IN, agent ?? '')
+  if (action === 'list' && !agent) return list(home, commands, print)
+  if (action === 'login' && known) return login(home, agent, options, commands, print)
+  if (action === 'disconnect' && known && !options.length) return disconnect(home, agent, print)
+  print(USAGE)
+  return 64
+}
+
+async function look(home, agent, command) {
+  const seen = await readAccount(agent, { command, home })
+  return { seen, account: seen.state === 'in' ? shown(follow(readKept(home)[agent], seen, markedAt(home))) : null }
+}
+
+async function list(home, commands, print) {
+  const config = home.readConfig()
+  let connected = null
+  if (config?.token) {
+    try {
+      connected = (await createApi(config).accounts()).accounts
+    } catch (error) {
+      print(error instanceof Revoked ? 'Legan no longer accepts this computer, so nothing here is connected.' : `Couldn't ask Legan what is connected: ${error.message}`)
+    }
+  }
+  for (const agent of Object.keys(SIGN_IN)) {
+    const { name } = AGENTS[agent]
+    const { seen, account } = await look(home, agent, commands[agent])
+    const row = connected?.find(a => a.agent === agent)
+    if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
+    else if (!account) print(`${name}: not signed in. To sign in, run: legan account login ${agent}`)
+    else if (expired(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: legan account login ${agent}`)
+    else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)
+  }
+  return 0
+}
+
+async function login(home, agent, options, commands, print) {
+  const { name } = AGENTS[agent]
+  const resolved = resolveCommand(commands[agent])
+  mkdirSync(home.tasks, { recursive: true })
+  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false })
+  const code = child ? await once(child, 'close').then(([exit]) => exit, () => null) : null
+  if (code === null) {
+    print(`${name} couldn't be started. Check that it is installed on this computer.`)
+    return 1
+  }
+  if (code === 0) markSignedIn(home)
+  const { account } = await look(home, agent, commands[agent])
+  if (code !== 0) {
+    print(`${name}'s sign-in did not finish.`)
+    return 1
+  }
+  if (!account || expired(account)) {
+    print(`${name} still isn't signed in on this computer. Run the command again.`)
+    return 1
+  }
+  print(`${name} is signed in on this computer as ${describe(account)}. To use it for work orders, connect it in Legan (Settings, Computers).`)
+  return 0
+}
+
+async function disconnect(home, agent, print) {
+  const config = home.readConfig()
+  const { name } = AGENTS[agent]
+  if (!config?.token) {
+    print('This computer is not connected to Legan, so there is nothing to disconnect.')
+    return 1
+  }
+  try {
+    await createApi(config).disconnectAccount(agent)
+    print(`Legan no longer uses ${name} on this computer. ${name} itself is still signed in here.`)
+    return 0
+  } catch (error) {
+    print(error instanceof Revoked ? 'Legan no longer accepts this computer, so nothing here is connected.' : `Couldn't disconnect ${name}: ${error.message} It is still connected. Try again.`)
+    return error instanceof Revoked ? 2 : 1
+  }
+}

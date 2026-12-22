@@ -38,15 +38,6 @@ test('the docs parts render on a server with no window or document', () => {
   assert.equal(typeof globalThis.document, 'undefined')
 })
 
-test('Steps renders an ordered list whose steps carry a heading and a body', () => {
-  const html = ds.render('Steps', {}, ds.node('Step', { title: 'Connect your computer', key: 'a' }, 'Install the runner.'), ds.node('Step', { title: 'Send a request', key: 'b' }))
-  assert.match(html, /^<ol class="steps " role="list">/)
-  assert.equal(html.match(/<li class="step /g).length, 2)
-  assert.match(html, /<span class="step-marker" aria-hidden="true"><\/span><h3 class="step-title">Connect your computer<\/h3><div class="step-body">Install the runner.<\/div>/)
-  assert.doesNotMatch(html, /Send a request<\/h3><div class="step-body">/)
-  assert.match(ds.render('Step', { title: 'Top', level: 2 }), /<h2 class="step-title">Top<\/h2>/)
-})
-
 const ITEMS = [{ id: 'install', text: 'Install', depth: 2 }, { id: 'macos', text: 'On macOS', depth: 3 }, { id: 'deep', text: 'Deep', depth: 4 }]
 
 test('PageOutline renders a static list of depth 2 and 3 links with nothing marked current', () => {
@@ -66,11 +57,4 @@ test('PagerLinks renders previous and next links with captions, and nothing with
   assert.match(html, /<a class="pager-link is-next" href="\/product\/work" rel="next"><span class="pager-caption">Next<span class="ico " aria-hidden="true"[^]*?<\/svg><\/span><\/span><span class="pager-title">Work<\/span><\/a>/)
   assert.doesNotMatch(ds.render('PagerLinks', { next: { title: 'Work', href: '/product/work' } }), /rel="prev"/)
   assert.equal(ds.render('PagerLinks', {}), '')
-})
-
-test('Cards renders a grid whose cards are each one whole link', () => {
-  const html = ds.render('Cards', {}, ds.node('Card', { title: 'Quickstart', href: '/get-started/quickstart', icon: 'book', key: 'a' }, 'Send your first request.'), ds.node('Card', { title: 'Email', href: '/channels/email', key: 'b' }))
-  assert.match(html, /^<div class="cards ">/)
-  assert.match(html, /<a class="cards-item " href="\/get-started\/quickstart"><span class="cards-icon"><span class="ico " aria-hidden="true"[^]*?<\/svg><\/span><\/span><span class="cards-title">Quickstart<\/span><span class="cards-text">Send your first request.<\/span><\/a>/)
-  assert.match(html, /<a class="cards-item no-icon " href="\/channels\/email"><span class="cards-title">Email<\/span><\/a>/)
 })

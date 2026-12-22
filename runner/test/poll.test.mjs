@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createApi } from '../api.mjs'
-import { CACHED, eventually, gated, setup } from './harness.mjs'
+import { CACHED, eventually, gated, setup, sleep } from './harness.mjs'
 
 const beating = { backend: { beatMs: 100, holdMs: 3000 } }
 
@@ -53,9 +53,14 @@ test('a computer that slept polls again at once, even while the old poll still l
   const { backend, start } = await setup(t, { backend: { holdMs: 600000 } })
   let jump = 0
   const { lines } = start({ wakeCheckMs: 50, clock: () => Date.now() + jump })
-  await eventually(() => backend.pollTimes.length === 1, 'the first poll')
+  let before = 0
+  await eventually(async () => {
+    before = backend.pollTimes.length
+    await sleep(600)
+    return before > 0 && backend.pollTimes.length === before
+  }, 'a poll that stays open')
   jump = 90000
-  await eventually(() => backend.pollTimes.length === 2, 'the poll after the wake')
+  await eventually(() => backend.pollTimes.length === before + 1, 'the poll after the wake')
   assert.ok(lines.some(l => l.includes('asleep')))
 })
 

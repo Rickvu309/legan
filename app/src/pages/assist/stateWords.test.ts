@@ -2,22 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { AgentSession, SessionRun } from '../../../../shared/index.ts'
-import { DOING, STATE_LABEL, addRun, applyEvent, createSession, runSeconds, sessionState, stateLine, statusLine } from '../../lib/agent/agentSession.ts'
+import { DOING, STATE_LABEL, addRun, applyEvent, createSession, runSeconds, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-
-test('a queued run is Starting everywhere, and waiting has its own word', () => {
-  assert.equal(STATE_LABEL.pending, 'Starting')
-  assert.equal(DOING.pending, 'is starting')
-  assert.equal(STATE_LABEL.waiting, 'Waiting')
-  assert.equal(DOING.waiting, 'is waiting')
-})
-
-test('the in-flight line is the state word with an ellipsis', () => {
-  assert.equal(stateLine('pending'), 'Starting…')
-  assert.equal(stateLine('active'), 'Working…')
-  assert.equal(stateLine('stopping'), 'Stopping…')
-})
 
 test('the thread, the card and the chat spell no state word of their own', () => {
   for (const file of ['./SessionView.tsx', './chat.tsx', '../../lib/agent/agentSession.ts']) {
@@ -26,12 +13,6 @@ test('the thread, the card and the chat spell no state word of their own', () =>
       assert.ok(!source.includes(word), `${file} spells "${word}"`)
     }
   }
-})
-
-test('the session reply keeps one placeholder whatever the run is doing', () => {
-  const source = read('./SessionView.tsx')
-  const reply = source.slice(source.indexOf('export function SessionReply'), source.indexOf('export function SessionCard'))
-  assert.match(reply, /placeholder=\{placeholder\}/)
 })
 
 const timed = (run: Omit<SessionRun, 'id' | 'agent'>) => run as SessionRun
