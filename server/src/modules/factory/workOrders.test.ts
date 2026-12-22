@@ -36,13 +36,15 @@ async function ready() {
   return { ...t, ...made, an, id, start, record, revOf, saved, order, edit }
 }
 
-test('a work order is marked ready only with a repository and criteria, and goes back to draft until it is built', async () => {
+test('a work order is marked ready only with text, a repository and criteria, and goes back to draft until it is built', async () => {
   const t = await ready()
   await t.edit(t.an, 'workOrders', t.id, { repository: null }, 'm1')
   assert.equal((await t.act(t.an, t.id, 'ready')).body.error?.code, 'repository_required')
   await t.edit(t.an, 'workOrders', t.id, { repository: 'github.com/kestrel/client-portal', criteria: [{ id: 'c1', text: '  ' }] }, 'm2')
   assert.equal((await t.act(t.an, t.id, 'ready')).body.error?.code, 'criteria_required')
-  await t.edit(t.an, 'workOrders', t.id, { criteria: CRITERIA }, 'm3')
+  await t.edit(t.an, 'workOrders', t.id, { criteria: CRITERIA, body: [{ id: 'b1', type: 'p', text: ' ' }] }, 'm3')
+  assert.equal((await t.act(t.an, t.id, 'ready')).body.error?.code, 'body_required')
+  await t.edit(t.an, 'workOrders', t.id, { body: BODY }, 'm4')
   assert.equal((await t.act(t.an, t.id, 'ready')).body.workOrder.stage, 'ready')
   assert.equal((await t.act(t.an, t.id, 'draft')).body.workOrder.stage, 'draft')
   await assert.rejects(t.start(), { code: 'work_order_draft' })
