@@ -82,6 +82,11 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     throw new Error(`the ${name} computer kept running`)
   }
 
+  const connectAccount = async (name, machine) => {
+    const { data: { agent, method, label, person: who = null } } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === machine), `the ${name} computer to report its account`)
+    return (await must('POST', `/machines/${machine}/accounts`, { agent, method, label, person: who })).account.id
+  }
+
   const connect = async (name, { repository = true, commands = checks } = {}) => {
     const { code } = await must('POST', '/machines/pairing', {})
     await legan(name, ['pair', code, '--server', state.site, '--name', `${name}-computer`])
@@ -91,9 +96,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
       const found = await computer(name)
       return found && (!repository || found.repos?.length) && found
     }, `the ${name} computer to report its repository`)
-    const { data: found } = await until(async () => (await all('agentAccounts')).find(row => row.data.machine === id), `the ${name} computer to report its account`)
-    const { account } = await must('POST', `/machines/${id}/accounts`, { agent: found.agent, method: found.method, label: found.label })
-    return { machine: id, account: account.id }
+    return { machine: id, account: await connectAccount(name, id) }
   }
 
   const project = async () => {
@@ -224,7 +227,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   }
 
   return {
-    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, press, review, accept, deliver, deliveries, delivered, lend, asComputer, claim, attempt, reached, ended, events, download, database, agentCalls, server,
+    stranger, state, bench, person, api, ask, must, all, read, write, legan, computer, connect, start, lose, project, plan, approve, order, connectAccount, press, review, accept, deliver, deliveries, delivered, lend, asComputer, claim, attempt, reached, ended, events, download, database, agentCalls, server,
     runner: name => runners.get(name),
     stage: async id => (await read('workOrders', id))?.stage,
     log: name => readFileSync(join(bench.computers[name].home, 'runner.log'), 'utf8'),

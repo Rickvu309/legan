@@ -343,8 +343,7 @@ export const SCENARIOS = {
         assert.ok(['account_disconnected', 'machine_revoked'].includes(attempt.reason), `${name}: ${attempt.reason} ${attempt.error}`)
         await until(() => !alive(call.pid), `the agent to end after ${name}`, 30_000)
         if (name === 'disconnect') {
-          const found = (await w.all('agentAccounts')).find(row => row.data.machine === account.machine).data
-          await w.must('POST', `/machines/${account.machine}/accounts`, { agent: found.agent, method: found.method, label: found.label })
+          await w.connectAccount('account', account.machine)
         }
       }
     },
