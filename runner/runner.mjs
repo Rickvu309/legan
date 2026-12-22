@@ -20,7 +20,7 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
-  killGraceMs = 3000, heartbeatMs = 20000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
+  killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
   probeEveryMs = 10 * 60 * 1000, version, eventDelayMs = 50, eventBurst = 25, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
@@ -109,9 +109,9 @@ export function createRunner({
         if ((batch.at(-1)?.seq ?? 0) > (run.savedSeq ?? 0)) save()
         let answer
         try {
-          answer = await api.events(run.id, run.leaseToken, batch)
+          answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
         } catch (error) {
-          if (error instanceof Unreachable && batch.length) {
+          if (error instanceof Unreachable && (batch.length || run.pending.length)) {
             if (attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
             await pause(retryMs[Math.min(attempt++, retryMs.length - 1)])
             continue
@@ -169,7 +169,7 @@ export function createRunner({
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [],
-      state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(),
+      state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, exited(held.child)]),
     }
     runs.set(run.id, run)
     log(`run ${run.id}: claimed for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`)
@@ -186,6 +186,11 @@ export function createRunner({
     dispatch(run, { type: 'prepare' })
   }
 
+  function exited(child) {
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return null
+    return new Promise(ok => child.once('exit', ok))
+  }
+
   function watch(run) {
     run.sentAt = Date.now()
     run.beat = setInterval(() => {
@@ -196,6 +201,8 @@ export function createRunner({
 
   async function start(run) {
     try {
+      await run.after
+      if (run.state !== 'preparing') return
       await mkdir(run.cwd, { recursive: true })
       const targets = new Map()
       for (const input of run.inputs) {
