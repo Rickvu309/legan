@@ -1,3 +1,4 @@
 .se-notice { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-xs); color: var(--body); }
 .se-notice p { margin: 0; text-wrap: pretty; }
 .se-notice > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.ws-doc-col > .se-notice, .dk-head > .se-notice { margin-block: var(--space-2) var(--space-3); }
