@@ -81,22 +81,27 @@ export function markdown(pairs, alone, urls) {
   ].join('\n')
 }
 
-const USAGE = `Usage: node ci/proof.mjs --before <main.png> --after <branch.png> [--mark 'area <n> = <note>']... [--before … --after …] [more.png …] [--pr <number>]
-   or: node ci/proof.mjs --ci --story <id> [--mark '<role> <name> = <note>']... [--route <path>] [--pr <number>]   takes both pictures on CI; --ci --help says more
+const USAGE = `Usage: node ci/proof.mjs --before <main.png> --after <branch.png> --mark 'area <n> = <note>'... [--before … --after … --mark …] [more.png …] [--pr <number>]
+   or: node ci/proof.mjs --ci --story <id> --mark '<role> <name> = <note>'... [--route <path> --mark …] [--pr <number>]   takes both pictures on CI; --ci --help says more
 
-Compares each pair pixel for pixel. For a pair that differs it draws a marked copy of the after picture in a local
-Chrome, with each changed area ringed and numbered, publishes the before, the after and the marked copy, and prints the
-table and the marked picture to paste under ## Before / after. A pair is two PNG pictures of the same size. A --mark
-after a pair gives changed area <n> your note in place of its size. A picture with no --before is published alone.`
+Compares each pair pixel for pixel. For a pair that differs it draws one annotated picture in a local Chrome: the before
+above or beside the after, both cropped to what your notes name, a red number with an arrow at the same spot on each,
+and your numbered notes under them. Each --mark after a pair is one number: area <n> = <note> points at changed area
+<n>, as the printed line numbers them, and says what changed there in at most 90 characters. A pair that differs needs
+at least one. It publishes the before, the after and the annotated picture, and prints them to paste under
+## Before / after. A pair is two PNG pictures of the same size. A picture with no --before is published alone.`
 
 const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played] [--mark '<role> <name> = <note>']...]... [--route <path>[:dark][:<width>] [--mark …]...]... [--drive '<JSON list of steps ending in a shot>' [--mark 'area <n> = <note>']...]... [--pr <number>] [--include-dirty]
 
 Builds the merge base with origin/main and this commit on a GitHub runner, captures each target on both at the same
 viewport (900 px high, 1440 px wide unless :<width>) and theme (light unless :dark), and says for each pair whether
-it is identical or how much differs. For each pair that differs it draws a marked copy of the after picture with each
-changed area ringed and numbered. A --mark after a target rings that control on the marked copy with your note of at
-most 90 characters, or with area <n> gives that changed area your note in place of its size; a drive takes area marks
-only. Then it puts the pictures on the proof release and prints the Before | After table and the marked pictures. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
+it is identical or how much differs. For each pair that differs it draws one annotated picture: the
+before and the after cropped to what your notes name, a red number with an arrow at the same spot on each side, and
+your numbered notes under them. Each --mark after a target is one number, in the order you write them, with a note of
+at most 90 characters: '<role> <name> = <note>' points at that control on both sides, grey on a side that lacks it,
+and 'area <n> = <note>' points at changed area <n> as the printed line numbers them. A drive takes area marks only. A
+pair that differs needs at least one mark; without one nothing is published, and the run prints the numbered areas.
+Then it puts the pictures on the proof release and prints the annotated pictures and the Before | After table. With --pr it replaces the generated part of that PR's ## Before / after section, keeps your sentences there,
 and writes "No visible change:" with the measured reason when every pair is identical.
 A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
 shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app. A drive runs verify steps on a stack of each side.`
@@ -151,7 +156,9 @@ export async function onCi(values, io, tokens = []) {
   const unmarked = notMarked(manifest.pairs)
   if (unmarked.length) {
     for (const line of unmarked) io.err(line)
-    io.err(`Nothing is published${pr ? ` and #${pr} is unchanged` : ''}: the pr-body check refuses a pair that differs with no marked picture. Fix the --mark, or shoot both sides at one size, and run it again.`)
+    io.err(`Nothing is published${pr ? ` and #${pr} is unchanged` : ''}: the pr-body check refuses a pair that differs with no annotated picture. Add or fix the --mark, or shoot both sides at one size, and run it again.`)
+    const kept = manifest.pairs.filter(pair => pair.before && pair.after && pair.areas?.length && !pair.marked)
+    if (kept.length) io.err(`To note changed areas without a new run, annotate the pictures this run kept:\n${kept.map(pair => `  node ci/proof.mjs --before ${join(folderPath, pair.before)} --after ${join(folderPath, pair.after)} --mark 'area 1 = <what changed there>'${pr ? ` --pr ${pr}` : ''}`).join('\n')}`)
     return 1
   }
   const pictures = manifest.pairs.filter(shownPair).flatMap(pair => [pair.before, pair.after, pair.marked].filter(Boolean))
@@ -240,7 +247,7 @@ export async function onPictures(tokens, io, { pr, run, mark = markOnThisCompute
     ...[pair.marks.length ? marksOf(pair.marks, 'picture').problem : null].filter(Boolean),
   ])
   const stems = pairs.map(pair => stemOf(pair.after))
-  problems.push(...pairs.filter((pair, at) => stems.indexOf(stems[at]) !== at).map(pair => `${pair.after} and ${pairs[stems.indexOf(stemOf(pair.after))].after} publish under one name, ${stemOf(pair.after)}, so their marked copies would clash. Rename one.`))
+  problems.push(...pairs.filter((pair, at) => stems.indexOf(stems[at]) !== at).map(pair => `${pair.after} and ${pairs[stems.indexOf(stemOf(pair.after))].after} publish under one name, ${stemOf(pair.after)}, so their annotated pictures would clash. Rename one.`))
   if (problems.length) {
     io.err(problems.join('\n'))
     return 2
@@ -273,7 +280,7 @@ export async function onPictures(tokens, io, { pr, run, mark = markOnThisCompute
     for (const pair of changed) io.out(`pair    ${lineOf(pair)}`)
     const unmarked = changed.filter(pair => !pair.marked)
     if (unmarked.length) {
-      for (const pair of unmarked) io.err(`Could not mark ${pair.label}: ${pair.markedError ?? 'nothing to ring'}`)
+      for (const pair of unmarked) io.err(`Could not annotate ${pair.label}: ${pair.markedError ?? 'nothing to point at'}`)
       return 1
     }
     const folder = folderOf({ pr, branch: pr ? undefined : run('git', ['branch', '--show-current']).trim() })

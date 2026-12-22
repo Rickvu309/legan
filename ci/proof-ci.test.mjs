@@ -7,7 +7,8 @@ import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { END, START, blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaItems, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
+import { SHEET, cropOf, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
 
@@ -82,7 +83,7 @@ test('the proof task takes only checked targets, and needs the server only for d
 })
 
 const manifest = pairs => ({ base: 'a'.repeat(40), head: 'b'.repeat(40), pairs })
-const changed = { label: 'story pages--inbox, light, 1440px', before: 'before-01-pages--inbox.png', after: 'after-01-pages--inbox.png', identical: false, difference: '3.10% of pixels differ (1 of 1x1), 1 area differs: x 0 to 0, y 0 to 0', marked: 'after-01-pages--inbox-marked.png', notes: ['1. Changed, 1x1 picture px (ring on area 1)'] }
+const changed = { label: 'story pages--inbox, light, 1440px', before: 'before-01-pages--inbox.png', after: 'after-01-pages--inbox.png', identical: false, difference: '3.10% of pixels differ (1 of 1x1), 1 area differs: x 0 to 0, y 0 to 0', marked: 'after-01-pages--inbox-marked.png' }
 const same = { label: 'route /inbox, dark, 1440px', before: 'before-02-inbox-dark.png', after: 'after-02-inbox-dark.png', identical: true, difference: 'identical, pixel for pixel' }
 const urls = new Map([[changed.before, url('pr-9-before-1.png')], [changed.after, url('pr-9-after-2.png')], [changed.marked, url('pr-9-after-2-marked.png')], [same.before, url('pr-9-before-3.png')], [same.after, url('pr-9-after-4.png')]])
 
@@ -149,7 +150,7 @@ test('a filled body passes the pr-body check for a change a person sees', () => 
   assert.deepEqual(faults({ body: replaceSection(BODY, blockOf(manifest([changed]), urls)), paths, repository: REPO, template }), [])
   assert.deepEqual(faults({ body: replaceSection(BODY, blockOf(manifest([same]), new Map())), paths, repository: REPO, template }), [])
   const bare = { ...changed, marked: undefined, markedError: 'no browser to draw it in' }
-  assert.match(faults({ body: replaceSection(BODY, blockOf(manifest([bare]), urls)), paths, repository: REPO, template }).join('\n'), /shows a before and an after with no marked picture of where they differ/)
+  assert.match(faults({ body: replaceSection(BODY, blockOf(manifest([bare]), urls)), paths, repository: REPO, template }).join('\n'), /shows a before and an after with no annotated picture of what changed/)
 })
 
 const paint = boxes => (x, y) => boxes.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b) ? [0, 0, 0, 255] : [255, 255, 255, 255]
@@ -185,7 +186,7 @@ test('every pair of one size that differs is marked, however much of it differs'
   assert.equal(markable({ before: 'b.png', after: 'a.png' }), false, 'an identical pair has no areas')
   assert.equal(compare(white, image(100, 120)).areas.length, 0, 'nor does a pair of two sizes')
   assert.equal(markable({ before: 'b.png', after: 'a.png', areas: most.areas, markedError: 'mark button Send: the after picture shows no button named "Send"' }), false, 'a control that could not be found leaves the pair unmarked')
-  const send = { kind: 'mark', box: { x: 1, y: 1, width: 4, height: 2 }, target: { role: 'button', name: 'Send' }, note: 'Sends at once' }
+  const send = { role: 'button', name: 'Send', boxes: [null, { x: 1, y: 1, width: 4, height: 2 }] }
   assert.equal(markable({ after: 'a.png', controls: [send] }), true, 'an after picture with no before is marked when it names a control')
   assert.equal(markable({ after: 'a.png' }), false)
 })
@@ -210,50 +211,104 @@ test('a mark names a control or a numbered area, follows the target it marks, an
   assert.match(checkTask({ task: 'proof', options: { targets: [{ story: 'pages--inbox', marks: [{ role: 'button', name: 'Send' }] }] } }).problems[0], /has no note/)
 })
 
-test('the marked picture has its own name next to the untouched pair, and each area becomes a numbered mark in page pixels', () => {
-  assert.equal(markedName('after-01-pages--inbox.png'), 'after-01-pages--inbox-marked.png', 'the marked name is the after name and -marked, so the pr-body check finds it from the after picture')
+test('the annotated picture has its own name next to the untouched pair, and each --mark is one numbered callout in page pixels, in the order written', () => {
+  assert.equal(markedName('after-01-pages--inbox.png'), 'after-01-pages--inbox-marked.png', 'the name is the after name and -marked, so the pr-body check finds it from the after picture')
   assert.equal(markedName('/x/board branch.png'), 'board branch-marked.png')
-  assert.equal(areaItems([{ left: 20, top: 40, right: 119, bottom: 59 }], 2, [{ role: 'area', name: '1', note: 'Bold now' }, { role: 'button', name: 'Send', note: 'x' }])[0].note, 'Bold now', 'an area mark gives the area its note in place of its size')
-  assert.throws(() => areaItems([{ left: 20, top: 40, right: 119, bottom: 59 }], 2, [{ role: 'area', name: '2', note: 'Bold now' }]), /mark area 2 = Bold now: the pair has 1 changed area, numbered in its line/)
-  assert.deepEqual(areaItems([{ left: 20, top: 40, right: 119, bottom: 59 }], 2), [{ kind: 'mark', box: { x: 10, y: 17, width: 50, height: 16 }, target: { role: 'area', name: '1' }, note: 'Changed, 100x20 picture px' }], 'a thin area is drawn at least 16 px tall, centred on it, and its note gives the measured size in picture pixels like the printed line')
+  const area = { left: 20, top: 40, right: 119, bottom: 59 }
+  assert.deepEqual(areaBox(area, 2), { x: 10, y: 17, width: 50, height: 16 }, 'a thin area is drawn at least 16 px tall, centred on it, in page pixels')
+  const send = { role: 'button', name: 'Send', boxes: [null, { x: 300, y: 200, width: 60, height: 24 }] }
+  const pair = { before: 'b.png', after: 'a.png', areas: [area], controls: [send], marks: [{ role: 'button', name: 'Send', note: 'Sends at once' }, { role: 'area', name: '1', note: 'Bold now' }] }
+  assert.deepEqual(calloutsOf(pair, 2), [
+    { note: 'Sends at once', boxes: [null, { x: 300, y: 200, width: 60, height: 24 }] },
+    { note: 'Bold now', boxes: [{ x: 10, y: 17, width: 50, height: 16 }, { x: 10, y: 17, width: 50, height: 16 }] },
+  ], 'a control has its own box on each side, null where it is missing, and an area is the same spot on both')
+  assert.deepEqual(calloutsOf({ after: 'a.png', controls: [send], marks: pair.marks.slice(0, 1) }, 2), [{ note: 'Sends at once', boxes: [{ x: 300, y: 200, width: 60, height: 24 }] }], 'an after picture alone has one side')
+  assert.throws(() => calloutsOf({ ...pair, marks: [{ role: 'area', name: '2', note: 'Bold now' }] }, 2), /mark area 2 = Bold now: the pair has 1 changed area, numbered in its line/)
+  assert.throws(() => calloutsOf({ ...pair, marks: undefined }, 2), /^Error: no --mark says what changed, and each number on the annotated picture needs your note\. The run numbers one changed area, in picture pixels: 1\. x 20 to 119, y 40 to 59\. Add --mark 'area <n> = <what changed there>'/, 'a size is never a note: a pair that differs needs one written')
+  assert.deepEqual(controlsOf({ width: 1440, marks: [{ role: 'area', name: '1', note: 'x' }, { role: 'button', name: 'Send', note: 'y' }] }, { before: [null], after: [{ x: 1, y: 2, width: 3, height: 4 }] }), [{ role: 'button', name: 'Send', boxes: [null, { x: 1, y: 2, width: 3, height: 4 }] }])
+  assert.throws(() => controlsOf({ width: 1440, marks: [{ role: 'button', name: '~Send', note: 'y' }] }, { before: [null], after: [null] }), /mark button ~Send: neither picture shows a button named "Send" inside the 1440x900 window/)
   const busy = busyBoxes(decode(image(64, 32, paint([[3, 3, 5, 5], [40, 20, 60, 22]]))))
   assert.deepEqual(busy, [{ x: 0, y: 0, width: 16, height: 16 }, { x: 32, y: 16, width: 32, height: 16 }])
 })
 
-test('the block shows the marked picture under the table with its numbered notes', () => {
-  const two = { ...changed, difference: '40.00% of pixels differ (40 of 10x10), 2 areas differ: 1. x 1 to 2, y 1 to 2; 2. x 7 to 8, y 7 to 8', notes: ['1. Sources are links now (ring on area 1)', '2. Changed, 2x2 picture px (ring on area 2)', '3. Sends at once (ring on button Send)'] }
+test('the crop holds every callout with room around it, at least a readable size, inside the page', () => {
+  const viewport = { width: 1440, height: 900 }
+  assert.deepEqual(cropOf([{ x: 300, y: 200, width: 60, height: 24 }], viewport), { x: 130, y: 132, width: 400, height: 160 }, 'a small control gets the least size, centred on it')
+  assert.deepEqual(cropOf([{ x: 100, y: 100, width: 300, height: 40 }, { x: 900, y: 500, width: 100, height: 40 }], viewport), { x: 36, y: 36, width: 1028, height: 568 }, 'two callouts share one crop with 64 px around them')
+  assert.deepEqual(cropOf([{ x: 1400, y: 880, width: 80, height: 40 }], viewport), { x: 1040, y: 740, width: 400, height: 160 }, 'a callout at the edge keeps the crop inside the page')
+  assert.deepEqual(cropOf([null, null], viewport), { x: 0, y: 0, width: 1440, height: 900 })
+  assert.deepEqual(cropOf([{ x: 0, y: 0, width: 1440, height: 900 }], viewport), { x: 0, y: 0, width: 1440, height: 900 }, 'a change across the page shows the page')
+})
+
+test('a small crop sits beside the other side, a wide one sits under it, and both fit the sheet', () => {
+  const small = shapeOf(400, 160)
+  assert.equal(small.sideBySide, true)
+  assert.ok(small.width * 2 + SHEET.margin * 4 <= SHEET.width - SHEET.gap * 2 - SHEET.pad * 2)
+  const wide = shapeOf(1440, 900)
+  assert.equal(wide.sideBySide, false)
+  assert.ok(wide.width + SHEET.margin * 2 <= SHEET.width - SHEET.gap * 2 - SHEET.pad * 2)
+  assert.equal(shapeOf(400, 160, 1).sideBySide, false, 'one side alone is never beside anything')
+})
+
+test('each callout has one number at the same spot on both sides, an arrow to its target on each, and none where the target is missing', () => {
+  const callouts = [{ note: 'Sends at once', boxes: [null, { x: 300, y: 200, width: 60, height: 24 }] }, { note: 'Bold now', boxes: [{ x: 320, y: 260, width: 50, height: 16 }, { x: 320, y: 260, width: 50, height: 16 }] }]
+  const sides = [{ label: 'BEFORE (main)', missing: 'not on main', src: 'data:,' }, { label: 'AFTER (this PR)', missing: 'gone in this PR', src: 'data:,' }]
+  const plan = sheetPlan({ viewport: { width: 1440, height: 900 }, sides, callouts })
+  assert.equal(plan.circles.length, 2)
+  assert.notDeepEqual(plan.circles[0], plan.circles[1], 'two numbers never sit on one spot')
+  assert.equal(plan.arrows[0][0], null, 'the before side has no arrow for a control it lacks')
+  assert.ok(plan.arrows[1][0] && plan.arrows[0][1] && plan.arrows[1][1])
+  for (const circle of plan.circles) assert.ok(circle.x > -SHEET.margin && circle.y > -SHEET.margin && circle.x < plan.shape.width + SHEET.margin && circle.y < plan.shape.height + SHEET.margin, 'a number stays in the frame around the picture')
+  const html = sheetHtml({ title: 'story pages--inbox, light, 1440px', sides, callouts, plan })
+  assert.match(html, /BEFORE \(main\)[\s\S]*AFTER \(this PR\)/)
+  assert.match(html, /<li><span class="number">1<\/span><span>Sends at once <span class="missing">\(not on main\)<\/span><\/span><\/li><li><span class="number">2<\/span><span>Bold now<\/span><\/li>/, 'the notes are numbered under the pictures, and say which side lacks the thing')
+  assert.equal((html.match(/data-callout="1"/g) ?? []).length, 2, 'number 1 is drawn on both sides')
+  const one = { note: 'x & y', boxes: [callouts[0].boxes[1]] }
+  assert.match(sheetHtml({ title: '<b>', badge: 'No picture on main', sides: sides.slice(1), callouts: [one], plan: sheetPlan({ viewport: { width: 1440, height: 900 }, sides: sides.slice(1), callouts: [one] }) }), /<h2>&lt;b&gt;<span class="badge">No picture on main<\/span><\/h2>[\s\S]*x &amp; y/)
+})
+
+test('the block shows the annotated picture above the table', () => {
+  const two = { ...changed, difference: '40.00% of pixels differ (40 of 10x10), 2 areas differ: 1. x 1 to 2, y 1 to 2; 2. x 7 to 8, y 7 to 8' }
   const block = blockOf(manifest([two, same]), urls)
-  assert.ok(block.includes(`| ![Before: ${two.label}](${url('pr-9-before-1.png')}) | ![After: ${two.label}](${url('pr-9-after-2.png')}) |`), 'the pair stays as it was taken')
-  assert.ok(block.includes(`Marked on the after picture of ${two.label}, numbered as listed under it:\n\n![Marked: ${two.label}](${url('pr-9-after-2-marked.png')})\n\n1. Sources are links now (ring on area 1)\n2. Changed, 2x2 picture px (ring on area 2)\n3. Sends at once (ring on button Send)`))
-  assert.ok(block.indexOf('after-2-marked') > block.indexOf(url('pr-9-after-2.png')), 'the marked picture comes after the pair')
-  assert.ok(block.includes(`- ${two.label}: ${two.difference}. The marked picture under the table rings and numbers what to look at on the after picture.`))
-  assert.ok(blockOf(manifest([{ ...two, marked: undefined, markedError: 'mark button Send: the after picture shows no button named "Send"' }]), urls).includes(`. Not marked: mark button Send: the after picture shows no button named "Send".`), 'a pair left unmarked says why')
+  assert.ok(block.includes(`![Annotated before and after: ${two.label}](${url('pr-9-after-2-marked.png')})\n\n| Before | After |`), 'the annotated picture leads, and the pair follows as it was taken')
+  assert.ok(block.includes(`| ![Before: ${two.label}](${url('pr-9-before-1.png')}) | ![After: ${two.label}](${url('pr-9-after-2.png')}) |`))
+  assert.ok(block.includes(`- ${two.label}: ${two.difference}. The annotated picture above the table numbers each note on both sides.`))
+  assert.ok(blockOf(manifest([{ ...two, marked: undefined, markedError: 'mark button Send: neither picture shows a button named "Send"' }]), urls).includes(`. Not marked: mark button Send: neither picture shows a button named "Send".`), 'a pair left unmarked says why')
   assert.deepEqual(faults({ body: `**Now:** x.\n**Proof:** y.\n\n## Before / after\n\n${block}\n`, paths: ['app/src/pages/assist/Inbox.tsx'], repository: REPO }), [])
 })
 
-test('markAll numbers the areas first, then the named controls, and keeps the notes beside the marked picture', async () => {
+test('markAll draws one annotated card per pair from both pictures, and names what stops a pair before it opens a browser', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-proof-mark-'))
-  writeFileSync(join(dir, 'after-01-x.png'), image(20, 10))
-  writeFileSync(join(dir, 'after-02-y.png'), image(20, 10))
-  const send = { kind: 'mark', box: { x: 1, y: 1, width: 4, height: 2 }, target: { role: 'button', name: 'Send' }, note: 'Sends at once' }
+  for (const name of ['before-01-x.png', 'after-01-x.png', 'before-02-y.png', 'after-02-y.png', 'before-03-z.png', 'after-03-z.png']) writeFileSync(join(dir, name), image(20, 10))
   const area = { left: 0, top: 0, right: 3, bottom: 3 }
+  const send = { role: 'button', name: 'Send', boxes: [{ x: 1, y: 1, width: 4, height: 2 }, null] }
   const pairs = [
-    { before: 'before-01-x.png', after: 'after-01-x.png', areas: [area], marks: [{ role: 'area', name: '1', note: 'Bold now' }, { role: 'button', name: 'Send', note: 'Sends at once' }], controls: [send] },
-    { before: 'before-02-y.png', after: 'after-02-y.png', areas: [area], marks: [{ role: 'area', name: '3', note: 'Bold now' }] },
+    { label: 'x', before: 'before-01-x.png', after: 'after-01-x.png', areas: [area], marks: [{ role: 'button', name: 'Send', note: 'Sends at once' }, { role: 'area', name: '1', note: 'Bold now' }], controls: [send] },
+    { label: 'y', before: 'before-02-y.png', after: 'after-02-y.png', areas: [area], marks: [{ role: 'area', name: '3', note: 'Bold now' }] },
+    { label: 'z', before: 'before-03-z.png', after: 'after-03-z.png', areas: [area] },
   ]
   const drawn = []
   let closed = 0
-  await markAll(pairs, dir, { open: async () => ({ close: async () => { closed++ } }), draw: async (page, after, items, file) => { drawn.push({ after, items, file }) } })
+  await markAll(pairs, dir, { open: async () => ({ close: async () => { closed++ } }), draw: async (page, card, file) => { drawn.push({ card, file }) } })
   assert.equal(closed, 1)
-  assert.deepEqual(drawn.map(d => [d.after, d.file, d.items.map(i => `${i.target.role} ${i.target.name}`)]), [[join(dir, 'after-01-x.png'), join(dir, 'after-01-x-marked.png'), ['area 1', 'button Send']]])
-  assert.deepEqual(drawn[0].items[0].box, { x: -7, y: -7, width: 16, height: 16 }, 'a 20x10 picture is shot at scale 2, so a 4 px area is 2 page px, drawn 16 px wide around it')
+  assert.equal(drawn.length, 1)
+  assert.equal(drawn[0].file, join(dir, 'after-01-x-marked.png'))
+  assert.deepEqual(drawn[0].card.sides.map(side => side.label), ['BEFORE (main)', 'AFTER (this PR)'])
+  assert.ok(drawn[0].card.sides.every(side => side.src.startsWith('data:image/png;base64,')))
+  assert.deepEqual(drawn[0].card.callouts.map(callout => callout.note), ['Sends at once', 'Bold now'], 'numbered in the order the marks were written')
+  assert.deepEqual(drawn[0].card.callouts[1].boxes[0], { x: -7, y: -7, width: 16, height: 16 }, 'a 20x10 picture is shot at scale 2, so a 4 px area is 2 page px, drawn 16 px wide around it')
+  assert.equal(drawn[0].card.plan.arrows[1][0], null, 'the after side has no arrow for the control it lost')
   assert.equal(pairs[0].marked, 'after-01-x-marked.png')
-  assert.deepEqual(pairs[0].notes, ['1. Bold now (ring on area 1)', '2. Sends at once (ring on button Send)'])
-  assert.equal(pairs[1].marked, undefined)
   assert.match(pairs[1].markedError, /mark area 3 = Bold now: the pair has 1 changed area/)
-  const lost = [{ before: 'before-01-x.png', after: 'after-01-x.png', areas: [area] }]
+  assert.match(pairs[2].markedError, /no --mark says what changed/)
+  const none = [{ label: 'z', before: 'before-03-z.png', after: 'after-03-z.png', areas: [area] }]
+  await markAll(none, dir, { open: async () => assert.fail('no card, no browser') })
+  assert.match(none[0].markedError, /no --mark says what changed/)
+  const lost = [{ label: 'x', before: 'before-01-x.png', after: 'after-01-x.png', areas: [area], marks: [{ role: 'area', name: '1', note: 'Bold now' }] }]
   await markAll(lost, dir, { open: async () => { throw new Error('Chrome is not installed\nmore') } })
   assert.equal(lost[0].markedError, 'no browser to draw it in: Chrome is not installed; more', 'every line of the reason stays, such as how to install Chrome')
+  const alone = cardOf({ label: 'x', after: 'after-01-x.png', beforeError: 'story x: it did not render in 30 s', controls: [{ role: 'button', name: 'Send', boxes: [null, { x: 1, y: 1, width: 4, height: 2 }] }], marks: [{ role: 'button', name: 'Send', note: 'New' }] }, dir)
+  assert.deepEqual([alone.badge, alone.reason, alone.sides.length], ['No picture on main', 'story x: it did not render in 30 s', 1])
 })
 
 test('a story is shot at rest unless the target asks for its played state', () => {
