@@ -8,7 +8,7 @@ import { HelpMenu } from '../../shell/HelpMenu.tsx'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { available, hiddenPath } from '../../lib/available.ts'
+import { available, hiddenPath, factoryOn } from '../../lib/available.ts'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
 import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.tsx'
@@ -17,6 +17,8 @@ import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
 import { ComputerSettings } from './computers.tsx'
+import { OneComputer } from './oneComputer.tsx'
+import { COMPUTERS_PATH } from './computerFacts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
@@ -105,6 +107,7 @@ function parentOf(section: string | undefined, id: string | undefined): string |
   if (!section) return null
   if (section === 'audit') return '/settings/security'
   if (section === 'agents' && id === 'computer') return null
+  if (section === 'computer') return id ? COMPUTERS_PATH : null
   if (id) return '/settings/' + section
   return null
 }
@@ -119,14 +122,15 @@ const HIDDEN_ROWS = new Set([
   ...available('localSettings') ? [] : ['First month of the fiscal year', 'Time zone', 'Region', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest', 'Keep finished chats', 'Initiative updates'],
   ...available('localWorkspace') ? [] : ['Delete workspace', 'Another workspace'],
 ])
+const FACTORY_ROWS = new Set(['Repositories', 'Run commands for work orders', 'Change your own working folder', 'Use its accounts from your other computers'])
 const SEARCH_ROWS: Record<string, string[]> = ROWS
 const FEATURE_PAGES: Partial<Record<string, unknown>> = FEATURES
 const isFeature = (section: string): section is ComponentProps<typeof FeaturePage>['id'] => !!FEATURE_PAGES[section]
 const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => !i.to || !hiddenPath(i.to)) })).filter(g => g.items.length)
 
-const filterGroups = (groups: NavGroup[], t: string): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
+const filterGroups = (groups: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
   .map(g => ({ ...g, items: g.items.flatMap(i => {
-    const hits = (SEARCH_ROWS[i.id] || []).filter(r => !HIDDEN_ROWS.has(r) && r.toLowerCase().includes(t))
+    const hits = (SEARCH_ROWS[i.id] || []).filter(r => !HIDDEN_ROWS.has(r) && (builds || !FACTORY_ROWS.has(r)) && r.toLowerCase().includes(t))
     return hits.length || (i.label + ' ' + (i.words || '')).toLowerCase().includes(t) ? [{ ...i, hits }] : []
   }) }))
   .filter(g => g.items.length)
@@ -180,6 +184,7 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
 function SettingsSidebar({ section, id }: { section: string | undefined; id: string | undefined }) {
   const teams = useStore(s => s.teams)
   const synced = useStore(s => computersOf(s).synced)
+  const builds = useStore(factoryOn)
   const [q, setQ] = useState('')
   const nav = useRef<HTMLElement>(null)
   const help = usePopover<HTMLButtonElement>()
@@ -190,7 +195,7 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
     { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
   ], [teams])
   const navGroups = useMemo((): NavGroup[] => synced ? NAV : NAV.map(g => ({ ...g, items: g.items.map(i => i.id === 'computer' ? { ...i, label: 'This computer' } : i) })), [synced])
-  const groups = useMemo(() => filterGroups([...navGroups, { group: 'Your teams', items: teamItems }], t), [t, navGroups, teamItems])
+  const groups = useMemo(() => filterGroups([...navGroups, { group: 'Your teams', items: teamItems }], t, builds), [t, navGroups, teamItems, builds])
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector<HTMLElement>('[aria-current=page]')
     if (!item || !list) return
@@ -226,6 +231,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'templates': return id ? <EditTemplate id={id} type={query['type']} /> : <Templates />
     case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />
     case 'agents': return id === 'legan' ? <AgentSetup /> : id === 'computer' ? <ComputerSettings /> : <Agents />
+    case 'computer': return id ? <OneComputer id={id} /> : <ComputerSettings />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
     case 'security': return <Security />

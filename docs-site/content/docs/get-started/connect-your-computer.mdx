@@ -46,10 +46,14 @@ curl -fsSL https://legan.app/install.sh | LEGAN_CODE=YOURCODE bash
 
 ## Check that it is online
 
-Open **Settings**, then **Computers**. Each computer shows **Online** or **Offline**.
+Open **Settings**, then **Computers**. Each computer shows whether it can take work now.
 
 - **Online** means the runner is running and Legan can send it work.
+- **Not ready** means it is online, but neither Claude Code nor Codex is ready on it.
+- **Paused** means you turned off **Take new work** on its page. Running work finishes, and nothing new starts there.
 - **Offline** means Legan cannot reach it. Wake the computer, or start Legan on it again.
+
+Select a computer to open its page. For an offline computer, the page says when its details were last checked.
 
 The runner starts by itself when you log in to the computer. Work only runs while the computer is on and online.
 
@@ -57,13 +61,13 @@ The runner starts by itself when you log in to the computer. Work only runs whil
 
 ## More than one computer
 
-Run **Add computer** on each computer you want to use. One of them is the **Default**: new work runs there. To change it, open the computer's actions and select **Make default**. On the **Work** page, the computer chip lets you pick another computer for one request.
+Run **Add computer** on each computer you want to use. One of them is the **Default**: new work runs there. To change it, open the computer's page and select **Make default**. On the **Work** page, the computer chip lets you pick another computer for one request.
 
 Under **Agents** on the same page, **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
 
 ## Remove a computer
 
-Open the computer's actions and select **Remove computer**. Legan stops sending work to it and signs it out. To use it again, add it with a new command.
+Open the computer's page. Under **Remove computer**, select **Remove**. Legan ends the work running on it and signs it out. To use it again, add it with a new command.
 
 To remove the runner itself from the computer, run the uninstall command that the install printed at the end.
 
@@ -78,7 +82,7 @@ Check that the command finished without an error in Terminal or PowerShell. If t
 </Accordion>
 
 <Accordion title="Claude Code or Codex is not ready">
-The dialog and **Settings**, **Computers** tell you what is missing: not installed, not signed in, or needs an update. Fix it on that computer. Legan checks again within 10 minutes.
+The dialog and the computer's page in **Settings**, **Computers** tell you what is missing: not installed, not signed in, or needs an update. Fix it on that computer. Legan checks again within 10 minutes.
 </Accordion>
 
 <Accordion title="The computer shows Offline">
