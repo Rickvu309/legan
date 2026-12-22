@@ -8,6 +8,7 @@ import {
   ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
+import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, Run } from './richText.ts'
 import { openLink } from './links.ts'
 import { useScrollCue } from './tableScroll.ts'
@@ -211,6 +212,7 @@ type TableBlockProps = { b: EdBlock; onChange: (b: EdBlock) => void; onRemove: (
 function TableBlock({ b, onChange, onRemove, readOnly, changed }: TableBlockProps) {
   const set = (r: number, c: number, v: string) => onChange({ ...b, rows: b.rows!.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
   const [cue, more] = useScrollCue()
+  const numeric = numericColumns(b.rows!)
   return (
     <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
       <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
@@ -218,7 +220,7 @@ function TableBlock({ b, onChange, onRemove, readOnly, changed }: TableBlockProp
           <tbody>
             {b.rows!.map((row, r) => (
               <tr key={r}>{row.map((cell, c) => (
-                <td key={c} className={r === 0 ? 'wx-head' : undefined}>
+                <td key={c} className={r === 0 ? 'wx-head' : undefined} data-number={numeric[c] ? '' : undefined}>
                   <Textarea bare autoSize rows={1} value={cell} readOnly={readOnly} aria-label={`Row ${r + 1}, column ${c + 1}`}
                     placeholder={r === 0 && !readOnly ? 'Column' : ''} onChange={e => set(r, c, e.target.value)} />
                 </td>

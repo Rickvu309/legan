@@ -636,6 +636,51 @@ export const LongTitleFillsColumn: Story = {
   },
 }
 
+const charactersPerLine = (block: HTMLElement) => {
+  const text = block.firstChild as Text, range = document.createRange(), lines: number[] = []
+  let top: number | undefined
+  for (let i = 0; i < text.length; i++) {
+    range.setStart(text, i)
+    range.setEnd(text, i + 1)
+    const at = range.getClientRects()[0]?.top
+    if (at === undefined) continue
+    if (top === undefined || Math.abs(at - top) > 8) lines.push(0)
+    lines[lines.length - 1]! += 1
+    top = at
+  }
+  return lines.slice(0, -1)
+}
+
+export const ReadingMeasure: Story = {
+  name: 'Reading, lines hold 60 to 80 characters and a wide table runs past them',
+  render: () => <OnPage id="reading-measure" setup={() => {
+    addReport('reading-measure', 2)
+    update(s => ({ documents: s.documents.map(d => (d.id === 'reading-measure' ? { ...d, project: 'q1-launch', body: [...d.body!, { id: 'wide', type: 'table', text: '', rows: [['Quận', 'Điểm bán', 'Doanh thu', 'Ghi chú'], ['Quận 1', '100', '1.200', 'Đạt kế hoạch']] } as Block, { id: 'after-wide', type: 'p', text: VN_PARAGRAPH.slice(0, 80) } as Block] } : d)) }))
+  }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const text = (await c.findAllByText(VN_PARAGRAPH))[0]!
+    const lines = charactersPerLine(text)
+    await expect(Math.max(...lines), 'the longest line').toBeLessThanOrEqual(80)
+    await expect(lines.reduce((sum, n) => sum + n, 0) / lines.length, 'the average line').toBeGreaterThanOrEqual(60)
+    const table = canvasElement.querySelector<HTMLElement>('[data-block="wide"]')!.getBoundingClientRect(), column = text.getBoundingClientRect()
+    await expect(table.width, 'a four-column table is wider than the text').toBeGreaterThan(column.width + 100)
+    await expect(Math.abs((table.left + table.right) - (column.left + column.right)), 'and stays centred on it').toBeLessThanOrEqual(2)
+    const cell = (row: number, column: number) => getComputedStyle(within(canvasElement.querySelector<HTMLElement>('[data-block="wide"]')!).getByRole('textbox', { name: `Row ${row}, column ${column}` })).textAlign
+    await expect([cell(1, 1), cell(1, 3), cell(2, 3), cell(2, 4)], 'figures and their heading line up on the right, words on the left').toEqual(['start', 'right', 'right', 'start'])
+    const after = canvasElement.querySelector('[data-block="after-wide"]')!.getBoundingClientRect(), tools = canvasElement.querySelector('[data-block="wide"] .ed-table-tools')!
+    await expect(after.top - tools.getBoundingClientRect().bottom, 'the table tools leave the next paragraph some room').toBeGreaterThanOrEqual(8)
+    await expect(getComputedStyle(tools).opacity, 'and hide until the table is in use').toBe('0')
+    const byline = canvasElement.querySelector<HTMLElement>('.ws-doc-by')!
+    const project = getState().projects.find(p => p.id === 'q1-launch')!.name
+    await expect(within(byline).getByRole('link', { name: project })).toBeVisible()
+    await expect(within(byline).getByText(/^Updated/)).toBeVisible()
+    await expect(within(byline).getByRole('link', { name: 'Open history of Version 1' })).toBeVisible()
+    const rail = canvasElement.querySelector('.dr-trigger span')!.getBoundingClientRect()
+    await expect(rail.right, 'the outline stays clear of the widest block').toBeLessThan(table.left)
+  },
+}
+
 export const ChangesRestored: Story = {
   name: 'Changes after a run, previous version restored',
   beforeEach: forget('notes-restored'),
@@ -734,12 +779,14 @@ function addSlide3Deck(id: string) {
   }))
 }
 const LONG_LAST = 'Price the small cup and test it on Tuesdays and Thursdays only, from the third week of January.'
-function addLongRunNotes(id: string) {
+function addLongRunNotes(id: string, { everyLine = false } = {}) {
   const me = getState().session.me
   let n = 0
   const block = (type: 'h' | 'p', text: string): TextBlock => ({ id: 'long-' + ++n, type, text })
   const before = [1, 2, 3].flatMap(round => NOTES.flatMap(([heading, ...lines]) => [block('h', `${heading}, week ${round}`), ...lines.map(line => block('p', line))]))
-  const after = [...before.slice(0, -1), { ...before.at(-1)!, text: LONG_LAST }]
+  const after = everyLine
+    ? before.map(b => (b.type === 'p' ? { ...b, text: b.text + ' Checked again.' } : b))
+    : [...before.slice(0, -1), { ...before.at(-1)!, text: LONG_LAST }]
   update(s => ({
     documents: [{
       id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Advisory',
@@ -891,6 +938,31 @@ export const ReviewNextToLastDeckAt320: Story = {
   beforeEach: forget('deck-next-320'),
   render: () => <OnPage id="deck-next-320" setup={() => { addRunDeck('deck-next-320'); requestReview('deck-next-320', 3) }} />,
   play: ({ canvasElement }) => atWidth(canvasElement, 320, () => nextToLastClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
+export const ReviewNextClearOfFade: Story = {
+  name: 'Review Next shows every change of a long report above the fade',
+  beforeEach: forget('notes-next-fade'),
+  render: () => <OnPage id="notes-next-fade" setup={() => { addLongRunNotes('notes-next-fade', { everyLine: true }); requestReview('notes-next-fade', 2) }} />,
+  play: async ({ canvasElement }) => {
+    const bar = await stepBar(within(canvasElement))
+    const box = bar.closest('.ds-body, .panel-body')!
+    await waitFor(() => expect(bar).toHaveTextContent(/1 of \d+/))
+    const fade = parseFloat(getComputedStyle(box).getPropertyValue('--scroll-fade-end'))
+    await expect(fade, 'the report ends in a fade').toBeGreaterThan(0)
+    const changed = [...canvasElement.querySelectorAll('.ws-reviewing [data-changed]')]
+    const next = within(bar).getByRole('button', { name: 'Next change' })
+    let checked = 0
+    for (let n = 2; n <= changed.length; n++) {
+      await userEvent.click(next)
+      await waitFor(() => expect(bar).toHaveTextContent(`${n} of ${changed.length}`))
+      await scrollSettled(box)
+      if (box.scrollTop >= box.scrollHeight - box.clientHeight - 1) break
+      await expect(changed[n - 1]!.getBoundingClientRect().bottom, `change ${n} ends above the fade`).toBeLessThanOrEqual(box.getBoundingClientRect().bottom - fade + 0.5)
+      checked++
+    }
+    await expect(checked, 'changes stepped to before the end of the report').toBeGreaterThan(3)
+  },
 }
 
 export const ReviewNextToLastReportAt320: Story = {

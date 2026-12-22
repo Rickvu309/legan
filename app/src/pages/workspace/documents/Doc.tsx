@@ -35,6 +35,7 @@ type Crumb = { label: ReactNode; to?: string }
 
 type DocQuery = {
   view?: string | undefined
+  fill?: string | undefined
   print?: string | undefined
   v?: string | undefined
   scope?: string | undefined
@@ -103,6 +104,11 @@ export function DocPage({ params, query, documentId }: Props) {
     surface.current?.print()
     navigate(`/document/${id}?view=layout`, { replace: true })
   }, [query.print, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (query.fill !== '1' || !doc) return
+    surface.current?.flagMissingFields()
+    navigate(`/document/${id}?view=reading`, { replace: true })
+  }, [query.fill, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
