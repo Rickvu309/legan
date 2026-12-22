@@ -45,7 +45,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         {stopped && <p className="fac-at-quiet">{stopped}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
-        {(state === 'done' || attempt.evidence) && <Evidence attempt={attempt} orderKey={order.key} />}
+        {(state === 'done' || attempt.evidence) && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>
     </ActivityItem>

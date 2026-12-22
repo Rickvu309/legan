@@ -37,8 +37,12 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     if (!target.ready || saving || !machine || !account) return void toast(saving ? 'Your edits are still being saved. Try again in a moment.' : blocked?.says ?? 'Legan is still checking your computers. Try again in a moment.', { tone: 'error' })
     send(`build:${order.id}:${n}`, requestId => factoryApi().startAttempt(order.id, { requestId, machine, account, model }), error => toast(refusalOf(error), { tone: 'error' }))
   }
+  const targetNote = blocked || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => step(
-    blocked || sends || warning ? <TargetNote target={target} /> : buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null),
+    <>
+      {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+      {targetNote}
+    </>,
     <Button kind="primary" loading={busy} disabled={!target.ready || saving} onClick={start}>{label}</Button>,
     saving && target.ready ? SAVING : '',
   )
@@ -52,7 +56,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
     case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
-    case 'delivery_failed': return { primary: null, note: null, buildAgain: start }
+    case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: start }
     default: return null
   }
 }

@@ -42,14 +42,15 @@ test('no checks and no result are both said out loud', () => {
 })
 
 test('an attempt says what it was built on, and when nothing changed', () => {
-  assert.deepEqual(originLines({ builtOn: null, evidence: null }), [])
-  assert.deepEqual(originLines({ builtOn: { attempt: 1, how: 'summary' }, evidence: null }), ['Started again from the default branch, with attempt 1’s report.'])
-  assert.deepEqual(originLines({ builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ unchanged: true }) }), ['Built on what attempt 1 changed.', 'The agent found nothing more to change, so this is the same as attempt 1.'])
+  assert.deepEqual(originLines({ builtOn: null, evidence: null }, false), [])
+  assert.deepEqual(originLines({ builtOn: { attempt: 1, how: 'summary' }, evidence: null }, false), ['Started again from the default branch, with attempt 1’s report.'])
+  assert.deepEqual(originLines({ builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ unchanged: true }) }, false), ['Built on what attempt 1 changed.', 'The agent found nothing more to change, so this is the same as attempt 1.'])
 })
 
 test('a change that holds what looks like a key says so', () => {
-  assert.match(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }).join(), /looks like a key.*still in the commit/)
-  assert.deepEqual(originLines({ builtOn: null, evidence: evidence({ redacted: false }) }), [])
+  assert.match(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }, false).join(), /^These changes contain what looks like a key\..*still in the commit\. Read the review/)
+  assert.doesNotMatch(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }, true).join(), /Read the review/)
+  assert.deepEqual(originLines({ builtOn: null, evidence: evidence({ redacted: false }) }, false), [])
 })
 
 test('a log is shown without colors, from its end', () => {

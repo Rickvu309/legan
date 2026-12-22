@@ -9,13 +9,13 @@ import { shownLog, type ShownLog } from './log.ts'
 
 const ICON: Record<CheckRow['status'], string> = { passed: 'check', failed: 'xCircle', timed_out: 'clock', not_run: 'statusBacklog' }
 
-export function Evidence({ attempt, orderKey }: { attempt: WorkAttempt; orderKey: string }) {
+export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt; orderKey: string; accepted: boolean }) {
   const files = attempt.evidence && filesOf(attempt.evidence)
   const rows = checkRows(attempt)
   const nothing = untested(attempt)
   return (
     <div className="fac-at-evidence">
-      {originLines(attempt).map(line => <p key={line} className="fac-at-quiet">{line}</p>)}
+      {originLines(attempt, accepted).map(line => <p key={line} className="fac-at-quiet">{line}</p>)}
       {files && (
         <a className="fac-ref fac-at-files" href={hrefTo(`${recordPath('workOrder', orderKey)}/review?attempt=${attempt.n}`)}>
           <span className="fac-mark"><Icon name="file" /></span><span className="fac-ref-title">{files.words}</span>
