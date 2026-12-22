@@ -77,8 +77,10 @@ function readJson(file) {
 
 function runJournals(dir) {
   const open = new Map()
+  const torn = new Set()
   const file = id => join(dir, `${createHash('sha256').update(String(id)).digest('hex').slice(0, 32)}.jsonl`)
-  const names = () => { try { return readdirSync(dir).filter(name => name.endsWith('.jsonl')) } catch { return [] } }
+  const files = () => { try { return readdirSync(dir) } catch { return [] } }
+  const names = () => files().filter(name => name.endsWith('.jsonl'))
   function close(id) {
     const entry = open.get(id)
     if (!entry) return
@@ -93,22 +95,29 @@ function runJournals(dir) {
         entry = { fd: openSync(file(id), 'a', 0o600), bytes: 0 }
         open.set(id, entry)
       }
-      entry.bytes += writeSync(entry.fd, text)
+      const whole = torn.has(id) ? `\n${text}` : text
+      torn.add(id)
+      entry.bytes += writeAll(entry.fd, whole)
+      torn.delete(id)
       return entry.bytes
     },
     replace(id, text) {
       close(id)
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       writeText(file(id), text)
+      torn.delete(id)
       return Buffer.byteLength(text)
     },
     remove(id) {
       close(id)
+      torn.delete(id)
       rmSync(file(id), { force: true })
     },
     keep(ids) {
       const wanted = new Set([...ids].map(id => file(id)))
-      for (const name of names()) if (!wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
+      for (const name of files()) {
+        if (/\.jsonl(\.\d+\.tmp)?$/.test(name) && !wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
+      }
     },
     closeAll() {
       for (const id of [...open.keys()]) close(id)
@@ -149,11 +158,21 @@ function writePrivate(file, value) {
   writeText(file, JSON.stringify(value, null, 2) + '\n')
 }
 
+function writeAll(fd, text) {
+  const bytes = Buffer.from(text)
+  for (let at = 0; at < bytes.length;) {
+    const wrote = writeSync(fd, bytes, at)
+    if (!wrote) throw new Error('The disk took none of the bytes to save.')
+    at += wrote
+  }
+  return bytes.length
+}
+
 function writeText(file, text) {
   const temp = `${file}.${process.pid}.tmp`
   const fd = openSync(temp, 'w', 0o600)
   try {
-    writeSync(fd, text)
+    writeAll(fd, text)
   } finally {
     closeSync(fd)
   }

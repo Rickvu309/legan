@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import fs, { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { createApi, Unreachable } from '../api.mjs'
@@ -220,3 +223,127 @@ for (const when of ['after the events are on disk and before the server records 
     await sleep(100)
   })
 }
+
+const HOLD = { backend: { holdMs: 25000 } }
+const READY = { ...CACHED[0], version: '2.1.347' }
+const claudeOf = backend => [...backend.machines.values()][0]?.agents.find(a => a.id === 'claude')
+
+test('a run that waits for an agent the person just fixed starts once the probe ends, not when the open poll does', async t => {
+  const { backend, home, start, dir } = await setup(t, HOLD)
+  home.writeState({ folders: {}, agents: [{ ...READY, problem: 'signed_out' }] })
+  start()
+  await backend.until(() => claudeOf(backend)?.problem === 'signed_out', 5000, 'the poll with the old list')
+  await backend.until(() => !claudeOf(backend).problem, 8000, 'the server to see the agent ready')
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'fixed-1' })
+  await backend.settled(run.id, 8000)
+  assert.deepEqual([run.status, calls(dir).length], ['done', 1])
+})
+
+test('an agent that is no longer ready is reported as soon as the probe ends', async t => {
+  withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
+  const { backend, home, start } = await setup(t, HOLD)
+  home.writeState({ folders: {}, agents: [READY] })
+  start()
+  await backend.until(() => claudeOf(backend) && !claudeOf(backend).problem, 5000, 'the poll with the old list')
+  await backend.until(() => claudeOf(backend).problem === 'signed_out', 8000, 'the server to see the agent signed out')
+})
+
+test('a later probe that finds a change is reported at once too', async t => {
+  const { backend, start } = await setup(t, HOLD)
+  start({ probeEveryMs: 700 })
+  await backend.until(() => claudeOf(backend) && !claudeOf(backend).problem, 8000, 'the first poll')
+  withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
+  await backend.until(() => claudeOf(backend).problem === 'signed_out', 8000, 'the server to see the agent signed out')
+})
+
+test('a change cuts the open poll once, and probes that find nothing new leave it alone', async t => {
+  const { backend, home, start } = await setup(t, HOLD)
+  home.writeState({ folders: {}, agents: CACHED })
+  const { lines } = start({ probeEveryMs: 300 })
+  await eventually(() => lines.filter(l => l.startsWith('Agents on this computer')).length >= 4, 'four probes', 10000)
+  assert.equal([...backend.machines.values()][0].polls, 2)
+})
+
+test('a run in the answer of a poll the probe cuts off is given out again and starts once', async t => {
+  withEnv(t, { LEGAN_FAKE_PROBE_MS: '1000' })
+  const { backend, home, start, dir } = await setup(t, HOLD)
+  home.writeState({ folders: {}, agents: CACHED })
+  backend.answers.delay = 4000
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'cut-1' })
+  start()
+  await backend.until(() => run.claimedAt, 5000, 'the server to hand the run out')
+  backend.answers.delay = 0
+  await backend.settled(run.id, 10000)
+  await sleep(500)
+  assert.deepEqual([run.status, run.givenOut, calls(dir).length], ['done', 1, 1])
+})
+
+test('runs saved by an older runner are in their journals before the old state file lets them go', async t => {
+  const { backend, home, start, config } = await setup(t)
+  const runs = {}
+  for (const folder of ['old-1', 'old-2']) {
+    const run = backend.queueRun({ prompt: 'x', folder })
+    Object.assign(run, { status: 'running', leaseUntil: Date.now() + 60000, machineId: config.machineId })
+    runs[run.id] = { id: run.id, leaseToken: run.leaseToken, folder, agent: 'claude', state: 'running', seq: 1, pending: [{ seq: 1, type: 'started', sessionId: 's' }] }
+  }
+  home.writeState({ runs, folders: {} })
+  const held = []
+  start({ home: { ...home, writeState(state) { if (!state.runs) held.push(Object.keys(home.journals.read()).length); return home.writeState(state) } } })
+  for (const id of Object.keys(runs)) await backend.settled(id)
+  assert.equal(held[0], 2, `the first save without the old runs found ${held[0]} of 2 journals`)
+})
+
+function onWrite(t, take) {
+  const real = fs.writeSync
+  fs.writeSync = (fd, data, ...rest) => {
+    const bytes = Buffer.from(data).subarray(typeof data === 'string' ? 0 : rest[0] ?? 0)
+    return real(fd, bytes.subarray(0, take(bytes.length)))
+  }
+  syncBuiltinESMExports()
+  const restore = () => { fs.writeSync = real; syncBuiltinESMExports() }
+  t.after(restore)
+  return restore
+}
+const full = () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }) }
+const record = seq => JSON.stringify({ event: { seq, type: 'text', text: 'chữ '.repeat(20) } }) + '\n'
+
+test('a save the disk takes in pieces is written whole', async t => {
+  const { home } = await setup(t)
+  home.journals.append('r1', JSON.stringify({ run: { id: 'r1', state: 'running', seq: 0 } }) + '\n')
+  const restore = onWrite(t, length => Math.min(length, 7))
+  home.journals.append('r1', record(1))
+  home.writeState({ folders: { a: { files: { 'báo-cáo.md': 'x' } } } })
+  restore()
+  assert.deepEqual(home.readState().runs.r1.pending.map(e => e.seq), [1])
+  assert.deepEqual(home.readState().folders, { a: { files: { 'báo-cáo.md': 'x' } } })
+  home.journals.closeAll()
+})
+
+test('a save cut short by a full disk fails, keeps what was saved before, and the next save is readable', async t => {
+  const { home } = await setup(t)
+  home.writeState({ folders: { kept: { files: {} } } })
+  home.journals.append('r1', JSON.stringify({ run: { id: 'r1', state: 'running', seq: 0 } }) + '\n' + record(1))
+  for (const save of [() => home.journals.append('r1', record(2)), () => home.journals.replace('r1', record(2)), () => home.writeState({ folders: {} })]) {
+    let writes = 0
+    const restore = onWrite(t, length => (writes++ ? full() : Math.floor(length / 2)))
+    assert.throws(save, /ENOSPC/)
+    restore()
+  }
+  home.journals.append('r1', record(2))
+  assert.deepEqual(home.readState().runs.r1.pending.map(e => e.seq), [1, 2])
+  assert.deepEqual(Object.keys(home.readState().folders), ['kept'])
+  home.journals.closeAll()
+})
+
+test('files left by a save that was killed half way are removed on start', async t => {
+  const { home, start } = await setup(t)
+  const dir = join(home.home, 'runner-runs')
+  mkdirSync(dir, { recursive: true })
+  const left = join(dir, `${'a'.repeat(32)}.jsonl.4242.tmp`)
+  const other = join(dir, 'notes.txt')
+  writeFileSync(left, 'half')
+  writeFileSync(other, 'mine')
+  start()
+  await eventually(() => !existsSync(left), 'the leftover to be removed')
+  assert.ok(existsSync(other))
+})

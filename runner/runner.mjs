@@ -31,6 +31,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
   let probing = null
+  let polling = null
   let finished
   const done = new Promise(ok => { finished = ok })
 
@@ -374,7 +375,7 @@ export function createRunner({
     for (const end = Date.now() + 2000; Date.now() < end && alive(pid);) await sleep(50)
   }
 
-  async function recover() {
+  function adopt() {
     const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
     for (const s of saved) {
       const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0 }
@@ -384,6 +385,9 @@ export function createRunner({
     }
     journals.keep(runs.keys())
     if (state.runs && Object.keys(state.runs).length) snapshot()
+  }
+
+  async function recover() {
     for (const run of [...runs.values()]) {
       watch(run)
       if (run.state === 'settling') {
@@ -415,11 +419,19 @@ export function createRunner({
   }
 
   async function probe() {
-    const fresh = await probeAgents(commands, home.tasks)
-    const changed = JSON.stringify(fresh) !== JSON.stringify(agents)
-    agents = fresh
+    learned(await probeAgents(commands, home.tasks))
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
-    if (changed && !lifetime.signal.aborted) snapshot()
+  }
+
+  function learned(list) {
+    agents = list
+    if (lifetime.signal.aborted) return
+    snapshot()
+    if (polling && JSON.stringify(shown()) !== polling.sent) polling.cut.abort()
+  }
+
+  function shown() {
+    return agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent)
   }
 
   function probeNow() {
@@ -431,15 +443,20 @@ export function createRunner({
     while (!lifetime.signal.aborted) {
       let answer
       const began = Date.now()
+      const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        answer = await api.poll({ agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), running, version }, lifetime.signal)
+        polling = { sent: JSON.stringify(shown()), cut }
+        answer = await api.poll({ agents: shown(), running, version }, AbortSignal.any([lifetime.signal, cut.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
+        if (cut.signal.aborted) continue
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
         await pause(Math.max(0, pollRetryMs[Math.min(attempt++, pollRetryMs.length - 1)] - (Date.now() - began)))
         continue
+      } finally {
+        polling = null
       }
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
@@ -458,6 +475,7 @@ export function createRunner({
       const holder = home.lock()
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
+      adopt()
       const first = probeNow()
       if (agents) probing = first.finally(() => { probing = null })
       else await first
