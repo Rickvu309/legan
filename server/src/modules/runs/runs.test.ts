@@ -1933,6 +1933,23 @@ test('a run already queued when its computer turns out to have an old Codex says
   assert.match((await s.runs.get(accountId, run.id))?.queuedReason ?? '', /^Codex 0\.60\.1 on “Quan laptop” is too old for Legan\. Run npm install/)
 })
 
+test('a Claude Code without the options a run needs keeps its runs waiting, queued before or after, and they start once it is updated', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  await s.poll(token, [], [CLAUDE])
+  const before = await s.start(accountId, { agent: 'claude', machineId })
+  assert.equal(before.queuedReason, null)
+  const old = { ...CLAUDE, version: '2.0.30' }
+  assert.deepEqual(await s.poll(token, [], [old]), [])
+  await s.runs.sweep()
+  const later = await s.start(accountId, { agent: 'claude' })
+  const expected = 'Claude Code 2.0.30 on “Quan laptop” is too old for Legan. Run npm install -g @anthropic-ai/claude-code@latest there, and the work begins.'
+  const waiting = await s.runs.get(accountId, before.id)
+  assert.deepEqual([waiting?.queuedReason, later.queuedReason], [expected, expected])
+  assert.equal((await s.poll(token, [], [{ ...old, version: '2.0.31' }])).length, 2)
+})
+
 test('a model the provider turns down is explained with what to change, whichever runner sent it', async () => {
   const s = await setup()
   for (const [error, expected] of [

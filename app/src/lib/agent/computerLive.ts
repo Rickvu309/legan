@@ -4,18 +4,14 @@ import type { AgentId, LocalAgentCheck } from '../../../../shared/index.ts'
 import { engine } from './agentTransport.ts'
 import type { EngineInfo, WorkerAgent } from './agentPreview.ts'
 import { AGENTS, computerOf, setComputer } from './computer.ts'
+import { olderThan } from './minimum.ts'
 
 type LocalInfo = Extract<EngineInfo, { kind: 'local' }>
 
-const older = (version: string, min: string): boolean => {
-  const [a = NaN, b = NaN] = version.split('.').map(Number)
-  const [x = NaN, y = NaN] = min.split('.').map(Number)
-  return a < x || (a === x && b < y)
-}
 function agentState(a: WorkerAgent | undefined): LocalAgentCheck {
   const model = a?.model ?? null
   if (!a?.available) return { version: null, state: 'missing', model }
-  return { version: a.version!, state: a.problem ?? (older(a.version!, AGENTS[a.id as AgentId].min) ? 'outdated' : 'ready'), model }
+  return { version: a.version!, state: a.problem ?? (olderThan(a.version!, AGENTS[a.id as AgentId].min) ? 'outdated' : 'ready'), model }
 }
 
 function adopt(info: LocalInfo): void {

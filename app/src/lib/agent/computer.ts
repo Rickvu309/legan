@@ -42,7 +42,7 @@ const OWN_DEFAULT: AgentModel = { value: 'default', short: 'Codex default', labe
 
 export const AGENTS: Record<AgentId, AgentSpec> = {
   claude: {
-    label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
+    label: 'Claude Code', version: '2.1.4', min: '2.0.31', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
     models: [
       { value: 'opus', short: 'Opus', label: 'Claude Opus', description: 'Best for drafting and review' },
       { value: 'sonnet', short: 'Sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },

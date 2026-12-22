@@ -11,6 +11,8 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, Se
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { installedView } from './accountStates.ts'
+import { ComputerAccounts } from './accounts.tsx'
 import { COMPUTERS_PATH, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -75,16 +77,17 @@ function Use({ computer }: { computer: Computer }) {
 
 const DETAIL_ICON = 16
 
-function AgentRow({ computer, id }: { computer: Computer; id: AgentId }) {
+function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; builds: boolean }) {
+  const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
   const online = computer.status === 'online'
   const problem = problemOf(computer, id)
-  const version = computer.agents.find(a => a.id === id)?.version
+  const installed = installedView(computer, id, account ?? null, { builds, buildsHere: !isWindows(computer) })
   return (
     <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={problem ? readiness(computer, id).text : `Version ${version}`}>
+      description={problem ? readiness(computer, id).text : installed.note}>
       {problem
         ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
-        : <State tone={online ? 'review' : 'neutral'}>{online ? 'Ready' : 'Was ready'}</State>}
+        : <State tone={installed.tone}>{installed.state}</State>}
     </SettingsRow>
   )
 }
@@ -144,7 +147,7 @@ function CanRun({ computer, builds }: DetailProps & { builds: boolean }) {
   return (
     <DetailSection computer={computer} title="What it can run">
       <SettingsCard flush>
-        {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} />)}
+        {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
         {builds && computer.repos && !isWindows(computer) && <Commands computer={computer} />}
       </SettingsCard>
     </DetailSection>
@@ -204,7 +207,7 @@ function Sharing({ computer }: DetailProps) {
   )
 }
 
-const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, Sharing]
+const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing]
 
 function NothingYet() {
   return (

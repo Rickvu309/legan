@@ -471,7 +471,7 @@ const ready: ComputerAgent[] = [
 const STUDIO: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
 const THINKPAD: Computer = { id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
 const UBUNTU: Computer = {
-  id: 'mach_ubuntu', name: 'ubuntu-2404-110', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
+  id: 'mach_ubuntu', name: 'Office desktop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
   agents: [ready[0]!, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' }],
 }
 
@@ -642,12 +642,12 @@ export const WorkHomeComputerChecking: Story = {
     const { c, dialog } = await openAddComputer(canvasElement)
     update(state => ({ computers: [...state.computers!, { ...UBUNTU, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }))
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
-    await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110, checking', hidden: true })).toBeInTheDocument()
+    await expect(await c.findByRole('button', { name: 'Computer: Office desktop, checking', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
-    await expect(within(statusWith(dialog, 'Connected')!).getByText('ubuntu-2404-110')).toBeVisible()
+    await expect(within(statusWith(dialog, 'Connected')!).getByText('Office desktop')).toBeVisible()
     await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
     update(state => ({ computers: state.computers!.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
-    await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
+    await expect(await c.findByRole('button', { name: 'Computer: Office desktop', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
     await expect(dialog.queryByText(/^Checking /)).toBeNull()
   },
@@ -661,11 +661,11 @@ export const WorkHomeComputerConnected: Story = {
     const { c, dialog } = await openAddComputer(canvasElement)
     update(state => ({ computers: [...state.computers!, UBUNTU] }))
     await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
-    await expect(within(statusWith(dialog, 'Connected')!).getByText('ubuntu-2404-110')).toBeVisible()
+    await expect(within(statusWith(dialog, 'Connected')!).getByText('Office desktop')).toBeVisible()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Copy codex login' })).toBeVisible())
     await expect(dialog.queryByText(/Expires in/)).toBeNull()
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
-    await expect(c.getByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
+    await expect(c.getByRole('button', { name: 'Computer: Office desktop', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
   },
 }

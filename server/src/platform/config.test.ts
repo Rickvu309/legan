@@ -28,3 +28,10 @@ test('CHANNELS_TOKEN_KEY is 32 bytes of base64 or absent, and never prints', () 
   assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: Buffer.alloc(16).toString('base64') }), /CHANNELS_TOKEN_KEY: must be 32 random bytes/)
   assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: 'not base64 at all!' }), /CHANNELS_TOKEN_KEY/)
 })
+
+test('loopback proxy addresses are off by default and refused anywhere but a local site', () => {
+  assert.equal(loadConfig(base).loopbackProxies, false)
+  assert.throws(() => loadConfig({ ...base, LEGAN_LOOPBACK_PROXIES: 'on' }), /LEGAN_LOOPBACK_PROXIES: works only when SITE_ORIGIN is localhost/)
+  assert.throws(() => loadConfig({ ...base, SITE_ORIGIN: 'https://localhost.example.com', LEGAN_LOOPBACK_PROXIES: 'on' }), /works only when/)
+  assert.equal(loadConfig({ ...base, SITE_ORIGIN: 'http://localhost:5173', LEGAN_LOOPBACK_PROXIES: 'on' }).loopbackProxies, true)
+})

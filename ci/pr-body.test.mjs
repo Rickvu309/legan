@@ -55,19 +55,19 @@ test('a change a person sees needs both the before and the after screenshot', ()
   assert.deepEqual(faults({ body: body(dropped), paths: ['server/src/app.ts'], repository, template }), [])
 })
 
-test('a before and an after that differ need the marked picture proof draws of the after one', () => {
+test('a before and an after that differ need the annotated picture proof draws of them', () => {
   const root = `https://github.com/${repository}/releases/download/proof-2`
   const row = `| ![Before: board](${root}/pr-9-before-01-board-0123456789.png) | ![After: board](${root}/pr-9-after-01-board-abcdef0123.png) |`
   const table = `| Before | After |\n| --- | --- |\n${row}`
   const marked = `![Marked: board](https://github.com/${repository}/releases/download/proof/pr-9-after-01-board-marked-9876543210.png)`
   const found = faults({ body: body(table), paths: page, repository, template })
   assert.equal(found.length, 1)
-  assert.match(found[0], /^Line 8 shows a before and an after with no marked picture of where they differ\. Publish the pair with node ci\/proof\.mjs: --ci --story/)
-  assert.deepEqual(faults({ body: body(`${table}\n\n${marked}`), paths: page, repository, template }), [], 'the marked picture is the after name and -marked, from any proof release')
+  assert.match(found[0], /^Line 8 shows a before and an after with no annotated picture of what changed\. Publish the pair with node ci\/proof\.mjs: --ci --story/)
+  assert.deepEqual(faults({ body: body(`${table}\n\n${marked}`), paths: page, repository, template }), [], 'the annotated picture is the after name and -marked, from any proof release')
   assert.deepEqual(faults({ body: body(`${table}\n\n${marked}`), repository, template }), [], 'and the rule holds for a change no file says a person sees')
-  assert.match(faults({ body: body(`${table}\n\n${marked.replace('board-marked', 'other-marked')}`), paths: page, repository, template }).join('\n'), /no marked picture/, 'a marked picture of another pair does not count')
-  assert.match(faults({ body: body(`${table}\n\n${marked}`.replace(row, `| ${dropped} | ${dropped.replace('0f3c', '1f3c')} |`)), paths: page, repository, template }).join('\n'), /^Line 8 shows a before and an after that node ci\/proof\.mjs did not publish, so nothing marks where they differ/m)
-  assert.match(faults({ body: body(`| <img src="${root}/pr-9-a-0123456789.png"> | <img width="600" src="${root}/pr-9-b-abcdef0123.png"> |`), paths: page, repository, template }).join('\n'), /no marked picture/, 'an img tag is a picture too')
+  assert.match(faults({ body: body(`${table}\n\n${marked.replace('board-marked', 'other-marked')}`), paths: page, repository, template }).join('\n'), /no annotated picture/, 'an annotated picture of another pair does not count')
+  assert.match(faults({ body: body(`${table}\n\n${marked}`.replace(row, `| ${dropped} | ${dropped.replace('0f3c', '1f3c')} |`)), paths: page, repository, template }).join('\n'), /^Line 8 shows a before and an after that node ci\/proof\.mjs did not publish, so nothing annotates what changed/m)
+  assert.match(faults({ body: body(`| <img src="${root}/pr-9-a-0123456789.png"> | <img width="600" src="${root}/pr-9-b-abcdef0123.png"> |`), paths: page, repository, template }).join('\n'), /no annotated picture/, 'an img tag is a picture too')
   assert.deepEqual(faults({ body: body(`${table}\n\n${marked}\n\n\`\`\`\n${row.replace(/board/g, 'menu')}\n\`\`\``), paths: page, repository, template }), [], 'a row in a code block is not a pair')
 })
 

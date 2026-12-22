@@ -59,7 +59,13 @@ export const ComputerReady: Story = {
     await expect(c.getByText('macOS 16.2. Online. These details stay up to date while it’s online.')).toBeVisible()
     await expect(within(c.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: 'Computers' })).toHaveAttribute('aria-current', 'page')
     const run = await region(canvasElement, 'What it can run')
-    for (const label of ['Claude Code', 'Codex', 'Run commands']) await expect(rowOf(run, label)).toHaveTextContent('Ready')
+    await expect(rowOf(run, 'Run commands')).toHaveTextContent('Ready')
+    for (const label of ['Claude Code', 'Codex']) {
+      const row = within(rowOf(run, label))
+      await expect(row.getByText('Installed')).toBeVisible()
+      await expect(row.getByText(/\. Ready for documents and chats\. Work orders need a connected account, below\.$/)).toBeVisible()
+      await expect(greenMarks(rowOf(run, label))).toHaveLength(0)
+    }
     const repos = await region(canvasElement, 'Repositories')
     await expect(rowOf(repos, 'kestrel/client-portal')).toHaveTextContent('Branch main. Checks: npm test, npm run lint')
     await expect(rowOf(repos, 'kestrel/handbook')).toHaveTextContent('Branch trunk. No checks yet, so a review shows none.')
@@ -69,6 +75,21 @@ export const ComputerReady: Story = {
     await expect(rowOf(c, 'Default computer')).toHaveTextContent('New work runs here unless you pick another computer.')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe(HOME))
+  },
+}
+
+export const ComputerWithAccount: Story = {
+  ...page(PATH, { setup: () => update({ computers: [STUDIO], agentAccounts: [account('agac_claude', ID), { ...account('agac_codex', ID), agent: 'codex', state: 'expired' }] }) }),
+  name: 'One computer, one account connected and one expired',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Version 2.1.4. Ready for documents and chats.')
+    await expect(rowOf(run, 'Claude Code')).not.toHaveTextContent('Work orders need')
+    await expect(rowOf(run, 'Codex')).toHaveTextContent('Its sign-in doesn’t work now. See Accounts, below.')
+    await expect(rowOf(run, 'Codex')).not.toHaveTextContent('Ready')
+    const accounts = await region(canvasElement, 'Accounts')
+    await expect(accounts.getByText('Connected')).toBeVisible()
+    await expect(accounts.getByText('Sign-in expired')).toBeVisible()
   },
 }
 
@@ -137,7 +158,8 @@ export const ComputerOffline: Story = {
     await expect(await c.findByText('macOS 16.2. Offline, last seen 2 hours ago. Wake it, or start Legan on it again.')).toBeVisible()
     await expect(c.getByText('Work you start can run here once it’s online.')).toBeVisible()
     await offline(canvasElement, DETAILS)
-    await expect(c.getAllByText('Was ready')).toHaveLength(3)
+    await expect(c.getAllByText('Was installed')).toHaveLength(2)
+    await expect(c.getAllByText('Was ready')).toHaveLength(1)
   },
 }
 

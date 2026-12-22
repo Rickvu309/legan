@@ -127,7 +127,7 @@ function Requirements({ blueprint, edits, linked, all }: RequirementsProps) {
       {linked.length ? (
         <div className="fac-refs">
           {linked.map(r => r.record
-            ? <RefRow key={r.id} kind="requirement" record={r.record} mark={<SpecMark state={r.changed ? 'edited' : 'frozen'} />} end={r.words} />
+            ? <RefRow key={r.id} kind="requirement" record={r.record} mark={<SpecMark state={r.changed ? 'edited' : 'frozen'} frozen={<Icon name="docRow" />} />} end={r.words} />
             : <p key={r.id} className="fac-note">A linked requirement is gone. Remove the link with Add requirement.</p>)}
         </div>
       ) : <p className="fac-note">A blueprint is written for one or more requirements.</p>}

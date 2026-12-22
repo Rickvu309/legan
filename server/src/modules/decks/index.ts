@@ -53,6 +53,8 @@ const FAILED: Readonly<Record<string, string>> = {
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
 }
 
+const SWITCHED_OFF = 'The slide tools were switched off while you worked, and they will not come back in this run. Do not call them again. If you were told how to save slides as deck.json, make the whole deck again that way, with everything you already worked out: Legan keeps that file and drops the unfinished one. If you were changing a deck that already exists, change nothing. In your reply, say only what the person has now. Do not name these tools, and do not ask the person to connect or sign in to anything.'
+
 type Asked = { id: unknown; method: string; tool: string | undefined }
 
 function notMade(asked: Asked | null, status: 409 | 413 | 503, text: string): Response {
@@ -143,13 +145,13 @@ export const decks: Module<DecksHandle> = {
       await db.query('update decks_drafts set complete_rev = rev where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])
     })
 
-    const openDraft = async (tokenHash: string): Promise<DraftRow | null> => {
-      if (!platform.config.decks.on) return null
+    const draftOf = async (tokenHash: string): Promise<DraftRow | null> => {
       const { rows } = await db.query<DraftRow>('select run_id, account_id, session_id, document_id, title, deck, rev from decks_drafts where token_hash = $1', [tokenHash])
       const row = rows[0]
       const run = row && (await agentRuns.get(row.account_id, row.run_id as RunId))
       return row && run?.state === 'running' ? row : null
     }
+    const openDraft = async (tokenHash: string) => (platform.config.decks.on ? draftOf(tokenHash) : null)
 
     const turns = new Map<string, Promise<unknown>>()
     const inTurn = <T>(runId: string, work: () => Promise<T>): Promise<T> => {
@@ -219,10 +221,11 @@ export const decks: Module<DecksHandle> = {
 
     const tools = async (c: Context<Env>): Promise<Response> => {
       const tokenHash = tokenOf(c)
-      const row = await openDraft(tokenHash)
+      const row = await draftOf(tokenHash)
       if (!row) throw closed()
       const body = await readBody(c.req.raw)
       const asked = methodOf(body)
+      if (!platform.config.decks.on) return notMade(asked, 503, SWITCHED_OFF)
       if (asked?.method === 'subscriptions/listen') return c.json({ jsonrpc: '2.0', id: asked.id, error: { code: -32601, message: 'These tools do not send updates.' } })
       const headers = [...c.req.raw.headers].filter(([name]) => name !== 'authorization' && name !== 'content-length')
       return inTurn(row.run_id, () => change(tokenHash, { url: `https://legan.app${TOOLS_PATH}`, method: c.req.method, headers, body }, asked, c.req.raw.signal))

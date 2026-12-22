@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import { readableAccounts } from './accounts.ts'
 import { withMinimum } from './minimum.ts'
 
 export const MAX_REPOS = 100
@@ -47,18 +48,22 @@ function readableRepos(value: unknown): MachineRepository[] | null {
 
 const TAILNET = /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|\[fd7a:115c:a1e0:[0-9a-f:]{1,40}\]):\d{1,5}$/i
 
-const proxySchema: z.ZodType<MachineProxy | null> = z
-  .object({ address: z.string().regex(TAILNET), name: text(253).nullable().catch(null) })
-  .nullable()
-  .catch(null)
+const LOOPBACK = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}$/
 
-export const pollBody = z.object({
+const proxySchema = (loopback: boolean): z.ZodType<MachineProxy | null> =>
+  z
+    .object({ address: z.string().refine(value => TAILNET.test(value) || (loopback && LOOPBACK.test(value))), name: text(253).nullable().catch(null) })
+    .nullable()
+    .catch(null)
+
+export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
   running: z.array(z.string().max(64)).max(200),
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
-  proxy: z.unknown().optional().transform(value => proxySchema.parse(value ?? null)),
+  accounts: z.unknown().optional().transform(readableAccounts),
+  proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 
-export type Report = z.output<typeof pollBody>
+export type Report = z.output<ReturnType<typeof pollBody>>
