@@ -6,7 +6,7 @@ import { workspace } from '../workspace/index.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
-import type { ChangeHandler, MachineChange, MachineRef, Part } from './parts.ts'
+import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
 import { pollBody } from './poll.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
@@ -75,6 +75,8 @@ function bearer(c: Context<Env>): string | null {
 
 const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This computer is not linked to Legan, or it was removed. Pair it again with a new code.')
 
+const PARTS: ReadonlyArray<(context: PartContext) => Part> = []
+
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -84,7 +86,14 @@ export const machines: Module<MachinesHandle> = {
     records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
-    const parts: Part[] = []
+    const context: PartContext = {
+      platform,
+      records,
+      requireAccount: accounts.requireAccount,
+      requireMachine,
+      computer: (accountId, machineId) => store.get(accountId, machineId),
+    }
+    const parts = PARTS.map(create => create(context))
     const store = createStore(
       platform,
       mirror,

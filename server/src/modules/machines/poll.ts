@@ -6,14 +6,13 @@ export const MAX_REPOS = 100
 const MAX_CHECKS = 20
 
 const text = (max: number) => z.string().trim().min(1).max(max)
-const code = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/)
 
 const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: text(80),
   version: text(40),
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
-  problem: code.optional(),
+  problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).optional(),
   models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
 }).transform(({ models, ...agent }) => withMinimum({ ...agent, ...(models?.length && { models }) }))
 
@@ -25,7 +24,7 @@ const repoSchema = z.object({
   defaultBranch: z.string().max(200).regex(/^[^\s\p{Cc}]+$/u).nullable().optional().transform(value => value ?? null),
   host: z.enum(['github', 'other']).catch('other'),
   checks: z.array(z.object({ name: text(80), command: text(500) })).max(MAX_CHECKS).optional().transform(value => value ?? []),
-  problem: code.optional(),
+  problem: z.string().optional().transform(value => value?.trim().slice(0, 300)),
 }).transform(({ problem, ...repo }): MachineRepository => ({ ...repo, ...(problem && { problem }) }))
 
 function readableRepos(value: unknown): MachineRepository[] | null {

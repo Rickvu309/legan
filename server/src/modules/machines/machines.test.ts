@@ -576,6 +576,8 @@ test('a repository or proxy Legan cannot read is left out, and never costs the c
   for (const key of ['https://user:secret@github.com/acme/app', 'token@github.com/acme/app', '../../etc', 'github.com/../app', 'app', `github.com/${'a'.repeat(200)}`]) assert.deepEqual(await kept([{ ...REPO, key }, REPO]), [REPO.key], key)
   assert.deepEqual(await kept([{ ...REPO, checks: [{ name: 'Tests', command: 'x'.repeat(501) }] }]), [])
   assert.deepEqual(await kept('github.com/acme/app'), null)
+  await kept([{ ...REPO, problem: 'The folder is gone from this computer.' }])
+  assert.equal((await handle.get(account, machineId))?.repos?.[0]?.problem, 'The folder is gone from this computer.')
   assert.equal((await kept(Array.from({ length: 150 }, (_, i) => ({ ...REPO, key: `github.com/acme/app-${i}` }))))?.length, 100)
   assert.deepEqual(await kept([REPO, { ...REPO, name: 'again' }]), [REPO.key])
 
