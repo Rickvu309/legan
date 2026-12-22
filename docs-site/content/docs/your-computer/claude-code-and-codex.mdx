@@ -1,0 +1,78 @@
+---
+title: Claude Code and Codex
+description: Choose which agent does your work, which model it uses, and what each one needs on your computer.
+icon: bot
+---
+
+Legan does not run its own model. Your work runs with Claude Code or Codex, installed on your computer and signed in with your own plan. You choose which one Legan uses, and which model.
+
+## What each agent needs
+
+Install at least one agent on the computer that runs the [Legan runner](/your-computer/install), then sign in to it once in a terminal.
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Made by | Anthropic | OpenAI |
+| Install | `npm install -g @anthropic-ai/claude-code` | `npm install -g @openai/codex` |
+| Sign in | Run `claude` and follow the steps | Run `codex login` |
+| Plan | Your Claude plan or Anthropic account | Your ChatGPT plan or OpenAI account |
+| Install guide | [Claude Code setup](https://code.claude.com/docs/en/setup) | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
+
+Usage counts against your own plan with Anthropic or OpenAI, the same as when you use the agent yourself.
+
+You can install both. Legan then uses the one you choose, and you can switch at any time.
+
+## Check that an agent is ready
+
+Open **Settings**, then **Computers**. Under each online computer, Legan shows a line for each agent:
+
+| What you see | What to do |
+| --- | --- |
+| **Claude Code is ready.** | Nothing. It can take work. |
+| **is not installed.** | Install it, using **How to install**. The line updates by itself once it is installed. |
+| **is not signed in.** | On that computer, run the command shown, such as `claude` or `codex login`, and sign in. |
+| **needs an update.** | Update the agent on that computer. |
+| **can't start its safety sandbox on that computer.** | Legan will not run this agent there. Use the other agent, or see [Troubleshooting](/your-computer/troubleshooting). |
+
+<Screenshot story="pages-settings--settings-computers" alt="The Computers page with a computer and its agents" />
+
+## Choose the agent and model
+
+The **Agents** section of the **Computers** page sets what new work uses.
+
+<Steps>
+<Step title="Pick the default agent">
+Open **Settings**, then **Computers**. Under **Agents**, set **Default agent** to **Claude Code** or **Codex**.
+</Step>
+<Step title="Pick a model for each agent">
+Set **Claude Code model** and **Codex model**. Each agent keeps its own choice, so switching agents does not lose it.
+</Step>
+</Steps>
+
+| Agent | Models | Notes |
+| --- | --- | --- |
+| Claude Code | **Claude Opus**, **Claude Sonnet**, **Claude Haiku** | Opus is best for drafting and review. Sonnet is faster and uses less of your plan. Haiku suits quick lookups and summaries. |
+| Codex | **GPT-5 Codex**, **GPT-5 Codex mini** | GPT-5 Codex is best for drafting and review. The mini model is faster and uses less of your plan. |
+
+New work uses these unless you pick others when you start it. Requests you send by [email](/channels/email) or [Telegram](/channels/telegram) always use the default agent and its model.
+
+## What the agent may do
+
+Legan starts the agent inside the task's own folder on your computer, `.legan/tasks`, and limits what it can use:
+
+- **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and no other tools or MCP servers.
+- **Codex** runs in its `workspace-write` sandbox, which lets it change files in the task folder and blocks changes to your other files. On Windows and Linux, Legan checks that the sandbox works before it gives Codex any work.
+
+The **What Legan may do** section on the **Computers** page sums this up. For what leaves your computer, see [What runs where](/your-computer/what-runs-where).
+
+## When the chosen agent is not ready
+
+If no online computer has the chosen agent ready, the work waits instead of failing. It starts by itself once the agent is ready, or you can run it with the other agent. Email and Telegram tell you once when this happens.
+
+## See also
+
+<Cards>
+<Card title="Install the runner" href="/your-computer/install" icon="computer">Connect a computer to your workspace.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What stays on your computer and what Legan receives.</Card>
+<Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="alertCircle">Fix an agent that is not ready.</Card>
+</Cards>

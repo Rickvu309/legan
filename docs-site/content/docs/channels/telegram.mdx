@@ -1,0 +1,80 @@
+---
+title: Telegram
+description: Connect your own Telegram bot, send it requests, and get the results back in the same chat.
+icon: telegram
+---
+
+Send work to Legan from Telegram. You make your own bot, connect it to Legan, and message it like a colleague. Each request becomes an issue in Triage, and Legan answers in the chat with the result.
+
+The bot is yours alone. Only the Telegram account that pressed **Start** can use it.
+
+## Connect your bot
+
+Open **Settings**, then **Integrations**, then **Telegram**. The page walks you through three steps.
+
+<Steps>
+<Step title="Make a bot">
+Select **Open BotFather**. In Telegram, send `/newbot` to @BotFather. Pick a name, then a username that ends in `bot`. BotFather sends you a token.
+</Step>
+<Step title="Connect it">
+Paste the token into the field on the **Telegram** page and select **Connect**. The step shows **Connected as @yourbot**.
+</Step>
+<Step title="Start the chat">
+Select **Start in Telegram**. It opens a chat with your bot. Press **Start** in that chat. The bot answers that it is linked, and the **Telegram** page shows **Connected**.
+</Step>
+</Steps>
+
+Keep the token private. Anyone with it can control the bot.
+
+## Send a request
+
+Write to your bot in plain words. Say what you want back and in what form.
+
+- **Text** becomes the request. A new task takes its title from your first sentence.
+- **Files and photos** are saved on the issue, and the agent can read them. Add a caption to say what to do with them. Telegram does not let bots download files over 20 MB, so send those by email or upload them in the Legan app.
+
+The bot answers each message so you know where it went, for example "Got it. This is a new task, LEG-42, and Legan is working on it." If no computer is online, it also tells you the task starts by itself when one is.
+
+## How messages are grouped
+
+Telegram has no threads, so Legan uses these rules:
+
+| You send | It goes to |
+| --- | --- |
+| A reply to a Legan message | The task that message was about |
+| A message while Legan works on a task or waits for your answer | Your newest task |
+| Any other message | A new task |
+| A message that starts with `/new` | Always a new task |
+
+If you send `/new` on its own, the bot asks for the request, and your next message starts a new task.
+
+If Legan is still working when you add to a task, your message is saved on the issue, and the bot tells you so. Reply again after the current work finishes for Legan to act on it.
+
+## Get the result
+
+When the work finishes, the bot replies to your message in the same chat.
+
+| What happened | What the bot sends |
+| --- | --- |
+| The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. |
+| Legan needs more detail | Its question. Reply to that message with your answer. |
+| The work could not finish | What went wrong. Reply to try again. |
+| The work was stopped | That it stopped. Reply to start it again. |
+
+Every reply ends with a link that opens the issue in Legan. If a file is too large to send in Telegram, the message names it, and you can download it from the issue.
+
+## Disconnect the bot
+
+On the **Telegram** page, select **Disconnect**. Messages to the bot stop reaching Legan. Issues already in Triage stay where they are. You can connect the same bot again with its token, or connect a different one.
+
+<Callout tone="neutral" title="Your agent still runs on your computer">
+Telegram only carries the request and the result. The work itself runs with Claude Code or Codex on your own computer. See [What runs where](/your-computer/what-runs-where).
+</Callout>
+
+## See also
+
+<Cards>
+<Card title="Email" href="/channels/email" icon="mail">Send requests from your mail app.</Card>
+<Card title="Install the runner" href="/your-computer/install" icon="computer">Connect the computer that does the work.</Card>
+<Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="alertCircle">What to do when a request does not start.</Card>
+</Cards>

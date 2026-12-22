@@ -1,0 +1,122 @@
+---
+title: Install the runner
+description: Install the Legan runner on macOS, Windows or Linux and connect the computer to your workspace.
+icon: computer
+---
+
+Legan does your work on your own computer. A small program called the runner takes work from Legan, starts Claude Code or Codex on it, and sends the result back. You install it with one command that the app gives you.
+
+## Before you start
+
+- **Claude Code or Codex**, installed and signed in on this computer with your own plan. See [Claude Code and Codex](/your-computer/claude-code-and-codex).
+- **A supported system**: macOS, Windows 10 version 1809 or newer, Windows 11, or a Linux that uses glibc 2.28 or newer (such as Ubuntu 20.04 or Debian 10). Intel, AMD and Arm processors all work.
+- **Your own user account.** Do not run the command with `sudo` or as administrator. The runner runs as you, so it only reaches your own files and your own Claude Code or Codex.
+
+## Add the computer
+
+<Steps>
+<Step title="Open Add computer">
+In Legan, open **Settings**, then **Computers**, and select **Add computer**.
+</Step>
+<Step title="Pick your system">
+Choose **macOS / Linux** or **Windows**. Legan picks the one you are on.
+</Step>
+<Step title="Copy the command">
+Select the command to copy it. It holds a one-time connection code. It works once and expires after 10 minutes. The dialog gets a fresh command by itself when it does.
+</Step>
+<Step title="Run it">
+Paste the command into a terminal on the computer you are adding, and press Enter. See the tabs below.
+</Step>
+<Step title="Wait for Connected">
+The dialog shows **Waiting for your computer…**, then the computer's name with **Connected**. It also shows whether Claude Code and Codex are ready. Select **Done**.
+</Step>
+</Steps>
+
+<Screenshot story="pages-add-computer--add-computer-ready" alt="The Add computer dialog after the computer connected" />
+
+## Run the command
+
+The command in the app is the one to use. It looks like this, with your own code in place of `<code>`:
+
+<Tabs items={["macOS", "Windows", "Linux"]}>
+<Tab value="macOS">
+Open **Terminal**, paste the command and press Enter.
+
+```bash
+curl -fsSL https://legan.app/install.sh | LEGAN_CODE=<code> bash
+```
+
+The runner starts by itself when you log in, through a launch agent for your user.
+</Tab>
+<Tab value="Windows">
+Open **PowerShell** normally, not as administrator. Paste the command and press Enter.
+
+```powershell
+$env:LEGAN_CODE='<code>'; irm https://legan.app/install.ps1 | iex
+```
+
+The runner starts by itself when you log in, through a scheduled task for your user. If your computer only lets PowerShell run in a limited mode, the install cannot run. Ask whoever manages the computer to allow it.
+</Tab>
+<Tab value="Linux">
+Open a terminal, paste the command and press Enter. You need `curl`, `tar` and `gzip`.
+
+```bash
+curl -fsSL https://legan.app/install.sh | LEGAN_CODE=<code> bash
+```
+
+The runner starts by itself when you log in, through a systemd user service. If your Linux has no `systemd --user`, start it again after a restart with `~/.legan/bin/legan restart`.
+</Tab>
+</Tabs>
+
+The first install downloads the runtime the runner needs, which takes a minute. When it finishes, the terminal says the runner is running in the background, and where its log is.
+
+## What the install puts on your computer
+
+Everything goes in one folder in your home folder: `~/.legan` on macOS and Linux, `%USERPROFILE%\.legan` on Windows.
+
+| Inside `.legan` | What it is |
+| --- | --- |
+| `runner` and `runtime` | The runner and the runtime it needs |
+| `bin` | The `legan` command, for `restart` and `uninstall` |
+| `tasks` | One folder per task, with the files of your work |
+| `runner.log` | What the runner did, for troubleshooting |
+
+The install also keeps the key that links this computer to your workspace, readable only by you.
+
+## Add more computers
+
+Repeat the steps on each computer. When you have more than one, the **Computers** page lists them all. Open a computer's menu and select **Make default** to choose where new work runs.
+
+## Remove a computer
+
+To stop sending work to a computer, open its menu on the **Computers** page and select **Remove computer**. Legan signs it out, and the runner stops.
+
+To remove the runner itself, run this on the computer:
+
+<Tabs items={["macOS", "Windows", "Linux"]}>
+<Tab value="macOS">
+```bash
+~/.legan/bin/legan uninstall
+```
+</Tab>
+<Tab value="Windows">
+```powershell
+& "$env:USERPROFILE\.legan\bin\legan.cmd" uninstall
+```
+</Tab>
+<Tab value="Linux">
+```bash
+~/.legan/bin/legan uninstall
+```
+</Tab>
+</Tabs>
+
+This removes the background service, the runner and the key. Your task folders stay in `.legan/tasks`. Delete that folder yourself when you no longer need the files.
+
+## See also
+
+<Cards>
+<Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="bot">Which agent runs your work, and how to switch.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="shield">What stays on your computer and what Legan receives.</Card>
+<Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="alertCircle">Fix an offline computer or a failed run.</Card>
+</Cards>
