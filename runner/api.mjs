@@ -120,6 +120,11 @@ export function createApi({ server, token, log = () => {} }) {
       if (!res.ok) await body(res)
     },
     poll,
+    accounts: () => send('GET', '/api/runner/accounts'),
+    async disconnectAccount(agent) {
+      const res = await call('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`)
+      if (!res.ok) await body(res)
+    },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events }, timeout }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
