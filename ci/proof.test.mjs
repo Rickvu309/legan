@@ -84,14 +84,14 @@ test('publish refuses files that are not images', () => {
   assert.throws(() => publish({ files: [], folder: 'pr-1', repository, gh: () => '' }), /Nothing to publish/)
 })
 
-test('pairs print as a Before | After table, lone images below it, then each marked picture and the measured lines', () => {
-  const pair = { label: 'board-branch', before: '/x/board-main.png', after: '/x/board-branch.png', marked: 'board-branch-marked.png', notes: ['1. Changed, 4x4 picture px (ring on area 1)'], identical: false, difference: '1.00% of pixels differ (4 of 20x20), 1 area differs: x 0 to 1, y 0 to 1' }
+test('pairs print the annotated picture, the Before | After table, lone images below it, then the measured lines', () => {
+  const pair = { label: 'board-branch', before: '/x/board-main.png', after: '/x/board-branch.png', marked: 'board-branch-marked.png', identical: false, difference: '1.00% of pixels differ (4 of 20x20), 1 area differs: x 0 to 1, y 0 to 1' }
   const text = markdown([pair], ['/x/menu.png'], new Map([[pair.before, 'u1'], [pair.after, 'u2'], [pair.marked, 'u3'], ['/x/menu.png', 'u4']]))
   assert.equal(text, [
+    '![Annotated before and after: board-branch](u3)', '',
     '| Before | After |', '| --- | --- |', '| ![Before: board-branch](u1) | ![After: board-branch](u2) |',
-    '', 'Marked on the after picture of board-branch, numbered as listed under it:', '', '![Marked: board-branch](u3)', '', '1. Changed, 4x4 picture px (ring on area 1)',
     '', '![menu](u4)',
-    '', 'Compared by `node ci/proof.mjs`, each pair pixel for pixel:', '', `- board-branch: ${pair.difference}. The marked picture under the table rings and numbers what to look at on the after picture.`,
+    '', 'Compared by `node ci/proof.mjs`, each pair pixel for pixel:', '', `- board-branch: ${pair.difference}. The annotated picture above the table numbers each note on both sides.`,
   ].join('\n'))
   assert.equal(markdown([], ['/x/a.png'], new Map([['/x/a.png', 'u1']])), '![a](u1)')
 })
@@ -132,8 +132,8 @@ test('pictures you took are compared, the pair that differs is marked and publis
   const { png, done } = pictures()
   const { io, run, calls, out, err } = machine()
   const seen = []
-  const draw = async (page, after, items, file) => {
-    seen.push({ after, items: items.map(item => `${item.target.role} ${item.target.name}: ${item.note}`) })
+  const draw = async (page, card, file) => {
+    seen.push({ title: card.title, sides: card.sides.length, notes: card.callouts.map(callout => callout.note) })
     writeFileSync(file, 'marked')
   }
   const mark = (pairs, folder) => markAll(pairs, folder, { open: async () => ({ close: async () => {} }), draw })
@@ -141,13 +141,13 @@ test('pictures you took are compared, the pair that differs is marked and publis
     const branch = png('branch.png', (x, y) => x < 2 && y < 2)
     const tokens = argv('--before', png('main.png'), '--after', relative(process.cwd(), branch), '--mark', 'area 1 = Bold now', '--before', png('same-main.png'), '--after', png('same-branch.png'), '--pr', '9')
     assert.equal(await onPictures(tokens, io, { pr: '9', run, mark }), 0, err.join('\n'))
-    assert.deepEqual(seen, [{ after: branch, items: ['area 1: Bold now'] }], 'a picture named by a relative path is found from where proof was run')
+    assert.deepEqual(seen, [{ title: 'branch', sides: 2, notes: ['Bold now'] }], 'a picture named by a relative path is found from where proof was run')
     const uploaded = calls.filter(args => args[1] === 'upload').flatMap(args => args.slice(3).map(path => path.split('/').pop()))
     assert.deepEqual(uploaded.map(name => name.replace(/-[0-9a-f]{10}\.png$/, '')), ['pr-9-main', 'pr-9-branch', 'pr-9-branch-marked'])
     assert.ok(out.includes('pair    same-branch: identical, pixel for pixel; left out'))
     assert.ok(out.some(line => line.startsWith('pair    branch: 1.00% of pixels differ (4 of 20x20), 1 area differs: x 0 to 1, y 0 to 1; marked in branch-marked.png')))
     const block = out.at(-1)
-    assert.match(block, /!\[Marked: branch\]\(https:\/\/github\.com\/Rickvu309\/legan\/releases\/download\/proof\/pr-9-branch-marked-[0-9a-f]{10}\.png\)\n\n1\. Bold now \(ring on area 1\)/)
+    assert.match(block, /^!\[Annotated before and after: branch\]\(https:\/\/github\.com\/Rickvu309\/legan\/releases\/download\/proof\/pr-9-branch-marked-[0-9a-f]{10}\.png\)\n\n\| Before \| After \|/)
     assert.doesNotMatch(block, /same-branch/)
     const body = `**Now:** x.\n**Proof:** y.\n\n## Before / after\n\n${block}\n`
     assert.deepEqual(faults({ body, paths: ['app/src/pages/inbox/Inbox.tsx'], repository: 'Rickvu309/legan', template: '## Before / after\n' }), [], 'what it prints passes the pr-body check')
@@ -182,11 +182,16 @@ test('pictures you took are refused when they cannot be marked, before anything 
     const broken = machine()
     const failing = async pairs => { for (const pair of pairs) pair.markedError = 'no browser to draw it in: Chrome is not installed' }
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('b.png', x => x < 1)), broken.io, { pr: '9', run: broken.run, mark: failing }), 1)
-    assert.match(broken.err.join('\n'), /Could not mark b: no browser to draw it in: Chrome is not installed/)
+    assert.match(broken.err.join('\n'), /Could not annotate b: no browser to draw it in: Chrome is not installed/)
     assert.equal(broken.calls.length, 0)
+    const quiet = machine()
+    const noted = (pairs, folder) => markAll(pairs, folder, { open: async () => assert.fail('a pair with no note opens no browser') })
+    assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('c.png', x => x < 1)), quiet.io, { pr: '9', run: quiet.run, mark: noted }), 1)
+    assert.match(quiet.err.join('\n'), /Could not annotate c: no --mark says what changed, and each number on the annotated picture needs your note\. The run numbers one changed area, in picture pixels: 1\. x 0 to 0, y 0 to 19\./, 'a pair that differs is never published with a size for a note')
+    assert.equal(quiet.calls.length, 0)
     const twin = machine()
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', png('b.png', x => x < 1), '--before', png('main.png'), '--after', join(dir, 'b.png')), twin.io, { pr: '9', run: twin.run }), 2)
-    assert.match(twin.err.join('\n'), /b\.png and .*b\.png publish under one name, b, so their marked copies would clash\. Rename one\./)
+    assert.match(twin.err.join('\n'), /b\.png and .*b\.png publish under one name, b, so their annotated pictures would clash\. Rename one\./)
     const cased = machine()
     writeFileSync(join(dir, 'b.PNG'), readFileSync(join(dir, 'b.png')))
     assert.equal(await onPictures(argv('--before', png('main.png'), '--after', join(dir, 'b.png'), '--before', png('main.png'), '--after', join(dir, 'b.PNG')), cased.io, { pr: '9', run: cased.run }), 2)

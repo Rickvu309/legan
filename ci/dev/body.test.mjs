@@ -68,7 +68,7 @@ test('a filled skeleton passes, so the skeleton itself carries no fault of its o
 test('a branch a person sees gets the proof command with the story, needs pictures, and passes once they are pasted', () => {
   const paths = ['app/src/pages/list/List.jsx']
   const body = skeleton({ branch: 'me/x', paths, stories: ['pages-list--default', 'pages-list--empty'] })
-  assert.match(body, /`node ci\/proof\.mjs --ci --story pages-list--default`/)
+  assert.match(body, /`node ci\/proof\.mjs --ci --story pages-list--default --mark '<role> <name> = <what changed>'`/)
   assert.match(body, /`pages-list--empty`/)
   assert.doesNotMatch(body, /Part of|Generated with/)
   const filled = body.replace(/^TODO This branch.*$/m, `Look at the list rows.\n\n| Before | After |\n| --- | --- |\n| ${picture('before')} | ${picture('after')} |`)
