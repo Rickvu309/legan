@@ -1,4 +1,4 @@
-.wo-from { flex: none; align-self: center; font-size: var(--text-xs); color: var(--caption); }
+.wo-from { flex: none; align-self: center; color: var(--caption); }
 .wo-scope { display: block; width: 100%; margin-top: var(--space-2); color: var(--body); overflow-wrap: anywhere; resize: none; }
 .wo-scope::placeholder { color: var(--caption); }
 
