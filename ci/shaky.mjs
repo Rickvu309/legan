@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { parseArgs } from 'node:util'
+import { parseArgs, stripVTControlCharacters } from 'node:util'
 import { MAX_SHARDS } from './stories.mjs'
 
 export const SHAKY_DIR = 'ci-shaky'
@@ -36,8 +36,29 @@ export function passedOnRetry(state) {
     .map(([key, test]) => ({ name: test.name, file: key.replace(/:\d+:\d+$/, '') }))
 }
 
+export const rerunStateFile = (name, pid = process.pid) => join(tmpdir(), `legan-rerun-${pid}-${name.replace(/\W+/g, '-')}.json`)
+
+export async function rerunFailures({ lane, step, env, attempt, note }) {
+  const state = rerunStateFile(step.name)
+  rmSync(state, { force: true })
+  const stepEnv = { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ''} --test-rerun-failures=${state}`.trim() }
+  try {
+    const first = await attempt(stepEnv, { retry: false })
+    if (first.ok || !existsSync(state)) return first
+    const second = await attempt(stepEnv, { retry: true })
+    const ms = first.ms + second.ms
+    if (!second.ok) return { ...first, ms, output: `${first.output.trimEnd()}\nRan the failed tests once more, and they failed again.\n` }
+    for (const test of passedOnRetry(JSON.parse(readFileSync(state, 'utf8')))) {
+      note({ lane, name: test.name, files: [join(step.tests, test.file)], error: firstFailureOf(first.output, test.name) }, env)
+    }
+    return { ...second, ms }
+  } finally {
+    rmSync(state, { force: true })
+  }
+}
+
 export function firstFailureOf(output, name) {
-  const lines = String(output).split('\n').map(line => line.trim())
+  const lines = stripVTControlCharacters(String(output)).split('\n').map(line => line.trim())
   const at = lines.findLastIndex(line => line.startsWith(`✖ ${name} (`))
   return (at === -1 ? null : lines.slice(at + 1).find(Boolean)) ?? 'the first run\'s log names it'
 }

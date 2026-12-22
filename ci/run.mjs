@@ -1,7 +1,6 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes, storiesReason } from './changes.mjs'
@@ -15,7 +14,7 @@ import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { LANE as JOURNEYS } from './journeys-lane.mjs'
 import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
-import { SHAKY_DIR, firstFailureOf, passedOnRetry, readShaky, shakyAnnotation } from './shaky.mjs'
+import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -291,16 +290,16 @@ const STEPS = {
     cached('ci:boundaries', inApp('check:boundaries', 'bun run --silent check:boundaries')),
     cached('app:lint', inApp('lint', 'bun run --silent lint')),
     cached('app:typecheck', inApp('typecheck', 'bun run --silent typecheck')),
-    inApp('test:contracts', 'bun run --silent test:contracts'),
+    cached('app:test-contracts', inApp('test:contracts', 'bun run --silent test:contracts')),
     ...(ciTests.tests === 'all' || ciTests.tests.length ? [atRoot('ci:tests', `node --test ${ciTests.tests === 'all' ? TEST_GLOBS.join(' ') : ciTests.tests.join(' ')}`)] : []),
   ],
   ui: only
     ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
     : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
-  'cli-unit': [testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test'))],
+  'cli-unit': [cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test')))],
   'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories'))],
   cli: [
-    testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test')),
+    cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun --cwd cli run test'))),
     testsIn('cli', atRoot('cli:stories', 'bun --cwd cli run test:stories')),
   ],
   'server:static': serverStatic,
@@ -310,7 +309,7 @@ const STEPS = {
   ] : [
     ...serverStatic,
     testsIn('server', atRoot('server:test', 'bun --cwd server run test')),
-    ...(hasRunner ? [atRoot('runner:test', 'bun --cwd runner run test')] : []),
+    ...(hasRunner ? [cached('runner:test', atRoot('runner:test', 'bun --cwd runner run test'))] : []),
   ],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
@@ -368,27 +367,22 @@ function runOne({ name, cmd, cwd }, stepEnv = env) {
   })
 }
 
-async function runTests(lane, step) {
-  if (!shakyFile || step.tests === undefined) return runOne(step)
-  const state = join(tmpdir(), `legan-rerun-${process.pid}-${step.name.replace(/\W+/g, '-')}.json`)
-  rmSync(state, { force: true })
-  const stepEnv = { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ''} --test-rerun-failures=${state}`.trim() }
-  const first = await runOne(step, stepEnv)
-  if (first.ok || !existsSync(state)) return first
-  const second = await runOne(step, stepEnv)
-  const ms = first.ms + second.ms
-  if (!second.ok) return { ...first, ms, output: `${first.output.trimEnd()}\nRan the failed tests once more, and they failed again.\n` }
-  for (const test of passedOnRetry(JSON.parse(readFileSync(state, 'utf8')))) {
-    noteShaky({ lane, name: test.name, files: [join(step.tests, test.file)], error: firstFailureOf(first.output, test.name) }, env)
-  }
-  return { ...second, ms }
-}
-
 const viaNx = existsSync(join(root, 'nx.json'))
 const nxClaims = new Map()
 let nx
+const retried = step => Boolean(shakyFile) && step.tests !== undefined
 
-async function runCached(steps) {
+async function runTests(lane, step) {
+  const viaCache = viaNx && Boolean(step.nx)
+  if (!retried(step)) return [await runOne(step)]
+  if (viaCache && ['pending', 'passed'].includes(nxClaims.get(step.nx))) return []
+  const attempt = viaCache
+    ? async (stepEnv, { retry }) => (await runCached([step], { stepEnv, live: retry || Boolean(fresh) }))[0]
+    : stepEnv => runOne(step, stepEnv)
+  return [await rerunFailures({ lane, step, env, attempt, note: noteShaky })]
+}
+
+async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   const claimed = steps.filter(step => !['pending', 'passed'].includes(nxClaims.get(step.nx)))
   if (!claimed.length) return []
   for (const step of claimed) nxClaims.set(step.nx, 'pending')
@@ -397,7 +391,7 @@ async function runCached(steps) {
   let error = null
   try {
     nx ??= await import('./nx.mjs')
-    tasks = await nx.runNxBatch(root, claimed.map(step => step.nx), { fresh: Boolean(fresh), env })
+    tasks = await nx.runNxBatch(root, claimed.map(step => step.nx), { fresh: live, env: stepEnv })
   } catch (e) {
     error = e
   }
@@ -411,15 +405,15 @@ async function runCached(steps) {
 }
 
 async function runSteps(lane, steps) {
-  const batched = viaNx ? steps.filter(step => step.nx) : []
+  const batched = viaNx ? steps.filter(step => step.nx && !retried(step)) : []
   if (PARALLEL_LANES.has(lane)) {
-    return (await Promise.all([runCached(batched), ...steps.filter(step => !batched.includes(step)).map(step => runTests(lane, step).then(result => [result]))])).flat()
+    return (await Promise.all([runCached(batched), ...steps.filter(step => !batched.includes(step)).map(step => runTests(lane, step))])).flat()
   }
   const results = []
   for (let i = 0; i < steps.length;) {
     const group = []
     while (i < steps.length && batched.includes(steps[i])) group.push(steps[i++])
-    const done = group.length ? await runCached(group) : [await runTests(lane, steps[i++])]
+    const done = group.length ? await runCached(group) : await runTests(lane, steps[i++])
     results.push(...done)
     if (done.some(result => !result.ok)) break
   }
