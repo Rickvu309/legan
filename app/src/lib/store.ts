@@ -100,6 +100,7 @@ type AreaState = {
 type LaterState = {
   retiredIssues?: string[]
   keptEdits?: Record<string, number>
+  askedChanges?: AskedChange[]
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>
@@ -214,6 +215,8 @@ export function useStore<T>(select: (s: AppState) => T = s => s as T): T {
 
 const ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
 export const uid = (prefix = 'id'): string => `${prefix}-${Array.from(crypto.getRandomValues(new Uint8Array(14)), b => ID_ALPHABET[b % 36]).join('')}`
+
+type AskedChange = { id: string; collection: string; record: string; kind: 'changed' | 'taken' | 'gone' | 'refused' | 'old'; mine: Record<string, unknown>; theirs: Record<string, unknown> | null }
 
 type Lists = { [K in keyof AppState as NonNullable<AppState[K]> extends readonly { id: string }[] ? K : never]-?: NonNullable<AppState[K]> }
 

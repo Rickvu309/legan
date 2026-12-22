@@ -111,6 +111,78 @@ test('a resent batch changes nothing and returns the first results, and a half-n
   assert.deepEqual((await ws.snapshot(a)).records.find(r => r.id === 'i-1')?.data, { title: 'One!!' })
 })
 
+const probed = (m: Mutation): Mutation => ({ ...m, baseRev: m.op === 'put' ? 0 : 999 })
+const titleOf = async (a: AccountId, id: string) => (await ws.get(a, 'issues', id))?.data?.['title']
+const waited = async (work: Promise<unknown>) => (await Promise.race([work.then(() => 'answered'), new Promise(resolve => setTimeout(() => resolve('waiting'), 150))])) === 'waiting'
+
+test('a conflict is remembered under its ID, so the first request changes nothing when it arrives late', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Newer' })])
+  const late = patch('issues', 'i-1', { title: 'Kept' })
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [probed(late)])), ['conflict'])
+  await ws.mutate(a, 'browser', [patch('issues', 'i-1', { status: 'done' })])
+  const [first] = await ws.mutate(a, 'browser', [late])
+  assert.deepEqual([first?.status, first?.status === 'duplicate' && first.first.status, await titleOf(a, 'i-1')], ['duplicate', 'conflict', 'Newer'])
+  assert.equal((await changesAll(ws, a)).length, 2)
+})
+
+test('when the first request and its check overlap, whichever starts first decides, and the change is applied once or never', async () => {
+  for (const [name, checkFirst, want] of [['check first', true, 'Newer'], ['request first', false, 'Kept']] as const) {
+    const a = account()
+    await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Newer' })])
+    const request = patch('issues', 'i-1', { title: 'Kept' })
+    const pair = checkFirst ? [probed(request), request] : [request, probed(request)]
+    const gate = Promise.withResolvers<void>()
+    const running = Promise.withResolvers<void>()
+    const one = platform.db.tx(async tx => {
+      const results = await ws.mutate(a, 'browser', [pair[0]!], { tx })
+      running.resolve()
+      await gate.promise
+      return results
+    })
+    await running.promise
+    const two = ws.mutate(a, 'browser', [pair[1]!])
+    assert.ok(await waited(two), `${name}: the second waits for the first`)
+    gate.resolve()
+    const outcomes = [...(await one), ...(await two)]
+    const first = checkFirst ? 'conflict' : 'applied'
+    assert.deepEqual([name, outcomes[0]?.status, outcomes[1]?.status === 'duplicate' && outcomes[1].first.status, await titleOf(a, 'i-1')], [name, first, first, want])
+    assert.equal((await changesAll(ws, a)).length, checkFirst ? 1 : 2)
+  }
+})
+
+test('a check whose own transaction is undone leaves the ID free, so the first request still counts', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Newer' })])
+  const request = patch('issues', 'i-1', { title: 'Kept' })
+  await assert.rejects(platform.db.tx(async tx => {
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', [probed(request)], { tx })), ['conflict'])
+    throw new Error('undone')
+  }), /undone/)
+  assert.deepEqual([statuses(await ws.mutate(a, 'browser', [request])), await titleOf(a, 'i-1')], [['applied'], 'Kept'])
+})
+
+test('sixty rounds of requests and checks sent at the same moment never apply a change twice', async () => {
+  const a = account()
+  const seen = { applied: 0, conflict: 0 }
+  for (let n = 0; n < 60; n++) {
+    const created = n % 2 === 0
+    const id = `r-${n}`
+    if (!created) await ws.mutate(a, 'browser', [put('issues', id, { title: 'Newer' })])
+    const request = created ? put('issues', id, { title: 'Kept' }, { baseRev: 0 }) : patch('issues', id, { title: 'Kept' })
+    const all = (await Promise.all([request, probed(request), request, probed(request)].map(m => ws.mutate(a, 'browser', [m])))).flat()
+    const real = all.filter(r => r.status !== 'duplicate')
+    assert.equal(real.length, 1)
+    const outcome = real[0]!.status as 'applied' | 'conflict'
+    seen[outcome]++
+    assert.ok(all.every(r => r.status !== 'duplicate' || r.first.status === outcome))
+    assert.equal(await titleOf(a, id), outcome === 'applied' ? 'Kept' : 'Newer')
+    const changes = (await changesAll(ws, a)).filter(c => c.id === id)
+    assert.equal(changes.length, (created ? 0 : 1) + (outcome === 'applied' ? 1 : 0))
+  }
+  assert.equal(seen.applied + seen.conflict, 60)
+})
+
 test('a browser change to a strict field needs the current baseRev, and a conflict writes nothing and returns the server record', async () => {
   const a = account()
   const [made] = await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'Plan', body: 'v1' })])
