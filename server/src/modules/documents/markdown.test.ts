@@ -195,8 +195,9 @@ test('a stored table with links and marks in its cells reaches the agent whole, 
   assert.deepEqual(strip(back.value)[2], { type: 'table', rows: [['Mới'], ['x y']], cellHtml: [[null], ['x <b>y</b>']] })
 })
 
-test('a document with no marks in its tables does not get any from an agent yet', () => {
-  assert.deepEqual(strip(blocks(FORMATTED_MD)), [{ type: 'table', rows: FORMATTED.type === 'table' ? FORMATTED.rows : [] }])
+test('links and marks an agent writes in a table cell are stored with the table', () => {
+  assert.deepEqual(strip(blocks(FORMATTED_MD)), strip([FORMATTED]))
+  assert.equal(blocksToMarkdown(blocks(FORMATTED_MD)), FORMATTED_MD)
 })
 
 const sourceLink = (n: number) => `<a href="https://nguon.vn/${n}">Xem nguồn</a>`
