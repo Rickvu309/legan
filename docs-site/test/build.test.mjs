@@ -55,7 +55,7 @@ test('the kitchen sink renders every content kit part', () => {
   assert.ok(html.includes('(opens in a new tab)'))
   assert.ok(html.includes('<div class="mdx-table" role="group" aria-label="Table" tabindex="0"><table>'))
   assert.ok(html.includes('<kbd class="kbd mdx-kbd">⌘</kbd>'))
-  assert.ok(!/<script>|<style[\s>]/.test(html), 'no inline script or style element')
+  assert.ok(!/<script\b(?![^>]*\ssrc=)[^>]*>|<style\b/i.test(html), 'no inline script or style element')
 })
 
 test('a production build has no kitchen sink', async () => {
