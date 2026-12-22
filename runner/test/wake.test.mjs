@@ -18,7 +18,7 @@ function watched(config, plan = [], { answerAfterMs = 0 } = {}) {
       await sleep(600)
       throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
     }
-    if (step === 'fail') throw new Unreachable(`${api.origin} answered 502.`)
+    if (step === 'fail') throw new Unreachable(`${api.origin} answered 500.`, 500)
     const answer = await api.poll(body, signal)
     seen.runs = (answer?.commands ?? []).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
     if (seen.runs.length && answerAfterMs) await sleep(answerAfterMs)

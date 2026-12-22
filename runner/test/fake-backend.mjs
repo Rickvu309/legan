@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0 } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0 } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -11,6 +11,8 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
   const commands = []
   const waiters = new Set()
   const drops = []
+  const pollModes = []
+  const pollTimes = []
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
@@ -71,6 +73,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
     }
 
     if (route === 'POST /api/runner/poll') {
+      pollTimes.push(Date.now())
       const { agents, running, version } = json()
       Object.assign(machine, { agents, running, version, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
@@ -83,8 +86,23 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
         run.givenOut++
         commands.push({ type: 'run', run: run.spec })
       }
-      if (!commands.length) await new Promise(ok => { waiters.add(ok); res.once('close', ok); setTimeout(ok, holdMs).unref() })
-      if (res.destroyed) return
+      const mode = pollModes.shift()
+      if (mode === 'silent') return
+      if (mode?.status) return send(res, mode.status, error('gap', 'Not now.'))
+      if (beatMs) res.setHeader('x-legan-poll-beat', String(beatMs))
+      let beating
+      if (!commands.length) {
+        if (beatMs && !buffered) {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.write(' ')
+          if (mode === 'quiet') return
+          if (mode === 'cut') return setTimeout(() => res.destroy(), 100)
+          beating = setInterval(() => res.write(' '), beatMs)
+        }
+        await new Promise(ok => { waiters.add(ok); res.once('close', ok); setTimeout(ok, holdMs).unref() })
+        clearInterval(beating)
+        if (res.destroyed) return
+      }
       const out = commands.splice(0)
       for (const command of out) {
         if (command.type !== 'run') continue
@@ -93,6 +111,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
       }
       changed()
       if (out.length) await answers.hold
+      if (res.headersSent) return res.end(JSON.stringify({ commands: out }))
       return send(res, 200, { commands: out })
     }
 
@@ -216,6 +235,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
     loseLease(runId) { runs.get(runId).status = 'lost'; changed() },
     revoke() { for (const m of machines.values()) m.revoked = true; wake(); changed() },
     dropEvents(when) { drops.push(when) },
+    pollModes, pollTimes,
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
