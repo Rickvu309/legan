@@ -1,0 +1,18 @@
+@import "../../../app/src/design-system/components/actions/SplitButton/SplitButton.css";
+@import "../../../app/src/design-system/overlays/Popover/Popover.css";
+@import "../../../app/src/design-system/overlays/Menu/Menu.css";
+
+.docs-actions { position: relative; flex: none; }
+.docs-actions .split-btn-main [data-copy-label] { min-width: 7.5em; text-align: left; }
+.docs-actions-menu.popover { position: absolute; top: calc(100% + var(--space-1-5)); right: 0; left: auto; width: 264px; }
+.docs-actions-menu[hidden] { display: none; }
+.docs-actions-menu .menu-item { height: auto; min-height: var(--menu-item-height); padding-block: var(--space-1-5); text-decoration: none; white-space: normal; cursor: pointer; }
+.docs-actions-menu .menu-item:is(:hover, :focus-visible) { background: var(--hover-raised); outline: none; }
+.docs-actions-menu .menu-item > .ico { align-self: flex-start; margin-top: 2px; }
+.docs-actions-text { display: flex; flex-direction: column; min-width: 0; }
+.docs-actions-label { color: var(--heading); font-weight: var(--weight-medium); }
+.docs-actions-hint { color: var(--caption); font-size: var(--text-xs); }
+
+.docs-page-head:has(> .docs-actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-4); align-items: start; }
+.docs-page-head > .docs-actions { grid-row: 1; grid-column: 2; margin-top: 6px; }
+.docs-page-head > .docs-description { grid-column: 1 / -1; }
