@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -163,6 +163,27 @@ async function main() {
       console.log(`    service: ${serviceState(home)}, ~/.legan is ${execFileSync('du', ['-sh', legan], { encoding: 'utf8' }).split('\t')[0]}`)
     })
 
+    await step('legan works in a terminal by the name the installer printed', async () => {
+      const link = join(bin, 'legan')
+      const onPath = env.PATH.split(':').includes(bin)
+      assert.equal(existsSync(link), onPath)
+      const { output } = await installer(env, { files })
+      const [, command] = /To see what is connected here, run: (.+) status\./.exec(output) ?? []
+      assert.equal(command, onPath ? 'legan' : '~/.legan/bin/legan')
+      const other = { ...env, PATH: `${bin}:${env.PATH}` }
+      const asked = await run('bash', ['-c', '~/.legan/bin/legan status && legan status && legan repo list'], other)
+      assert.equal(asked.status, 0, asked.output)
+      assert.match(asked.output, /Add one with: legan repo add/)
+      assert.equal(readlinkSync(link), join(legan, 'bin/legan'))
+      rmSync(link)
+      writeFileSync(link, 'someone else’s\n')
+      const again = await installer(other, { files })
+      assert.match(again.output, /run: ~\/\.legan\/bin\/legan status\./)
+      assert.equal(readFileSync(link, 'utf8'), 'someone else’s\n')
+      rmSync(link)
+      await run('bash', ['-c', '~/.legan/bin/legan status'], other)
+    })
+
     await step('the service takes a run and finishes it with the agent it found on PATH', async () => {
       const run = backend.queueRun({ prompt: 'Write the note.', folder: 'install-check' })
       await backend.settled(run.id, 30000)
@@ -247,8 +268,10 @@ async function main() {
     })
 
     await step('uninstall removes the service and the runner and keeps the task folders', async () => {
+      assert.ok(existsSync(join(bin, 'legan')), 'the link is there before')
       const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
       assert.equal(result.status, 0, result.output)
+      assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
       assert.match(result.output, /Legan is removed from this computer/)
       assert.match(result.output, /Your task folders are still in .*tasks/)
       assert.deepEqual(readdirSync(legan), ['tasks'])
