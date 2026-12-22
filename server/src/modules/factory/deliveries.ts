@@ -10,10 +10,6 @@ import { notFound } from './store.ts'
 type Reviewed = WorkReview & { unproved?: ReviewGap[] }
 
 export type DeliveryNeeds = Factory & {
-  orders: {
-    lock(tx: Tx, accountId: AccountId, id: string): Promise<{ data: WorkOrder & { latestDelivery?: string | null } }>
-    record(tx: Tx, accountId: AccountId, fact: { delivery: WorkDelivery }): Promise<unknown>
-  }
   attempts: { content(accountId: AccountId, id: string, tx?: Tx): Promise<WorkAttemptContent | null> }
 }
 
@@ -97,12 +93,12 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
   const deliver = async (accountId: AccountId, attemptId: string, request: string): Promise<WorkDelivery> => {
     const ready = await prepare(accountId, attemptId)
     return store.once(accountId, `delivery:${request}`, async tx => {
-      const { data: order } = await orders.lock(tx, accountId, ready.attempt.order)
+      const order = await orders.lock(tx, accountId, ready.attempt.order)
       const attempt = await attempts.content(accountId, attemptId, tx)
       if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
-      if (order.canceledAt) throw new HttpError(409, 'work_order_canceled', `${order.key} was canceled, so it can’t be delivered.`)
       const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx) as WorkDelivery | null
       if (last && last.attempt === attemptId && last.state !== 'failed') return last
+      if (order.stage !== 'accepted' && order.stage !== 'delivery_failed') throw new HttpError(409, 'not_deliverable', order.stage === 'canceled' ? `${order.key} is canceled. Reopen it first.` : `${order.key} isn’t ready to deliver.`)
       const now = clock.now()
       const delivery: WorkDelivery = {
         id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
@@ -119,7 +115,7 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
     store.once(accountId, `delivery-refresh:${request}`, async tx => {
       const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx) as WorkDelivery | null
       if (!delivery) throw notFound()
-      const { data: order } = await orders.lock(tx, accountId, delivery.order)
+      const order = await orders.lock(tx, accountId, delivery.order)
       const attempt = await attempts.content(accountId, delivery.attempt, tx)
       if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
       const { number, title } = delivery.pullRequest
@@ -131,7 +127,7 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
     const { work } = run
     if (work?.action !== 'deliver') return
     await db.tx(async tx => {
-      const { data: order } = await orders.lock(tx, accountId, work.order)
+      const order = await orders.lock(tx, accountId, work.order)
       const delivery = await fact(accountId, 'workDeliveries', order.latestDelivery, tx) as WorkDelivery | null
       if (!delivery) return
       if (work.pullRequest !== null) {
