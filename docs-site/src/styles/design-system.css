@@ -12,3 +12,7 @@
 @import "../../../app/src/design-system/components/data-display/Kbd/Kbd.css";
 @import "../../../app/src/design-system/components/data-display/CodeBlock/CodeBlock.css";
 @import "../../../app/src/design-system/components/feedback/Callout/Callout.css";
+@import "../../../app/src/design-system/components/data-display/Steps/Steps.css";
+@import "../../../app/src/design-system/components/navigation/PageOutline/PageOutline.css";
+@import "../../../app/src/design-system/components/navigation/PagerLinks/PagerLinks.css";
+@import "../../../app/src/design-system/components/navigation/Cards/Cards.css";
