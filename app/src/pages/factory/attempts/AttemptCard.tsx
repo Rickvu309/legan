@@ -9,7 +9,7 @@ import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer } from './Answer.tsx'
 import { Evidence } from './Evidence.tsx'
-import { failureOf, stoppedLine, type Failure } from './failures.ts'
+import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { changedSince } from './changed.ts'
 import { openGiven } from './Given.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
@@ -41,7 +41,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
-        {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={failure.title} />)}
+        {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
         {stopped && <p className="fac-at-quiet">{stopped}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}

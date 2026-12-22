@@ -7,6 +7,7 @@ import { VisibleText } from './changes/parts.tsx'
 import { CheckLog } from './CheckLog.tsx'
 import { CHECK, plural, ranked, resultOf } from './words.ts'
 
+const nameless = ({ name, command }: WorkCheck): boolean => name === command || (name.endsWith('…') && command.startsWith(name.slice(0, -1)))
 const clean = (check: WorkCheck): boolean => check.status === 'passed' && !check.reason
 
 function Row({ check }: { check: WorkCheck }) {
@@ -15,8 +16,8 @@ function Row({ check }: { check: WorkCheck }) {
     <li className="fac-rv-check" data-check={check.status === 'passed' && check.reason ? 'doubt' : check.status}>
       <Button kind="ghost" className="fac-rv-check-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={CHECK[check.status].icon} className="fac-rv-check-mark" />
-        <span className="fac-rv-check-name"><VisibleText text={check.name} /></span>
-        {check.command !== check.name && <code><VisibleText text={check.command} /></code>}
+        <span className="fac-rv-check-name"><VisibleText text={nameless(check) ? check.command : check.name} /></span>
+        {!nameless(check) && <code><VisibleText text={check.command} /></code>}
         <span className="fac-rv-check-result">{resultOf(check)}</span>
         <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
       </Button>
