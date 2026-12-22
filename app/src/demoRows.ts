@@ -1,10 +1,7 @@
-import type { startStore } from './lib/store.ts'
+import type { DemoRows } from './benchData.ts'
+import { benchSize, withBench } from './benchData.ts'
 import { demo } from './data/demo.ts'
 
-type Rows = Parameters<typeof startStore>[0]
+const pages: DemoRows['added'] = Object.values(import.meta.glob('./pages/*/demo.ts', { eager: true }))
 
-export type DemoRows = { base: Rows; added: Rows }
-
-const pages: Rows = Object.values(import.meta.glob('./pages/*/demo.ts', { eager: true }))
-
-export const demoRows: DemoRows = { base: [demo.seeded], added: [...pages, demo.added] }
+export const demoRows = withBench({ base: [demo.seeded], added: [...pages, demo.added] }, import.meta.env.MODE === 'bench' ? benchSize(location.search) : 0)

@@ -1,5 +1,5 @@
 import { startStore } from './lib/store.ts'
-import type { DemoRows } from './demoRows.ts'
+import type { DemoRows } from './benchData.ts'
 import { currentWorkspace, startRemote } from './lib/remote/index.ts'
 import { routeByPath } from './lib/router.ts'
 import { setFeaturePages } from './shell/sidebarItems.ts'
@@ -10,7 +10,6 @@ setFeaturePages(Object.values(import.meta.glob('./pages/*/feature.json', { eager
 type Areas = Parameters<typeof startStore>[0]
 const areas: Areas = Object.values(import.meta.glob('./pages/*/data.ts', { eager: true }))
 let demoStarted = false
-startStore(areas)
 
 export function startDemo({ base, added }: DemoRows): void {
   demoStarted = true
@@ -20,6 +19,7 @@ export function startDemo({ base, added }: DemoRows): void {
 const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.')
 
 const demo = import.meta.env.VITE_LEGAN_REMOTE === '1' ? null : import('./demoRows.ts')
+if (!demo) startStore(areas)
 
 export const ready: Promise<{ state: string; status?: number }> = demo
   ? demo.then(({ demoRows }) => {

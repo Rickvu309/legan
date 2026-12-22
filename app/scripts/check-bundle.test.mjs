@@ -87,8 +87,9 @@ test('only sizes above their budget fail, each with its label and both numbers',
   assert.deepEqual(overBudget(sizes), [`Sign-in scripts is ${BUDGETS.signInScripts.bytes + 1} bytes, over its budget of ${BUDGETS.signInScripts.bytes}`])
 })
 
-test('the budgets stay about ten percent above what the product build reached, so a regression fails', () => {
-  assert.ok(BUDGETS.appEntry.bytes <= 450_000)
+test('the budgets stay close to what the product build reached, so a regression fails', () => {
+  assert.ok(BUDGETS.appEntry.bytes < 39_400 * 1.15)
+  assert.ok(BUDGETS.appScripts.bytes < 597_800 * 1.02)
   assert.ok(BUDGETS.signInStyles.bytes < 146_000 * 0.4)
   assert.ok(BUDGETS.preloadedFonts.bytes < 352_240 / 2)
 })

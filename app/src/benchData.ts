@@ -1,4 +1,5 @@
-import type { InboxItem, Issue, Synced } from '../../../shared/index.ts'
+import type { startStore } from './lib/store.ts'
+import type { InboxItem, Issue, Synced } from '../../shared/index.ts'
 
 const TEAMS = ['mkt', 'cl', 'fin', 'ops']
 const PEOPLE = ['mv', 'ln', 'hp', 'tn']
@@ -41,3 +42,12 @@ export function addBenchInbox(state: Pick<Synced, 'issues' | 'inbox'>, size: num
   })
   return { inbox: [...state.inbox, ...items] }
 }
+
+type Rows = Parameters<typeof startStore>[0]
+
+export type DemoRows = { base: Rows; added: Rows }
+
+export const withBench = ({ base, added }: DemoRows, size: number): DemoRows => size ? {
+  base: [...base, { data: state => addBenchRecords(state, size) }],
+  added: [...added, { data: state => addBenchInbox(state, size) }],
+} : { base, added }

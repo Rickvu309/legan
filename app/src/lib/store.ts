@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 import type { Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
 import { remoteMode } from './mode.ts'
-import { addBenchInbox, addBenchRecords, benchSize } from './benchData.ts'
 
 type Session = ReturnType<typeof seed>['session']
 
@@ -133,13 +132,10 @@ function initial(): AppState {
 
 function build(): AppState {
   const state = seed() as AppState
-  const size = import.meta.env?.MODE === 'bench' ? benchSize(location.search) : 0
-  if (size) Object.assign(state, addBenchRecords(state, size))
   for (const mod of areas) {
     if (!mod.data) continue
     Object.assign(state, typeof mod.data === 'function' ? mod.data(state) : mod.data)
   }
-  if (size) Object.assign(state, addBenchInbox(state, size))
   return state
 }
 
