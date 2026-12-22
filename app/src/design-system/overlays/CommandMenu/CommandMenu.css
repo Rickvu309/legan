@@ -14,6 +14,8 @@
 .cmdm-item { font-weight: var(--weight-normal); display: flex; align-items: center; gap: var(--space-2-5); height: var(--command-item-height); padding: 0 var(--space-3); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--heading); cursor: default; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .cmdm-item.active { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .cmdm-item.danger { color: var(--error-text); }
+.cmdm-item.rich { height: auto; min-height: var(--command-item-height); align-items: flex-start; padding-block: var(--space-2); white-space: normal; }
+.cmdm-item.rich .cmdm-icon { height: 1lh; }
 .cmdm-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; flex: none; color: var(--muted); }
 .cmdm-item.danger .cmdm-icon { color: inherit; }
 .cmdm-icon:empty { display: none; }

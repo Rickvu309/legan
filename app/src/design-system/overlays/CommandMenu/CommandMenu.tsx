@@ -22,6 +22,7 @@ export interface CommandItem {
   keywords?: string[]
   icon?: string
   iconNode?: ReactNode
+  content?: ReactNode
   shortcut?: ShortcutKeys
   danger?: boolean
   onSelect?: () => void
@@ -56,9 +57,13 @@ export interface CommandMenuProps {
   emptyText?: ReactNode
   inline?: boolean
   className?: string
+  label?: string
+  filter?: boolean
+  toolbar?: ReactNode
+  onQueryChange?: (query: string) => void
 }
 
-export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', inline = false, className = '' }: CommandMenuProps) {
+export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', inline = false, className = '', label = 'Command menu', filter = true, toolbar, onQueryChange }: CommandMenuProps) {
   const [stack, setStack] = useState<CommandItem[]>([])
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -75,12 +80,13 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const level = page ? page.children! : items
   const flat = useMemo(() => {
     const t = q.trim().toLowerCase()
-    const list = t ? level.filter(it => matches(it, t)) : level
+    const list = t && filter ? level.filter(it => matches(it, t)) : level
     return groupItems(list).flatMap(g => g.items)
-  }, [level, q])
+  }, [level, q, filter])
   const groups = useMemo(() => groupItems(flat), [flat])
 
-  useEffect(() => { setActive(0) }, [q, stack.length])
+  useEffect(() => { setActive(0) }, [q, stack.length, items])
+  useEffect(() => { if (open) onQueryChange?.(q) }, [q, open, onQueryChange])
   useEffect(() => {
     const list = listRef.current
     const option = list?.querySelector('[aria-selected=true]')
@@ -131,7 +137,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   let index = -1
   const panel = (
     <div ref={panelRef} className={'cmdm' + (inline ? ' cmdm-inline' : '') + (className ? ' ' + className : '')}
-      role="dialog" aria-modal={inline ? undefined : 'true'} aria-label="Command menu"
+      role="dialog" aria-modal={inline ? undefined : 'true'} aria-label={label}
       data-instant={(!inline && instant) || undefined}
       onKeyDown={onKey} onMouseDown={e => { if (e.target !== input.current) e.preventDefault() }}>
       {chips.length > 0 && (
@@ -143,6 +149,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-activedescendant={flat.length ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
+      {toolbar}
       <div ref={listRef} id={`${id}-list`} className="cmdm-list" role="listbox" aria-label="Commands">
         {groups.map(g => (
           <div key={g.key || '_'} role="group" aria-label={g.key || undefined} className="cmdm-group">
@@ -151,12 +158,12 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
               const i = ++index
               return (
                 <div key={it.id ?? it.label} id={optionId(i)} role="option" aria-selected={i === active}
-                  className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '')}
+                  className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '') + (it.content ? ' rich' : '')}
                   onMouseMove={() => i !== active && setActive(i)}
                   onMouseDown={e => e.preventDefault()}
                   onClick={() => run(it)}>
                   <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
-                  <span className="cmdm-label">{it.label}</span>
+                  {it.content ?? <span className="cmdm-label">{it.label}</span>}
                   {it.shortcut && <CommandShortcut keys={it.shortcut} />}
                   {(it.children?.length ?? 0) > 0 && !it.shortcut && <Icon name="caretRight" className="cmdm-caret" />}
                 </div>

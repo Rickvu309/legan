@@ -16,6 +16,7 @@ import { checkLinks } from './links.mjs'
 import { groupOf, writeLlms } from './llms.mjs'
 import { writeOgImages } from './og.mjs'
 import { checkPageFiles, writeSeo } from './seo.mjs'
+import { indexSearch } from './search.mjs'
 
 export const ORIGIN = 'https://docs.legan.app'
 
@@ -144,6 +145,7 @@ export async function buildSite({ quiet = false, kit = false } = {}) {
   const broken = checkLinks(dist, tree.pages)
   for (const message of warnings) console.warn('warning: ' + message)
   if (broken.length) throw new Error('Broken internal links:\n  ' + broken.join('\n  '))
+  await indexSearch(dist)
 
   log(`Built ${tree.pages.length} pages to ${dist} in ${Math.round(performance.now() - started)} ms`)
   return { tree, assets, warnings }

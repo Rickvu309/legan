@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -29,7 +30,7 @@ const server = createServer((req, res) => {
   if (file.startsWith(dist) && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html')
   const found = file.startsWith(dist) && existsSync(file)
   const target = found ? file : join(dist, '404.html')
-  res.writeHead(found ? 200 : 404, { 'content-type': types[extname(target)] ?? 'application/octet-stream', 'content-security-policy': "default-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'" })
+  res.writeHead(found ? 200 : 404, { 'content-type': types[extname(target)] ?? 'application/octet-stream', 'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'" })
   res.end(readFileSync(target))
 })
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
@@ -56,6 +57,7 @@ try {
   await checkTheme()
   await checkSidebar()
   await checkInteractive()
+  await checkSearch()
 } finally {
   await cdp.close()
   server.close()
@@ -106,12 +108,61 @@ async function checkInteractive() {
     await cdp.evaluate(`document.querySelectorAll('[data-docs-tabs] [role=tab]')[1].click()`)
     await until(where + ' tabs', `(() => { const tab = document.querySelectorAll('[data-docs-tabs] [role=tab]')[1]; return tab.getAttribute('aria-selected') === 'true' && !document.getElementById(tab.getAttribute('aria-controls')).hidden })()`)
   }
+  const dialog = `!!document.querySelector('.docs-search[role=dialog]')`
   await cdp.key('k', { meta: true })
-  await until(where + ' search', `document.querySelector('[data-search-dialog]').open`)
+  await until(where + ' search', dialog)
   await cdp.key('Escape')
-  await until(where + ' search', `!document.querySelector('[data-search-dialog]').open`)
+  await until(where + ' search', `!${dialog}`)
   await cdp.evaluate(`document.querySelector('[data-search-open]').click()`)
-  await until(where + ' search button', `document.querySelector('[data-search-dialog]').open`)
+  await until(where + ' search button', dialog)
+  for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+function bodyOnlyWord() {
+  const words = html => new Set((html.toLowerCase().replace(/<[^>]+>/g, ' ').replace(/&[#\w]+;/g, ' ').match(/[a-z]{6,}/g) ?? []))
+  const article = path => readFileSync(join(dist, path, 'index.html'), 'utf8').match(/<article[\s\S]*?<\/article>/)?.[0] ?? ''
+  const texts = pages.map(path => {
+    const html = article(path)
+    const headings = words((html.match(/<h[1-6][\s\S]*?<\/h[1-6]>/g) ?? []).join(' ') + (html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? ''))
+    const title = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<[^>]+>/g, '').trim() ?? ''
+    return { path, title, all: words(html), headings }
+  })
+  for (const page of texts) {
+    for (const word of page.all) {
+      if (page.headings.has(word)) continue
+      if (texts.some(other => other !== page && [...other.all].some(w => w.slice(0, 5) === word.slice(0, 5)))) continue
+      return { path: page.path, title: page.title, word }
+    }
+  }
+  return null
+}
+
+async function checkSearch() {
+  const where = 'search'
+  const target = bodyOnlyWord()
+  if (!target) return fail(where, 'no page has a word that only appears in its body')
+  await cdp.open(origin + (target.path === '/learn' ? '/' : '/learn'), { width: 390, height: 844 }, 'light')
+  cdp.takeRequests()
+  await cdp.key('k', { meta: true })
+  await until(where, `document.activeElement?.classList.contains('cmdm-input')`)
+  await cdp.type(target.word)
+  const href = target.path === '/' ? '/' : target.path
+  await until(where + ` for "${target.word}" to find "${target.title}"`, `[...document.querySelectorAll('.docs-search .docs-search-title')].some(title => title.textContent === ${JSON.stringify(target.title)})`, 10000)
+  await axe(where + ' open')
+  const bytes = cdp.takeRequests().map(url => new URL(url)).filter(url => url.origin === origin).reduce((sum, url) => {
+    const file = join(dist, normalize(decodeURIComponent(url.pathname)))
+    return sum + (existsSync(file) && statSync(file).isFile() ? gzipSync(readFileSync(file)).length : 0)
+  }, 0)
+  console.log(`search: "${target.word}" (only in the body of ${target.path}) downloaded ${(bytes / 1024).toFixed(1)} KB gzipped, budget 300 KB`)
+  if (bytes > 300 * 1024) fail(where, `a query downloaded ${(bytes / 1024).toFixed(1)} KB, over the 300 KB budget`)
+  await cdp.key('ArrowDown')
+  await cdp.key('ArrowUp')
+  const first = await cdp.evaluate(`document.querySelector('.docs-search [role=option][aria-selected=true] .docs-search-title')?.textContent ?? ''`)
+  const loaded = cdp.nextLoad()
+  await cdp.key('Enter')
+  await Promise.race([loaded, new Promise(ok => setTimeout(ok, 5000))])
+  const landed = await cdp.evaluate('location.pathname')
+  if (landed.replace(/\/$/, '') !== href.replace(/\/$/, '')) fail(where, `Enter on "${first}" opened ${landed}, expected ${href}`)
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
@@ -154,6 +205,7 @@ async function launch() {
   const pending = new Map()
   const errors = []
   const waiters = []
+  const requests = []
   ws.addEventListener('message', event => {
     const m = JSON.parse(event.data)
     if (m.id && pending.has(m.id)) {
@@ -161,19 +213,27 @@ async function launch() {
       pending.delete(m.id)
       return m.error ? bad(new Error(m.error.message)) : ok(m.result)
     }
+    if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url)
+    if (m.method === 'Target.attachedToTarget') {
+      const sessionId = m.params.sessionId
+      send('Network.enable', {}, sessionId).catch(() => {})
+      send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {})
+    }
     if (m.method === 'Page.loadEventFired') waiters.splice(0).forEach(ok => ok())
     if (m.method === 'Runtime.exceptionThrown') errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !m.params.entry.url?.endsWith('/no-such-page')) errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
   })
-  const send = (method, params = {}) => new Promise((ok, bad) => {
+  const send = (method, params = {}, sessionId) => new Promise((ok, bad) => {
     const id = ++seq
     pending.set(id, { ok, bad })
-    ws.send(JSON.stringify({ id, method, params }))
+    ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
   })
   await send('Page.enable')
   await send('Runtime.enable')
   await send('Log.enable')
+  await send('Network.enable')
+  await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))` })
 
   return {
@@ -185,11 +245,16 @@ async function launch() {
       await loaded
     },
     async key(key, { meta = false } = {}) {
-      const codes = { Escape: 27, k: 75 }
+      const codes = { Escape: 27, k: 75, ArrowDown: 40, ArrowUp: 38, Enter: 13 }
       const base = { key, code: key === 'k' ? 'KeyK' : key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: meta ? 4 : 0 }
       await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base })
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
     },
+    async type(text) {
+      await send('Input.insertText', { text })
+    },
+    nextLoad: () => new Promise(ok => waiters.push(ok)),
+    takeRequests: () => requests.splice(0),
     async evaluate(expression) {
       const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
