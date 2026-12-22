@@ -45,7 +45,47 @@ server factoryRevisions has "key":"REQ-1"
 server factoryRevisions has "key":"BP-1"
 server blueprints has "approved":{
 shot a-approved
+note 1.1: a work order made from the approved blueprint takes its criteria and pins the revisions it is built from
+go /settings/agents/computer
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+repository add
+server computers has github.com/acme/stock-room
+go /blueprint/BP-1
+drawn
+click button New work order
+find dialog New work order
+value textbox Criterion 1 = Items at or below their threshold are listed
+value textbox Criterion 2 = Items above their threshold are not listed
+fill textbox Work order title = Add the low stock list
+fill textbox Description = Add lowStock(items) to src/stock.mjs and a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+shot a-new-work-order of dialog New work order
+slow 800
+twice press Mod+Enter
+online
+find-no dialog New work order
+server workOrders has "key":"WO-1"
+server workOrders has no "key":"WO-2"
+click link ~Add the low stock list
+url /work-order/WO-1
+drawn
+find button ~BP-1, revision 1
+find button ~REQ-1, revision 1
+fill textbox Out of scope = No change to the CSV format.
+see Saved
+click button Mark ready
+server workOrders has "stage":"ready"
+server workOrders has No change to the CSV format.
+shot a-work-order
 note 1.4: from the blueprint to its requirement and back
+go /blueprint/BP-1
+drawn
 click link ~Show what to reorder
 url /requirement/REQ-1
 find link ~Low stock list in the stock module
@@ -58,6 +98,23 @@ value textbox Requirement title = Show what to reorder
 value textbox Criterion 1 = Items at or below their threshold are listed
 value textbox Criterion 2 = Items above their threshold are not listed
 see wants to see at once what to reorder.
+go /work-order/WO-1
+drawn
+value textbox Work order title = Add the low stock list
+value textbox Out of scope = No change to the CSV format.
+value textbox Criterion 2 = Items above their threshold are not listed
+find-no button Mark ready
+see Ready
+note 1.4: from the work order to the blueprint and the requirement it was built from, and back
+click button ~BP-1, revision 1
+url /blueprint/BP-1
+find dialog Revisions of BP-1
+press Escape
+find-no dialog Revisions of BP-1
+click link ~Add the low stock list
+url /work-order/WO-1
+go /requirement/REQ-1
+drawn
 note 1.3: an edit after approval says so on both pages and leaves the approved revision alone
 fill textbox Criterion 1 = Items below their threshold are listed
 see Saved
@@ -81,6 +138,35 @@ click button Approve revision 2
 see Approved revision 2
 server factoryRevisions has Items below their threshold
 server factoryRevisions has Items at or below
+note 1.3: the work order keeps the revisions it was made from until the person moves it
+go /work-order/WO-1
+drawn
+see BP-1 has a newer approved revision
+find button ~BP-1, revision 1
+find button ~REQ-1, revision 1
+value textbox Criterion 1 = Items at or below their threshold are listed
+shot b-work-order-newer
+click button Use revision 2
+find dialog What revision 2 changes in WO-1
+shot b-move of dialog What revision 2 changes in WO-1
+in dialog What revision 2 changes in WO-1: click button Use revision 2
+find-no dialog What revision 2 changes in WO-1
+find button ~BP-1, revision 2
+find button ~REQ-1, revision 2
+value textbox Criterion 1 = Items below their threshold are listed
+value textbox Out of scope = No change to the CSV format.
+reload
+drawn
+find button ~BP-1, revision 2
+note canceling a work order keeps it, and reopening brings it back
+click button Work order options
+click menuitem Cancel work order…
+click button Cancel work order
+server workOrders has "stage":"canceled"
+see You canceled this work order.
+click button Work order options
+click menuitem Reopen work order
+server workOrders has "stage":"ready"
 note 1.6: text typed while the server is down, on a slow network and offline is kept
 go /requirement/REQ-1
 drawn

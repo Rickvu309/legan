@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
-import { changeRemote, makeBench } from '../factory/bench.mjs'
+import { changeRemote, CHECKS, makeBench } from '../factory/bench.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
 import { startLegan } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
@@ -212,6 +212,13 @@ async function main() {
     'POST /stand-in': async ({ tool, mode }) => {
       setMode(computer.home, tool, mode)
       return { tool, mode, what: TOOLS[tool][mode] }
+    },
+    'POST /repository': async ({ action }) => {
+      const said = []
+      const child = runnerCli(['repo', action, bench.checkout, ...(action === 'add' ? [CHECKS.passing, CHECKS.failing].flatMap(check => ['--check', check]) : [])], 'runner-repo.log')
+      child.stdout.on('data', chunk => said.push(chunk))
+      const [exit] = await once(child, 'close')
+      return exit === 0 ? { key: bench.key } : { error: `legan repo ${action} exited ${exit}: ${said.join('')}` }
     },
     'POST /remote': async ({ action, branch }) => ({ action, head: changeRemote(bench.dir, action, branch) }),
     'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),

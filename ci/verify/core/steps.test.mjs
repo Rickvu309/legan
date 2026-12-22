@@ -12,6 +12,7 @@ const EXAMPLES = {
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
   'stand-in <tool> <mode>': ['stand-in gh signed_out', { verb: 'stand-in', tool: 'gh', mode: 'signed_out' }],
+  'repository add|remove': ['repository add', { verb: 'repository', action: 'add' }],
   'remote <action> [<branch>]': ['remote occupy legan/wo-1-attempt-1', { verb: 'remote', action: 'occupy', branch: 'legan/wo-1-attempt-1' }],
   'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],
   'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
