@@ -22,6 +22,15 @@ const NO_SERVER = {
   localSettings: ['/settings/project-updates', '/settings/projects/updates'],
 } satisfies Record<string, readonly string[]>
 
-export const available = (feature: string): boolean => !remoteMode() || !(feature in NO_SERVER)
+type Feature = keyof typeof NO_SERVER
 
-export const hiddenPath = (path: string): boolean => remoteMode() && Object.values(NO_SERVER).some(paths => paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))
+const DATA_PATHS: ReadonlySet<Feature> = new Set<Feature>(['demoCalendar', 'localDocuments', 'localFiles', 'localChannels'])
+
+const liveFeatures = (): boolean => import.meta.env?.['VITE_LEGAN_LIVE_FEATURES'] === '1'
+
+const hidden = (feature: Feature): boolean => remoteMode() || (liveFeatures() && !DATA_PATHS.has(feature))
+
+export const available = (feature: string): boolean => !(feature in NO_SERVER) || !hidden(feature as Feature)
+
+export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
+  .some(([feature, paths]) => hidden(feature) && paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))
