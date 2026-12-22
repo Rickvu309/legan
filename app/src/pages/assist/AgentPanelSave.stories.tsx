@@ -98,3 +98,55 @@ export const AgentPanelSaveRefused = saveStory('Agent panel says the deck edit w
   await waitFor(() => expect(within(root).getByText('Not sent. Your edits to “Land review deck” weren’t saved.')).toBeVisible())
   expect(server!.calls).toHaveLength(0)
 })
+
+const ISSUE = 'ADV-84'
+let issueAtStart: { title: string | undefined; description: string | undefined }[] = []
+
+function issueSession() {
+  update(s => ({
+    computer: { ...demoComputer(), ...s.computer, status: 'online' },
+    agentSessions: [{
+      id: 'ses-issue', issue: ISSUE, document: null, project: null, title: 'Land review', creator: s.session.me,
+      createdAt: at, seenAt: at, agent: 'claude', sessionId: 'ses-issue', plan: null, folder: 'work-issue',
+      runs: [{ id: 'run-issue-1', state: 'done', startedAt: at, endedAt: at, agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: 'run-issue-1-ask', runId: 'run-issue-1', at, type: 'prompt', body: 'Check the land review.' },
+        { id: 'run-issue-1-end', runId: 'run-issue-1', at, type: 'response', body: 'The review is checked.' },
+      ],
+    }, ...s.agentSessions.filter(x => x.issue !== ISSUE)],
+  }))
+  return '/issue/' + ISSUE
+}
+
+export const AgentPanelSavesIssueFieldFirst: Story = {
+  ...page('/issue/' + ISSUE, { setup: issueSession }),
+  name: 'Agent panel saves the work item field being edited before Legan starts',
+  beforeEach: () => {
+    issueAtStart = []
+    scriptRuns({
+      start: async (input: Call['input']) => {
+        const issue = getState().issues.find(i => i.id === ISSUE)
+        issueAtStart.push({ title: issue?.title, description: issue?.description })
+        return { run: { id: 'run-issue-2', requestId: input.requestId, state: 'queued' } }
+      },
+    } as unknown as Scripted)
+    return () => scriptRuns(null)
+  },
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
+    const box = await panel.findByRole('textbox', { name: /Reply to Legan/ })
+    const type = async (field: string, value: string) => {
+      const input = screen.getByRole('textbox', { name: field })
+      await userEvent.clear(input)
+      await userEvent.type(input, value)
+    }
+    await userEvent.type(box, ASK)
+    await type('Title', 'Land review for the second site')
+    await type('Description', 'Both plots, not one.')
+    await expect(screen.getByRole('textbox', { name: 'Description' })).toHaveFocus()
+    await userEvent.click(panel.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(issueAtStart).toEqual([{ title: 'Land review for the second site', description: 'Both plots, not one.' }]))
+    await expect(box).toHaveFocus()
+  },
+}
