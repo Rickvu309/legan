@@ -5951,7 +5951,7 @@ test('Send on a page still checking its copy stops with a reason when a kept dra
   const restoring = page.saver.restore()
   const said = Promise.resolve(page.saver.stored('d')).then(() => 'sent', (error: { code?: string }) => error.code)
   page.limit.resolve()
-  assert.equal(await said, 'drafts_unchecked')
+  assert.equal(await said, 'still_checking')
   page.check.resolve()
   await restoring
   await settled(page.client)

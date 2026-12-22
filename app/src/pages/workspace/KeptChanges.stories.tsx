@@ -1,0 +1,81 @@
+import { useState } from 'react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { EmptyState, Frame, OverlayHost, Panel } from '../../design-system/index.ts'
+import { KeptChanges } from './KeptChanges.tsx'
+import { getState, update } from '../../lib/store.ts'
+import type { AppState } from '../../lib/store.ts'
+
+type Ask = NonNullable<AppState['askedChanges']>[number]
+
+const navigation = { current: 'home', items: [{ id: 'home', icon: 'railHome', label: 'Home' }, { id: 'inbox', icon: 'railInbox', label: 'Inbox' }] }
+
+const title: Ask = { id: 'a', collection: 'issues', record: 'ADV-12', kind: 'changed', mine: { title: 'Draft the pricing copy for April' }, theirs: { title: 'Draft the pricing copy', status: 'todo' } }
+const status: Ask = { id: 'b', collection: 'issues', record: 'ADV-14', kind: 'changed', mine: { status: 'done' }, theirs: { title: 'Collect the bank statements', status: 'canceled' } }
+const taken: Ask = { id: 'c', collection: 'issues', record: 'ADV-31', kind: 'taken', mine: { title: 'Call the auditor', status: 'backlog' }, theirs: { title: 'Book the room' } }
+const gone: Ask = { id: 'd', collection: 'projects', record: 'p-9', kind: 'gone', mine: { name: 'Year-end review' }, theirs: null }
+
+function Page({ asks }: { asks: Ask[] }) {
+  useState(() => update({ askedChanges: asks }))
+  return (
+    <OverlayHost>
+      <KeptChanges />
+      <Frame style={{ height: 'min(100dvh, 640px)' }} navigation={navigation}>
+        <Panel title="My issues"><EmptyState title="No issues assigned to you" /></Panel>
+      </Frame>
+    </OverlayHost>
+  )
+}
+
+const meta = {
+  title: 'Pages/Kept changes',
+  component: KeptChanges,
+  tags: ['!autodocs'],
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One notice for changes made before a reload that meet newer data. It says both values and opens one dialog, where each change is used or left.' } } },
+} satisfies Meta<typeof KeptChanges>
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const page = (canvasElement: HTMLElement) => within(canvasElement.ownerDocument.body)
+
+export const OneNewerTitle: Story = {
+  render: () => <Page asks={[title]} />,
+  play: async ({ canvasElement }) => {
+    const notice = await page(canvasElement).findByText('The title is now “Draft the pricing copy”. You had changed it to “Draft the pricing copy for April” before the page reloaded.')
+    await waitFor(() => expect(notice).toBeVisible())
+    await expect(page(canvasElement).getAllByRole('button', { name: 'Review' })).toHaveLength(1)
+  },
+}
+
+export const SeveralGiveOneNotice: Story = {
+  render: () => <Page asks={[title, status, taken, gone]} />,
+  play: async ({ canvasElement }) => {
+    const notice = await page(canvasElement).findByText('4 changes from before the page reloaded weren’t saved.')
+    await waitFor(() => expect(notice).toBeVisible())
+    await expect(page(canvasElement).getAllByRole('button', { name: 'Review' })).toHaveLength(1)
+  },
+}
+
+export const Reviewing: Story = {
+  render: () => <Page asks={[title, status, taken, gone]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    await waitFor(() => expect(dialog.getByText('Now Canceled. Yours was Done.')).toBeVisible())
+    await expect(dialog.getAllByRole('button', { name: 'Use mine' })).toHaveLength(2)
+  },
+}
+
+export const AnsweringEachCloses: Story = {
+  render: () => <Page asks={[title, gone]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Use mine' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(page(canvasElement).queryByRole('dialog')).toBeNull())
+    await expect(getState().askedChanges).toEqual([])
+  },
+}

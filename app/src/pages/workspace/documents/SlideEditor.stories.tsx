@@ -1,4 +1,5 @@
-import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useEffect, useRef, type ReactNode } from 'react'
+import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, PaintedChart, PaintedSlide, SlideEdit } from '../../../../../shared/index.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -59,6 +60,27 @@ const pageOf = (root: HTMLElement) => root.querySelector('.dk-canvas .ps')!.shad
 const paintedLine = (root: HTMLElement, words: string) => [...pageOf(root).querySelectorAll<HTMLElement>('[data-line]')].find(line => line.textContent.includes(words))!
 const edges = (el: Element) => { const { left, top, width } = el.getBoundingClientRect(); return [left, top, width].map(Math.round) }
 const slideText = (root: HTMLElement) => pageOf(root).querySelector('.page')!.textContent
+
+function Pressed({ names, children }: { names: readonly RegExp[]; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let next = 0
+    const press = () => {
+      const name = names[next]
+      const target = name && [...root.current!.querySelectorAll<HTMLElement>('[role=option], button')].find(el => name.test(el.getAttribute('aria-label') ?? el.textContent))
+      if (!target) return
+      next++
+      target.click()
+    }
+    const watch = new MutationObserver(press)
+    watch.observe(root.current!, { childList: true, subtree: true })
+    press()
+    return () => watch.disconnect()
+  }, [names])
+  return <div ref={root} style={{ display: 'contents' }}>{children}</div>
+}
+
+const pressing = (...names: RegExp[]): Decorator => Story => <Pressed names={names}><Story /></Pressed>
 
 export const EditText: Story = {
   ...editPage('edit-text'),
@@ -309,6 +331,10 @@ export const ChartNumbers: Story = {
     await waitFor(() => expect(sent[1]?.edit).toMatchObject({ kind: 'chart', series: chart.series }))
   },
 }
+
+export const TitleOpen: Story = { ...editPage('edit-title-open'), decorators: [pressing(new RegExp(second.title.slice(0, 20)), /^Edit title: /)], play: async ({ canvas }) => { await expect(await canvas.findByRole('textbox', { name: 'Slide title' })).toHaveValue(second.title) } }
+
+export const ChartDataOpen: Story = { ...editPage('edit-chart-open', { more: (_, i) => (i === 2 ? { charts: [{ ...chart, series: chart.series.slice(0, 1) }] } : {}) }), decorators: [pressing(new RegExp(third.title.slice(0, 20)), /^Edit chart data$/)], play: async ({ canvas }) => { await expect(await canvas.findByRole('textbox', { name: 'Q3 2025, Gross margin' })).toHaveValue('18.4') } }
 
 export const ChartNumbersHeld: Story = { ...ChartNumbers, parameters: { held: true } }
 

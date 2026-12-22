@@ -18,7 +18,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 ## What stays on your computer
 
 - **The rest of your files.** The runner only sends files from the task's own folder in `.legan/tasks`. It does not upload anything else.
-- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. The runner only asks the agent whether it is signed in, and Legan never sees your password, key or plan details.
+- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. Legan never receives your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
 - **The runner's log**, `.legan/runner.log`.
@@ -30,7 +30,7 @@ From the runner:
 | When | What is sent |
 | --- | --- |
 | You add the computer | The computer's name, its system (such as macOS 15.2), and the one-time code from the app |
-| While the runner is on | Which agents are installed, their versions, whether each is signed in and ready, and the runner's version |
+| While the runner is on | Which agents are installed, their versions, whether each is signed in and ready, the runner's version, and the account details below |
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches or opens the web | The search words, or the address of the page |
@@ -39,6 +39,14 @@ From the runner:
 These make up what you see live on the issue in Legan, and the files you review and export.
 
 Legan's server also keeps what you send it directly: your requests, the files you upload or attach, and the emails and Telegram messages you send to Legan. When work starts, the server sends the request and its files to your computer, into the task folder.
+
+### What the computer tells Legan about your accounts
+
+For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, and when the sign-in expires. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
+
+Your password, tokens, keys and full email address are never sent to Legan.
+
+The runner checks about every ten minutes, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`.
 
 ## What goes to Anthropic or OpenAI
 
