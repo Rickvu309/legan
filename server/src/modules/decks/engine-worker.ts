@@ -27,6 +27,7 @@ async function run(job: EngineJob): Promise<EngineReply> {
     case 'check': return { op: 'deck', deck: engine.check(job.deck) }
     case 'outline': return { op: 'outline', outline: engine.outline(job.deck) }
     case 'paint': return { op: 'painted', painted: await engine.paint(job.deck) }
+    case 'edit': return { op: 'edited', outcome: await engine.edit(job.deck, job.edit) }
     case 'pptx': return { op: 'file', bytes: await engine.pptx(job.deck) }
     case 'pdf': return { op: 'file', bytes: await engine.pdf(job.deck) }
     case 'request': {

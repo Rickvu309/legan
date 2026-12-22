@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseCli } from './outcome.mjs'
+import { runTask } from './outcome/drive.mjs'
 import { readingSd, realDifference } from './outcome/noise.mjs'
 import { checkFonts } from './outcome/render.mjs'
 import { combine } from './outcome/rubric.mjs'
@@ -18,12 +20,14 @@ test('run defaults to the app default model, this checkout and three tasks at a 
   assert.equal(o.jobs, 3)
   assert.equal(o.judge, true)
   assert.equal(parseCli(['run', '--agent', 'codex']).model, 'gpt-5-codex')
+  assert.deepEqual([o.engine, parseCli(['run', '--engine', 'new']).engine], ['old', 'new'])
 })
 
 test('bad input is refused with a reason', () => {
   assert.match(parseCli(['run', '--tasks', 'nope']).error, /unknown task nope/)
   assert.match(parseCli(['run', '--kind', 'memo']).error, /report or deck/)
   assert.match(parseCli(['run', '--jobs', '0']).error, /whole number/)
+  assert.match(parseCli(['run', '--engine', 'fast']).error, /new or old/)
   assert.match(parseCli(['score']).error, /at least one file/)
   assert.match(parseCli(['launch']).error, /unknown command/)
   assert.equal(parseCli([]).help, true)
@@ -40,6 +44,25 @@ test('the task set covers both languages and both artefacts, with organic reques
 })
 
 const artefact = (kind, deterministic, rubric) => ({ kind, state: 'done', score: { score: 0.4 * deterministic + 0.6 * rubric, deterministic, rubric: { score: rubric, criteria: [] }, checks: [], pages: [] } })
+
+test('a deck from another engine than the run asked for is a failed task, not a score', async t => {
+  const outDir = mkdtempSync(join(tmpdir(), 'outcome-engine-'))
+  t.after(() => rmSync(outDir, { recursive: true, force: true }))
+  const made = async (deck, engine) => {
+    const b = {
+      mutate: async () => [], record: async (kind, id) => ({ data: kind === 'issues' ? { document: 'deck-1' } : { id, kind: 'deck', ...deck } }),
+      fetch: async () => new Response('file'),
+      api: { runs: { start: async () => ({ id: 'run-1' }), get: async () => ({ id: 'run-1', state: 'done' }) }, documents: { exportUrl: () => '/x' } },
+    }
+    const { steps } = await runTask({ b, machineId: 'm', work: outDir }, { id: 'q3', lang: 'en', project: {}, files: async () => [], steps: [{ kind: 'deck', title: 'Q3', message: 'Slides' }] }, { outDir, engine, timeoutMs: 1000 })
+    return [steps[0].engine, !!steps[0].file, steps[0].problem ?? '']
+  }
+  assert.deepEqual(await made({ design: {} }, 'new'), ['new', true, ''])
+  assert.deepEqual(await made({ slides: [] }, 'old'), ['old', true, ''])
+  const [engine, file, problem] = await made({ slides: [] }, 'new')
+  assert.deepEqual([engine, file], ['old', false])
+  assert.match(problem, /the old one made it/)
+})
 
 test('a missing artefact counts as zero in the overall score', () => {
   const s = summarize([{ task: 'a', lang: 'en', steps: [artefact('deck', 100, 50), { kind: 'report', state: 'failed', problem: 'run ended failed' }] }])
@@ -58,7 +81,7 @@ test('the report names the score, each artefact and its failed checks, and histo
   const { summary } = writeReport(join(dir, 'out'), { mode: 'run', commit: 'abc', code: '/x', startedAt: 'now' }, [{ task: 'board', lang: 'en', steps: [deck] }], { history: join(dir, 'history.jsonl') })
   const md = readFileSync(join(dir, 'out', 'report.md'), 'utf8')
   assert.match(md, /# Legan deliverable score: 56 \/ 100 \(readings 56 to 56\)/)
-  assert.match(md, /\| board \| en \| deck \| 56 \| – \| 50 \| 60 \| units \|/)
+  assert.match(md, /\| board \| en \| deck \| 56 \| – \| 50 \| 60 \| – \| units \|/)
   assert.match(md, /\*\*fail\*\* numbers carry a space before the unit: slide 4: 131million/)
   assert.equal(summary.overall, 56)
   assert.equal(readFileSync(join(dir, 'history.jsonl'), 'utf8').trim().split('\n').length, 1)
@@ -89,4 +112,13 @@ test('a comparison calls a large change real and a small one noise', () => {
 test('rendering stops with a plain message when Calibri has no stand-in', async () => {
   await assert.rejects(checkFonts(async () => 'DejaVu Sans'), /Calibri would be drawn in DejaVu Sans.*Install Carlito/)
   await checkFonts(async font => (font === 'Calibri' ? 'Carlito' : 'Liberation Sans'))
+})
+
+test('the command runs when it is started through a linked folder', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'outcome-link-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  symlinkSync(import.meta.dirname, join(dir, 'ci'))
+  const r = spawnSync(process.execPath, [join(dir, 'ci/outcome.mjs'), 'tasks'], { encoding: 'utf8', env: { ...process.env, LEGAN_OUTCOME_DIR: join(dir, 'home') } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout.trim().split('\n').length, TASKS.length)
 })

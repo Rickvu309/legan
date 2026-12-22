@@ -7,6 +7,8 @@ import { available } from '../../../lib/available.ts'
 import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { fileTitle, saveFile } from './saveFile.ts'
 import { isDeck } from './deckModel.ts'
+import { keptHere } from './anySlide.ts'
+import { settleOpenEdits } from './openEdits.ts'
 import { templateOf } from './documentWork.ts'
 import { exportTemplated } from './TemplateDoc.tsx'
 import { docUrl } from './DocumentActions.tsx'
@@ -24,23 +26,24 @@ type ExportOptions = {
 
 type MenuOptions = ExportOptions & { onHistory?: (() => void) | undefined }
 
-type Exported = Pick<Doc, 'id' | 'kind'>
+type Exported = Pick<Doc, 'id' | 'kind' | 'design'>
 
-export async function downloadDocument(id: string, { onFill }: { onFill?: (() => void) | undefined } = {}) {
+export async function downloadDocument(id: string, { onFill, format }: { onFill?: (() => void) | undefined; format?: 'pdf' | undefined } = {}) {
   const state = getState()
   const doc = state.documents.find(d => d.id === id)
   if (!doc) return
   if (templateOf(doc, state)) return exportTemplated(id, { onFill })
   const deck = isDeck(doc)
   try {
-    if (available('localDocuments')) {
+    if (keptHere(doc)) {
       const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
       return await saveWord(documentContent(doc, state))
     }
+    await settleOpenEdits(id)
     await flushDocument(id)
     await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
-    const file = await api().documents.export(id)
-    saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (deck ? '.pptx' : '.docx'))
+    const file = await api().documents.export(id, undefined, format && '?format=' + format)
+    saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (format ? '.pdf' : deck ? '.pptx' : '.docx'))
   } catch (caught) {
     const error = caught as Failure
     toast(error?.network ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
@@ -58,7 +61,9 @@ export function downloadItems(doc: Exported, { flush, onFill, onPrint }: ExportO
       { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: onPrint },
     ]
   }
-  return available('localDocuments') ? undefined : [{ id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }]
+  const powerpoint = { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }
+  if (doc.design) return [powerpoint, { id: 'pdf', label: 'Download as PDF', icon: 'docRow', onSelect: () => downloadDocument(doc.id, { format: 'pdf' }) }]
+  return available('localDocuments') ? undefined : [powerpoint]
 }
 
 export function exportItems(doc: Exported, options: ExportOptions) {

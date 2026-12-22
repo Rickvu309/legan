@@ -47,6 +47,7 @@ export type Store = {
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
@@ -98,11 +99,6 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         )
         const accountId = used.rows[0]?.account_id
         if (!accountId) return false
-        await tx.query(
-          'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
-          [machineId, accountId, input.name, input.os, sha256(token), now],
-        )
-        await mirror.reconcile(tx, machineId)
         if (input.previousToken) {
           const replaced = await tx.query<{ id: MachineId; name: string }>(
             'select id, name from machines_computers where token_hash = $1 and account_id = $2 and revoked_at is null for update',
@@ -110,6 +106,11 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
           )
           for (const { id, name } of replaced.rows) await drop(tx, { accountId, machineId: id, name }, () => onRevoked(id))
         }
+        await tx.query(
+          'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
+          [machineId, accountId, input.name, input.os, sha256(token), now],
+        )
+        await mirror.reconcile(tx, machineId)
         return true
       })
       if (!paired) {
@@ -193,6 +194,14 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {
       const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null and paused_at is null for share', [machineId])
       return rowCount === 1
+    },
+
+    async hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]> {
+      const { rows } = await tx.query<ListedRow>(
+        `select ${COLUMNS} from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for share`,
+        [accountId, ids],
+      )
+      return rows.map(toComputer)
     },
 
     async revokedAmong(machineIds: MachineId[]): Promise<MachineId[]> {

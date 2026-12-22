@@ -25,7 +25,10 @@ import {
   type RunState,
   type RunView,
   type StartInput,
+  type SlidesReady,
   type ToolsProvider,
+  type WorkAttemptRef,
+  type WorkGrants,
 } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -41,16 +44,19 @@ export type AnswerInput = { text: string; requestId?: string | null }
 export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
 
 export type RunsHandle = {
-  start(accountId: AccountId, input: StartInput): Promise<RunView>
+  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
+  workGrants(grants: WorkGrants): void
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  slidesReady(listener: SlidesReady): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -194,7 +200,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; keeper: boolean } = { provider: null, tools: null, keeper: false }
+    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { provider: null, tools: null, slidesReady: null, keeper: false, grants: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -224,8 +230,18 @@ export const runs: Module<RunsHandle> = {
       sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
     })
 
-    const start = async (accountId: AccountId, input: StartInput): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
       const message = (input.message ?? '').trim()
+      if (input.work) {
+        const { work, machineId: computer } = input
+        if (!message || !computer) throw new Error('A work run needs a message and a computer.')
+        const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
+          sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
+          agent: input.agent, model: input.model ?? null, machineId: computer, work,
+        })
+        return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
+      }
+      if (options.tx) throw new Error('Only a work run can start inside a transaction.')
       if (!message && !input.issueId && !input.documentId) throw new HttpError(400, 'message_required', 'Say what Legan should do.')
       const inputs = validInputs(input.inputs ?? [])
       for (const { fileId: id } of inputs) {
@@ -253,6 +269,7 @@ export const runs: Module<RunsHandle> = {
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
+      if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       return store.queue(accountId, {
         sessionId: run.sessionId,
@@ -276,6 +293,7 @@ export const runs: Module<RunsHandle> = {
     const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput = {}): Promise<RunView> => {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
+      if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (run.state === 'queued' || run.state === 'running' || run.state === 'stopping') {
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
@@ -341,6 +359,10 @@ export const runs: Module<RunsHandle> = {
       get: (accountId, runId) => store.find(accountId, runId),
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
+      buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
+      workGrants(grants) {
+        rules.grants = grants
+      },
       sweep,
       session,
       linkDocument,
@@ -356,6 +378,10 @@ export const runs: Module<RunsHandle> = {
       tools(provider) {
         if (rules.tools) throw new Error('runs already has a tools provider')
         rules.tools = provider
+      },
+      slidesReady(listener) {
+        if (rules.slidesReady) throw new Error('runs already has a slides listener')
+        rules.slidesReady = listener
       },
     }
 

@@ -1,0 +1,244 @@
+import { createHash, randomBytes } from 'node:crypto'
+import type { Context } from 'hono'
+import { z } from 'zod'
+import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
+import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
+import type { AccountNow } from './accounts.ts'
+import { freshness } from './freshness.ts'
+import type { Part, PartContext } from './parts.ts'
+
+const START_WITHIN_MS = 2 * 60_000
+const OPEN_WITHIN_MS = 60 * 60_000
+const SILENT_MS = 5 * 60_000
+const LONGEST_MS = 4 * 60 * 60_000
+const KEEP_MS = 7 * 24 * 60 * 60_000
+
+type Refusal = { reason: WorkFailure; error: string }
+export type GrantRequest = { run: RunId; owner: AccountId; caller: MachineId; account: string }
+export type Grants = {
+  issue(tx: Tx, request: GrantRequest): Promise<{ proxy: WorkProxy } | Refusal>
+  end(tx: Tx, run: RunId): Promise<void>
+}
+
+type GrantRow = {
+  id: string
+  account_id: AccountId
+  run_id: RunId
+  caller_id: MachineId
+  holder_id: MachineId
+  sign_in_id: string
+  proof: string
+  issued_at: Date
+  opened_at: Date | null
+  caller_address: string | null
+  session: string | null
+  redeemed_at: Date | null
+  ended_at: Date | null
+  ended_reason: string | null
+}
+
+type Side = { id: MachineId; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null }
+type Moment = 'issue' | 'open' | 'redeem' | 'beat'
+
+const address = z.string().max(45).regex(/^[0-9a-f.:]+$/i).nullable()
+const grant = z.string().regex(/^lgg_[A-Za-z0-9_-]{43}$/)
+const session = z.uuid()
+
+const openBody = z.object({ grant, address })
+const redeemBody = z.object({
+  grant,
+  session,
+  address,
+  signedIn: z
+    .array(z.object({ agent: z.enum(['claude', 'codex']), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
+    .max(10)
+    .optional(),
+})
+const sessionBody = z.object({ session })
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+const secret = () => randomBytes(32).toString('base64url')
+
+const NAMES = { claude: 'Claude Code', codex: 'Codex' }
+
+const refusal = (reason: WorkFailure, error: string): Refusal => ({ reason, error })
+const refused = ({ reason, error }: Refusal) => new HttpError(403, reason, error)
+const unknown = () => refusal('grant_refused', 'Legan gave no permission for this run. Run the work order again.')
+
+const ENDED: Partial<Record<string, string>> = { run: 'The run has ended in Legan.', finished: 'This permission was used already. Run the work order again.', replaced: 'A newer attempt has taken over from this one.' }
+
+function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment): Refusal | null {
+  const agent = account ? NAMES[account.agent] : 'the agent'
+  const which = `The ${account ? `${agent} account` : 'account'} on ${holder.name}`
+  const words: Partial<Record<WorkFailure, string>> = {
+    account_disconnected: `${which} is disconnected in Legan. Connect it again, or choose another account.`,
+    account_changed: `Someone else is signed in to ${agent} on ${holder.name} now. Connect that account in Legan, or sign in with the earlier one.`,
+    account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
+    account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
+  }
+  const reason = account ? account.refusal : 'account_disconnected'
+  if (!reason || reason === 'machine_offline') return null
+  if (moment === 'beat' && reason !== 'account_disconnected' && reason !== 'account_changed') return null
+  return refusal(reason, words[reason] ?? `${which} can’t be used now.`)
+}
+
+const byToken = async (tx: Tx, token: string) => (await tx.query<GrantRow>('select * from machines_grants where token_hash = $1 for update', [sha256(token)])).rows[0] ?? null
+
+const over = (row: GrantRow) => refusal('grant_refused', ENDED[row.ended_reason ?? ''] ?? 'This run has ended in Legan.')
+
+const bySession = async (tx: Tx, machine: MachineId, id: string) =>
+  (await tx.query<GrantRow>('select * from machines_grants where session = $1 and holder_id = $2 for update', [id, machine])).rows[0] ?? null
+
+function machineRefusal(machine: Side, moment: Moment): Refusal | null {
+  if (machine.revoked) return refusal('machine_revoked', `${machine.name} was removed from Legan, so it can’t take part in this run. Connect it again, or choose another computer.`)
+  if (machine.paused && moment !== 'beat') return refusal('machine_paused', `${machine.name} is paused in Legan. Resume it, then run the work order again.`)
+  if (machine.silent && moment === 'beat') return refusal('machine_offline', `${machine.name} hasn’t been heard from for five minutes, so the run was ended. Wake it or start Legan on it, then run the work order again.`)
+  if (!machine.online && moment === 'issue') return refusal('machine_offline', `${machine.name} is offline. Wake it or start Legan on it, then run the work order again.`)
+  return null
+}
+
+export function createGrants({ platform, requireMachine }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
+  const { db, clock } = platform
+
+  async function side(tx: Tx, owner: AccountId, id: MachineId): Promise<Side | null> {
+    const { rows } = await tx.query<{ name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null }>(
+      'select name, revoked_at, paused_at, last_seen_at, proxy from machines_computers where id = $1 and account_id = $2',
+      [id, owner],
+    )
+    const row = rows[0]
+    if (!row) return null
+    const online = freshness(row.last_seen_at, clock.now()).status === 'online'
+    const silent = !row.last_seen_at || clock.now().getTime() - row.last_seen_at.getTime() >= SILENT_MS
+    return { id, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null }
+  }
+
+  async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id'>, moment: Moment) {
+    const caller = await side(tx, row.account_id, row.caller_id)
+    const holder = await side(tx, row.account_id, row.holder_id)
+    if (!caller || !holder) return { refusal: unknown() }
+    const account = await accountNow(tx, row.account_id, row.sign_in_id)
+    const problem = machineRefusal(caller, moment) ?? machineRefusal(holder, moment) ?? (account && account.machine !== holder.id ? unknown() : accountRefusal(account, holder, moment))
+    return problem || !account ? { refusal: problem ?? unknown() } : { caller, holder, account }
+  }
+
+  const close = (tx: Tx, id: string, reason: string) => tx.query('update machines_grants set ended_at = $2, ended_reason = $3 where id = $1 and ended_at is null', [id, clock.now(), reason])
+
+  async function answer<T>(work: (tx: Tx) => Promise<Refusal | { value: T }>): Promise<T> {
+    const result = await db.tx(work)
+    if ('reason' in result) throw refused(result)
+    return result.value
+  }
+
+  const open = (machine: MachineId, body: z.output<typeof openBody>) =>
+    answer(async tx => {
+      const row = await byToken(tx, body.grant)
+      if (!row || row.caller_id !== machine) return unknown()
+      if (row.ended_at) return over(row)
+      if (row.redeemed_at) return refusal('grant_refused', 'This permission was used already. Run the work order again.')
+      const now = clock.now()
+      if (now.getTime() - row.issued_at.getTime() >= OPEN_WITHIN_MS) return refusal('grant_refused', 'Getting the repository ready took longer than an hour, so the permission ran out. Run the work order again.')
+      const found = await standing(tx, row, 'open')
+      if (found.refusal) return found.refusal
+      const here = row.caller_id === row.holder_id
+      if (here !== (body.address === null)) return unknown()
+      if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run legan proxy on there, then run the work order again.`)
+      await tx.query('update machines_grants set opened_at = $2, caller_address = $3 where id = $1', [row.id, now, body.address])
+      return { value: { proof: row.proof, address: here ? null : found.holder.proxy, computer: found.holder.name } }
+    })
+
+  const redeem = (machine: MachineId, body: z.output<typeof redeemBody>) =>
+    answer<{ ok: true } | { run: RunId; agent: AccountNow['agent']; proof: string }>(async tx => {
+      const row = await byToken(tx, body.grant)
+      if (!row || row.holder_id !== machine) return unknown()
+      if (row.ended_at) return over(row)
+      const again = row.redeemed_at !== null && row.session === body.session
+      if (row.redeemed_at && !again) return refusal('grant_refused', 'This permission was used already. Run the work order again.')
+      if (!row.opened_at || row.caller_address !== body.address) return unknown()
+      if (!again && clock.now().getTime() - row.opened_at.getTime() >= START_WITHIN_MS) return refusal('grant_refused', 'The run didn’t start within two minutes, so its permission ran out. Run the work order again.')
+      const found = await standing(tx, row, 'redeem')
+      if (found.refusal) return found.refusal
+      const { account, holder } = found
+      if (!body.signedIn) return { value: { ok: true } }
+      const present = body.signedIn.find(s => s.agent === account.agent)
+      const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
+      const problem = !present ? words('account_signed_out')
+        : present.method !== account.method || present.fingerprint !== account.fingerprint ? words('account_changed')
+        : present.expiresAt && !(Date.parse(present.expiresAt) > clock.now().getTime()) ? words('account_expired')
+        : null
+      if (problem) return problem
+      if (!again) await tx.query('update machines_grants set session = $2, redeemed_at = $3 where id = $1', [row.id, body.session, clock.now()])
+      return { value: { run: row.run_id, agent: account.agent, proof: row.proof } }
+    })
+
+  const beat = (machine: MachineId, id: string) =>
+    answer(async tx => {
+      const row = await bySession(tx, machine, id)
+      if (!row) return unknown()
+      if (row.ended_at) return over(row)
+      const old = !row.redeemed_at || clock.now().getTime() - row.redeemed_at.getTime() >= LONGEST_MS
+      const ending = old ? refusal('timed_out', 'The run went on for four hours, so it was ended. Split the work order, or run it again.') : (await standing(tx, row, 'beat')).refusal
+      if (!ending) return { value: { ok: true } }
+      await close(tx, row.id, ending.reason)
+      return ending
+    })
+
+  const finish = (machine: MachineId, id: string) =>
+    db.tx(async tx => {
+      const row = await bySession(tx, machine, id)
+      if (row) await close(tx, row.id, 'finished')
+    })
+
+  const grants: Grants = {
+    async issue(tx, { run, owner, caller: callerId, account: signIn }) {
+      await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
+      const now = clock.now()
+      const account = await accountNow(tx, owner, signIn)
+      if (!account) return refusal('account_disconnected', 'The account chosen for this work order is no longer in Legan. Choose another account.')
+      const parties = { account_id: owner, caller_id: callerId, holder_id: account.machine, sign_in_id: signIn }
+      const found = await standing(tx, parties, 'issue')
+      if (found.refusal) return found.refusal
+      const here = callerId === account.machine
+      if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run legan proxy on there, then run the work order again.`)
+      await tx.query("update machines_grants set ended_at = $2, ended_reason = 'replaced' where run_id = $1 and ended_at is null", [run, now])
+      await tx.query('delete from machines_grants where account_id = $1 and issued_at < $2', [owner, new Date(now.getTime() - KEEP_MS)])
+      const token = `lgg_${secret()}`
+      await tx.query(
+        'insert into machines_grants (id, token_hash, account_id, run_id, caller_id, holder_id, sign_in_id, proof, issued_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [newId('lgg', now.getTime()), sha256(token), owner, run, callerId, account.machine, signIn, secret(), now],
+      )
+      return { proxy: { machine: account.machine, address: here ? null : found.holder.proxy, grant: token } }
+    },
+    async end(tx, run) {
+      await tx.query("update machines_grants set ended_at = $2, ended_reason = 'run' where run_id = $1 and ended_at is null", [run, clock.now()])
+    },
+  }
+
+  const asMachine = async <T extends z.ZodType>(c: Context<Env>, schema: T) => {
+    const { machineId } = await requireMachine(c)
+    return { machineId, body: schema.parse(await c.req.json()) as z.output<T> }
+  }
+
+  const part: Part = {
+    routes(app) {
+      app.post('/runner/grants/open', async c => {
+        const { machineId, body } = await asMachine(c, openBody)
+        return c.json(await open(machineId, body))
+      })
+      app.post('/runner/grants/redeem', async c => {
+        const { machineId, body } = await asMachine(c, redeemBody)
+        return c.json(await redeem(machineId, body))
+      })
+      app.post('/runner/grants/beat', async c => {
+        const { machineId, body } = await asMachine(c, sessionBody)
+        return c.json(await beat(machineId, body.session))
+      })
+      app.post('/runner/grants/finish', async c => {
+        const { machineId, body } = await asMachine(c, sessionBody)
+        await finish(machineId, body.session)
+        return c.body(null, 204)
+      })
+    },
+  }
+
+  return { part, grants }
+}

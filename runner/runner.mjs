@@ -1,21 +1,24 @@
+import { statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet, toolsOf, withModels } from './agents.mjs'
-import { CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
+import { reportRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
-const CHECKING = 'Checking the report against your files'
-const UNCHECKED = 'The report is ready, but its check against your files did not finish.'
-const NOT_SENT = 'The check of the report took too long, and the report could not be sent.'
+const CHECKS = {
+  [CHECK_FILE]: { shown: 'Checking the report against your files', unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' },
+  [DECK_CHECK_FILE]: { shown: 'Checking the slides against your files', unchecked: 'The slides are ready, but their check against your files did not finish.', notSent: 'The check of the slides took too long, and the slides could not be sent.' },
+}
 const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
@@ -27,7 +30,7 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
-  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000,
+  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -37,6 +40,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
   let probing = null
+  let repos
   let polling = null
   let finished
   const done = new Promise(ok => { finished = ok })
@@ -317,8 +321,9 @@ export function createRunner({
       void closedInCheck(code)
     })
     async function closedInCheck(code) {
+      run.reportOpen?.resolve(false)
       await Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])])
-      run.checkReply = await checkReply(run.cwd)
+      run.checkReply = await checkReply(run.cwd, run.checkMarker)
       closed(code)
     }
     function closed(code) {
@@ -337,56 +342,89 @@ export function createRunner({
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? NOT_SENT : error } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error } })
     }
   }
 
   function watchCheck(run, event) {
-    if (event.type === 'step' && event.label.endsWith(CHECK_FILE)) {
-      run.checkStep = event.id
-      if (run.reportWritten) startCheck(run, event)
+    const marker = event.type === 'step' && Object.keys(CHECKS).find(file => event.label.endsWith(file))
+    if (marker) {
+      run.checkStep = { id: event.id, marker }
+      if (marker === CHECK_FILE && run.reportWritten) startCheck(run, event, marker)
     }
-    if (run.checkStep && event.id === run.checkStep) {
-      if (event.type === 'stepDone' && event.ok) startCheck(run, event)
+    if (run.checkStep && event.id === run.checkStep.id) {
+      const { marker: written } = run.checkStep
+      if (event.type === 'stepDone' && event.ok) {
+        if (written === DECK_CHECK_FILE && run.deckSteps?.size) run.deckWaits = event
+        else startCheck(run, event, written)
+      }
       return null
     }
+    if (event.type === 'step' && event.tool?.startsWith('mcp__legan__')) (run.deckSteps ??= new Set()).add(event.id)
+    if (event.type === 'stepDone' && run.deckSteps?.delete(event.id) && !run.deckSteps.size && run.deckWaits) startCheck(run, run.deckWaits, DECK_CHECK_FILE)
     if (event.type === 'step' && WRITES.has(event.tool) && event.label.endsWith(` ${REPORT_FILE}`)) {
-      run.reportStep = event.id
+      run.reportSteps ??= new Set()
+      run.reportSteps.add(event.id)
       run.reportWritten = false
+      run.reportOpen ??= Promise.withResolvers()
     }
-    if (event.type === 'stepDone' && event.id === run.reportStep) run.reportWritten = event.ok
+    if (event.type === 'stepDone' && run.reportSteps?.delete(event.id) && !run.reportSteps.size) {
+      run.reportWritten = event.ok
+      run.reportOpen.resolve(true)
+      run.reportOpen = null
+    }
     return event
   }
 
-  const startCheck = (run, event) => { run.check ??= showCheck(run, event) }
+  function startCheck(run, event, marker) {
+    run.checks ??= new Set()
+    if (run.checks.has(marker)) return
+    run.checks.add(marker)
+    run.check = (run.check ?? Promise.resolve()).then(() => showCheck(run, event, marker))
+  }
 
-  async function showCheck(run, { id, tool }) {
-    await beginCheck(run)
-    if (!run.draft || run.state !== 'running') return
-    const shown = { id, label: CHECKING, detail: '' }
+  async function showCheck(run, { id, tool }, marker) {
+    if (!(await beginCheck(run, marker)) || run.state !== 'running') return
+    const shown = { id, label: CHECKS[run.checkMarker].shown, detail: '' }
     emit(run, { type: 'step', tool: tool ?? 'Write', ...shown })
     emit(run, { type: 'stepDone', ok: true, ...shown })
   }
 
-  async function beginCheck(run) {
+  async function beginCheck(run, marker) {
+    run.checkMarker = marker
+    clearTimeout(run.checkTimer)
     run.checkTimer = setTimeout(() => {
       if (run.state !== 'running') return
-      log(`run ${run.id}: the check took over ${Math.round(checkMs / 1000)} s, so the report goes out as it was.`)
+      log(`run ${run.id}: the check took over ${Math.round(checkMs / 1000)} s, so the result goes out as it was.`)
       run.overdue = true
       kill(run)
     }, checkMs)
+    const save = async report => {
+      const copy = await copyDraft(run.cwd, report)
+      return retrying(run, () => sendFile(run, copy, true))
+    }
     try {
-      const copy = await copyDraft(run.cwd)
-      const { fileId } = await retrying(run, () => sendFile(run, copy, true))
-      run.draft = { fileId }
+      if (marker === DECK_CHECK_FILE) {
+        const note = await save(false)
+        run.draft ??= { fileId: note.fileId }
+      }
+      if (run.checks.has(CHECK_FILE)) {
+        if (!((await run.reportOpen?.promise) ?? true)) return false
+        run.draft = { fileId: (await save(true)).fileId }
+      }
+      return true
     } catch (error) {
-      if (run.work.signal.aborted) return
-      if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
+      if (run.work.signal.aborted) return false
+      if (error instanceof Revoked || error instanceof LeaseLost) {
+        handleError(run, error)
+        return false
+      }
       log(`run ${run.id}: couldn't keep the draft: ${error.message}`)
+      return false
     }
   }
 
-  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || UNCHECKED, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
+  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 
@@ -507,11 +545,35 @@ export function createRunner({
     agents = list
     if (lifetime.signal.aborted) return
     snapshot()
-    if (polling && JSON.stringify(shown()) !== polling.sent) polling.cut.abort()
+    pollIfNews()
   }
 
-  function shown() {
-    return agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent)
+  function pollIfNews() {
+    if (polling && JSON.stringify(report()) !== polling.sent) polling.cut.abort()
+  }
+
+  async function learnRepos() {
+    repos = await reportRepos(home)
+    pollIfNews()
+  }
+
+  const reposAt = () => statSync(home.repos, { throwIfNoEntry: false })?.mtimeMs ?? 0
+
+  async function watchRepos() {
+    let seen = null
+    const look = async () => {
+      const at = reposAt()
+      if (at === seen) return
+      seen = at
+      await learnRepos().catch(error => log(`Couldn't read the repositories on this computer: ${error.message}`))
+    }
+    await look()
+    setInterval(() => void look(), wakeCheckMs).unref()
+    setInterval(() => { seen = null }, probeEveryMs).unref()
+  }
+
+  function report() {
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), ...(repos && { repos }) }
   }
 
   function probeNow() {
@@ -548,8 +610,9 @@ export function createRunner({
       const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        polling = { sent: JSON.stringify(shown()), cut }
-        answer = await api.poll({ agents: shown(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        const news = report()
+        polling = { sent: JSON.stringify(news), cut }
+        answer = await api.poll({ ...news, running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -569,6 +632,7 @@ export function createRunner({
           if (run) dispatch(run, { type: 'stop' })
         } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
       }
+      if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
   }
 
@@ -584,6 +648,7 @@ export function createRunner({
       agents ??= []
       setInterval(() => void probeNow(), probeEveryMs).unref()
       log(`Polling ${api.origin} for work.`)
+      void watchRepos()
       await recover()
       watchForWake()
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })

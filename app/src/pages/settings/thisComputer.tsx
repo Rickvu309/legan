@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
+import { factoryOn } from '../../lib/available.ts'
 import {
   SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Spinner, Badge, toast,
 } from '../../design-system/index.ts'
@@ -159,14 +160,18 @@ function Agents({ c }: { c: ThisComputer }) {
   )
 }
 
-export function Permissions() {
+export function Permissions({ builds }: { builds: boolean }) {
   return (
     <SettingsSection className="s-section" title="What Legan may do">
       <SettingsCard flush>
-        <SettingsRow label="Read and write files" description="Only inside the issue’s folder in ~/.legan/tasks"><Val strong>Allowed</Val></SettingsRow>
+        <SettingsRow label="Read and write files" description={builds ? 'Only inside the issue’s folder in ~/.legan/tasks, or a build’s own copy of a repository' : 'Only inside the issue’s folder in ~/.legan/tasks'}><Val strong>Allowed</Val></SettingsRow>
         <SettingsRow label="Search the web" description="For research, sources and citations"><Val strong>Allowed</Val></SettingsRow>
-        <SettingsRow label="Run shell commands" description="Not allowed in the beta"><Val strong>Blocked</Val></SettingsRow>
-        <SettingsRow label="Open files outside the issue’s folder" description="Legan never reads the rest of your computer."><Val strong>Blocked</Val></SettingsRow>
+        {builds && <SettingsRow label="Run commands for work orders" description="Only inside a copy of a repository you added, in a sandbox"><Val strong>Allowed</Val></SettingsRow>}
+        <SettingsRow label="Run commands for documents and chats" description="Legan doesn’t need them there"><Val strong>Blocked</Val></SettingsRow>
+        {builds && <SettingsRow label="Read files outside the repository during a build" description="Only the tools a build needs"><Val strong>Blocked</Val></SettingsRow>}
+        {builds && <SettingsRow label="Use the internet during a build" description="Only checks you allowed on that computer"><Val strong>Blocked</Val></SettingsRow>}
+        {builds && <SettingsRow label="Change your own working folder" description="A build works in its own copy and its own branch"><Val strong>Blocked</Val></SettingsRow>}
+        <SettingsRow label="Open files outside the issue’s folder" description={builds ? 'Documents and chats never read the rest of your computer.' : 'Legan never reads the rest of your computer.'}><Val strong>Blocked</Val></SettingsRow>
       </SettingsCard>
     </SettingsSection>
   )
@@ -204,6 +209,7 @@ function Checking() {
 
 export function Computer() {
   const c = useStore(s => s.computer)
+  const builds = useStore(factoryOn)
   useLocalComputer()
   const kind = useEngineKind()
   const local = kind === 'local' && c.local
@@ -219,7 +225,7 @@ export function Computer() {
       {(kind === 'checking' || (kind === 'local' && !c.local)) && <Checking />}
       {kind === 'preview' && !known && <NoWorker />}
       {(known || kind === 'preview') && <Agents c={c} />}
-      <Permissions />
+      <Permissions builds={builds} />
       {local && <LocalConnection />}
     </Page>
   )

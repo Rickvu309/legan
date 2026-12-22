@@ -1,14 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import type { Block, Doc, DocumentVersion, Slide } from '../../../../../shared/index.ts'
+import type { Block, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { Button, Spinner, Tooltip, confirmDialog, reduced, toast, useHotkey } from '../../../design-system/index.ts'
-import { available } from '../../../lib/available.ts'
 import { flushDocument, same, saveDocument } from '../../../lib/remote/index.ts'
 import { getState, update, useStore } from '../../../lib/store.ts'
 import { localHeader, saveLocalDocument } from './DeckDoc.tsx'
-import { ChangeSteps, restoreLocalBody } from './DocHistory.tsx'
+import { restoreLocalBody } from './DocHistory.tsx'
+import { ChangeSteps } from './HistoryParts.tsx'
 import { restoreVersion, saveVersion } from './deckModel.ts'
 import { blockText } from './docDiff.ts'
+import { keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
 import { insertedSpans, reviewSteps } from './runChanges.ts'
 import { markReviewed, useRunChanges } from './runReview.ts'
 import { restoreServerVersion } from './serverVersions.ts'
@@ -34,9 +35,9 @@ type Recorded = Pick<DocumentVersion, 'reason'> & Partial<Pick<DocumentVersion, 
 const LABEL = 'Review changes'
 const HIGHLIGHT = 'ws-review-ins'
 
-async function restoreBefore(doc: Doc, changes: Changes, me: string) {
+async function restoreBefore(doc: ShownDoc, changes: Changes, me: string) {
   const n = changes.span!.before!.n
-  if (!available('localDocuments')) {
+  if (!keptHere(doc)) {
     await flushDocument(doc.id)
     await restoreServerVersion(doc.id, n)
     return
@@ -60,15 +61,15 @@ function recordLocal(id: string, n: number, change: Recorded) {
   })
 }
 
-async function saveCurrent(doc: Doc, deck: boolean) {
-  if (!available('localDocuments')) return saveDocument(doc.id, { newVersion: true })
+async function saveCurrent(doc: ShownDoc, deck: boolean) {
+  if (!keptHere(doc)) return saveDocument(doc.id, { newVersion: true })
   const n = deck ? saveVersion(doc.id, 'Saved by you') : saveLocalDocument(fresh(doc.id)!)
   recordLocal(doc.id, n, { reason: 'saved' })
   return { status: 'saved', version: { n } }
 }
 
-async function restoreKept(doc: Doc, n: number, content: Changes['afterContent'], deck: boolean, me: string) {
-  if (!available('localDocuments')) {
+async function restoreKept(doc: ShownDoc, n: number, content: Changes['afterContent'], deck: boolean, me: string) {
+  if (!keptHere(doc)) {
     await flushDocument(doc.id)
     await restoreServerVersion(doc.id, n)
     return
@@ -133,10 +134,10 @@ function insertedRanges(el: Element, parts: WordPart[]) {
   })
 }
 
-const goneText = (items: (Slide | Block)[]) => {
-  const text = items.map(item => ((item as Partial<Slide>).title ?? blockText(item as Block)).trim()).filter(Boolean).join(' ')
+const goneText = (items: (AnySlide | Block)[]) => {
+  const text = items.map(item => ((item as Partial<AnySlide>).title ?? blockText(item as Block)).trim()).filter(Boolean).join(' ')
   const short = text.length > 140 ? text.slice(0, 139).trimEnd() + '…' : text
-  return items.length === 1 ? `Removed: ${short}` : `Removed ${items.length} ${(items[0]! as Partial<Slide>).title !== undefined ? 'slides' : 'blocks'}: ${short}`
+  return items.length === 1 ? `Removed: ${short}` : `Removed ${items.length} ${(items[0]! as Partial<AnySlide>).title !== undefined ? 'slides' : 'blocks'}: ${short}`
 }
 
 type ReviewLayerProps = { col: RefObject<HTMLElement | null>; deck: boolean; steps: Step[]; at: number; onGo: (i: number) => void }
@@ -194,7 +195,7 @@ function targetOf(root: Element | null, deck: boolean, steps: Step[], i: number)
 }
 
 type Props = {
-  doc: Doc | null | undefined
+  doc: ShownDoc | null | undefined
   reviewing: { n: number | null } | null | undefined
   readOnly?: boolean | undefined
   col: RefObject<HTMLElement | null>
@@ -269,8 +270,8 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     }
   }
   const current = deck ? doc?.slides : doc?.body
-  const local = available('localDocuments')
-  const saved = local && kept && doc ? (deck ? localHeader(doc) : localDocumentHeader(doc)) : null
+  const local = keptHere(doc)
+  const saved = local && kept && doc ? (deck ? localHeader(fresh(doc.id)!) : localDocumentHeader(doc)) : null
   const edited = kept && (local ? !!saved?.edited : !!changes.beforeContent && !same(current ?? [], changes.beforeContent))
   const keptAs = local ? saved?.n : span?.before?.n
   const next = local ? ((deck ? doc?.versions?.[0]?.n : doc?.revisions?.[0]?.n) ?? 0) + 1 : changes.next

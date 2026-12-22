@@ -1,13 +1,17 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { AgentAccount, TargetAnswer, TargetAsk, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
+import { createAccounts, type AccountNow } from './accounts.ts'
+import { targetFor, workTargets } from './availability.ts'
+import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
-import { LATEST_RUNNER_VERSION } from './install.ts'
+import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
-import { pollBody } from './poll.ts'
+import { pollBody, text } from './poll.ts'
 import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -25,6 +29,7 @@ export type RunSpec = {
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
+  work?: WorkSpec
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }
@@ -49,7 +54,10 @@ export type MachinesHandle = {
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
+  account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
+  grants: Grants
   sweep(): Promise<number>
 }
 
@@ -63,8 +71,6 @@ export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BE
   holds.set(platform, { holdMs, beatMs })
 }
 
-const text = (max: number) => z.string().trim().min(1).max(max)
-
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const pauseBody = z.object({ paused: z.boolean() })
@@ -75,7 +81,7 @@ function bearer(c: Context<Env>): string | null {
 
 const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This computer is not linked to Legan, or it was removed. Pair it again with a new code.')
 
-const PARTS: ReadonlyArray<(context: PartContext) => Part> = []
+const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -84,6 +90,7 @@ export const machines: Module<MachinesHandle> = {
     const accounts = use(identity)
     const records = use(workspace)
     records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const context: PartContext = {
@@ -93,7 +100,10 @@ export const machines: Module<MachinesHandle> = {
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
-    const parts = PARTS.map(create => create(context))
+    const signIns = createAccounts(context)
+    const permits = createGrants(context, signIns.now)
+    const parts: Part[] = [signIns.part, permits.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep())
     const store = createStore(
       platform,
       mirror,
@@ -106,7 +116,7 @@ export const machines: Module<MachinesHandle> = {
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
-      mirror.sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
+      sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
     })
     const held = new Map<MachineId, Set<AbortController>>()
     let handler: PollHandler | null = null
@@ -147,7 +157,7 @@ export const machines: Module<MachinesHandle> = {
 
     async function poll(c: Context<Env>) {
       const { machineId, accountId } = await requireMachine(c)
-      const body = pollBody.parse(await c.req.json())
+      const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
       if (!(await store.heartbeat(machineId, body))) throw unauthorized()
       listen()
       const running = body.running.flatMap(id => parseId('run', id) ?? [])
@@ -167,13 +177,15 @@ export const machines: Module<MachinesHandle> = {
           if (!set.size) held.delete(machineId)
         }
       }
+      const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
+      const answerOf = (commands: RunnerCommand[]) => ({ commands, ...hint })
       const waiting = wait()
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))
-      if (soon) return c.json({ commands: soon.value })
+      if (soon) return c.json(answerOf(soon.value))
       const answer = waiting.then(
-        commands => ({ commands: revoked.signal.aborted ? [] : commands }),
+        commands => answerOf(revoked.signal.aborted ? [] : commands),
         error => {
           c.get('log').error('machines.poll_failed', { machineId, error })
           throw error
@@ -191,14 +203,29 @@ export const machines: Module<MachinesHandle> = {
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
-      sweep: () => mirror.sweep(),
+      account: signIns.now,
+      grants: permits.grants,
+      sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
+      async target(tx, accountId, ask) {
+        const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
+        const machine = found?.data?.machine
+        const computers = await store.hold(tx, accountId, machine ? [ask.machine, machine] : [ask.machine])
+        const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
+        return targetFor(ask, computers, now ? accountOf(now) : null)
+      },
       onChange: changed => void changeHandlers.push(changed),
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => c.json({ computers: await store.list(await accounts.requireAccount(c)) }))
+        app.get('/machines/targets', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const repository = c.req.query('repository')?.slice(0, 200) || null
+          const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
+          return c.json(workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository) satisfies WorkTargets)
+        })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const machineId = parseId('mach', c.req.param('id'))

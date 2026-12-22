@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0 } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutDraft = null, newest } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -76,8 +76,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, running, version } = json()
-      Object.assign(machine, { agents, running, version, polls: machine.polls + 1, seenAt: Date.now() })
+      const { agents, running, version, repos, commands: runsCommands } = json()
+      Object.assign(machine, { agents, running, version, repos, runsCommands, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
@@ -113,8 +113,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       }
       changed()
       if (out.length) await answers.hold
-      if (res.headersSent) return res.end(JSON.stringify({ commands: out }))
-      return send(res, 200, { commands: out })
+      const answer = { commands: out, ...(newest && { newestRunner: newest }) }
+      if (res.headersSent) return res.end(JSON.stringify(answer))
+      return send(res, 200, answer)
     }
 
     const run = runs.get(parts[3])
@@ -163,6 +164,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const form = await new Request('http://x', { method: 'POST', headers: { 'content-type': req.headers['content-type'] }, body: raw }).formData()
       if (form.get('leaseToken') !== run.leaseToken || run.status === 'lost') return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       const path = form.get('path')
+      if (cutDraft && path === cutDraft && form.get('draft')) return send(res, 503, error('upload_cut_off', 'The file was cut off on its way here. Send it again.'))
       const bytes = Buffer.from(await form.get('file').arrayBuffer())
       await busy('artifact', () => {})
       const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -243,7 +245,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes,
-    behave(next) { ({ beatMs, holdMs } = { beatMs, holdMs, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest } = { beatMs, holdMs, newest, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),

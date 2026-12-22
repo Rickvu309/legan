@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deterministicScore, formatChartValue, runChecks } from './checks.mjs'
+import { chartLabels, deterministicScore, formatChartValue, runChecks } from './checks.mjs'
 import { parseVerdict, CRITERIA } from './rubric.mjs'
 
 const shape = (paragraphs, box = null, placeholder = null) => ({ name: 'Box', placeholder, box, paragraphs })
@@ -90,14 +90,26 @@ test('chart labels are read the way the number format prints them', () => {
   assert.equal(formatChartValue('0.125', '0.0%'), '12.5%')
 })
 
+test('a chart label with its own text is read as that text, and a plain one through its number format', () => {
+  const series = label => `<c:ser><c:dLbls><c:dLbl><c:idx val="0"/>${label}</c:dLbl><c:numFmt formatCode="0.0"/></c:dLbls><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>214.5</c:v></c:pt><c:pt idx="1"><c:v>238.7</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>`
+  assert.deepEqual(chartLabels(series('<c:tx><c:rich><a:p><a:fld><a:t>214,5</a:t></a:fld></a:p></c:rich></c:tx>')), ['214,5', '238.7'])
+  assert.deepEqual(chartLabels(series('')), ['214.5', '238.7'])
+})
+
 test('the score is the weighted share of passed checks', () => {
   assert.equal(deterministicScore([{ weight: 3, pass: true }, { weight: 1, pass: false }]), 75)
 })
 
-test('a verdict maps 1..5 to 0..100 and a malformed one is refused', () => {
-  const verdict = score => `Here:\n${JSON.stringify({ criteria: CRITERIA.map(c => ({ id: c.id, score, why: 'slide 1' })) })}`
-  assert.equal(parseVerdict(verdict(5)).score, 100)
+const verdict = (score, worst = 'page 2: a table splits') => `Here:\n${JSON.stringify({ criteria: CRITERIA.map(c => ({ id: c.id, worst, why: 'x', score })) })}`
+
+test('a verdict maps levels 1..5 to 0..100', () => {
+  assert.equal(parseVerdict(verdict(5, 'none')).score, 100)
   assert.equal(parseVerdict(verdict(3)).score, 50)
+  assert.match(parseVerdict(verdict(3)).criteria[0].why, /page 2: a table splits/)
+})
+
+test('a malformed verdict is refused', () => {
   assert.throws(() => parseVerdict(verdict(9)), /not an integer/)
+  assert.throws(() => parseVerdict(verdict(4, '')), /no worst fault/)
   assert.throws(() => parseVerdict('no'), /no JSON/)
 })

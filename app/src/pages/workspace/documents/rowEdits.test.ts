@@ -76,3 +76,7 @@ test('a value is shown the way it reads back in its locale', () => {
     for (const value of [1234.5, 1.234, 1234, -0.75, 1234567, 131.2, 0.123, 1234.567, -0.5]) assert.equal(numberFrom(numberText(value, locale), locale), value, `${value} in ${locale}`)
   }
 })
+
+test('a pasted minus sign is a minus', () => {
+  assert.equal(numberFrom('−1,9', VI), -1.9)
+})

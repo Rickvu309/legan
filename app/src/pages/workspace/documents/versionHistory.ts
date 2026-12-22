@@ -1,5 +1,6 @@
-import type { Block, Doc, DocumentVersion, Slide } from '../../../../../shared/index.ts'
+import type { Block, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { same } from '../../../lib/remote/index.ts'
+import type { AnySlide } from './anySlide.ts'
 import { isAutosave, localVersions } from './historyRows.ts'
 
 type Applied = { applied?: boolean | null; reason?: string | null; kept?: boolean | null | undefined; n: number }
@@ -23,7 +24,7 @@ export const versionKey = (documentId: string | null | undefined, v: Pick<Docume
 
 export const authorOf = (v: Pick<DocumentVersion, 'by'>, me: string): string | null => (v.by === 'legan' ? 'legan' : v.by ? me : null)
 
-export const contentOf = (kind: string | null | undefined, version: { slides?: Slide[]; body?: Block[] } | null | undefined): Slide[] | Block[] => (kind === 'deck' ? version?.slides ?? [] : version?.body ?? [])
+export const contentOf = (kind: string | null | undefined, version: { slides?: AnySlide[]; body?: Block[] } | null | undefined): AnySlide[] | Block[] => (kind === 'deck' ? version?.slides ?? [] : version?.body ?? [])
 
 export const newestChosen = <V extends Applied>(versions: readonly V[]): V | null => versions.find(v => v.applied && !isAutosave(v)) ?? null
 

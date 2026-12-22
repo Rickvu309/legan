@@ -331,7 +331,8 @@ const narrowEditor = `(async () => {
     if (field.scrollWidth > field.clientWidth + 1 || field.scrollHeight > field.clientHeight + 1) issues.push('clipped ' + field.getAttribute('aria-label'))
   }
   for (const action of document.querySelectorAll('.panel-head button, .panel-tools button, .iss-tools button')) {
-    const rect = action.getBoundingClientRect()
+    const strip = action.closest('[role=tablist]')
+    const rect = (strip && ['auto', 'scroll'].includes(getComputedStyle(strip).overflowX) ? strip : action).getBoundingClientRect()
     const page = action.closest('.iss-page')?.getBoundingClientRect()
     const left = Math.max(0, page?.left ?? 0) - 0.5
     const right = Math.min(innerWidth, page?.right ?? innerWidth) + 0.5

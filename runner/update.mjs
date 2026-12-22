@@ -67,3 +67,74 @@ export function switchTo(home, dir) {
   if (process.platform === 'win32') rmdirSync(current)
   renameSync(next, current)
 }
+
+export function createUpdater({
+  home, config, version, log, firstMs = 10_000, everyMs = 6 * 60 * 60 * 1000, idleMs = 2000, gapMs = 3 * 60 * 1000, spreadMs = 2 * 60 * 1000,
+  clock = Date.now, later = (run, ms) => setTimeout(run, ms).unref(),
+}) {
+  let staged = null
+  let checking = false
+  let waiting = false
+  let switched = false
+  let checkedAt = null
+  let known = version
+
+  async function check() {
+    if (staged || checking) return
+    checking = true
+    checkedAt = clock()
+    try {
+      const result = await stageUpdate({ home, origin: downloadsOf(home, config), version })
+      if (result.state === 'staged') {
+        staged = result
+        log(`Downloaded Legan runner ${result.version}. It takes over as soon as no work is running.`)
+      } else if (result.state === 'needs-installer' && newer(result.version, known)) {
+        known = result.version
+        log(`Legan runner ${result.version} is out and needs a newer runtime. To update, run the command from Legan (Settings, Computers) again.`)
+      }
+    } catch (error) {
+      log(`Couldn't check for a runner update: ${error.message}`)
+    } finally {
+      checking = false
+    }
+  }
+
+  function justChecked() {
+    const since = clock() - checkedAt
+    return checkedAt !== null && since >= 0 && since < gapMs
+  }
+
+  function hear(newest) {
+    if (typeof newest !== 'string' || !VERSION.test(newest) || !newer(newest, known)) return
+    if (staged || checking || waiting || justChecked()) return
+    waiting = true
+    later(() => {
+      waiting = false
+      if (!justChecked()) void check()
+    }, Math.random() * spreadMs)
+  }
+
+  function watch(runner) {
+    const first = setTimeout(check, firstMs)
+    const every = setInterval(check, everyMs)
+    let waitingFor = ''
+    const idle = setInterval(() => {
+      if (!staged) return
+      const working = [...runner.runs.values()].filter(run => run.state !== 'settling').map(run => `${run.id} (${run.state})`).join(', ')
+      if (working) {
+        if (working !== waitingFor) log(`The update waits for ${working}.`)
+        waitingFor = working
+        return
+      }
+      for (const timer of [every, idle]) clearInterval(timer)
+      clearTimeout(first)
+      switchTo(home, staged.dir)
+      log(`Switching to Legan runner ${staged.version}.`)
+      switched = true
+      void runner.close()
+    }, idleMs)
+    for (const timer of [first, every, idle]) timer.unref()
+  }
+
+  return { hear, watch, switched: () => switched }
+}

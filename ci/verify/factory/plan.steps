@@ -1,0 +1,157 @@
+sign-in
+feature factory on
+note 1.1: a person writes a requirement, links a blueprint to it and approves it
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Requirements
+drawn
+shot a-no-requirements
+click button New requirement
+find dialog New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Description = The shop owner opens the stock list each morning and wants to see at once what to reorder.
+fill textbox Add a criterion = Items at or below their threshold are listed
+press Enter
+fill textbox Add a criterion = Items above their threshold are not listed
+shot a-new-requirement of dialog New requirement
+click button Create requirement
+find-no dialog New requirement
+server requirements has "key":"REQ-1"
+click link ~Show what to reorder
+url /requirement/REQ-1
+drawn
+find textbox Criterion 2
+click button New blueprint
+find dialog New blueprint
+fill textbox Blueprint title = Low stock list in the stock module
+fill textbox Description = Add lowStock(items) to src/stock.mjs. The reader and the total stay as they are.
+shot a-new-blueprint of dialog New blueprint
+click button Create blueprint
+find-no dialog New blueprint
+server blueprints has "key":"BP-1"
+click link ~Low stock list in the stock module
+url /blueprint/BP-1
+drawn
+find link ~Show what to reorder
+see Freezes this blueprint and REQ-1 as they are now.
+click button Approve
+see Approved revision 1
+server factoryRevisions has "key":"REQ-1"
+server factoryRevisions has "key":"BP-1"
+server blueprints has "approved":{
+shot a-approved
+note 1.4: from the blueprint to its requirement and back
+click link ~Show what to reorder
+url /requirement/REQ-1
+find link ~Low stock list in the stock module
+note 1.2: everything is there after a reload and after the server restarted
+server-down
+server-up
+reload
+drawn
+value textbox Requirement title = Show what to reorder
+value textbox Criterion 1 = Items at or below their threshold are listed
+value textbox Criterion 2 = Items above their threshold are not listed
+see wants to see at once what to reorder.
+note 1.3: an edit after approval says so on both pages and leaves the approved revision alone
+fill textbox Criterion 1 = Items below their threshold are listed
+see Saved
+see BP-1 was approved with revision 1
+in complementary Requirement details: find button ~Edited since revision 1
+server requirements has Items below their threshold
+server factoryRevisions has Items at or below
+server factoryRevisions has no Items below their threshold
+shot b-requirement-edited
+go /blueprint/BP-1
+drawn
+find button Approve revision 2
+see Edited since revision 1
+shot b-blueprint-edited
+click button See changes
+find dialog ~Revisions of
+see Items at or below their threshold are listed
+shot b-changes
+press Escape
+click button Approve revision 2
+see Approved revision 2
+server factoryRevisions has Items below their threshold
+server factoryRevisions has Items at or below
+note 1.6: text typed while the server is down, on a slow network and offline is kept
+go /requirement/REQ-1
+drawn
+server-down
+fill textbox Requirement title = Typed while Legan was down
+press Enter
+server-up
+server requirements has Typed while Legan was down
+reload
+drawn
+value textbox Requirement title = Typed while Legan was down
+server-down
+fill textbox Criterion 2 = Typed, then the page closed while Legan was down
+fill textbox Requirement title = Typed, then closed while down
+reload
+server-up
+reload
+drawn
+value textbox Requirement title = Typed, then closed while down
+value textbox Criterion 2 = Typed, then the page closed while Legan was down
+server requirements has Typed, then the page closed while Legan was down
+slow 3000
+fill textbox Requirement title = Typed just before a reload
+reload
+online
+reload
+drawn
+value textbox Requirement title = Typed just before a reload
+server requirements has Typed just before a reload
+offline
+fill textbox Requirement title = Typed offline
+press Enter
+online
+server requirements has Typed offline
+note 1.6: the same person edits the same requirement on another device while this page is open
+edit-elsewhere requirements REQ-1 : title = Changed on another device
+value textbox Requirement title = Changed on another device
+note 1.5: a double press on Create makes one record
+go /projects
+drawn
+click cell Stock room
+click tab Requirements
+click button New requirement
+fill textbox Requirement title = Pressed twice
+slow 800
+twice press Mod+Enter
+online
+find-no dialog New requirement
+server requirements has Pressed twice
+server requirements has no "key":"REQ-3"
+note 1.7: worst-case text on a narrow window
+click button New requirement
+fill textbox Requirement title = Khi nhân viên kiểm kê cuối ngày, danh sách hàng sắp hết phải hiện đầy đủ tên, số lượng, ngưỡng đặt lại và nhà cung cấp, kể cả khi mạng chập chờn
+fill textbox Add a criterion = <img src=x onerror=alert(1)> stays text
+press Enter
+fill textbox Add a criterion = Danh_sách_không_có_khoảng_trắng_nào_cả_để_ngắt_dòng_dù_màn_hình_chỉ_rộng_ba_trăm_hai_mươi_điểm_ảnh
+click button Create requirement
+find-no dialog New requirement
+width 320
+shot c-list-narrow
+go /requirement/REQ-3
+drawn
+value textbox Criterion 1 = <img src=x onerror=alert(1)> stays text
+shot c-requirement-narrow
+width 1440
+note archiving hides a requirement and Restore brings it back
+click button Requirement options
+click menuitem Archive
+see REQ-3 archived
+go /requirement/REQ-3
+see REQ-3 is archived
+click button Restore
+see-no REQ-3 is archived
+drawn

@@ -456,4 +456,4 @@ function TableBody({ slide, editable, set, onOverflow, below }: BodyProps) {
 
 const LAYOUTS: Record<SlideLayout, (props: BodyProps) => ReactNode> = { title: TitleBody, section: SectionBody, action: ActionBody, chart: ChartBody, twoColumn: ColumnsBody, table: TableBody }
 
-export const sectionNumber = (slides: Slide[], index: number) => slides.slice(0, index + 1).filter(s => s.layout === 'section').length
+export const sectionNumber = (slides: readonly object[], index: number) => slides.slice(0, index + 1).filter(s => 'layout' in s && s.layout === 'section').length

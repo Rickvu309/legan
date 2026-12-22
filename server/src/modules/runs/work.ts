@@ -1,0 +1,70 @@
+import { z } from 'zod'
+import type { PullRequest, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+
+export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
+
+export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest }
+
+const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+const line = (max: number) => z.string().min(1).max(max)
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable()
+const uploaded = z.string().max(64).nullable()
+
+const file = z.object({
+  path: line(4096),
+  from: line(4096).optional(),
+  change: z.enum(['added', 'modified', 'deleted', 'renamed']),
+  added: count,
+  removed: count,
+}).transform(({ from, ...rest }) => ({ ...rest, ...(from !== undefined && { from }) }))
+
+const check = z.object({
+  name: line(200),
+  command: line(2000),
+  status: z.enum(['passed', 'failed', 'timed_out', 'not_run']),
+  exitCode: z.number().int().nullable(),
+  durationMs: z.number().min(0).nullable(),
+  log: uploaded,
+  reason: z.string().max(2000).optional(),
+}).transform(({ reason, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }) }))
+
+const evidence = z.object({
+  repository: line(300),
+  base: commit,
+  head: commit.nullable(),
+  branch: line(300),
+  files: z.array(file).max(10_000),
+  patch: uploaded,
+  patchTruncated: z.boolean(),
+  redacted: z.boolean(),
+  checks: z.array(check).max(50),
+})
+
+const pullRequest = z.object({
+  url: z.url({ protocol: /^https$/ }).max(500),
+  number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  title: z.string().max(1000),
+  branch: line(300),
+  head: commit,
+  state: z.enum(['open', 'merged', 'closed']),
+  seenAt: z.iso.datetime(),
+})
+
+export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): WorkResult | null {
+  if (work.action === 'deliver') {
+    const found = pullRequest.safeParse(event['pullRequest'])
+    return found.success ? { pullRequest: found.data } : null
+  }
+  const found = evidence.safeParse(event['evidence'])
+  if (!found.success || found.data.repository !== work.repository) return null
+  const files = [found.data.patch, ...found.data.checks.map(item => item.log)]
+  return files.every(id => id === null || isUploaded(id)) ? { evidence: found.data } : null
+}
+
+export const UNREADABLE = {
+  reason: 'report_unreadable',
+  error: 'The computer finished, but Legan couldn’t read what it reported, so this doesn’t count as done. Update Legan on that computer, then try again.',
+} as const
+
+export const answeredPrompt = (prompt: string, question: string, answer: string): string =>
+  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked:\n${question.trim()}\n\nThe person answered:\n${answer.trim()}`

@@ -58,12 +58,14 @@ function work(found, prompt) {
   } })
 }
 
+const OLD = '2.1.0'
+const VERSION = process.env.STAND_IN_CLAUDE_VERSION || '2.1.347'
 const stand = () => import('../../acceptance/agent.mjs')
 const logged = () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
 
 if (args[0] === 'auth' && real) spawn(real, args, { stdio: 'inherit' }).on('close', code => process.exit(code ?? 1))
 else if (args[0] === 'auth') auth(args[1])
-else if (args.includes('--version')) await stand()
+else if (args.includes('--version')) await (real ? stand() : console.log(`${mode === 'outdated' ? OLD : VERSION} (Claude Code)`))
 else {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)

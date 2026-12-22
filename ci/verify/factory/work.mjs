@@ -2,12 +2,14 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-export const WORK_TAG = /\[stand-in:work:([a-z]+(?:,[a-z]+)*)\]/
+export const WORK_TAG = /\[stand-in:work:([a-z]+(?:,[a-z]+)*)\\?\]/
 export const FEEDBACK = 'exactly on its threshold'
 
 const CODE = 'src/stock.mjs'
 const TEST = 'test/stock.mjs'
 const CHECK = 'checks/low-stock.mjs'
+const EARLIER = /\n*export const lowStock = [^\n]*\n/
+const EARLIER_TEST = /\n*test\('lists what to reorder'[^]*?\n\}\)\n/
 const lowStock = sign => `\nexport const lowStock = items => items.filter(item => item.quantity ${sign} item.threshold)\n`
 
 export const fakeSecrets = () => [
@@ -20,8 +22,8 @@ const read = path => readFileSync(path, 'utf8')
 
 function build(agent, sign) {
   agent.see(CODE)
-  agent.edit(CODE, read(CODE) + lowStock(sign))
-  agent.edit(TEST, `${read(TEST).replace('parseStock, totalUnits', 'lowStock, parseStock, totalUnits')}
+  agent.edit(CODE, read(CODE).replace(EARLIER, '\n') + lowStock(sign))
+  agent.edit(TEST, `${read(TEST).replace(EARLIER_TEST, '\n').replace('import { parseStock, totalUnits', 'import { lowStock, parseStock, totalUnits')}
 test('lists what to reorder', () => {
   assert.ok(lowStock(items).some(item => item.name === 'Sữa đặc'))
   assert.ok(!lowStock(items).some(item => item.name === 'Cà phê hạt rang mộc'))

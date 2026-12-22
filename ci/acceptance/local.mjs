@@ -97,7 +97,7 @@ export const SECRETS = {
   botName: 'LeganAcceptanceBot',
 }
 
-export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, origin, telegramUrl, watch = false, secrets = SECRETS }) {
+export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, origin, telegramUrl, watch = false, secrets = SECRETS, env: more = {} }) {
   const mailLog = join(work, 'mail.jsonl')
   const filesDir = join(work, 'files')
   mkdirSync(filesDir, { recursive: true })
@@ -116,10 +116,12 @@ export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, 
     CHANNELS_EMAIL_SECRET: secrets.email,
     CHANNELS_TOKEN_KEY: secrets.tokenKey,
     TASK_EMAIL_DOMAIN: 'in.legan.app',
+    LEGAN_LOOPBACK_PROXIES: 'on',
     TASK_EMAIL_FROM: 'Legan <task@in.legan.app>',
     LEGAN_VERSION: 'acceptance',
     ACCEPTANCE_MAIL_LOG: mailLog,
     ACCEPTANCE_TELEGRAM_URL: telegramUrl,
+    ...more,
   }
   let child = null
   const url = `http://127.0.0.1:${port}`

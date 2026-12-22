@@ -187,7 +187,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { database?: string; start?: Date; edgeSecret?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; edgeSecret?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -233,6 +233,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     },
     decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
     s3: null,
+    loopbackProxies: options.loopbackProxies ?? false,
     version: PACKAGE_VERSION,
   }
   const clock = fixedClock(options.start)

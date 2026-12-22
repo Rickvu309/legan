@@ -6,7 +6,7 @@ import type { Agent, PromptRules, RunFile, RunSettled, RunsHandle, RunView } fro
 import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
-import { newDeckRules, openDeckRules } from './deckRules.ts'
+import { DECK_CHECK_RULES, newDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import { documentScope } from './visibility.ts'
@@ -17,9 +17,9 @@ export const SETTLED_TOPIC = 'runs.settled.documents'
 
 const unfinished = (run: RunView): string => (run.unchecked ? ` ${UNCHECKED}` : '')
 
-type Slot = 'first' | 'second' | 'draft'
+type Slot = 'first' | 'second' | 'draft' | 'draftDeck'
 
-const SLOT_SUFFIX: Readonly<Record<Slot, string>> = { first: '', second: '-new', draft: '-draft' }
+const SLOT_SUFFIX: Readonly<Record<Slot, string>> = { first: '', second: '-new', draft: '-draft', draftDeck: '-draft-deck' }
 const outcomeActivityId = (runId: string, slot: Slot = 'first') => `act-${runId}-document${SLOT_SUFFIX[slot]}`
 
 export type AgentResult = { document: string | null; version: number | null; applied: boolean; file: string | null }
@@ -297,7 +297,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const deckDraft = async (accountId: AccountId, run: RunView): Promise<Found | null> => {
     const draft = await decks.draft(accountId, run.id)
-    const design = draft && (await decks.check(draft.deck))
+    const design = draft && (draft.complete || !run.unchecked) ? await decks.check(draft.deck) : null
     if (!design) return null
     const [cover] = await decks.outline(design)
     return { kind: 'deck', fileId: null, read: { ok: true, content: { design }, title: cover?.title ?? '' } }
@@ -305,7 +305,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const resultFor = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, previous: DocState | null): Promise<Found | null> => {
     if (!kind) return null
-    if (kind === 'deck' && (!previous || 'design' in previous.content)) {
+    if (kind === 'deck' && (previous ? 'design' in previous.content : !rootFile(run, FILE_FOR.deck))) {
       const draft = await deckDraft(accountId, run)
       if (draft || previous) return draft
     }
@@ -376,7 +376,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         result = { outcome: 'ignored', why: 'deleted' }
       } else {
         const baseRev = base ? Number(base.base_rev) : null
-        const same = unchanged(base, doc)
+        const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
+        const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
         const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked }) : null
         if (applied?.status === 'applied') {
           await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, fileId)
@@ -393,7 +394,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         }
         await link(tx, accountId, run, doc.id)
       }
-      if (fileId === null) await decks.kept(tx, accountId, run.id)
+      if (kind === 'deck') await decks.kept(tx, accountId, run.id)
       await store.remember(tx, accountId, key, result)
       return result
     })
@@ -438,13 +439,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const data = kind === 'deck'
           ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
           : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
-        const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
+        const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${SLOT_SUFFIX[made.slot]}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
         const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked })
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
-        if (fileId === null) await decks.kept(tx, accountId, run.id)
+        if (kind === 'deck') await decks.kept(tx, accountId, run.id)
         result = { outcome: 'created', document: documentId, version: version.n }
       }
       await store.remember(tx, accountId, made.key, result)
@@ -505,35 +506,48 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { runId, accountId } = message.payload
     const handed = (await db.query<{ document_id: string; creates: DocumentKind | null }>('select document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
     const second = `run:${runId}:new`
-    if ((await store.remembered(db, accountId, `run:${runId}`)) && (!handed?.creates || (await store.remembered(db, accountId, second)))) return
+    const drafted = await decks.draft(accountId, runId as RunId)
+    if ((await store.remembered(db, accountId, `run:${runId}`)) && (!(handed?.creates ?? drafted) || (await store.remembered(db, accountId, second)))) return
     const run = await runs.get(accountId, runId as RunId)
     if (!run) return
     const report = (result: Outcome) => log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
-    if (handed) {
+    const own = [`doc-${run.id}`, `deck-${run.id}`]
+    const written = rootFile(run, FILE_FOR.document)
+    if (handed && !own.includes(handed.document_id)) {
       const edited = await toExisting(accountId, run, handed.document_id)
       report(edited)
       if (!handed.creates) return
       const alone = edited.outcome === 'ignored' && edited.why === 'no_file'
-      report(await create(accountId, run, await liveIssue(accountId, run.issueId), handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
+      report(await makeOnce(accountId, run, handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
       return
     }
-    if (run.unchecked) return report(await create(accountId, run, await liveIssue(accountId, run.issueId), 'document'))
-    if (run.documentId) return report(await toExisting(accountId, run, run.documentId))
-    const kind: DocumentKind | null = rootFile(run, FILE_FOR.document) ? 'document' : rootFile(run, FILE_FOR.deck) || (await decks.draft(accountId, run.id)) ? 'deck' : null
-    report(await create(accountId, run, await liveIssue(accountId, run.issueId), kind))
+    if (run.documentId && !run.unchecked) return report(await toExisting(accountId, run, run.documentId))
+    const kind: DocumentKind | null = written ? 'document' : rootFile(run, FILE_FOR.deck) || drafted ? 'deck' : run.unchecked ? 'document' : null
+    report(await makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed }))
+    if (written && drafted) report(await makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false }))
+  }
+
+  const makeOnce = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, made: Made): Promise<Outcome> => {
+    const [id, kept] = kind === 'deck' ? [`deck-${run.id}`, `run:${run.id}:draft-deck`] : [`doc-${run.id}`, `run:${run.id}:draft`]
+    if (kind && (await store.remembered(db, accountId, kept))) return toExisting(accountId, run, id, made.key, made.slot)
+    return create(accountId, run, await liveIssue(accountId, run.issueId), kind, made)
   }
 
   const keepDraft = async (accountId: AccountId, runId: RunId): Promise<void> => {
     const run = await runs.get(accountId, runId)
-    if (run?.state !== 'lost' || !run.draft) return
-    const drafted: RunView = { ...run, files: [run.draft] }
-    const key = `run:${run.id}:draft`
+    if (run?.state !== 'lost') return
+    const slides = (await decks.draft(accountId, runId))?.complete ?? false
+    if (!run.draft && !slides) return
     const handed = (await db.query<{ document_id: string; creates: DocumentKind | null }>('select document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
-    if (handed?.creates === 'document') return
-    const result = handed
-      ? await toExisting(accountId, drafted, handed.document_id, key, 'draft')
-      : await create(accountId, drafted, await liveIssue(accountId, run.issueId), 'document', { key, slot: 'draft', base: true })
-    log.info('documents.draft_kept', { runId, outcome: result.outcome })
+    const kept = async (kind: DocumentKind, view: RunView, made: Made) => {
+      const target = handed && handed.document_id !== `doc-${runId}` ? await store.read(accountId, handed.document_id) : null
+      const result = target?.kind === kind
+        ? await toExisting(accountId, view, target.id, made.key, made.slot)
+        : await makeOnce(accountId, view, kind, made)
+      log.info('documents.draft_kept', { runId, kind, outcome: result.outcome })
+    }
+    if (run.draft) await kept('document', { ...run, files: [run.draft] }, { key: `run:${runId}:draft`, slot: 'draft', base: !handed })
+    if (slides) await kept('deck', { ...run, files: [] }, { key: `run:${runId}:draft-deck`, slot: 'draftDeck', base: !handed && !run.draft })
   }
 
   const onSettled: AgentWork['onSettled'] = async message => {
@@ -553,7 +567,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const target = await targetOf(accountId, run)
     if (!target) return null
     const slides = decks.on && asksForDeck(run.message, ...(target.doc ? [] : wordsOf(target.issue)))
-    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId)].filter(Boolean).join('\n'), check: run.hasSources ? CHECK_RULES : null, slidesCheck: run.hasSources && slides ? DECK_CHECK_RULES : null }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await textOf(doc)), source: 'export', idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
@@ -564,9 +578,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       [accountId, run.runId, run.sessionId, doc.id, doc.kind, doc.rev, contentHash(doc.content), file?.id ?? null, creates, clock.now()],
     )
     const facts = await templateFacts(records, accountId, doc)
-    const instructions = [file ? existingRules(holder, doc.kind, doc.title) : openDeckRules(doc.title), facts, creates && createRules(creates, doc), creates === 'deck' && slides && newDeckRules('save deck.json as described above.'), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
-    const check = (run.hasSources || read.given.length > 0) && (doc.kind === 'document' || creates === 'document') ? CHECK_RULES : null
-    return { instructions, check, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs] }
+    const instructions = [file ? existingRules(holder, doc.kind, doc.title) : (decks.on ? openDeckRules : closedDeckRules)(doc.title), facts, creates && createRules(creates, doc), creates === 'deck' && slides && newDeckRules('save deck.json as described above.'), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
+    const sourced = run.hasSources || read.given.length > 0
+    const slidesCheck = sourced && ((!file && decks.on) || (creates === 'deck' && slides)) ? DECK_CHECK_RULES : null
+    const check = sourced && (slidesCheck || doc.kind === 'document' || creates === 'document') ? CHECK_RULES : null
+    return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs] }
   }
 
   decks.targets(async (accountId, run) => {
@@ -580,11 +596,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   })
 
   const outcome: AgentWork['outcome'] = async (accountId, runId) => {
-    const handed = (await db.query<{ kind: DocumentKind; creates: DocumentKind | null }>('select kind, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
+    const handed = (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
     const made = handed?.creates ? FILE_FOR[handed.creates] : null
-    if (made && !(await store.remembered(db, accountId, `run:${runId}:new`))) {
+    if (!(await store.remembered(db, accountId, `run:${runId}:new`))) {
       const run = await runs.get(accountId, runId as RunId)
-      if (run && (rootFile(run, made) || (handed?.creates === 'deck' && (await decks.draft(accountId, runId))))) return null
+      const slides = run && (handed?.creates === 'deck' || rootFile(run, FILE_FOR.document)) ? await decks.draft(accountId, runId) : null
+      const own = !handed || handed.document_id === `doc-${runId}` || handed.creates === 'deck'
+      if (run && ((made && rootFile(run, made)) || (own && slides && (slides.complete || !run.unchecked)))) return null
     }
     const [first, second] = await Promise.all([
       records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId)),
@@ -599,7 +617,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const version = entry?.['version']
       return { document, version: typeof version === 'number' ? version : null, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true), file }
     }
-    const results = second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made)] : [resultOf(first, null)]
+    const results = second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made ?? FILE_FOR.deck)] : [resultOf(first, null)]
     const [lead] = results
     return { document: lead?.document ?? null, applied: lead?.applied ?? false, results }
   }

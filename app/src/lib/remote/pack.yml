@@ -4,7 +4,7 @@ layer: platform
 public:
   runtime: [index.ts]
   auth: [auth.ts]
-  testing: [testing/records.ts, testing/live.ts, testing/liveScript.ts, testing/channels.ts, testing/saveState.ts, testing/sync.ts]
+  testing: [testing/records.ts, testing/live.ts, testing/liveScript.ts, testing/paintedDeck.ts, testing/channels.ts, testing/saveState.ts, testing/sync.ts]
 dependencies:
   - app/src/lib
   - shared

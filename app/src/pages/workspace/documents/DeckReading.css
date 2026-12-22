@@ -17,6 +17,8 @@
 .dr-meta .dr-num:is(button) { margin-inline-start: calc(-1 * var(--space-2)); }
 .dr-layout { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); }
 
+.dr-painted { border-radius: var(--r-xs); box-shadow: 0 0 0 .5px var(--field); }
+
 .dr-title { font: var(--type-editor-heading); letter-spacing: var(--tracking-editor-heading); font-feature-settings: var(--features-prose); color: var(--heading); text-wrap: pretty; overflow-wrap: anywhere; }
 
 .dr-text, .dr-bullets, .dr-columns, .dr-table-scroll { margin-top: var(--space-3); }
@@ -80,3 +82,4 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-slide:is(:hover, :focus-within) .dr-ask { opacity: 1; transition-duration: var(--speed-highlight-in); }
 @media (hover: none) { .dr-ask { opacity: 1; } }
 .dr-chart-none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2-5) var(--space-3); border: 1px dashed var(--rule); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--muted); }
+.dr-slide:has(> .dr-painted) .dr-ask { opacity: 1; }

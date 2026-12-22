@@ -1,0 +1,189 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentRun, AgentSession, SessionActivity } from '../../../../../shared/index.ts'
+import { update } from '../../../lib/store.ts'
+import { scriptLive } from '../../../lib/remote/testing/liveScript.ts'
+import { page, pageParameters } from '../../StoryPage.tsx'
+import { addPaintedDeck, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
+
+export default {
+  title: 'Pages/Deck being made',
+  id: 'pages-deck-being-made',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+type Story = StoryObj
+
+const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
+
+let ready = 0
+let failing = false
+
+const deckRun = (name: string, { had = 0, planned = false }: { had?: number; planned?: boolean } = {}) => {
+  const session = 'story-' + name, run = 'run-' + name, id = 'deck-' + run
+  const step = (n: number): SessionActivity => ({ id: `${run}:s${n}`, runId: run, at: ago(60 - n), type: 'action', action: { tool: 'mcp__legan__airdesign_execute', label: `Made slide ${n}`, detail: '', state: 'done' } })
+  const prompt: SessionActivity = { id: run + '-ask', runId: run, at: ago(60), type: 'prompt', body: 'Make a short board deck from the Q3 files.' }
+  const change = (fn: (session: AgentSession) => AgentSession) => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === session ? fn(x) : x)) }))
+  const end = (state: 'done' | 'stopped') => {
+    update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === run ? { ...r, state } : r)) }))
+    change(x => ({
+      ...x, runs: x.runs.map(r => ({ ...r, state, endedAt: ago(0) })), ...(state === 'done' && { document: id, documents: [id] }),
+      activities: [...x.activities, state === 'done' ? { id: run + '-end', runId: run, at: ago(0), type: 'response', body: 'The deck is ready.' } : { id: run + '-end', runId: run, at: ago(0), type: 'response', signal: 'stop', body: 'You stopped this run.' }],
+    }))
+  }
+  return {
+    show(count: number) {
+      ready = count
+      change(x => ({ ...x, activities: [prompt, ...Array.from({ length: count }, (_, i) => step(i + 1))] }))
+    },
+    finish() {
+      addPaintedDeck(id, [paintedVersion(id, 1, { run })])
+      end('done')
+    },
+    stop: () => end('stopped'),
+    fail: (on: boolean) => { failing = on },
+    lose: () => {
+      update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === run ? { ...r, state: 'lost' as const } : r)) }))
+      change(x => ({ ...x, runs: x.runs.map(r => ({ ...r, state: 'lost' as const })) }))
+    },
+    story: page('/workbench/' + session, {
+      setup: () => {
+        ready = 0
+        failing = false
+        if (had) addPaintedDeck(id)
+        scriptLive({ api: { runs: { events: async () => ({ events: [], lastSeq: 0 }) } } })
+        update(s => ({
+          remote: { status: 'live' },
+          agentRuns: [{ id: run, session, state: 'running', agent: 'claude', events: 0, ...(had && { document: id }) } as AgentRun],
+          agentSessions: [{
+            id: session, issue: null, document: had ? id : null, ...(had && { documents: [id] }), project: 'q1-launch', title: 'Q3 board deck', creator: s.session.me, createdAt: ago(60), seenAt: ago(1),
+            agent: 'claude', sessionId: null, plan: null, folder: 'work-' + name, activities: [prompt], runs: [{ id: run, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
+          } satisfies AgentSession, ...s.agentSessions],
+        }))
+      },
+      beforeEach: () => {
+        localStorage.removeItem('legan.split.work-session')
+        const server = serve({
+          [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? paintedSample.slides.map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
+          [`/documents/${id}/slides`]: () => ({ body: had ? { ...paintedSample, slides: paintedSample.slides.slice(0, had) } : paintedSample, wait: new Promise(done => setTimeout(done, 300)) }),
+        })
+        return server.restore
+      },
+    }),
+  }
+}
+
+const paneOf = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Document pane' }))
+
+const watched = deckRun('deck-made')
+
+export const Growing: Story = {
+  ...watched.story,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
+    watched.show(1)
+    const pane = await paneOf(canvasElement)
+    await expect(await pane.findByText('Legan is making this deck. 1 slide so far.')).toBeInTheDocument()
+    watched.show(2)
+    await waitFor(() => expect(pane.getByText('Slide 2 of 2')).toBeVisible())
+    await userEvent.click(pane.getByRole('option', { name: /^Slide 1: / }))
+    watched.show(3)
+    await waitFor(() => expect(pane.getByText('Slide 1 of 3')).toBeVisible())
+    await expect(pane.queryByRole('button', { name: 'Edit anyway' })).toBeNull()
+  },
+}
+
+const outlined = deckRun('deck-planned', { planned: true })
+
+export const PlannedFirst: Story = {
+  ...outlined.story,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
+    outlined.show(1)
+    const pane = await paneOf(canvasElement)
+    await expect(await pane.findByText('Legan is making this deck. 1 of 4 slides are ready.')).toBeInTheDocument()
+    await waitFor(() => expect(pane.getByText('Slide 1 of 4')).toBeVisible())
+    outlined.show(3)
+    await waitFor(() => expect(pane.getByText('Slide 3 of 4')).toBeVisible())
+    await expect(pane.getByText('Legan is making this deck. 3 of 4 slides are ready.')).toBeInTheDocument()
+  },
+}
+
+const flaky = deckRun('deck-flaky')
+
+export const PreviewRetried: Story = {
+  ...flaky.story,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
+    flaky.fail(true)
+    flaky.show(2)
+    await new Promise(done => setTimeout(done, 400))
+    await expect(within(canvasElement).queryByRole('complementary', { name: 'Document pane' })).toBeNull()
+    flaky.fail(false)
+    const pane = within(await within(canvasElement).findByRole('complementary', { name: 'Document pane' }, { timeout: 6000 }))
+    await waitFor(() => expect(pane.getByText('Slide 2 of 2')).toBeVisible())
+    flaky.lose()
+    await waitFor(() => expect(pane.getByText(/^Legan lost contact with the computer making this deck/)).toBeVisible())
+    await waitFor(() => expect(pane.queryByText(/^Legan is making this deck/)).toBeNull())
+  },
+}
+
+const finished = deckRun('deck-finished')
+
+export const Finishing: Story = {
+  ...finished.story,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
+    finished.show(4)
+    const pane = await paneOf(canvasElement)
+    await waitFor(() => expect(pane.getByText('Slide 4 of 4')).toBeVisible())
+    const top = canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect().top
+    const slide = canvasElement.querySelector('.dk-canvas .ps')!
+    const painted = slide.shadowRoot!.firstElementChild
+    const gone: string[] = []
+    const watch = new MutationObserver(() => { if (!slide.isConnected) gone.push('slide') })
+    watch.observe(canvasElement, { childList: true, subtree: true })
+    finished.finish()
+    await expect(await pane.findByRole('button', { name: 'Download' })).toBeVisible()
+    await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+    await new Promise(done => setTimeout(done, 500))
+    watch.disconnect()
+    await expect(gone, 'the slide stays on screen').toEqual([])
+    await expect(slide.shadowRoot!.firstElementChild, 'the slide is not drawn again').toBe(painted)
+    await expect(pane.getByText('Slide 4 of 4')).toBeVisible()
+    await expect(canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect().top, 'the slide does not move').toBe(top)
+  },
+}
+
+const cut = deckRun('deck-stopped')
+
+export const Stopped: Story = {
+  ...cut.story,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
+    cut.show(2)
+    const pane = await paneOf(canvasElement)
+    await pane.findByText('Slide 2 of 2')
+    cut.stop()
+    await waitFor(() => expect(pane.getByText('You stopped this deck. These slides aren’t saved.')).toBeVisible())
+    await expect(pane.getByText('Slide 2 of 2')).toBeVisible()
+  },
+}
+
+const changing = deckRun('deck-changed', { had: 3 })
+
+export const Changing: Story = {
+  ...changing.story,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Documents and details' }))
+    const pane = await paneOf(canvasElement)
+    await waitFor(() => expect(pane.getByText('Slide 1 of 3')).toBeVisible())
+    changing.show(4)
+    await waitFor(() => expect(pane.getByText('Slide 1 of 4')).toBeVisible())
+    await expect(pane.getByTitle('Legan is changing this deck. Slides update as it works.')).toBeInTheDocument()
+    changing.stop()
+    await waitFor(() => expect(pane.getByText('Slide 1 of 3')).toBeVisible())
+    await expect(pane.getByRole('button', { name: 'Ask Legan about slide 1' })).toBeVisible()
+  },
+}

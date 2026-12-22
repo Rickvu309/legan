@@ -91,6 +91,7 @@ export type WorkOrder = FactoryRecord & {
   attempts: number
   latestAttempt: string | null
   acceptedAttempt: string | null
+  latestDelivery: string | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -102,6 +103,7 @@ export type WorkCheck = {
   exitCode: number | null
   durationMs: number | null
   log: string | null
+  reason?: string
 }
 
 export type ChangedFile = {
@@ -120,6 +122,7 @@ export type WorkEvidence = {
   files: ChangedFile[]
   patch: string | null
   patchTruncated: boolean
+  redacted: boolean
   checks: WorkCheck[]
 }
 
@@ -288,7 +291,7 @@ export type MachineRepository = {
   name: string
   defaultBranch: string | null
   host: 'github' | 'other'
-  checks: { name: string; command: string }[]
+  checks: { name: string; command: string; online?: boolean }[]
   problem?: string
 }
 
@@ -312,6 +315,7 @@ export type AgentAccount = {
   method: string
   plan: string | null
   label: string
+  person?: string | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null

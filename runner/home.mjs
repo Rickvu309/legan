@@ -31,6 +31,15 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       ensure()
       writePrivate(path('runner-state.json'), state)
     },
+    repos: path('repos.json'),
+    readRepos() {
+      const saved = readJson(path('repos.json'), 'Fix it, or move it away and add your repositories again.')
+      return Array.isArray(saved?.repositories) ? saved.repositories : []
+    },
+    writeRepos(repositories) {
+      ensure()
+      writePrivate(path('repos.json'), { repositories })
+    },
     lock() {
       ensure()
       const file = path('runner.lock')
@@ -66,12 +75,12 @@ export function onlyMe(file) {
   if (result.status !== 0) throw new Error(`Couldn't make ${file} readable only by you: ${(result.stdout || result.stderr || '').trim()}`)
 }
 
-function readJson(file) {
+function readJson(file, fix = 'Move it away and pair again.') {
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return null
-    throw new Error(`${file} is not readable JSON. Move it away and pair again.`)
+    throw new Error(`${file} is not readable JSON. ${fix}`)
   }
 }
 
