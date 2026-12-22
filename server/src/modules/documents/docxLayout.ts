@@ -1,4 +1,5 @@
 import { AlignmentType, BorderStyle, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
+import type { HouseLook, LayoutNumbering, PageNumbering, TemplateFormats } from '../../../../shared/index.ts'
 import { nfc, withoutControls } from './inline.ts'
 
 export type PageFormat = {
@@ -15,7 +16,28 @@ export type PageFormat = {
 
 export type DocxTemplate = { layout: string; format: PageFormat; fields: Record<string, string>; guidelines: string[] }
 
-export const BLANK_FORMAT: PageFormat = { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
+export const HOUSE_LOOK: HouseLook = {
+  paper: 'A4',
+  width: 210,
+  height: 297,
+  margins: { top: 25.4, bottom: 25.4, left: 25.4, right: 25.4, header: 12.7, footer: 12.7 },
+  font: 'Arial',
+  size: 11,
+  line: 1.15,
+  after: 8,
+  title: 21,
+  headings: [16, 14, 12],
+  pageNumber: { place: 'footer', firstPage: true, size: 9, color: '62666D' },
+}
+
+export const BLANK_FORMAT: Omit<TemplateFormats['blank'], 'paper'> = { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
+
+const NUMBERING: LayoutNumbering = {
+  'cong-van': { place: 'header', firstPage: false },
+  'legal-memo': { place: 'footer', firstPage: true },
+  'consulting-memo': { place: 'footer', firstPage: true },
+  plain: { place: 'footer', firstPage: true },
+}
 
 export const mmToTwips = (mm: number): number => Math.round(mm * 1440 / 25.4)
 export const half = (pt: number): number => Math.round(pt * 2)
@@ -122,7 +144,7 @@ function memoFields(format: PageFormat, rows: [string, string][]): Table {
 }
 
 type Block = Paragraph | Table
-export type Layout = { before: Block[]; after: Block[]; numberOnFirstPage: boolean; numberInHeader: boolean }
+export type Layout = { before: Block[]; after: Block[]; numbering: PageNumbering }
 
 function congVan(_title: string, t: DocxTemplate): Layout {
   const { format } = t
@@ -155,7 +177,7 @@ function congVan(_title: string, t: DocxTemplate): Layout {
     line(format, '', { after: 1200 }),
     line(format, f('signer'), { align: C, size: 14, bold: true }),
   ])
-  return { before: [header, ...to], after: [signature], numberOnFirstPage: false, numberInHeader: true }
+  return { before: [header, ...to], after: [signature], numbering: NUMBERING['cong-van'] }
 }
 
 function legalMemo(_title: string, t: DocxTemplate): Layout {
@@ -170,8 +192,7 @@ function legalMemo(_title: string, t: DocxTemplate): Layout {
       line(format, '', { border: { bottom: LINE }, after: 240 }),
     ],
     after: [],
-    numberOnFirstPage: true,
-    numberInHeader: false,
+    numbering: NUMBERING['legal-memo'],
   }
 }
 
@@ -186,13 +207,12 @@ function consultingMemo(title: string, t: DocxTemplate): Layout {
       line(format, '', { border: { bottom: LINE }, after: 200 }),
     ],
     after: [],
-    numberOnFirstPage: true,
-    numberInHeader: false,
+    numbering: NUMBERING['consulting-memo'],
   }
 }
 
 function plain(title: string, t: DocxTemplate): Layout {
-  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numberOnFirstPage: true, numberInHeader: false }
+  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numbering: NUMBERING.plain }
 }
 
 const LAYOUTS: Readonly<Record<string, (title: string, t: DocxTemplate) => Layout>> = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo': consultingMemo }

@@ -4,19 +4,16 @@ import {
 } from 'docx'
 import JSZip from 'jszip'
 import { blockRuns, isWebHref, nfc, withoutControls, type Run } from './inline.ts'
-import { half, layoutFor, mmToTwips, textWidth, type DocxTemplate } from './docxLayout.ts'
+import { HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate } from './docxLayout.ts'
 import type { DocumentBody } from './model.ts'
 import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDocument = { title: string; body: DocumentBody; template?: DocxTemplate | null }
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-const FONT = 'Arial'
 const MONO = 'Courier New'
 const LANG = 'vi-VN'
 const INK = '202124'
-const PAGE = { width: 11906, height: 16838, margin: 1440 }
-const COLUMN = PAGE.width - 2 * PAGE.margin
 const INDENT = 360
 const LIST_SPACING = { after: 60 }
 
@@ -67,7 +64,7 @@ function table(rows: string[][], column: number): Table {
 
 type BodyOptions = { column: number; firstLine: number }
 
-function body(blocks: DocumentBody, options: BodyOptions = { column: COLUMN, firstLine: 0 }): (Paragraph | Table)[] {
+function body(blocks: DocumentBody, options: BodyOptions): (Paragraph | Table)[] {
   let list = 0
   return blocks.flatMap((b, i) => {
     if (b.type === 'ol' && blocks[i - 1]?.type !== 'ol') list++
@@ -106,13 +103,17 @@ type Look = {
 }
 
 const HOUSE: Look = {
-  font: FONT,
-  size: 22,
+  font: HOUSE_LOOK.font,
+  size: half(HOUSE_LOOK.size),
   color: INK,
-  paragraph: { after: 160, line: 276 },
-  headings: [32, 28, 24],
-  page: { width: PAGE.width, height: PAGE.height, margin: { top: PAGE.margin, bottom: PAGE.margin, left: PAGE.margin, right: PAGE.margin, header: 720, footer: 720 } },
-  body: { column: COLUMN, firstLine: 0 },
+  paragraph: { after: Math.round(HOUSE_LOOK.after * 20), line: Math.round(240 * HOUSE_LOOK.line) },
+  headings: [half(HOUSE_LOOK.headings[0]), half(HOUSE_LOOK.headings[1]), half(HOUSE_LOOK.headings[2])],
+  page: {
+    width: mmToTwips(HOUSE_LOOK.width),
+    height: mmToTwips(HOUSE_LOOK.height),
+    margin: Object.fromEntries(Object.entries(HOUSE_LOOK.margins).map(([k, v]) => [k, mmToTwips(v)])) as Look['page']['margin'],
+  },
+  body: { column: mmToTwips(HOUSE_LOOK.width - HOUSE_LOOK.margins.left - HOUSE_LOOK.margins.right), firstLine: 0 },
 }
 
 function lookOf(template: DocxTemplate): Look {
@@ -152,7 +153,7 @@ function build(document: ExportableDocument): Document {
           run: { font: look.font, size: look.size, color: look.color, language: { value: LANG } },
           paragraph: { spacing: { after: look.paragraph.after, line: look.paragraph.line, lineRule: LineRuleType.AUTO }, ...(look.paragraph.alignment ? { alignment: look.paragraph.alignment } : {}) },
         },
-        title: heading(42, 0),
+        title: heading(half(HOUSE_LOOK.title), 0),
         heading1: heading(look.headings[0], 320, 0),
         heading2: heading(look.headings[1], 280, 1),
         heading3: heading(look.headings[2], 240, 2),
@@ -192,8 +193,8 @@ function build(document: ExportableDocument): Document {
       ],
     },
     sections: [{
-      properties: { page: { size: { width: look.page.width, height: look.page.height }, margin: look.page.margin }, ...(layout && !layout.numberOnFirstPage ? { titlePage: true } : {}) },
-      ...(layout?.numberInHeader
+      properties: { page: { size: { width: look.page.width, height: look.page.height }, margin: look.page.margin }, ...(layout && !layout.numbering.firstPage ? { titlePage: true } : {}) },
+      ...(layout?.numbering.place === 'header'
         ? { headers: { default: new Header({ children: [pageNumber(look)] }), first: new Header({ children: [] }) } }
         : { footers: { default: new Footer({ children: [pageNumber(look)] }) } }),
       children: layout
@@ -207,7 +208,7 @@ function build(document: ExportableDocument): Document {
 }
 
 function pageNumber(look: Look): Paragraph {
-  const run = look === HOUSE ? { size: 18, color: '62666D' } : { font: look.font, size: look.size - 2 }
+  const run = look === HOUSE ? { size: half(HOUSE_LOOK.pageNumber.size), color: HOUSE_LOOK.pageNumber.color } : { font: look.font, size: look.size - 2 }
   return new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], ...run })] })
 }
 
