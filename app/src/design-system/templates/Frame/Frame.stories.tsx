@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Frame, type FrameProps } from './Frame.tsx'
-import { Sidebar } from '../../layout/Sidebar/Sidebar.tsx'
+import { Sidebar, SidebarContext } from '../../layout/Sidebar/Sidebar.tsx'
 import { Panel } from '../../layout/Panel/Panel.tsx'
 import { EmptyState } from '../../components/feedback/EmptyState/EmptyState.tsx'
 import { Icon } from '../../icons/Icon.tsx'
@@ -82,5 +82,20 @@ export const ChangeArea: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Inbox' }))
     await expect(c.getByRole('heading', { name: 'No items in Inbox' })).toBeVisible()
     await expect(c.queryByRole('complementary')).toBeNull()
+  },
+}
+
+const FirstSize = () => {
+  const { size } = useContext(SidebarContext)!
+  const [first] = useState(size)
+  return <Panel title="Size"><p>{'First drawn as ' + first}</p></Panel>
+}
+export const FirstRender: Story = { render: () => <Frame style={{ height: 320 }}><FirstSize /></Frame> }
+export const FirstRenderAt390: Story = {
+  render: () => <iframe title="Frame at 390px" src="iframe.html?id=templates-frame--first-render&viewMode=story" style={{ display: 'block', width: 390, height: 340, border: 0 }} />,
+  play: async ({ canvasElement }) => {
+    const frame = within(canvasElement).getByTitle<HTMLIFrameElement>('Frame at 390px')
+    const first = await waitFor(() => within(frame.contentDocument!.body).getByText(/^First drawn as/), { timeout: 8000 })
+    await expect(first.textContent, 'a phone never starts from the desktop frame').toBe('First drawn as compact')
   },
 }
