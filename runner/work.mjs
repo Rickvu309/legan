@@ -75,7 +75,7 @@ async function fetchBase(repo, signal) {
 async function startingPoint(repo, from, signal) {
   const tip = await alone(repo.path, () => fetchBase(repo, signal))
   if (!from) return { base: tip, start: tip }
-  if (!(await git(['cat-file', '-e', `${from}^{commit}`], { cwd: repo.path })).ok) throw new WorkError('repo_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
+  if (!(await git(['cat-file', '-e', `${from}^{commit}`], { cwd: repo.path })).ok) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
   const base = await must(['merge-base', from, tip], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
   return { base, start: from }
 }
@@ -110,24 +110,28 @@ async function identity(repo) {
   return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email }
 }
 
+async function newBranch(repo, branch, head) {
+  const none = '0'.repeat(head.length)
+  for (let copy = 1; copy <= MAX_COPIES; copy++) {
+    const name = copy === 1 ? branch : `${branch}-${copy}`
+    const { ok, stderr } = await git(['update-ref', `refs/heads/${name}`, head, none], { cwd: repo.path })
+    if (ok) return name
+    if (!/already exists/.test(stderr)) throw new Error(`Couldn't make the branch ${name}: ${lastLine(stderr)}`)
+  }
+  throw new Error(`Couldn't make the branch ${branch}: too many copies of it exist.`)
+}
+
 async function commit(repo, job, { mine }, start, branch) {
   await mine(['add', '-A'], 'Couldn’t save the changes')
   const staged = await mine(['ls-files', '-s'])
   const nested = staged.split('\n').find(line => line.startsWith('160000 '))
   if (nested) throw new WorkError('patch_refused', `The agent left another Git repository inside the work, in ${nested.split('\t')[1]}, so Legan can’t save it as a commit.`)
   const tree = await mine(['write-tree'], 'Couldn’t save the changes')
-  if (tree === await mine(['rev-parse', `${start}^{tree}`])) return null
+  if (tree === await mine(['rev-parse', `${start}^{tree}`])) return job.from && job.acceptUnchanged === true ? { head: start, branch: await newBranch(repo, branch, start) } : null
   const place = `${job.key}, attempt ${job.attempt}`
   const subject = typeof job.title === 'string' && job.title.replace(/\s+/g, ' ').trim()
   const head = await mine(['commit-tree', tree, '-p', start, ...(subject ? ['-m', subject] : []), '-m', place], 'Couldn’t save the changes', { env: await identity(repo) })
-  const none = '0'.repeat(head.length)
-  for (let copy = 1; copy <= MAX_COPIES; copy++) {
-    const name = copy === 1 ? branch : `${branch}-${copy}`
-    const { ok, stderr } = await git(['update-ref', `refs/heads/${name}`, head, none], { cwd: repo.path })
-    if (ok) return { head, branch: name }
-    if (!/already exists/.test(stderr)) throw new Error(`Couldn't make the branch ${name}: ${lastLine(stderr)}`)
-  }
-  throw new Error(`Couldn't make the branch ${branch}: too many copies of it exist.`)
+  return { head, branch: await newBranch(repo, branch, head) }
 }
 
 export function parseChanges(statuses, counts) {

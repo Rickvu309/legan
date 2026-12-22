@@ -91,7 +91,7 @@ test('a second attempt starts from the first and shows the whole change against 
   assert.deepEqual(second.files.map(f => f.path), ['src/sum.js', 'test.js'])
   assert.equal(run(b.folder, 'rev-parse', first.branch), first.head)
   const unknown = await b.last(b.order(FIX, { attempt: 3, from: 'a'.repeat(40) }))
-  assert.equal(unknown.reason, 'repo_missing')
+  assert.equal(unknown.reason, 'commit_missing')
 })
 
 test('the same attempt given out twice never moves the first one’s branch or folder', UNIX, async t => {
@@ -111,6 +111,21 @@ test('an agent that changes nothing, or only commits nothing new, ends as no_cha
   assert.match(failed.error, /finished without changing a file\. It said: It already works\./)
   assert.equal(failed.costUsd, 0.002)
   assert.equal(run(b.folder, 'branch', '--list', 'legan/*'), '')
+})
+
+test('after an accepted attempt, an agent with nothing to add keeps that commit and the checks still run', UNIX, async t => {
+  const b = await builder(t, { checks: ['grep "a + b" src/sum.js'] })
+  const accepted = (await b.last(b.order(FIX))).evidence
+  const again = await b.last(b.order("done('Nothing to add.')", { attempt: 2, from: accepted.head, acceptUnchanged: true }))
+  assert.equal(again.type, 'done', JSON.stringify(again))
+  assert.deepEqual([again.evidence.head, again.evidence.base, again.evidence.branch], [accepted.head, accepted.base, 'legan/wo-1-attempt-2'])
+  assert.deepEqual(again.evidence.files, accepted.files)
+  assert.equal(again.evidence.checks[0].status, 'passed')
+  assert.equal(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-2'), accepted.head)
+  const asked = await b.last(b.order("done('Nothing to add.')", { attempt: 3, from: accepted.head }))
+  assert.equal(asked.reason, 'no_changes')
+  const first = await b.last(b.order("done('Nothing to add.')", { attempt: 4, acceptUnchanged: true }))
+  assert.equal(first.reason, 'no_changes')
 })
 
 test('nothing the agent plants in its folder runs when Legan saves the work', UNIX, async t => {
