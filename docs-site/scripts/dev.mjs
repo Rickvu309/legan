@@ -18,7 +18,7 @@ async function rebuild() {
     again = true
     return
   }
-  building = buildSite().then(() => {
+  building = buildSite({ kit: true }).then(() => {
     for (const client of clients) client.write('data: reload\n\n')
   }, error => console.error(error.message))
   await building

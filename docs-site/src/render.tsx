@@ -12,7 +12,10 @@ interface MdxModule {
   outline: OutlineItem[]
 }
 
-const modules = import.meta.glob<MdxModule>('/content/**/*.mdx', { eager: true })
+const modules = {
+  ...import.meta.glob<MdxModule>('/content/**/*.mdx', { eager: true }),
+  ...import.meta.glob<MdxModule>('/test/fixtures/*.mdx', { eager: true }),
+}
 
 export interface RenderInput {
   tabs: Tab[]
@@ -22,18 +25,20 @@ export interface RenderInput {
   assets: Assets
   origin: string
   hasPublicFile: (path: string) => boolean
+  readPublicFile: (path: string) => Uint8Array | null
+  module?: string
   warn: (message: string) => void
 }
 
 const doctype = (html: string) => '<!doctype html>' + html
 
-export function renderPage({ tabs, page, prev, next, assets, origin, hasPublicFile, warn }: RenderInput) {
-  const mod = modules['/content/' + page.file]
+export function renderPage({ tabs, page, prev, next, assets, origin, hasPublicFile, readPublicFile, module, warn }: RenderInput) {
+  const mod = modules[module ?? '/content/' + page.file]
   if (!mod) throw new Error(`content/${page.file} was not compiled`)
   const Content = mod.default
   return doctype(renderToStaticMarkup(
     <Document title={`${page.title} · Legan Docs`} description={page.description} canonical={origin + page.url} assets={assets}>
-      <BuildContext.Provider value={{ file: page.file, hasPublicFile, warn }}>
+      <BuildContext.Provider value={{ file: page.file, hasPublicFile, readPublicFile, warn }}>
         <DesignSystemProvider>
           <Shell tabs={tabs} page={page} outline={mod.outline} prev={prev} next={next}>
             <Content components={components} />

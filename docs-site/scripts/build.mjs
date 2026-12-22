@@ -10,6 +10,8 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter'
 import { vesselBody, vesselRing } from '../../app/src/design-system/foundations/brand.ts'
 import { buildTree, neighbours, readContent } from '../src/tree/tree.mjs'
 import { remarkOutline } from '../src/mdx/remark-outline.mjs'
+import { rehypeCode } from '../src/mdx/rehype-code.mjs'
+import { remarkKit } from '../src/mdx/remark-kit.mjs'
 import { checkLinks } from './links.mjs'
 import { groupOf, writeLlms } from './llms.mjs'
 import { writeOgImages } from './og.mjs'
@@ -21,12 +23,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const appDir = join(root, '../app')
 const contentDir = join(root, 'content')
 const publicDir = join(root, 'public')
+const kitPublicDir = join(root, 'test/fixtures/public')
 const dist = join(root, 'dist')
 const ssrDir = join(root, 'node_modules/.cache/legan-docs-ssr')
 
 const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 10)
 
-export async function buildSite({ quiet = false } = {}) {
+export const KIT_URL = '/__kit'
+
+export async function buildSite({ quiet = false, kit = false } = {}) {
   const started = performance.now()
   const log = (...args) => { if (!quiet) console.log(...args) }
   const warnings = []
@@ -83,7 +88,7 @@ export async function buildSite({ quiet = false } = {}) {
     publicDir: false,
     logLevel: 'warn',
     plugins: [
-      { enforce: 'pre', ...mdx({ remarkPlugins: [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, remarkOutline] }) },
+      { enforce: 'pre', ...mdx({ remarkPlugins: [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, remarkKit, remarkOutline], rehypePlugins: [[rehypeCode, { warn }]] }) },
       react({ include: /\.(mdx|tsx?)$/ }),
     ],
     resolve: { alias },
@@ -97,20 +102,34 @@ export async function buildSite({ quiet = false } = {}) {
   })
   const { renderPage, renderNotFound } = await import(pathToFileURL(join(ssrDir, 'render.mjs')).href + '?t=' + Date.now())
 
-  const hasPublicFile = path => existsSync(join(publicDir, path))
+  const publicDirs = kit ? [publicDir, kitPublicDir] : [publicDir]
+  const hasPublicFile = path => Boolean(publicDirs.map(dir => join(dir, path)).find(existsSync))
+  const readPublicFile = path => {
+    const full = publicDirs.map(dir => join(dir, path)).find(existsSync)
+    return full ? readFileSync(full) : null
+  }
   for (const page of tree.pages) {
     const { prev, next } = neighbours(tree, page)
     const html = renderPage({
-      tabs: tree.tabs, page, prev, next, assets, origin: ORIGIN, hasPublicFile,
+      tabs: tree.tabs, page, prev, next, assets, origin: ORIGIN, hasPublicFile, readPublicFile,
       warn: message => warn(`content/${page.file}: ${message}`),
     })
     const dir = join(dist, page.url)
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'index.html'), html)
   }
+  if (kit) {
+    const page = { type: 'page', tab: tree.tabs[0].id, file: 'kitchen-sink.mdx', url: KIT_URL, title: 'Content kit', description: 'Every MDX component the docs pages may use, rendered for review.' }
+    const html = renderPage({
+      tabs: tree.tabs, page, prev: null, next: null, assets, origin: ORIGIN, hasPublicFile, readPublicFile, module: '/test/fixtures/kitchen-sink.mdx',
+      warn: message => warn(`test/fixtures/kitchen-sink.mdx: ${message}`),
+    })
+    mkdirSync(join(dist, KIT_URL), { recursive: true })
+    writeFileSync(join(dist, KIT_URL, 'index.html'), html)
+  }
   writeFileSync(join(dist, '404.html'), renderNotFound({ tabs: tree.tabs, assets, origin: ORIGIN }))
 
-  if (existsSync(publicDir)) cpSync(publicDir, dist, { recursive: true })
+  for (const dir of publicDirs) if (existsSync(dir)) cpSync(dir, dist, { recursive: true })
   if (!existsSync(join(dist, 'favicon.svg'))) {
     writeFileSync(join(dist, 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`)
   }
