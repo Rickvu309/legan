@@ -12,6 +12,7 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
+const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
   if (!WINDOWS) return (await quiet('ps', ['-o', 'args=', '-p', String(pid)])).stdout
@@ -21,13 +22,14 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
-  killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
+  killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
   const runs = new Map()
   const lifetime = new AbortController()
+  let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
   let probing = null
@@ -438,22 +440,44 @@ export function createRunner({
     return probe().catch(error => log(`Couldn't check the agents on this computer: ${error.message}`))
   }
 
+  function watchForWake() {
+    let last = clock()
+    setInterval(() => {
+      const passed = clock() - last
+      last += passed
+      if (passed < wakeCheckMs + wokeAfterMs) return
+      log('This computer was asleep. Polling again.')
+      woke.abort()
+    }, wakeCheckMs).unref()
+  }
+
+  function retryIn(error, attempt) {
+    const gap = error instanceof Unreachable && (error.status === null || GAP_STATUSES.has(error.status))
+    const steps = gap ? gapRetryMs : pollRetryMs
+    const step = steps[Math.min(attempt, steps.length - 1)]
+    return gap ? step * (0.5 + Math.random() / 2) : step
+  }
+
   async function loop() {
     let attempt = 0
     while (!lifetime.signal.aborted) {
       let answer
+      if (woke.signal.aborted) {
+        woke = new AbortController()
+        attempt = 0
+      }
       const began = Date.now()
       const cut = new AbortController()
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
         polling = { sent: JSON.stringify(shown()), cut }
-        answer = await api.poll({ agents: shown(), running, version }, AbortSignal.any([lifetime.signal, cut.signal]))
+        answer = await api.poll({ agents: shown(), running, version }, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
-        if (cut.signal.aborted) continue
+        if (cut.signal.aborted || woke.signal.aborted) continue
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
-        await pause(Math.max(0, pollRetryMs[Math.min(attempt++, pollRetryMs.length - 1)] - (Date.now() - began)))
+        await pause(Math.max(0, retryIn(error, attempt++) - (Date.now() - began)), woke.signal)
         continue
       } finally {
         polling = null
@@ -483,6 +507,7 @@ export function createRunner({
       setInterval(() => void probeNow(), probeEveryMs).unref()
       log(`Polling ${api.origin} for work.`)
       await recover()
+      watchForWake()
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })
       return done
     },

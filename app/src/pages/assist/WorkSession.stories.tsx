@@ -85,6 +85,7 @@ const REASON = {
   no_computer: 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.',
   all_offline: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
+  still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
 }
 
 function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, asking = false, rerun = false, computer = null, runs = 1, withDocument = false, waiting = null, issue = null }: CodeSession = {}) {
@@ -1574,6 +1575,87 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
   const live = [...thread(canvasElement).querySelectorAll<HTMLElement>('[role="status"], [aria-live]')].filter(el => el.textContent.includes('Launch email plan'))
   await expect(live).toEqual([status])
 })
+
+function claimStory(queued: Partial<AgentRun> = {}) {
+  update(s => ({
+    computers: [fixture<Computer>({ id: START.machine, name: START.computer, status: 'online', agents: [fixture<Computer['agents'][number]>({ id: 'claude', version: '2.1.4', model: 'sonnet' })] })],
+    agentRuns: [fixture<AgentRun>({ id: START.run, session: START.id, state: 'queued', agent: 'claude', requestedMachine: null, machine: null, events: 0, ...queued })],
+    agentSessions: [emptyRecord(s), ...s.agentSessions],
+  }))
+  update(s => filledRecord(s, 'queued'))
+  return '/workbench/' + START.id
+}
+
+const setClaim = (unconfirmed: boolean) => update(s => ({
+  agentRuns: s.agentRuns!.map((r): AgentRun => (r.id === START.run ? { ...r, state: 'running', machine: START.machine, queuedCause: null, queuedReason: null, unconfirmed: unconfirmed || undefined } : r)),
+  agentSessions: s.agentSessions.map((x): Session => (x.id === START.id ? { ...x, runs: x.runs.map((r): Run => ({ ...r, state: 'running', claimedAt: ago(0) })) } : x)),
+}))
+
+function hearThread(canvasElement: HTMLElement) {
+  const root = thread(canvasElement).querySelector<HTMLElement>('.ses-thread')!
+  const line = () => root.querySelector<HTMLElement>('.ses-status, .ses-waiting')?.textContent ?? ''
+  const heard = [line()]
+  const look = () => { if (line() !== heard.at(-1)) heard.push(line()) }
+  const watch = new MutationObserver(look)
+  watch.observe(root, { childList: true, subtree: true, characterData: true })
+  return { heard, line, stop: () => watch.disconnect() }
+}
+
+const quickClaim = (name: string, queued: Partial<AgentRun>, before: RegExp): Story => ({
+  ...page('/workbench', { setup: () => claimStory(queued) }),
+  name,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText(START.ask, { selector: '.as-bubble' })
+    const { heard, line, stop } = hearThread(canvasElement)
+    await waitFor(() => expect(line()).toMatch(before))
+    setClaim(true)
+    await new Promise(ok => setTimeout(ok, 300))
+    setClaim(false)
+    await waitFor(() => expect(line()).toBe('Working…'))
+    await new Promise(ok => setTimeout(ok, 1200))
+    stop()
+    await expect(heard).toHaveLength(2)
+    await expect(heard[0]).toMatch(before)
+    await expect(heard[1]).toBe('Working…')
+  },
+})
+
+export const SessionClaimedQuickly = quickClaim('Session claimed and confirmed at once goes straight to working', {}, /^Sent$/)
+export const SessionClaimedQuicklyAfterWaiting = quickClaim('Session that waited for a computer goes straight to working', { queuedCause: 'all_offline', queuedReason: REASON.all_offline }, /^Waiting for a computer to come online/)
+
+export const SessionClaimedUnconfirmed: Story = {
+  ...page('/workbench', { setup: () => claimStory() }),
+  name: 'Session its computer hasn’t confirmed says where it was sent, then works',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText(START.ask, { selector: '.as-bubble' })
+    const row = await sidebarRow(c, 'Count the weekly stock')
+    const { heard, line, stop } = hearThread(canvasElement)
+    setClaim(true)
+    const claimed = performance.now()
+    await waitFor(() => expect(line()).toBe(`Sent to ${START.computer}`), { timeout: 4000 })
+    await expect(performance.now() - claimed).toBeGreaterThan(900)
+    await expect(row).toHaveTextContent('Starting…')
+    await expect(row).not.toHaveTextContent('Working…')
+    setClaim(false)
+    await waitFor(() => expect(line()).toBe('Working…'))
+    await waitFor(() => expect(row).toHaveTextContent('Working…'))
+    stop()
+    await expect(heard).toEqual(['Sent', `Sent to ${START.computer}`, 'Working…'])
+  },
+}
+
+export const SessionStillHeld: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'still_held' }) }),
+  name: 'Session its computer still holds says why it waits and what to do',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const note = (await within(thread(canvasElement)).findByText(REASON.still_held)).closest<HTMLElement>('.ses-waiting')!
+    await expect(note).toHaveTextContent('Waiting to start')
+    await expect(await sidebarRow(c, 'Add a dark theme toggle')).toHaveTextContent('Waiting to start')
+    await expect(c.getByRole('button', { name: 'Stop responding' })).toBeEnabled()
+  },
+}
 
 const setRun = (changes: Partial<Run>) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => r.id === 'run-story-2' ? { ...r, ...changes } : r) } : x),
