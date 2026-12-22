@@ -188,11 +188,11 @@ export const ComputerNoRepositories: Story = {
   name: 'One computer, no repositories',
   play: async ({ canvasElement }) => {
     const repos = await region(canvasElement, 'Repositories')
-    await expect(repos.getByText('Add your first repository, on Studio Mac:')).toBeVisible()
+    await expect(repos.getByText('Add your first repository. Run this in its folder on Studio Mac:')).toBeVisible()
     await expect(rowOf(await region(canvasElement, 'What it can run'), 'Run commands')).toHaveTextContent('Not known yet')
     const sharing = await region(canvasElement, 'Use its accounts from your other computers')
     await expect(sharing.getByText('Not shared')).toBeVisible()
-    await expect(sharing.getByText('legan proxy on')).toBeVisible()
+    await expect(sharing.getByText('~/.legan/bin/legan proxy on')).toBeVisible()
   },
 }
 
@@ -215,6 +215,16 @@ export const ComputerNoCommands: Story = {
     const run = await region(canvasElement, 'What it can run')
     await expect(run.getByText('This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.')).toBeVisible()
     await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
+    await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
+  },
+}
+
+export const ComputerCodexSandbox: Story = {
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ id: 'codex', name: 'Codex', version: '0.99.0', model: null, problem: 'sandbox' }] }),
+  name: 'One computer, only Codex can’t start its sandbox',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getAllByText('Install bubblewrap and socat')).toHaveLength(1)
     await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
   },
 }

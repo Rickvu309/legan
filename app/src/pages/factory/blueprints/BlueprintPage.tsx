@@ -9,8 +9,7 @@ import { compose } from '../kit/compose.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RecordNotFound, RecordPage, RefRow, Section, archiveRecord } from '../kit/RecordPage.tsx'
-import { markOf } from '../kit/spec.ts'
-import { useEdits, useRecords, type Edits } from '../kit/useEdits.ts'
+import { recordSaved, useEdits, useRecords, type Edits } from '../kit/useEdits.ts'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
 import { openRevisions } from './Revisions.tsx'
@@ -32,14 +31,12 @@ function Page({ blueprint: saved, asked }: { blueprint: Blueprint; asked: number
   const { id, key, approved } = blueprint
   const project = useStore(s => s.projects.find(p => p.id === blueprint.project))
   const requirements = useRequirements(blueprint.project)
-  const savedRequirements = useStore(s => s.requirements) ?? NONE
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const attempts = useStore(s => s.workAttempts) ?? NONE
   const workOrders = useRecords('workOrders', blueprint.project).filter(o => o.pins?.blueprint.id === id)
   const state = blueprintState(blueprint, requirements, revisions)
   const newWorkOrder = compose.workOrder && project && !blueprint.archivedAt ? () => compose.workOrder!({ project: project.id, blueprint: id }) : null
-  const { approving, approve } = useApprove(blueprint, newWorkOrder)
-  const saving = edits.busy || state.linked.some(r => r.record && markOf(r.record) !== markOf(savedRequirements.find(one => one.id === r.id) ?? {}))
+  const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
   const blocked = project ? state.blocked : 'Its project was deleted.'
   const using = workOrders.filter(o => o.pins?.blueprint.revision === approved?.revision && !OVER.has(o.stage)).length
   const seeRevisions = blueprint.revision ? () => openRevisions(blueprint) : null
@@ -52,15 +49,14 @@ function Page({ blueprint: saved, asked }: { blueprint: Blueprint; asked: number
   }, [asked, saved])
   const run = () => void approve(marksOf(blueprint, state.linked))
   const label = approved ? `Approve revision ${state.next}` : 'Approve'
-  const stuck = !!blocked || saving
 
   return (
     <RecordPage kind="blueprint" record={blueprint} edits={edits}
       primary={blueprint.archivedAt ? null
         : state.state === 'approved' ? newWorkOrder && <Button kind="primary" icon="plus" onClick={newWorkOrder}>New work order</Button>
-          : approved && newWorkOrder && !stuck && !approving
+          : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
-            : <Button kind="primary" loading={approving} disabled={stuck} title={saving && !blocked ? 'Saving your edits first' : undefined} onClick={run}>{label}</Button>}
+            : <Button kind="primary" loading={approving} disabled={!!blocked} onClick={run}>{label}</Button>}
       note={noteOf(blueprint, state, blocked, using)}
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },

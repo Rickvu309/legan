@@ -19,7 +19,7 @@ export function Blueprints({ project }: { project: Project }) {
   const rows = blueprints.map(b => {
     const { state, words, linked } = blueprintState(b, requirements, revisions)
     return {
-      key: b.key, title: b.title, words, mark: <SpecMark state={state} />,
+      key: b.key, title: b.title, words, ...(state === 'edited' && { short: 'Edited' }), mark: <SpecMark state={state} />,
       chips: linked.flatMap(r => (r.record ? [r.record.key] : [])),
       date: dayText(b.updatedAt ?? b.createdAt),
     }

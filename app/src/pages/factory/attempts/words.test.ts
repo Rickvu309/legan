@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { WorkAttempt, WorkCheck, WorkOrder } from '../../../../../shared/index.ts'
+import { changedSince } from './changed.ts'
+import { createRequests } from './requests.ts'
+import { buildNote, gist, stateOf } from './words.ts'
+
+const review = (note: string, unmet: number) => ({ note, criteria: [{ id: 'a', verdict: 'met' as const }, ...Array.from({ length: unmet }, (_, i) => ({ id: `u${i}`, verdict: 'unmet' as const }))] })
+
+test('a finished attempt is never called accepted before a person accepts it', () => {
+  assert.deepEqual(stateOf({ state: 'done' }, null), { words: 'Ready for review', stage: 'review' })
+  assert.equal(stateOf({ state: 'done' }, { decision: 'changes_requested' }).words, 'Changes requested')
+  assert.equal(stateOf({ state: 'done' }, { decision: 'accepted' }).words, 'Accepted')
+  assert.deepEqual((['stopped', 'lost', 'failed', 'stopping'] as const).map(state => stateOf({ state }, null).words), ['Stopped', 'Lost contact', 'Build failed', 'Stopping'])
+})
+
+test('a folded attempt says its result in one line', () => {
+  const check = (name: string, status: WorkCheck['status']) => ({ name, command: name, status, exitCode: status === 'passed' ? 0 : 1 })
+  const done = (checks: unknown[]) => ({ state: 'done', target: {}, checks: [], evidence: { files: Array.from({ length: 5 }, () => ({ added: 1, removed: 0 })), checks } }) as unknown as WorkAttempt
+  assert.equal(gist(done([check('Types', 'passed'), check('Lint', 'failed')])), '5 files changed, Lint failed.')
+  assert.equal(gist(done([check('A', 'failed'), check('B', 'timed_out'), check('C', 'not_run'), check('D', 'passed')])), '5 files changed, 3 of 4 checks didn’t pass.')
+  assert.equal(gist({ state: 'stopped', evidence: null } as WorkAttempt), '')
+  assert.equal(gist({ state: 'lost' } as WorkAttempt), '')
+})
+
+test('the line under Build says what the next attempt starts from', () => {
+  assert.equal(buildNote(1, null, 'Studio Mac', null), 'Starts attempt 1 on Studio Mac.')
+  assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', null), 'Starts attempt 2. Attempt 1 stays here.')
+  assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('Fix it', 1)), 'The agent gets your note and the criterion you marked not met.')
+  assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review(' ', 3)), 'The agent gets the 3 criteria you marked not met.')
+  assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('', 0)), 'Starts attempt 2. Attempt 1 stays here.')
+})
+
+test('one press is one request, and a retry after a lost connection is the same one', async () => {
+  let made = 0
+  const requests = createRequests(() => `id-${++made}`)
+  const asked: string[] = []
+  let fail: (error: Error) => void = () => {}
+  const first = requests.send('build:1', id => new Promise((_, reject) => { asked.push(id); fail = reject }))
+  assert.equal(await requests.send('build:1', async id => { asked.push(id) }), null)
+  fail(new Error('offline'))
+  await assert.rejects(first, /offline/)
+  await requests.send('build:1', async id => { asked.push(id) })
+  await requests.send('build:2', async id => { asked.push(id) })
+  assert.deepEqual(asked, ['id-1', 'id-1', 'id-2'])
+})
+
+test('an attempt was built from an earlier text once the title, scope, criteria or body says something else', () => {
+  const text = { title: 'Send it', outOfScope: '', criteria: [{ id: 'c1', text: 'One' }] }
+  const body = [{ id: 'b1', type: 'p' as const, text: 'Build it' }]
+  const order = { ...text, body } as Pick<WorkOrder, 'title' | 'outOfScope' | 'criteria' | 'body'>
+  const attempt = text as WorkAttempt
+  assert.equal(changedSince(order, attempt, { body: [{ text: 'Build it', type: 'p', id: 'b1' }] }), false)
+  assert.equal(changedSince({ ...order, criteria: [...order.criteria, { id: 'c2', text: ' ' }] }, attempt, null), false)
+  assert.equal(changedSince({ ...order, outOfScope: 'Mail' }, attempt, null), true)
+  assert.equal(changedSince({ ...order, criteria: [{ id: 'c1', text: 'Two' }] }, attempt, null), true)
+  assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, { body }), true)
+  assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, null), false)
+})

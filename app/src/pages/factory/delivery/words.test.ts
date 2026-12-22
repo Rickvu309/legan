@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { failureWords, isDeliveryStage, waitingWords, type Place } from './words.ts'
+
+const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
+
+const REASONS = [
+  'gh_missing', 'gh_signed_out', 'push_refused', 'pull_request_refused', 'machine_offline', 'machine_paused', 'machine_revoked', 'repo_missing', 'pull_request_closed',
+  'branch_moved', 'commit_missing', 'not_github', 'github_unreachable', 'stopped', 'delivery_failed', 'runner_restarted', 'constructor', null,
+]
+
+test('every failure says what happened and what to do, with or without the server’s sentence', () => {
+  for (const reason of REASONS) {
+    for (const error of ['The computer restarted while Legan was working.', null]) {
+      const { title, text } = failureWords({ reason, error }, place)
+      assert.ok(title && text, String(reason))
+      assert.doesNotMatch(title + text, /undefined|null|github\.com\//, String(reason))
+    }
+  }
+})
+
+test('GitHub’s own words are kept, once', () => {
+  assert.equal(failureWords({ reason: 'push_refused', error: 'GitHub refused the push. Changes must be signed' }, place).text, 'Changes must be signed. Check that Studio Mac can push to kestrel/client-portal, then deliver again.')
+  assert.equal(failureWords({ reason: 'pull_request_refused', error: 'GitHub refused the pull request. Not accessible' }, place).text, 'Not accessible.')
+  assert.equal(failureWords({ reason: 'pull_request_closed', error: 'Pull request #128 for this attempt was closed on GitHub.' }, place).title, 'Pull request #128 was closed on GitHub')
+  assert.equal(failureWords({ reason: 'runner_restarted', error: 'The computer restarted.' }, place).text, 'The computer restarted.')
+})
+
+test('work that only a new build can deliver says it is reviewed again', () => {
+  const acts = { machine_revoked: 'build', commit_missing: 'build', branch_moved: 'either', pull_request_closed: 'either' }
+  for (const [reason, expected] of Object.entries(acts)) {
+    const { act, text } = failureWords({ reason, error: null }, place)
+    assert.equal(act, expected)
+    assert.match(text, /needs its own review/)
+  }
+  assert.equal(failureWords({ reason: 'gh_signed_out', error: null }, place).act, 'deliver')
+  assert.equal(failureWords({ reason: 'not_github', error: null }, place).act, 'none')
+})
+
+test('only a Mac is told to use brew', () => {
+  assert.equal(failureWords({ reason: 'gh_missing', error: null }, place).command, 'brew install gh')
+  assert.ok(failureWords({ reason: 'gh_missing', error: null }, { ...place, os: 'Ubuntu 24.04' }).link)
+})
+
+test('delivery shows from the accept on, and not while the work is built again', () => {
+  assert.deepEqual((['review', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'queued', 'canceled'] as const).map(isDeliveryStage), [false, true, true, true, true, false, false])
+})
+
+test('a delivery that waits says for what, and one that runs says nothing', () => {
+  const run = { state: 'queued', queuedCause: 'chosen_offline', queuedReason: 'Wake it up.' } as const
+  assert.equal(waitingWords(run, 'Studio Mac', 'The delivery starts when it’s back.'), 'Studio Mac is offline. The delivery starts when it’s back.')
+  assert.equal(waitingWords({ ...run, queuedCause: 'still_held' }, 'Studio Mac', 'x'), 'Wake it up.')
+  assert.equal(waitingWords({ ...run, queuedCause: null, queuedReason: null }, 'Studio Mac', 'x'), 'Waiting for Studio Mac.')
+  assert.equal(waitingWords({ ...run, state: 'running' }, 'Studio Mac', 'x'), null)
+})
+
+test('a repository that is not on GitHub is named with its host', () => {
+  const { title } = failureWords({ reason: 'not_github', error: null }, { ...place, repository: 'github.com.example/kestrel/client-portal' })
+  assert.equal(title, 'github.com.example/kestrel/client-portal isn’t on GitHub')
+})

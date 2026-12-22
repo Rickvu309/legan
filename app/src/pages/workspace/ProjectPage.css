@@ -2,6 +2,12 @@
 .ws-ptabs > .tab { flex: none; }
 .ws-ptabs.scroll-fade-x::before { left: calc(-1 * var(--space-1)); margin-right: calc(-1 * (var(--space-4) + var(--space-1-5))); }
 .ws-ptabs.scroll-fade-x::after { right: calc(-1 * var(--space-1)); margin-left: calc(-1 * (var(--space-4) + var(--space-1-5))); }
+@container workspace-detail (max-width: 640px) {
+  .ws-one-line > .panel-tools { flex-wrap: nowrap; }
+  .ws-one-line > .panel-tools > .panel-tool-group { flex: none; flex-wrap: nowrap; }
+  .ws-one-line :is(.ws-new, .ws-agent) { width: var(--control-md); padding: 0; }
+  .ws-one-line :is(.ws-new-label, .agent-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .ws-pmain .ws-pdesc2 { min-height: 1lh; margin-bottom: calc(-1 * 14px); }
 .ws-psec-count { font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ws-psec-more { margin-inline-start: auto; }

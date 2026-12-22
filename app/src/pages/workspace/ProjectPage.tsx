@@ -277,7 +277,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       <Tabs className="ws-ptabs scroll-fade-x" tabs={tabs} value={tab} onChange={t => go(t)} />
       <div className="panel-tool-group">
         {tab === 'issues' && issueList.tools}
-        {made && <Button icon="plus" onClick={() => made.action.run(p)}>{made.action.label}</Button>}
+        {made && <Button icon="plus" className="ws-new" onClick={() => made.action.run(p)}><span className="ws-new-label">{made.action.label}</span></Button>}
         {!made && <IconButton icon="insights" kind="secondary" label={shown === 'insights' ? 'Close project insights' : 'Open project insights'} pressed={shown === 'insights'} onClick={() => toggleSide('insights')} />}
         {!made && <IconButton icon="details" kind="secondary" label={shown === 'details' ? 'Close project details' : 'Open project details'} pressed={shown === 'details'} onClick={() => toggleSide('details')} />}
         <AgentButton className="ws-agent" context={{ type: 'project', id: p.id }} />
@@ -286,7 +286,13 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   )
 
   useEffect(() => {
-    document.querySelector('.ws-ptabs > [aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    const open = document.querySelector('.ws-ptabs > [aria-selected=true]')
+    if (!open?.parentElement) return
+    const show = () => open.scrollIntoView({ block: 'nearest', inline: 'center' })
+    show()
+    const resized = new ResizeObserver(show)
+    resized.observe(open.parentElement)
+    return () => resized.disconnect()
   }, [tab])
 
   const plusItems = [
@@ -393,7 +399,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   )
 
   return (
-    <Panel className="ws-detail-panel" data-drawer={agentOpen || undefined} title={title} actions={actionsRight} toolbar={toolbar}>
+    <Panel className={'ws-detail-panel' + (tab === 'issues' ? '' : ' ws-one-line')} data-drawer={agentOpen || undefined} title={title} actions={actionsRight} toolbar={toolbar}>
       <div className={'ws-pdetail' + (shown ? '' : ' wx-full') + ' wx-' + tab}>
         {content}
         {!made && shown === 'details' && details}

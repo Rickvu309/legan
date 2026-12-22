@@ -4,6 +4,7 @@ import { useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
@@ -13,7 +14,7 @@ import './computer.css'
 type Answered = { over: AgentAccount; now: AgentAccount | null }
 
 function Helped({ help, computer, agent }: { help: Help; computer: Computer; agent: AgentId }) {
-  if (help === 'sign_in') return <span className="pc-run"><CopyChip text={`legan account login ${agent}`} /></span>
+  if (help === 'sign_in') return <span className="pc-run"><CopyChip text={leganCommand(`account login ${agent}`, computer.os)} /></span>
   if (help === 'fix_agent') return <span className="pc-line">{readiness(computer, agent).text}</span>
   return null
 }

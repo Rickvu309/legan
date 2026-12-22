@@ -17,12 +17,12 @@ export function WorkOrders({ project }: { project: Project }) {
   const buildable = useRecords('blueprints', project.id).some(one => one.approved)
   const rows = orders.map(order => {
     const latest = attempts.find(one => one.id === order.latestAttempt)?.state
-    const { words, group } = stageOf(order.stage, latest)
+    const { words, short, group } = stageOf(order.stage, latest)
     const from = revisions.find(one => one.of === order.pins?.blueprint.id)?.key
     return {
       group,
       row: {
-        key: order.key, title: order.title, words, mark: <StageMark stage={order.stage} latestAttempt={latest} />, date: dayText(order.updatedAt ?? order.createdAt),
+        key: order.key, title: order.title, words, ...(short && { short }), mark: <StageMark stage={order.stage} latestAttempt={latest} />, date: dayText(order.updatedAt ?? order.createdAt),
         chips: [...(from ? [from] : []), ...(order.attempts > 1 ? [`Attempt ${order.attempts}`] : [])],
       },
     }

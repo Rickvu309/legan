@@ -21,7 +21,7 @@ function shown(id: string, revision: number): Promise<void> {
   })
 }
 
-export function useApprove({ id, key }: Pick<Blueprint, 'id' | 'key'>, newWorkOrder: (() => void) | null) {
+export function useApprove({ id, key }: Pick<Blueprint, 'id' | 'key'>, saved: () => Promise<unknown>, newWorkOrder: (() => void) | null) {
   const [approving, setApproving] = useState(false)
   const running = useRef(false)
   const asked = useRef({ text: '', requestId: '' })
@@ -33,6 +33,7 @@ export function useApprove({ id, key }: Pick<Blueprint, 'id' | 'key'>, newWorkOr
     const text = JSON.stringify(marks)
     if (asked.current.text !== text) asked.current = { text, requestId: newRequestId('approve') }
     try {
+      await saved()
       const { approved } = await factoryApi().approveBlueprint(id, { requestId: asked.current.requestId, marks })
       const revision = approved!.revision
       await shown(id, revision)

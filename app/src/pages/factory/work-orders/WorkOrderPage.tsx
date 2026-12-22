@@ -1,5 +1,5 @@
 import type { SpecPin, WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
-import { ActivityItem, ActivityTimeline, Button, Icon, Menu, PropertyRow, PropertySection, Textarea, Tooltip, confirmDialog, usePopover } from '../../../design-system/index.ts'
+import { ActivityItem, ActivityTimeline, Button, Icon, Menu, PropertyRow, PropertySection, Textarea, confirmDialog, usePopover } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -48,11 +48,11 @@ function Page({ order: saved, open }: { order: WorkOrder; open: number | null })
   const latest = attempts.find(one => one.id === order.latestAttempt)
   const { words } = stageOf(stage, latest?.state)
   const newer = CAN_MOVE.has(stage) ? newerRevision(order, { blueprints, revisions }) : null
-  const action = useOrderAction(saved)
-  const build = slots.useBuild(order, attempts, edits.busy)
-  const review = slots.useReview(order, attempts, edits.busy)
-  const delivery = slots.useDelivery(order, attempts, edits.busy)
-  const step = ownStep(order, edits.busy, action) ?? delivery ?? review ?? build
+  const action = useOrderAction(saved, edits.saved)
+  const build = slots.useBuild(order, attempts, edits.saved)
+  const review = slots.useReview(order, attempts, edits.saved)
+  const delivery = slots.useDelivery(order, attempts, edits.saved)
+  const step = ownStep(order, action) ?? delivery ?? review ?? build
   const { AttemptsSlot, DeliverySlot, TargetSlot } = slots
   const cancel = () => void confirmDialog({
     title: `Cancel ${key}?`, body: 'It stays in the list with its attempts and reviews. A build that is running stops.', confirm: 'Cancel work order', cancel: 'Keep it', danger: true,
@@ -61,7 +61,7 @@ function Page({ order: saved, open }: { order: WorkOrder; open: number | null })
   return (
     <RecordPage kind="workOrder" record={order} edits={edits}
       primary={step?.primary}
-      note={step?.note ?? build?.note}
+      note={step?.note}
       menu={[
         ...(stage === 'ready' ? [{ id: 'draft', label: 'Move back to draft', icon: 'back', onSelect: () => void action.change('draft') }] : []),
         ...(stage === 'canceled' ? [{ id: 'reopen', label: 'Reopen work order', icon: 'back', onSelect: () => void action.change('reopen') }] : []),
@@ -70,7 +70,7 @@ function Page({ order: saved, open }: { order: WorkOrder; open: number | null })
       callout={<>
         {DeliverySlot && <DeliverySlot order={order} attempts={attempts} {...(build?.buildAgain && { onBuildAgain: build.buildAgain })} />}
         {AttemptsSlot && <AttemptsSlot order={order} attempts={attempts} open={open} />}
-        {newer && <NewerCallout order={order} newer={newer} building={BUILDING.has(stage) ? order.attempts : null} saving={edits.busy} />}
+        {newer && <NewerCallout order={order} newer={newer} building={BUILDING.has(stage) ? order.attempts : null} saved={edits.saved} />}
       </>}
       properties={<>
         {TargetSlot && <TargetSlot order={order} attempts={attempts} />}
@@ -97,17 +97,13 @@ function Page({ order: saved, open }: { order: WorkOrder; open: number | null })
   )
 }
 
-function ownStep(order: WorkOrder, saving: boolean, { busy, change }: ReturnType<typeof useOrderAction>): Step | null {
+function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>): Step | null {
   if (order.stage === 'canceled') return { primary: null, note: 'You canceled this work order.' }
   if (order.stage !== 'draft') return null
   const missing = missingOf(order)
   return {
     note: missing ?? 'Says the text is finished. Nothing is built until you press Build.',
-    primary: (
-      <Tooltip label={!missing && saving ? 'Saving your edits first' : ''}>
-        <span><Button kind="primary" loading={busy} disabled={!!missing || saving} onClick={() => void change('ready')}>Mark ready</Button></span>
-      </Tooltip>
-    ),
+    primary: <Button kind="primary" loading={busy} disabled={!!missing} onClick={() => void change('ready')}>Mark ready</Button>,
   }
 }
 
