@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest } from '../../../../shared/index.ts'
-import { BASE, HEAD, REPOSITORY, setupDeliveries } from './testing/deliveries.ts'
+import { BASE, HEAD, REPOSITORY, pullRequest, setupDeliveries } from './testing/deliveries.ts'
 
 type Options = Parameters<Awaited<ReturnType<typeof setupDeliveries>>['accepted']>[2]
 
@@ -18,7 +18,7 @@ async function bench(options?: Options) {
   }
   const delivered = async (extra: Partial<PullRequest> = {}) => {
     const { body } = await work.deliver()
-    await studio.report(await claimed(), { type: 'done', text: 'Open.', pullRequest: t.pullRequest(extra) })
+    await studio.report(await claimed(), { type: 'done', text: 'Open.', pullRequest: pullRequest(extra) })
     return body.delivery
   }
   return { ...t, ...work, an, studio, claimed, delivered }
@@ -34,9 +34,9 @@ test('an accepted attempt is delivered once GitHub’s pull request comes back, 
   assert.deepEqual(run.work, {
     action: 'deliver', order: t.attempt.order, key: 'WO-1', attempt: 1, repository: REPOSITORY, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: preview.title, body: preview.body, pullRequest: null,
   })
-  await t.studio.report(run, { type: 'done', text: 'Open.', pullRequest: t.pullRequest() })
+  await t.studio.report(run, { type: 'done', text: 'Open.', pullRequest: pullRequest() })
   const delivery = await t.delivery()
-  assert.deepEqual([delivery.state, delivery.pullRequest, delivery.error, (await t.order()).stage], ['delivered', t.pullRequest(), null, 'delivered'])
+  assert.deepEqual([delivery.state, delivery.pullRequest, delivery.error, (await t.order()).stage], ['delivered', pullRequest(), null, 'delivered'])
   assert.ok(delivery.endedAt)
 })
 
@@ -66,7 +66,7 @@ test('pressing Deliver twice, or again after it is delivered, starts one deliver
   const t = await bench()
   const [one, two, three] = await Promise.all([t.deliver('same'), t.deliver('same'), t.deliver('other')])
   assert.deepEqual([two.body.delivery.id, three.body.delivery.id], [one.body.delivery.id, one.body.delivery.id])
-  await t.studio.report(await t.claimed(), { type: 'done', text: 'Open.', pullRequest: t.pullRequest() })
+  await t.studio.report(await t.claimed(), { type: 'done', text: 'Open.', pullRequest: pullRequest() })
   const again = await t.deliver('late')
   assert.deepEqual([again.body.delivery.id, again.body.delivery.state], [one.body.delivery.id, 'delivered'])
   assert.deepEqual(await t.studio.claim(), [])
@@ -96,8 +96,8 @@ test('a pull request for another repository, branch or number, or a closed one, 
   ]
   for (const [extra, reason] of cases) {
     await t.delivered(extra)
-    const { state, reason: said, pullRequest } = await t.delivery()
-    assert.deepEqual([state, said, pullRequest, (await t.order()).stage], ['failed', reason, null, 'delivery_failed'])
+    const now = await t.delivery()
+    assert.deepEqual([now.state, now.reason, now.pullRequest, (await t.order()).stage], ['failed', reason, null, 'delivery_failed'])
   }
 })
 
@@ -111,7 +111,7 @@ test('losing the computer fails the delivery, and its late answer still counts u
   await t.sweep()
   await t.platform.outbox.drain()
   assert.deepEqual([(await t.delivery()).reason, (await t.order()).stage], ['machine_offline', 'delivery_failed'])
-  await t.studio.report(run, { type: 'done', text: 'Open.', pullRequest: t.pullRequest() })
+  await t.studio.report(run, { type: 'done', text: 'Open.', pullRequest: pullRequest() })
   assert.deepEqual([(await t.delivery()).state, (await t.order()).stage], ['delivered', 'delivered'])
 })
 
@@ -123,7 +123,7 @@ test('a delivery the computer never started goes back to wait for it, and is not
   await t.sweep()
   await t.platform.outbox.drain()
   assert.deepEqual([(await t.delivery()).state, (await t.order()).stage], ['queued', 'delivering'])
-  await t.studio.report(await t.claimed(), { type: 'done', text: 'Open.', pullRequest: t.pullRequest() })
+  await t.studio.report(await t.claimed(), { type: 'done', text: 'Open.', pullRequest: pullRequest() })
   assert.equal((await t.order()).stage, 'delivered')
 })
 
@@ -143,12 +143,12 @@ test('checking the pull request shows what GitHub says now and never undoes the 
   const refresh = (id: string, requestId: string) => t.call<{ run: string }>(t.an, 'POST', `/factory/deliveries/${id}/refresh`, { requestId })
   const { delivery } = (await t.deliver()).body
   assert.equal((await refresh(delivery.id, 'early')).body.error?.code, 'not_delivered')
-  await t.studio.report(await t.claimed(), { type: 'done', text: 'Open.', pullRequest: t.pullRequest() })
+  await t.studio.report(await t.claimed(), { type: 'done', text: 'Open.', pullRequest: pullRequest() })
   const answers: [Record<string, unknown>, string][] = [
     [{ type: 'failed', error: 'offline', reason: 'github_unreachable' }, 'open'],
-    [{ type: 'done', text: '', pullRequest: t.pullRequest({ state: 'merged', seenAt: '2027-01-11T08:00:00.000Z' }) }, 'merged'],
-    [{ type: 'done', text: '', pullRequest: t.pullRequest({ state: 'open' }) }, 'merged'],
-    [{ type: 'done', text: '', pullRequest: t.pullRequest({ number: 9, url: 'https://github.com/kestrel/client-portal/pull/9', state: 'closed', seenAt: '2027-01-12T08:00:00.000Z' }) }, 'merged'],
+    [{ type: 'done', text: '', pullRequest: pullRequest({ state: 'merged', seenAt: '2027-01-11T08:00:00.000Z' }) }, 'merged'],
+    [{ type: 'done', text: '', pullRequest: pullRequest({ state: 'open' }) }, 'merged'],
+    [{ type: 'done', text: '', pullRequest: pullRequest({ number: 9, url: 'https://github.com/kestrel/client-portal/pull/9', state: 'closed', seenAt: '2027-01-12T08:00:00.000Z' }) }, 'merged'],
   ]
   for (const [i, [event, state]] of answers.entries()) {
     assert.equal((await refresh(delivery.id, `r${i}`)).status, 200)

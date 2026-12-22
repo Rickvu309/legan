@@ -24,6 +24,8 @@ const FINAL = new Set(['done', 'failed', 'stopped', 'lost'])
 
 type Claimed = { id: string; leaseToken: string; work?: WorkSpec }
 
+export const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({ url: 'https://github.com/Kestrel/client-portal/pull/7', number: 7, title: 'WO-1 Add the reminder job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: AT, ...extra })
+
 export async function setupDeliveries() {
   let parts: { context: Factory; deliveries: Deliveries; runs: RunsHandle; machines: MachinesHandle } | undefined
   const contents = new Map<string, Pick<WorkAttemptContent, 'body'>>()
@@ -114,7 +116,5 @@ export async function setupDeliveries() {
     return { attempt, order, delivery, deliver, runOf, review, key: workOrder.key }
   }
 
-  const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({ url: 'https://github.com/Kestrel/client-portal/pull/7', number: 7, title: 'WO-1 Add the reminder job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: AT, ...extra })
-
-  return { ...bench, computer, accepted, pullRequest, settleDelivery: deliveries.settleDelivery, sweep: () => started.sweep(), stop: (who: TestSignIn, id: string) => started.stop(who.accountId, id as RunId) }
+  return { ...bench, computer, accepted, settleDelivery: deliveries.settleDelivery, sweep: () => started.sweep(), stop: (who: TestSignIn, id: string) => started.stop(who.accountId, id as RunId) }
 }

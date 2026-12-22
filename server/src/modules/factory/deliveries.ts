@@ -20,6 +20,12 @@ type Prepared = { attempt: WorkAttempt; review: Reviewed; branch: string; base: 
 const askBody = z.object({ requestId })
 const LIVE: ReadonlySet<WorkDelivery['state']> = new Set(['queued', 'delivering'])
 
+const idOf = (value: string) => {
+  const parsed = recordId.safeParse(value)
+  if (!parsed.success) throw notFound()
+  return parsed.data
+}
+
 const notAccepted = (n: number) => new HttpError(409, 'not_accepted', `Accept attempt ${n} before you deliver it.`)
 
 export function belongs(pullRequest: PullRequest, delivery: Pick<WorkDelivery, 'repository' | 'branch'>): boolean {
@@ -141,12 +147,6 @@ export function createDeliveries(factory: DeliveryNeeds): Deliveries {
       const outcome = outcomeOf(run, delivery)
       if (outcome) await orders.record(tx, accountId, { delivery: { ...delivery, ...outcome, endedAt: run.endedAt ?? run.lostAt ?? clock.now().toISOString() } })
     })
-  }
-
-  const idOf = (value: string) => {
-    const parsed = recordId.safeParse(value)
-    if (!parsed.success) throw notFound()
-    return parsed.data
   }
 
   return {
