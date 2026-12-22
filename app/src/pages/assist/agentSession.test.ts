@@ -46,6 +46,38 @@ test('a run moves from waiting to running to done, as actions, thoughts and a re
   assert.equal(responseOf(session, 'r1')!.body, 'Đã lưu memo.md.')
 })
 
+test('a reply grows as it is typed and the file being written shows its text and line count until the step ends', () => {
+  let session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'textDelta', id: 'text-1', text: 'Tôi sẽ ' },
+    { type: 'textDelta', id: 'text-1', text: 'soạn' },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing memo.md', detail: '' },
+    { type: 'writeDelta', id: 'w1', text: '# Memo\n\nMột' },
+  ])
+  assert.deepEqual(session.activities.map(a => [a.id, a.type, a.body, a.action?.detail]), [['r1:text-1', 'thought', 'Tôi sẽ soạn', undefined], ['r1:w1', 'action', '# Memo\n\nMột', '3 lines']])
+  session = fold(session, 'r1', [
+    { type: 'text', id: 'text-1', text: 'Tôi sẽ soạn memo.md.' },
+    { type: 'writeDelta', id: 'w1', text: '\nHai\n' },
+    { type: 'stepDone', id: 'w1', ok: true, label: 'Wrote memo.md', detail: '4 lines' },
+    { type: 'writeDelta', id: 'w1', text: 'late' },
+    { type: 'textDelta', id: 'text-2', text: 'Xong.' },
+    { type: 'text', id: 'text-2', text: 'Xong.' },
+    { type: 'done', text: 'Xong.' },
+  ])
+  assert.deepEqual(session.activities.map(a => [a.id, a.type, a.body, a.action?.label]), [['r1:text-1', 'thought', 'Tôi sẽ soạn memo.md.', undefined], ['r1:w1', 'action', undefined, 'Wrote memo.md'], ['r1:text-2', 'response', 'Xong.', undefined]])
+})
+
+test('a write cut off by a stop drops its streamed text with the open step', () => {
+  const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing memo.md', detail: '' },
+    { type: 'writeDelta', id: 'w1', text: '# Me' },
+    { type: 'stopped' },
+  ])
+  assert.deepEqual(session.activities[0]!.action?.state, 'failed')
+  assert.equal(session.activities[0]!.body, undefined)
+})
+
 test('the plan follows the latest plan event', () => {
   const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
     { type: 'started', sessionId: 's' },

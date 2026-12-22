@@ -26,6 +26,7 @@ export class ConvertError extends Error {
 }
 
 const IDLE_MS = 30_000
+const REPLIES: ReadonlySet<unknown> = new Set(Object.keys({ readReport: true, writeReport: true, file: true, failed: true } satisfies Record<ConvertReply['op'], true>))
 
 type QueuedJob = { job: ConvertJob; ms: number; resolve: (reply: ConvertReply) => void }
 type PoolWorker = {
@@ -38,6 +39,10 @@ type PoolWorker = {
 const idle: PoolWorker[] = []
 const queue: QueuedJob[] = []
 let totalWorkers = 0
+
+function isReply(message: unknown): message is ConvertReply {
+  return typeof message === 'object' && message !== null && 'op' in message && REPLIES.has(message.op)
+}
 
 function destroyWorker(entry: PoolWorker) {
   if (entry.dead) return
@@ -77,7 +82,9 @@ function spawnWorker(): PoolWorker {
   })
   totalWorkers++
   const entry: PoolWorker = { worker, idleTimer: undefined, active: null, dead: false }
-  worker.on('message', (reply: ConvertReply) => finishJob(entry, reply, true))
+  worker.on('message', (message: unknown) => {
+    if (isReply(message)) finishJob(entry, message, true)
+  })
   worker.on('error', error => {
     if (entry.active) finishJob(entry, { op: 'failed', reason: error.message.slice(0, 200) }, false)
     else destroyWorker(entry)

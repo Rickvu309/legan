@@ -91,3 +91,67 @@ export const SessionLiveHosted: Story = {
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toBeNull())
   },
 }
+
+const BRIEF = ['# Office lease brief', '', 'The lease runs three years from March.', '', '## Costs', '', '- Rent: 42 million a month', '- Deposit: three months', '- Service fee: included', '', '## Risks', '', '| Building | Desks |', '| --- | --- |', '| Han River | 40 |', '', 'Prices come from the [market report](https://example.com/market).', '', 'The landlord may raise the rent after the first year.']
+
+export const SessionWritingHosted: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session writing hosted',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'textDelta', id: 'text-1', text: 'I read the lease and I am ' })
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thought')).toHaveTextContent('I read the lease and I am'))
+    const thought = canvasElement.querySelector('.ses-thought')!
+    await expectNoReplay(thought, async () => {
+      server!.push({ type: 'textDelta', id: 'text-1', text: 'writing the brief now.' })
+      await waitFor(() => expect(thought).toHaveTextContent('I read the lease and I am writing the brief now.'))
+    })
+
+    server!.push({ type: 'step', id: 'w1', tool: 'Write', label: 'Writing brief.md', detail: '' }, { type: 'writeDelta', id: 'w1', text: BRIEF.slice(0, 3).join('\n') })
+    const status = canvasElement.querySelector<HTMLElement>('.ses-thread .ses-status')!
+    await waitFor(() => expect(status).toHaveTextContent('Writing brief.md'))
+    await waitFor(() => expect(status).toHaveTextContent('3 lines'))
+    const box = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-writing')!)
+    await waitFor(() => expect(box).toHaveTextContent('The lease runs three years from March.'))
+    const height = box.getBoundingClientRect().height
+
+    server!.push({ type: 'writeDelta', id: 'w1', text: '\n' + BRIEF.slice(3).join('\n') })
+    await waitFor(() => expect(status).toHaveTextContent('19 lines'))
+    await waitFor(() => expect(box).toHaveTextContent('The landlord may raise the rent after the first year.'))
+    await expect(status.querySelector('[role="status"]')).toHaveTextContent(/^Writing brief\.md$/)
+    for (const stop of box.querySelectorAll<HTMLElement>('[tabindex], a[href]')) {
+      stop.focus()
+      await expect(stop).not.toHaveFocus()
+    }
+    await expect(box.querySelectorAll('[tabindex], a[href]')).toHaveLength(2)
+    await expect(box.getBoundingClientRect().height).toBe(height)
+    await expect(canvas.getByRole('heading', { name: 'Office lease brief', hidden: true })).toBeInTheDocument()
+
+    server!.push({ type: 'stepDone', id: 'w1', ok: true, label: 'Wrote brief.md', detail: '19 lines' })
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread > [role="status"]')).toHaveTextContent(/^Wrote brief\.md$/))
+    await expect(canvasElement.querySelector('.ses-writing')).toBeNull()
+  },
+}
+
+function writingRun() {
+  const path = hostedRun()
+  server!.push(
+    { type: 'started' },
+    { type: 'textDelta', id: 'text-1', text: 'I read the lease and I am writing the brief now.' },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing brief.md', detail: '' },
+    { type: 'writeDelta', id: 'w1', text: BRIEF.join('\n') },
+  )
+  server!.stored()
+  return path
+}
+
+export const SessionWritingStill: Story = {
+  ...page('/workbench', { setup: writingRun }),
+  name: 'Session writing still',
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-writing')!)
+    await expect(box).toHaveTextContent('The landlord may raise the rent after the first year.')
+    await expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('19 lines')
+  },
+}

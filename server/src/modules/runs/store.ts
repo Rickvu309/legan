@@ -7,7 +7,7 @@ import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentRun, Stored } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { foldRun, inLeganWords, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
-import { buildPrompt } from './prompt.ts'
+import { buildPrompt, type PromptMessage } from './prompt.ts'
 import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import type { Wake } from './wake.ts'
@@ -372,6 +372,7 @@ function spec(row: RunRow, leaseToken: string): RunSpec {
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
     inputs: row.inputs.map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
+    streams: ['textDelta', 'writeDelta'],
   }
 }
 
@@ -469,6 +470,50 @@ const READ_AS_TEXT: ReadonlySet<FileKind> = new Set(['docx', 'pptx', 'xlsx', 'pd
 function textLine(line: TextLine): string {
   const where = line.page ? `page ${line.page}` : line.slide ? `slide ${line.slide}` : line.sheet ? `${line.sheet}, row ${line.row ?? ''}`.trim() : null
   return where ? `[${where}] ${line.text}` : line.text
+}
+
+async function earlierMessages(tx: Tx, accountId: AccountId, input: QueueInput): Promise<PromptMessage[]> {
+  const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
+  const activities = rows[0]?.activities ?? []
+  const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && a.body === input.message)
+  return (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
+    if (!a.body?.trim() || a.signal) return []
+    if (a.type === 'prompt') return [{ from: 'person', text: a.body }]
+    return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
+  })
+}
+
+async function chooseSession(tx: Tx, row: RunRow, machineId: MachineId) {
+  const { rows } = await tx.query<{ prompt: string; resume_session_id: string | null }>(
+    `with chosen as (select r.id, exists (select 1 from runs_runs e where e.account_id = r.account_id and e.session_id = r.session_id
+         and e.agent_session_id = r.resume_session_id and e.claimed_by = $2) as held from runs_runs r where r.id = $1 and r.fresh_prompt is not null)
+     update runs_runs r set prompt = case when held then prompt else fresh_prompt end, resume_session_id = case when held then resume_session_id end,
+       fresh_prompt = case when held then fresh_prompt end from chosen where r.id = chosen.id returning r.prompt, r.resume_session_id`,
+    [row.id, machineId],
+  )
+  Object.assign(row, rows[0])
+}
+
+const dropFreshPrompt = (tx: Tx, row: RunRow) => tx.query('update runs_runs set fresh_prompt = null where id = $1 and fresh_prompt is not null', [row.id])
+
+async function ownCost(tx: Tx, row: RunRow): Promise<number | null> {
+  if (row.cost_usd === null || !row.agent_session_id) return row.cost_usd
+  const { rows } = await tx.query<{ total: number }>(
+    `select (e.data->>'costUsd')::float8 as total from runs_runs r join runs_events e on e.run_id = r.id and e.type = 'done' and jsonb_typeof(e.data->'costUsd') = 'number'
+     where r.account_id = $1 and r.session_id = $2 and r.agent_session_id = $3 and r.id <> $4 order by r.n desc limit 1`,
+    [row.account_id, row.session_id, row.agent_session_id, row.id],
+  )
+  const before = rows[0]?.total ?? 0
+  return row.cost_usd < before ? row.cost_usd : Number((row.cost_usd - before).toFixed(8))
+}
+
+async function promptsRead(tx: Tx, accountId: AccountId, sessionId: string, agentSessionId: string): Promise<string[]> {
+  const { rows } = await tx.query<{ prompt: string }>(
+    `select prompt from runs_runs r where account_id = $1 and session_id = $2 and agent_session_id = $3
+       and exists (select 1 from runs_events e where e.run_id = r.id and (e.type not in ('started', 'failed', 'stopped') or (e.type = 'stopped' and r.agent = 'claude'))) order by n desc`,
+    [accountId, sessionId, agentSessionId],
+  )
+  return rows.map(row => row.prompt)
 }
 
 export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null; keeper: boolean }): Store {
@@ -603,14 +648,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
 
-  async function readRecords(accountId: AccountId, input: QueueInput): Promise<WorkspaceRecord[]> {
+  async function sessionContext(accountId: AccountId, input: QueueInput): Promise<{ sourceIds: string[]; projectId: string | null }> {
+    const { rows } = await db.query<{ id: string; sources: string[]; project_id: string | null }>('select id, sources, project_id from runs_runs where account_id = $1 and session_id = $2 order by n', [accountId, input.sessionId])
+    const earlier = rows.flatMap(row => row.sources).filter(id => id !== input.issueId && id !== input.documentId)
+    return { sourceIds: [...new Set([...earlier, ...input.sources])], projectId: input.projectId ?? rows.find(row => row.id === input.previous)?.project_id ?? null }
+  }
+
+  async function readRecords(accountId: AccountId, input: QueueInput, projectOfSession: string | null, sourceIds: string[]): Promise<WorkspaceRecord[]> {
     const get = (collection: string, id: string | null) => (id ? records.get(accountId, collection, id) : Promise.resolve(null))
     const issue = await get('issues', input.issueId)
-    const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) || input.projectId
+    const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) || projectOfSession
     const found = await Promise.all([
       get('documents', input.documentId),
       get('projects', projectId),
-      ...input.sources.flatMap(id => [get('documents', id), get('issues', id)]),
+      ...sourceIds.flatMap(id => [get('documents', id), get('issues', id)]),
     ])
     return [issue, ...found].filter((r): r is WorkspaceRecord => r !== null)
   }
@@ -639,9 +690,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
-    const [read, computers] = await Promise.all([readRecords(accountId, input), machines.list(accountId)])
+    const { sourceIds, projectId } = await sessionContext(accountId, input)
+    const [read, computers] = await Promise.all([readRecords(accountId, input, projectId, sourceIds), machines.list(accountId)])
     const target = targetOf(computers, input.machineId)
-    const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds: input.sources })
+    const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const id = newId('run', clock.now().getTime())
     const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId }) : null
     const fresh = added?.inputs ?? []
@@ -663,29 +715,34 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           [accountId, input.sessionId, input.agent],
         )
       ).rows[0]?.agent_session_id ?? null
-      await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
-      const prompt = buildPrompt({
+      await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
+      const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
         project: context.project,
         sources: context.sources,
-        files: (resume && !input.retry ? explicit : inputs).map(f => f.path),
+        attached: input.sources,
+        held: session ? await promptsRead(tx, accountId, input.sessionId, session) : [],
+        earlier: session ? [] : await earlierMessages(tx, accountId, input),
+        files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         message: input.message,
-        resuming: resume !== null,
+        resuming: session !== null,
         retry: input.retry,
         instructions,
       })
+      const prompt = await promptFor(resume)
+      const freshPrompt = resume ? await promptFor(null) : null
       const now = clock.now()
       const waiting = waitingFor(computers, input.agent, target.machineId, target.moved)
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
-           resume_session_id, folder, machine_id, state, queued_reason, queued_cause, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19)
+           resume_session_id, folder, machine_id, state, queued_reason, queued_cause, created_at, fresh_prompt)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19, $20)
          on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [id, accountId, input.sessionId, input.requestId, input.issueId, input.documentId, context.projectId, JSON.stringify(input.sources),
           input.agent, input.model, input.message, prompt, JSON.stringify(inputs), resume, folderFor(input.sessionId), target.machineId,
-          waiting?.text ?? null, waiting?.cause ?? null, now],
+          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt],
       )
       if (!inserted) {
         const first = await byRequest(tx, accountId, input.requestId)
@@ -712,6 +769,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const now = clock.now()
       if (row.state === 'queued') {
         Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null, queued_cause: null })
+        await dropFreshPrompt(tx, row)
         await settle(tx, row)
       } else if (row.state === 'running') {
         Object.assign(row, { state: 'stopping', stop_requested_at: now })
@@ -765,10 +823,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         for (const row of queued.rows) {
           const next = lease()
           Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, 'inbox-claim')
           commands.push({ type: 'run', run: spec(row, next.token) })
-          logFor(row).info('runs.claimed', { agent: row.agent })
+          logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }
       return commands
@@ -816,6 +875,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         return {}
       }
       const now = clock.now()
+      if (row.last_seq === 0) await dropFreshPrompt(tx, row)
       const before = row.state
       if (row.state === 'lost') {
         Object.assign(row, { state: row.lost_while ?? 'running', lost_while: null })
@@ -844,6 +904,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         row.last_seq = fresh.at(-1)?.seq ?? row.last_seq
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
+      if (ended && row.state === 'done') row.cost_usd = await ownCost(tx, row)
       if (ended && row.state === 'done' && rules.keeper && row.result_files.length) row.saving_since = now
       if (ended) await settle(tx, row)
       else if (before === 'lost') {

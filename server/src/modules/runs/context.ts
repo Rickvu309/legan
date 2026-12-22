@@ -100,14 +100,14 @@ export function readContext(records: readonly WorkspaceRecord[], request: Contex
   const sources: PromptSources = { documents: [], issues: [] }
   for (const id of request.sourceIds) {
     const doc = find('documents', id)
-    if (doc) sources.documents.push({ title: str(doc['title']) || id, lines: blockLines(doc['body']) })
+    if (doc) sources.documents.push({ id, title: str(doc['title']) || id, lines: blockLines(doc['body']) })
     const issue = find('issues', id)
     if (issue) sources.issues.push(toIssue(id, issue))
   }
   return {
     issue: issueData && request.issueId ? toIssue(request.issueId, issueData) : null,
     document: docData && request.documentId ? { id: request.documentId, title: str(docData['title']), kind: docData['kind'] === 'deck' ? 'deck' : 'document' } : null,
-    project: projectData ? { name: str(projectData['name']) || str(projectId), client: str(projectData['client']) || null, description: str(projectData['description']) || null, notes } : null,
+    project: projectData && projectId ? { id: projectId, name: str(projectData['name']) || str(projectId), client: str(projectData['client']) || null, description: str(projectData['description']) || null, notes } : null,
     sources,
     projectFiles,
     projectId: projectId || null,

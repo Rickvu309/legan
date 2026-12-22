@@ -33,6 +33,7 @@ test('a claimed run writes each input at the path the server gives, sends ordere
   assert.ok(uploadAt >= 0 && uploadAt < doneAt, 'the file went up before done')
   const [call] = calls(dir)
   assert.equal(call.cwd, folder)
+  assert.equal(call.streaming, '1', 'Claude Code streams a file as it is written, not in one burst at the end')
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'sonnet')
   assert.equal(readFileSync(join(folder, '.prompt'), 'utf8'), '[summarize] the brief')
   const first = backend.queueRun({ prompt: 'write a note', folder: 'issue-7' })
@@ -48,13 +49,26 @@ test('a claimed run writes each input at the path the server gives, sends ordere
 test('a file Claude Code is still writing shows up as a step while the agent works', async t => {
   const { backend, start } = await setup(t)
   start()
-  const run = backend.queueRun({ prompt: '[stream] write the report', folder: 'stream-1' })
+  const run = backend.queueRun({ prompt: '[stream] write the report', folder: 'stream-1', streams: ['textDelta', 'writeDelta'] })
   await backend.until(() => backend.events(run.id).some(e => e.type === 'step'), 10000, 'the step')
-  assert.deepEqual(backend.events(run.id).map(({ type, label }) => label ? [type, label] : [type]), [['started'], ['step', 'Writing report.md']])
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'writeDelta'), 10000, 'the first written text')
+  assert.deepEqual(backend.events(run.id).map(({ type, label, text }) => label ? [type, label] : text ? [type, text] : [type]), [['started'], ['step', 'Writing report.md'], ['writeDelta', '# Re']])
   assert.equal(run.status, 'running')
   backend.askStop(run.id)
   await backend.settled(run.id)
-  assert.deepEqual(types(backend.events(run.id)), ['started', 'step', 'stopped'])
+  assert.deepEqual(types(backend.events(run.id)), ['started', 'step', 'writeDelta', 'stopped'])
+})
+
+test('a server that does not say it takes live pieces never gets one, and the run ends done', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[streamed] write the report', folder: 'stream-old' })
+  await backend.settled(run.id)
+  assert.deepEqual(types(backend.events(run.id)), ['started', 'step', 'stepDone', 'text', 'done'])
+  assert.equal(run.refused, 0)
+  const live = backend.queueRun({ prompt: '[streamed] write the report', folder: 'stream-new', streams: ['textDelta', 'writeDelta'] })
+  await backend.settled(live.id)
+  assert.deepEqual(types(backend.events(live.id)), ['started', 'step', 'writeDelta', 'stepDone', 'textDelta', 'text', 'done'])
 })
 
 test('a Codex run uses the workspace-write sandbox and names the model it was given', async t => {
