@@ -103,6 +103,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     fs.writeFileSync('draft.md', '# Draft\\n')
     init(); say('I drafted draft.md.'); result('I drafted draft.md.\\nLEGAN_QUESTION: Which year should the summary cover?'); return
   }
+  if (prompt.includes('[stamp]')) {
+    init(); let i = 0; const t = setInterval(() => { say('at ' + Date.now()); if (++i === 10) { clearInterval(t); result('Stamped.') } }, 100); return
+  }
   if (prompt.includes('[drip]')) {
     init(); let i = 0; setInterval(() => say('line ' + i++), 5); return
   }

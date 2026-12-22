@@ -305,13 +305,25 @@ test('a burst of streamed lines goes out in a few posts, in order, with the stat
 
 test('the last events go out as soon as the run ends, without waiting for the batch window', async t => {
   const { backend, start } = await setup(t)
-  start({ eventDelayMs: 60000, heartbeatMs: 60000 })
+  start({ heartbeatMs: 60000 })
   const run = backend.queueRun({ prompt: 'write a note', folder: 'window-1' })
   const queued = Date.now()
   await backend.settled(run.id, 10000)
   assert.ok(Date.now() - queued < 10000)
   assert.deepEqual(types(backend.events(run.id)), ['started', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
   assert.ok(run.posts <= 3, `a short run took ${run.posts} posts: the confirm on claim, the streamed events when the agent ended, then done`)
+})
+
+test('a line the agent writes while no post is in flight goes out at once, not after a batch window', async t => {
+  const { backend, start } = await setup(t)
+  start({ heartbeatMs: 60000 })
+  const run = backend.queueRun({ prompt: '[stamp]', folder: 'stamp-1' })
+  const waits = []
+  run.onEvent.push(e => { const at = /^at (\d+)$/.exec(e.text ?? '')?.[1]; if (at) waits.push(Date.now() - Number(at)) })
+  await backend.settled(run.id, 15000)
+  assert.equal(waits.length, 10)
+  const median = waits.sort((a, b) => a - b)[5]
+  assert.ok(median < 30, `the median line waited ${median} ms to reach the server: ${waits.join(', ')}`)
 })
 
 test('input files come down and result files go up a few at a time, and done lists the files in order', async t => {

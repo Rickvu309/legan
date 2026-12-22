@@ -22,7 +22,7 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
-  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, compactBytes = 1 << 20, version, eventDelayMs = 50, eventBurst = 25, saveDelayMs = 250, transfers = 4,
+  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -110,15 +110,12 @@ export function createRunner({
     if (run.state !== 'running') return
     queue(run, event)
     saveSoon()
-    if (!eventDelayMs || run.pending.length >= eventBurst) return send(run)
-    if (run.timer) return
-    run.timer = setTimeout(() => send(run), eventDelayMs)
-    run.timer.unref()
+    if (run.flushing || run.soon) return
+    run.soon = true
+    queueMicrotask(() => { run.soon = false; send(run) })
   }
 
   function send(run) {
-    clearTimeout(run.timer)
-    run.timer = null
     void flush(run)
   }
 
@@ -474,7 +471,7 @@ export function createRunner({
     async close() {
       const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')
-      for (const run of runs.values()) { clearInterval(run.beat); clearTimeout(run.timer); kill(run) }
+      for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
       await Promise.all(children.map(c => new Promise(ok => c.once('close', ok))))
       if (saveTimer) saveAll()
       journals.closeAll()
