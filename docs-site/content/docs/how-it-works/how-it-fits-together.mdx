@@ -1,0 +1,69 @@
+---
+title: How it fits together
+description: How a request becomes a run on your computer, then a document or deck, then a review and an export.
+---
+
+Every piece of work in Legan follows the same path. You send a request. Your computer runs it. Legan drafts a document or a deck. You review it, then download it.
+
+```text
+ You                    Legan (legan.app)            Your computer
+ ───                    ─────────────────            ─────────────
+ Request  ───────────▶  Chat or issue
+ (app, email,           waits for a computer  ◀────  Legan runner asks for work
+  Telegram)                                          Claude Code or Codex runs it
+                        Steps and text arrive ◀────  in a task folder
+ Review   ◀───────────  Document or deck,
+                        new version
+ Download ◀───────────  Word or PowerPoint file
+```
+
+## The path of one request
+
+<Steps>
+<Step title="You send a request">
+You type a request on the **Work** page, or send it by email or Telegram. Files you attach are uploaded to your workspace. A request from the app starts a chat. A request by email or Telegram becomes an issue in Triage.
+</Step>
+<Step title="Legan hands it to your computer">
+Legan sends the work to your default computer, or to the one you picked. The Legan runner on that computer asks Legan for work, so your computer needs no open ports. If the computer is offline, Legan tells you before you send.
+</Step>
+<Step title="Claude Code or Codex does the work">
+The runner downloads the files for the task into a task folder on your computer. Then it starts Claude Code or Codex there, with the model you chose. Each step, and the text as it is written, streams back to the chat while you watch.
+</Step>
+<Step title="The result becomes a document or deck">
+When Legan writes a document or builds a deck, it lands in your workspace as a new version. If you edited the same document while Legan worked, Legan keeps your text and stores its own version beside it.
+</Step>
+<Step title="You review it">
+Open the document beside the chat. Read it, edit it, or send a follow-up for another round. When Legan changes text that was already there, you can step through each change and restore the previous version.
+</Step>
+<Step title="You download it">
+Select **Download as Word** for a document or **Download as PowerPoint** for a deck. When the request came by email or Telegram, Legan also replies there with the file attached.
+</Step>
+</Steps>
+
+## The parts and where each runs
+
+| Part | What it does | Where it runs |
+| --- | --- | --- |
+| [Work](/product/work) | Where you send requests, follow each run and send follow-ups. | Legan app, in your browser |
+| [Email](/channels/email) and [Telegram](/channels/telegram) | Take requests away from the app and send the result back. | Legan service |
+| Workspace | Keeps your projects, issues, chats, documents, versions and uploaded files. | Legan service |
+| [Legan runner](/your-computer/install) | Asks Legan for work, fetches the files, starts the agent and sends results back. | Your computer |
+| [Claude Code or Codex](/your-computer/claude-code-and-codex) | Reads, writes and does the actual work, under your own account. | Your computer |
+| Task folder | Holds the files for each piece of work while the agent uses them. | Your computer |
+| [Documents and decks](/product/documents-and-decks) | Show the draft, its versions and the changes Legan made. | Legan app, in your browser |
+| Export | Turns a document into a Word file or a deck into a PowerPoint file. | Legan service |
+
+The Legan service does not run an AI model itself. All the drafting happens on your computer. See [What runs where](/your-computer/what-runs-where) for the details.
+
+## When your computer is off
+
+Work runs only while your computer is on and online. If it goes offline in the middle of a run, the chat says that Legan lost contact with the computer and that it may have done part of the work. You can run the request again once the computer is back.
+
+## See also
+
+<Cards>
+<Card title="What Legan is" href="/how-it-works/what-legan-is" icon="sparkle">The idea behind Legan and who it is for.</Card>
+<Card title="Quickstart" href="/get-started/quickstart" icon="book">Follow this path yourself with a first request.</Card>
+<Card title="Connect your computer" href="/get-started/connect-your-computer" icon="computer">Install the runner and check it is online.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="server">What stays on your computer and what Legan stores.</Card>
+</Cards>

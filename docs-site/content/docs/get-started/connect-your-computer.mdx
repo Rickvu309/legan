@@ -1,0 +1,95 @@
+---
+title: Connect your computer
+description: Install the Legan runner with one command, pair the computer with your workspace and check that it is online.
+---
+
+Legan does your work on your own computer, through Claude Code or Codex. You connect a computer once, with a command that Legan gives you. After that, the Legan runner starts by itself in the background and waits for work.
+
+## Before you start
+
+- A computer running macOS, Windows or Linux.
+- [Claude Code](https://claude.com/product/claude-code) or [Codex](https://openai.com/codex) installed and signed in on it. To sign in, run `claude` for Claude Code, or `codex login` for Codex, in a terminal.
+- About 55 MB of free space. The first install downloads what the runner needs.
+
+You do not need an administrator account. On Windows, open PowerShell normally, not as administrator.
+
+## Add the computer
+
+<Steps>
+<Step title="Open Add computer">
+In Legan, open **Settings**, then **Computers**, and select **Add computer**. You can also select **Add computer** from the computer chip on the **Work** page.
+</Step>
+<Step title="Copy the command">
+Choose your system: **macOS / Linux** or **Windows**. Legan picks the one you are on. Select **Copy command**.
+
+The command works once and expires after 10 minutes. The dialog shows the time left and gets a fresh command when it runs out.
+
+<Screenshot story="pages--add-computer-waiting" alt="The Add computer dialog: the system choice, the install command and a line that waits for your computer." />
+</Step>
+<Step title="Run it on your computer">
+On macOS or Linux, paste it into Terminal and press <Kbd>Enter</Kbd>. On Windows, paste it into PowerShell and press <Kbd>Enter</Kbd>.
+
+The command downloads the Legan runner, links this computer to your workspace and starts the runner in the background. When it finishes, it prints where the runner keeps its log and how to remove it.
+</Step>
+<Step title="Check that it joined">
+Back in Legan, the dialog shows your computer, named after its system name, as **Connected**. Under it, Legan checks Claude Code and Codex on that computer and shows whether each one is ready. Select **Done**.
+
+<Screenshot story="pages--add-computer-ready" alt="The Add computer dialog after the computer joined, with Claude Code ready." />
+</Step>
+</Steps>
+
+The command for macOS and Linux looks like this. Yours has its own one-time code, so always copy it from Legan.
+
+```bash
+curl -fsSL https://legan.app/install.sh | LEGAN_CODE=YOURCODE bash
+```
+
+## Check that it is online
+
+Open **Settings**, then **Computers**. Each computer shows **Online** or **Offline**.
+
+- **Online** means the runner is running and Legan can send it work.
+- **Offline** means Legan cannot reach it. Wake the computer, or start Legan on it again.
+
+The runner starts by itself when you log in to the computer. Work only runs while the computer is on and online.
+
+<Screenshot story="pages--settings-computers" alt="Settings, Computers: a computer marked Online and Default, and the default agent and models." />
+
+## More than one computer
+
+Run **Add computer** on each computer you want to use. One of them is the **Default**: new work runs there. To change it, open the computer's actions and select **Make default**. On the **Work** page, the computer chip lets you pick another computer for one request.
+
+Under **Agents** on the same page, **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
+
+## Remove a computer
+
+Open the computer's actions and select **Remove computer**. Legan stops sending work to it and signs it out. To use it again, add it with a new command.
+
+To remove the runner itself from the computer, run the uninstall command that the install printed at the end.
+
+<Callout tone="neutral" title="Your files stay on your computer">
+Removing the runner keeps the task folders with the files from your Legan work. The uninstall prints where they are. Delete that folder yourself when you no longer need it.
+</Callout>
+
+## If something goes wrong
+
+<Accordion title="The dialog keeps waiting for your computer">
+Check that the command finished without an error in Terminal or PowerShell. If the time ran out first, copy the fresh command and run it again. If setup stopped with an error, run the same command again. If it stops at the same place, send the message it printed to support.
+</Accordion>
+
+<Accordion title="Claude Code or Codex is not ready">
+The dialog and **Settings**, **Computers** tell you what is missing: not installed, not signed in, or needs an update. Fix it on that computer. Legan checks again within 10 minutes.
+</Accordion>
+
+<Accordion title="The computer shows Offline">
+The computer may be asleep or off, or the runner stopped. Wake the computer. If it stays offline, run the command from **Add computer** on it again. See [Troubleshooting](/your-computer/troubleshooting).
+</Accordion>
+
+## See also
+
+<Cards>
+<Card title="Quickstart" href="/get-started/quickstart" icon="book">Send your first request now that your computer is connected.</Card>
+<Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="computer">Choose an agent and a model for your work.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="server">What stays on your computer and what Legan stores.</Card>
+<Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="check">Fix a computer that is offline or not ready.</Card>
+</Cards>
