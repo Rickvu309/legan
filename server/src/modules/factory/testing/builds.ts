@@ -96,6 +96,33 @@ export async function setupBuilds() {
     await platform.outbox.drain()
     return result
   }
+  const watchQueries = async <T>(seen: (sql: string) => void, work: () => Promise<T>): Promise<T> => {
+    const { tx } = platform.db
+    platform.db.tx = run => tx.call(platform.db, inner => run({
+      ...inner,
+      query: (sql, params) => {
+        seen(sql)
+        return inner.query(sql, params)
+      },
+    })) as ReturnType<typeof run>
+    try {
+      return await work()
+    } finally {
+      platform.db.tx = tx
+    }
+  }
+  const countQueries = async (work: () => Promise<unknown>): Promise<number> => {
+    let count = 0
+    await watchQueries(() => void count++, work)
+    return count
+  }
+  const crashAt = <T>(at: number | string, work: () => Promise<T>): Promise<T> => {
+    let count = 0
+    return watchQueries(sql => {
+      count++
+      if (typeof at === 'number' ? count === at : sql.includes(at)) throw new Error('crash')
+    }, work)
+  }
   const inTx = <T>(run: (tx: Tx) => Promise<T>) => platform.db.tx(run)
-  return { ...bench, ...h, someone: bench.person, person, desk, computer, requirement, blueprint, id, press, order, attempt, lose, settle, inTx }
+  return { ...bench, ...h, someone: bench.person, person, desk, computer, requirement, blueprint, id, press, order, attempt, lose, settle, inTx, countQueries, crashAt }
 }

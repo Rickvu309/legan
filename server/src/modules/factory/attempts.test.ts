@@ -67,31 +67,30 @@ test('pressing twice, or many times at once, makes one attempt and one run', asy
   assert.equal((await s.order()).attempts, 1)
 })
 
-test('a crash at any step leaves no attempt, no run and a work order that can still start with the same press', async () => {
+test('a crash at any query leaves no attempt, no run and a work order that can still start with the same press', async () => {
   const s = await setupBuilds()
-  await s.platform.db.query(`create function crash() returns trigger language plpgsql as $$ begin raise exception 'crash'; end $$`)
-  for (const table of ['runs_runs', 'runs_sessions', 'factory_attempts', 'factory_requests', 'platform_outbox']) {
-    await s.platform.db.query(`create trigger crash before insert on ${table} for each row execute function crash()`)
-    assert.equal((await s.press('go')).status, 500, table)
-    await s.platform.db.query(`drop trigger crash on ${table}`)
-    const counts = await s.platform.db.query<{ n: number }>('select ((select count(*) from runs_runs) + (select count(*) from factory_attempts))::int as n')
-    assert.deepEqual([counts.rows[0]?.n, (await s.order()).stage, (await s.order()).attempts, await s.desk.claim()], [0, 'ready', 0, []], table)
+  const steps = await s.countQueries(() => s.press('count', { account: 'agac_gone' }))
+  assert.ok(steps > 3)
+  let crashes = 0
+  for (let at = 1; ; at++) {
+    const { status } = await s.crashAt(at, () => s.press('go'))
+    if (status === 200) break
+    crashes++
+    assert.equal(status, 500, String(at))
+    const { stage, attempts, latestAttempt } = await s.order()
+    assert.deepEqual([stage, attempts, latestAttempt, await s.attempt(1), await s.desk.claim()], ['ready', 0, null, undefined, []], String(at))
   }
-  assert.equal((await s.press('go')).status, 200)
-  assert.equal((await s.desk.claim()).length, 1)
+  assert.ok(crashes > steps, `${crashes} crashes`)
+  assert.deepEqual([(await s.press('go')).body.attempt.n, (await s.order()).attempts, (await s.desk.claim()).length], [1, 1, 1])
 })
 
 test('a crash while following a run is caught up later, from the run as it is by then', async () => {
   const s = await setupBuilds()
   await s.press('go')
   const spec = only(await s.desk.claim())
-  await s.platform.db.query(`create function crash() returns trigger language plpgsql as $$ begin raise exception 'crash'; end $$`)
-  await s.platform.db.query(`create trigger crash before update on workspace_records for each row when (new.collection = 'workAttempts') execute function crash()`)
-  await s.desk.report(spec, [{ seq: 1, type: 'started' }])
-  assert.equal((await s.attempt(1)).state, 'queued')
-  await s.platform.db.query('drop trigger crash on workspace_records')
-  await s.desk.report(spec, [{ seq: 2, type: 'done', text: 'Done', evidence: evidence() }])
-  assert.equal((await s.attempt(1)).state, 'done')
+  await s.platform.outbox.drain()
+  await s.crashAt('factory:', () => s.desk.report(spec, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }]))
+  assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['running', 'running'])
   s.platform.clock.advance(60_000)
   await s.platform.outbox.drain()
   assert.deepEqual([(await s.attempt(1)).state, (await s.order()).stage], ['done', 'review'])
