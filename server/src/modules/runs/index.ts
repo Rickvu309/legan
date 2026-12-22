@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
+import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
@@ -60,6 +62,61 @@ const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeD
 const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
+
+const tooLarge = () => new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
+const invalidArtifact = () => new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
+
+const cutOff = () => new HttpError(503, 'upload_cut_off', 'The file was cut off on its way here. Send it again.')
+
+function receiveArtifact<T>(c: Context<Env>, take: (fields: Map<string, string>, body: Readable) => Promise<T>): Promise<T> {
+  const type = c.req.header('content-type') ?? ''
+  const raw = c.req.raw.body
+  if (!/^multipart\/form-data\s*;/i.test(type) || !raw) throw invalidArtifact()
+  return new Promise<T>((resolve, reject) => {
+    const input = Readable.fromWeb(raw as WebReadableStream<Uint8Array>)
+    let parser: BusboyInstance
+    try {
+      parser = new Busboy({ headers: { 'content-type': type }, defCharset: 'utf8', limits: { files: 1, fileSize: MAX_ARTIFACT_BYTES, fields: 10, fieldSize: 4096, parts: 20 } })
+    } catch {
+      throw invalidArtifact()
+    }
+    const fields = new Map<string, string>()
+    let taken: Promise<T> | null = null
+    let file: Readable | null = null
+    let refusal: { error: unknown } | null = null
+    const fail = (error: unknown) => {
+      reject(refusal ? refusal.error : error)
+      input.unpipe(parser)
+      input.destroy()
+      file?.destroy(new Error('The upload ended early.'))
+    }
+    parser.on('field', (name, value) => {
+      if (!taken) fields.set(name, value)
+    })
+    parser.on('file', (_field, stream) => {
+      if (taken) {
+        stream.resume()
+        return
+      }
+      file = stream
+      stream.on('error', () => fail(cutOff()))
+      stream.on('limit', () => fail(tooLarge()))
+      taken = Promise.resolve().then(() => take(fields, stream))
+      taken.catch((error: unknown) => {
+        refusal ??= { error }
+        if (stream.destroyed) fail(error)
+        else stream.resume()
+      })
+    })
+    parser.on('error', () => fail(cutOff()))
+    parser.on('finish', () => {
+      if (!taken) return fail(invalidArtifact())
+      taken.then(resolve, fail)
+    })
+    input.on('error', () => fail(cutOff()))
+    input.pipe(parser)
+  })
+}
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
@@ -365,16 +422,13 @@ export const runs: Module<RunsHandle> = {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
           const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_ARTIFACT_BYTES + 64 * 1024) throw new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
-          const form = await c.req.formData()
-          const leaseToken = form.get('leaseToken')
-          const target = path.safeParse(form.get('path'))
-          const file = form.get('file')
-          if (typeof leaseToken !== 'string' || !target.success || !(file instanceof Blob)) {
-            throw new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
-          }
-          if (file.size > MAX_ARTIFACT_BYTES) throw new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
-          return c.json(await store.artifact(machine, runId, leaseToken, target.data, new Uint8Array(await file.arrayBuffer())))
+          if (length > MAX_ARTIFACT_BYTES + 64 * 1024) throw tooLarge()
+          return c.json(await receiveArtifact(c, (fields, body) => {
+            const target = path.safeParse(fields.get('path'))
+            const leaseToken = fields.get('leaseToken')
+            if (typeof leaseToken !== 'string' || !target.success) throw invalidArtifact()
+            return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null)
+          }))
         })
         app.post('/runner/runs/:id/events', async c => {
           const machine = await computers.requireMachine(c)

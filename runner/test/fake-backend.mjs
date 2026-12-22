@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs = 0 } = {}) {
+export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0 } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -121,22 +121,27 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
     }
 
     if (route === 'POST /api/runner/runs/:/artifacts') {
+      if (cutUploads > 0) {
+        cutUploads--
+        return send(res, 503, error('upload_cut_off', 'The file was cut off on its way here. Send it again.'))
+      }
       const form = await new Request('http://x', { method: 'POST', headers: { 'content-type': req.headers['content-type'] }, body: raw }).formData()
       if (form.get('leaseToken') !== run.leaseToken || run.status === 'lost') return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       const path = form.get('path')
       const bytes = Buffer.from(await form.get('file').arrayBuffer())
       await busy('artifact', () => {})
-      const key = `${run.id}:${path}:${createHash('sha256').update(bytes).digest('hex')}`
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      const key = `${run.id}:${path}:${sha256}`
       if (!artifacts.has(key)) {
         const fileId = id('fil')
         artifacts.set(key, fileId)
         files.set(fileId, { name: path, bytes })
       }
       const fileId = artifacts.get(key)
-      run.uploads.push({ path, fileId })
+      run.uploads.push({ path, fileId, hint: form.get('sha256'), sha256 })
       log.push({ route: 'artifact', runId: run.id, path, fileId, at: Date.now() })
       changed()
-      return send(res, 200, { fileId })
+      return send(res, 200, { fileId, sha256 })
     }
     send(res, 404, error('not_found', 'Unknown endpoint.'))
   }
