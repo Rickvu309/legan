@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet, withModels } from './agents.mjs'
-import { CHECK_FILE, changedFiles, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -12,7 +12,9 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
+const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
 const CHECKING = 'Checking the report against your files'
+const UNCHECKED = 'The report is ready, but its check against your files did not finish.'
 const NOT_SENT = 'The check of the report took too long, and the report could not be sent.'
 const GAP_STATUSES = new Set([502, 503, 504])
 
@@ -311,8 +313,13 @@ export function createRunner({
     child.stdin.end(run.prompt)
     child.on('close', code => {
       if (!run.check || (outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
-      void Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])]).then(() => closed(code))
+      void closedInCheck(code)
     })
+    async function closedInCheck(code) {
+      await Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])])
+      run.checkReply = await checkReply(run.cwd)
+      closed(code)
+    }
     function closed(code) {
       clearTimeout(run.checkTimer)
       if (lifetime.signal.aborted) return
@@ -334,11 +341,30 @@ export function createRunner({
   }
 
   function watchCheck(run, event) {
-    if (event.type === 'step' && event.label.endsWith(CHECK_FILE)) run.checkStep = event.id
-    if (!run.checkStep || event.id !== run.checkStep) return event
-    if (event.type === 'writeDelta') return null
-    if (event.type === 'stepDone' && event.ok) run.check ??= beginCheck(run)
-    return { ...event, label: CHECKING, detail: '' }
+    if (event.type === 'step' && event.label.endsWith(CHECK_FILE)) {
+      run.checkStep = event.id
+      if (run.reportWritten) startCheck(run, event)
+    }
+    if (run.checkStep && event.id === run.checkStep) {
+      if (event.type === 'stepDone' && event.ok) startCheck(run, event)
+      return null
+    }
+    if (event.type === 'step' && WRITES.has(event.tool) && event.label.endsWith(` ${REPORT_FILE}`)) {
+      run.reportStep = event.id
+      run.reportWritten = false
+    }
+    if (event.type === 'stepDone' && event.id === run.reportStep) run.reportWritten = event.ok
+    return event
+  }
+
+  const startCheck = (run, event) => { run.check ??= showCheck(run, event) }
+
+  async function showCheck(run, { id, tool }) {
+    await beginCheck(run)
+    if (!run.draft || run.state !== 'running') return
+    const shown = { id, label: CHECKING, detail: '' }
+    emit(run, { type: 'step', tool: tool ?? 'Write', ...shown })
+    emit(run, { type: 'stepDone', ok: true, ...shown })
   }
 
   async function beginCheck(run) {
@@ -349,9 +375,9 @@ export function createRunner({
       kill(run)
     }, checkMs)
     try {
-      const { reply, ...copy } = await copyDraft(run.cwd)
+      const copy = await copyDraft(run.cwd)
       const { fileId } = await retrying(run, () => sendFile(run, copy, true))
-      run.draft = { fileId, reply }
+      run.draft = { fileId }
     } catch (error) {
       if (run.work.signal.aborted) return
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
@@ -359,7 +385,7 @@ export function createRunner({
     }
   }
 
-  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.draft.reply, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
+  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || UNCHECKED, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 
