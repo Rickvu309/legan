@@ -325,7 +325,7 @@ test('an old Claude Code is refused, not run without its limits', POSIX, async t
   process.env.LEGAN_FAKE_VERSION = '2.1.300'
   t.after(() => { delete process.env.LEGAN_FAKE_VERSION })
   const { run, seen } = await setup(t)
-  await assert.rejects(run('Build'), refused('sandbox_unavailable', /On the computer with the account: Claude Code 2\.1\.300 is too old/))
+  await assert.rejects(run('Build'), refused('agent_outdated', /On the computer with the account: Claude Code 2\.1\.300 is too old/))
   assert.deepEqual(seen, [])
 })
 

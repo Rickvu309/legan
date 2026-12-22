@@ -16,6 +16,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
+  const grants = { asked: [], refuse: {}, answer: () => ({}) }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
@@ -82,11 +83,19 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return res.end()
     }
 
+    const [, step] = /^POST \/api\/runner\/grants\/(\w+)$/.exec(route) ?? []
+    if (step) {
+      const asked = { step, machineId, ...json() }
+      grants.asked.push(asked)
+      changed()
+      return grants.refuse[step] ? send(res, 403, error(...grants.refuse[step])) : send(res, 200, grants.answer(asked))
+    }
+
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, proxy } = json()
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, proxy, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
@@ -102,7 +111,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (mode?.status) return send(res, mode.status, error('gap', 'Not now.'))
       if (beatMs) res.setHeader('x-legan-poll-beat', String(beatMs))
       let beating
-      if (!commands.length) {
+      const mine = ({ run, runId = run?.id }) => (runs.get(runId)?.target ?? machineId) === machineId
+      if (!commands.some(mine)) {
         if (beatMs && !buffered) {
           res.writeHead(200, { 'content-type': 'application/json' })
           res.write(' ')
@@ -114,7 +124,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         clearInterval(beating)
         if (res.destroyed) return
       }
-      const out = commands.splice(0)
+      const out = commands.filter(mine)
+      commands.splice(0, commands.length, ...commands.filter(command => !mine(command)))
       for (const command of out) {
         if (command.type !== 'run') continue
         const run = runs.get(command.run.id)
@@ -209,7 +220,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, answers, machines, runs, files, transfers,
+    url, log, answers, grants, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })
@@ -225,10 +236,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return { fileId, path, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }
     },
     downloads: () => log.filter(l => l.route === 'GET /api/runner/runs/:/inputs/:').length,
-    queueRun(spec) {
+    queueRun({ target, ...spec }) {
       const run = {
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',
-        events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, givenOut: 0, onEvent: [], onPost: [],
+        events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, givenOut: 0, onEvent: [], onPost: [], target,
       }
       run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], ...spec }
       runs.set(run.id, run)

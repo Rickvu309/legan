@@ -3,17 +3,19 @@ import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { watchAccounts } from './accounts.mjs'
+import { signInRefused, signedInNow, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, toolsOf, withModels } from './agents.mjs'
 import { deliver } from './deliver.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
+import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { redactAll } from './redact.mjs'
 import { reportRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
+import { tailnetOf } from './tailscale.mjs'
 import { build, forgetOld, invalidJob } from './work.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -39,7 +41,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained },
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin),
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -51,6 +53,11 @@ export function createRunner({
   let agents = Array.isArray(state.agents) ? state.agents : null
   const accounts = watchAccounts({ commands, home, log, onChange: () => refreshPoll() })
   let gathering = false
+  const signedIn = async () => {
+    const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
+    return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
+  }
+  const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), ...network })
   let probing = null
   let repos
   let blocked
@@ -224,7 +231,7 @@ export function createRunner({
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
     runs.set(run.id, run)
-    log(`run ${run.id}: claimed for ${AGENTS[run.agent]?.name ?? run.agent} ${run.job ? `to ${run.job.action} ${run.job.key}` : `in tasks/${run.folder}`}`)
+    log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
     void flush(run, true)
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
@@ -233,9 +240,11 @@ export function createRunner({
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
-    if (probing) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
+    if (probing && needsAgentHere(run)) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
     else prepare(run)
   }
+
+  const needsAgentHere = ({ job }) => !job || (job.action === 'build' && !job.proxy?.address)
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
@@ -245,7 +254,7 @@ export function createRunner({
 
   function prepare(run) {
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
-    if (run.job?.action === 'deliver') return dispatch(run, { type: 'prepare' })
+    if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
     if (agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
@@ -289,17 +298,27 @@ export function createRunner({
     return event
   }
 
+  function agentFor(run) {
+    const { agent, job } = run
+    const runLocal = localAgent({ commands, sandboxed: !blocked, killGraceMs, onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
+    if (!job.proxy) return { runAgent: runLocal, agentEnded: error => accounts.ended(agent, error) }
+    return {
+      runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
+      agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
+        ? { error: `The ${AGENTS[agent].name} sign-in on the computer with the account has expired. To sign in again, run this on that computer: legan account login ${agent}`, reason: 'account_expired' }
+        : null,
+    }
+  }
+
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
-    const refusal = buildProblem({ agent: run.agent, version: agents.find(a => a.id === run.agent)?.version, commands: !blocked })
-    if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const { id, agent, model, prompt, job } = run
-    if (job.proxy?.address) throw Object.assign(new Error('This computer’s Legan runner can’t use an account on another computer yet.'), { reason: 'proxy_off' })
-    const openAgent = localAgent({ commands, sandboxed: !blocked, killGraceMs, onSpawn(child, command) { Object.assign(run, { child, pid: child.pid, command }); save(run, true) } })
+    const refusal = needsAgentHere(run) && buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked })
+    if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     return build(job, {
-      id, agent, model, prompt, home, blocked, secrets, signal: run.work.signal, runAgent: openAgent, limitMs: buildMs, checkMs: buildCheckMs, contained: sandbox.contained,
-      repo: home.readRepos().find(repo => repo.key === job.repository),
+      id, agent, model, prompt, home, blocked, secrets, signal: run.work.signal, limitMs: buildMs, checkMs: buildCheckMs, contained: sandbox.contained,
+      repo: home.readRepos().find(repo => repo.key === job.repository), ...agentFor(run),
       emit: event => emit(run, event), log: line => log(`run ${id}: ${line}`),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
@@ -308,7 +327,8 @@ export function createRunner({
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    return [...new Set([...working, ...jobs])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`)
+    const lent = host.working()
+    return [...new Set([...working, ...jobs])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
   }
 
   function jobEnded(run, event) {
@@ -579,7 +599,8 @@ export function createRunner({
     if (lifetime.signal.aborted) return
     log('This computer is no longer linked to Legan: the server refused its device token. Polling stopped.')
     for (const run of [...runs.values()]) dispatch(run, { type: 'revoked' })
-    stop('revoked')
+    lifetime.abort()
+    void host.close().catch(error => log(`Couldn't close the proxy: ${error.message}`)).then(() => finished('revoked'))
   }
 
   function stop(reason) {
@@ -646,7 +667,7 @@ export function createRunner({
   }
 
   function facts() {
-    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }) }
+    return { agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), accounts: accounts.report(), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported() }
   }
 
   function probeNow() {
@@ -725,7 +746,8 @@ export function createRunner({
       const tidy = () => tidyWork().catch(error => log(`Couldn't tidy the build folders: ${error.message}`))
       void tidy()
       setInterval(() => { void learnSandbox(); void tidy() }, probeEveryMs).unref()
-      await Promise.race([Promise.all([learnSandbox(), watchRepos()]), pause(FACTS_MS)])
+      const lend = () => host.start().catch(error => log(`Couldn't start the proxy: ${error.message}`))
+      await Promise.race([Promise.all([learnSandbox(), watchRepos(), lend()]), pause(FACTS_MS)])
       await recover()
       watchForWake()
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })
@@ -735,7 +757,7 @@ export function createRunner({
       const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')
       for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
-      await Promise.all([...children.map(c => new Promise(ok => c.once('close', ok))), ...[...runs.values()].map(r => r.working)])
+      await Promise.all([...children.map(c => new Promise(ok => c.once('close', ok))), ...[...runs.values()].map(r => r.working), host.close()])
       if (saveTimer) saveAll()
       journals.closeAll()
     },

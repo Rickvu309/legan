@@ -29,8 +29,3 @@ export async function builtHere(folder, commit, options) {
 export const gitSaid = stderr => lastLine(stderr.split('\n').filter(line => /^(?:fatal|error|ERROR|ssh|remote|kex_exchange_identification):/.test(line)).join('\n')) || lastLine(stderr)
 
 export const lastLine = text => text.trim().split('\n').findLast(line => line.trim())?.trim().slice(0, 300) ?? ''
-
-export async function builtHere(folder, commit, options) {
-  const { ok, stdout } = await git(['for-each-ref', '--count=1', '--format=%(refname)', `--points-at=${commit}`, 'refs/heads/legan/'], { cwd: folder, ...options })
-  return ok && stdout.trim() !== ''
-}

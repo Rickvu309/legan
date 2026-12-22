@@ -194,7 +194,7 @@ function changedBy(command, files) {
   return files.map(({ path }) => path).filter(path => command.includes(path) || (scripts && basename(path) === 'package.json'))
 }
 
-async function talk({ agent, model, prompt, place, base, reads, signal, runAgent, emit, limitMs }) {
+async function talk({ agent, model, prompt, place, base, reads, signal, runAgent, agentEnded, emit, limitMs }) {
   const { name, parser } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [] })
   const limit = AbortSignal.timeout(limitMs)
@@ -216,13 +216,18 @@ async function talk({ agent, model, prompt, place, base, reads, signal, runAgent
   }
   signal.throwIfAborted()
   const cost = outcome?.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
-  if (outcome?.type === 'done') return { ...outcome, ...cost }
+  if (outcome?.type === 'done') {
+    agentEnded(null)
+    return { ...outcome, ...cost }
+  }
   if (limit.aborted) throw tooLong()
   if (/sandbox (?:is )?required|sandbox required but unavailable/i.test(ended.stderr)) throw new WorkError('sandbox_unavailable', `${name}'s safety sandbox can't start on this computer, so it did not run. ${lastLine(ended.stderr)}`)
-  throw new WorkError(outcome?.reason ?? null, outcome?.error ?? (lastLine(ended.stderr) || `${name} exited with code ${ended.code} before it finished.`), cost)
+  const error = outcome?.error ?? (lastLine(ended.stderr) || `${name} exited with code ${ended.code} before it finished.`)
+  const refused = agentEnded(error)
+  throw new WorkError(refused?.reason ?? outcome?.reason ?? null, refused?.error ?? error, cost)
 }
 
-export async function build(job, { id, agent, model, prompt, home, repo, blocked, signal, runAgent, emit, onAgent, onDone, send, log, secrets = [], limitMs, checkMs, contained }) {
+export async function build(job, { id, agent, model, prompt, home, repo, blocked, signal, runAgent, agentEnded, emit, onAgent, onDone, send, log, secrets = [], limitMs, checkMs, contained }) {
   if (!repo) throw new WorkError('repo_missing', `Legan may not build in ${job.repository} on this computer. To allow it, run there: legan repo add <folder>`)
   if (!existsSync(repo.path)) throw new WorkError('repo_missing', `The folder of ${repo.key} is gone from this computer. Add it again there with: legan repo add <folder>`)
   let steps = 0
@@ -251,7 +256,7 @@ export async function build(job, { id, agent, model, prompt, home, repo, blocked
   })
 
   onAgent()
-  const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, signal, runAgent, emit, limitMs })
+  const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, signal, runAgent, agentEnded, emit, limitMs })
   const cost = outcome.costUsd === undefined ? {} : { costUsd: outcome.costUsd }
   const question = questionOf(outcome.text)
   if (question) return { type: 'question', text: question, ...cost }
