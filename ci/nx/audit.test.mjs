@@ -52,7 +52,7 @@ test('inputs expand through nx.json namedInputs and the project root, and skip r
 
 test('every cached registry target expands to file globs the audit can check', () => {
   const targets = cachedTargets(registry, nxJson)
-  assert.deepEqual(targets.map(target => target.id), ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'server:typecheck', 'server:lint', 'railway:typecheck', 'ci:boundaries'])
+  assert.deepEqual(targets.map(target => target.id), ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'app:test-contracts', 'server:typecheck', 'server:lint', 'runner:test', 'cli:test', 'railway:typecheck', 'ci:boundaries'])
   for (const target of targets) {
     assert.ok(target.include.includes('ci/nx/*') && target.include.includes('nx.json'), `${target.id} carries the toolchain globs`)
     assert.match(target.command, /^node ci\/nx\/task\.mjs /)
@@ -60,6 +60,10 @@ test('every cached registry target expands to file globs the audit can check', (
   const boundaries = targets.find(target => target.id === 'ci:boundaries')
   for (const glob of ['packwerk.yml', '**/pack.yml', '**/package.json', '**/.gitignore']) assert.ok(boundaries.include.includes(glob), glob)
   for (const id of ['app:lint', 'server:lint']) assert.ok(targets.find(target => target.id === id).include.includes('.gitignore'), id)
+  const contracts = targets.find(target => target.id === 'app:test-contracts')
+  for (const glob of ['app/**/*', 'shared/**/*', 'cli/test/stories.test.js', 'server/src/modules/runs/states.ts', 'server/src/modules/channels/index.ts', 'app/package.json', 'app/bun.lock']) assert.ok(contracts.include.includes(glob), `app:test-contracts declares ${glob}`)
+  for (const glob of ['cli/**/*', 'app/**/*', 'packwerk.yml', 'shared/**/*', 'app/bun.lock']) assert.ok(targets.find(target => target.id === 'cli:test').include.includes(glob), `cli:test declares ${glob}`)
+  assert.ok(targets.find(target => target.id === 'runner:test').include.includes('runner/**/*'))
 })
 
 test('strace arguments split at the top level, and strings decode their escapes', () => {

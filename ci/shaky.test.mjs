@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataOf, firstFailureOf, judge, judgeRun, MAX_FRESH, prOf, merge, passedOnRetry, readList, readShaky, render, runRecord, shakyAnnotation, shakyReport, sightingOf, STORY_LANES } from './shaky.mjs'
+import { dataOf, firstFailureOf, judge, rerunFailures, rerunStateFile, judgeRun, MAX_FRESH, prOf, merge, passedOnRetry, readList, readShaky, render, runRecord, shakyAnnotation, shakyReport, sightingOf, STORY_LANES } from './shaky.mjs'
 import { verdict, JOBS, envName } from './verdict.mjs'
 
 const story = { lane: 'a11y', name: 'pages--toast-inside-agent-panel', files: ['app/src/pages/assist/Assist.stories.jsx'], error: 'color-contrast (1) at .toast' }
@@ -115,6 +115,34 @@ test('the first failure of a test is read from the failing tests list, not the s
   const output = ['✔ steady (1ms)', '✖ goes once (0.6ms)', 'ℹ tests 2', '', '✖ failing tests:', '', 'test at a.test.mjs:4:1', '✖ goes once (0.6ms)', '  Error: first', '      at TestContext'].join('\n')
   assert.equal(firstFailureOf(output, 'goes once'), 'Error: first')
   assert.equal(firstFailureOf(output, 'missing'), 'the first run\'s log names it')
+  const colored = '\u001b[31m✖ goes once \u001b[90m(0.4ms)\u001b[39m\u001b[39m\r\n  Error: first in a terminal\r\n'
+  assert.equal(firstFailureOf(colored, 'goes once'), 'Error: first in a terminal', 'Nx runs a task in a terminal, so its log is colored')
+})
+
+test('a test step reruns only when its first try fails and leaves a rerun state, and a second failure keeps the first log with both durations', async () => {
+  const step = { name: 'cli:unit', tests: 'cli' }
+  const noted = []
+  const note = record => noted.push(record)
+  const run = async results => {
+    const seen = []
+    const attempt = async (stepEnv, { retry }) => {
+      seen.push({ retry, options: stepEnv.NODE_OPTIONS })
+      const result = results.shift()
+      if (result.state) writeFileSync(rerunStateFile(step.name), JSON.stringify(result.state))
+      return { name: step.name, ok: result.ok, ms: result.ms, output: result.output }
+    }
+    return { result: await rerunFailures({ lane: 'cli-unit', step, env: { NODE_OPTIONS: '--max-old-space-size=64' }, attempt, note }), seen }
+  }
+  const options = `--max-old-space-size=64 --test-rerun-failures=${rerunStateFile(step.name)}`
+  const passed = await run([{ ok: true, ms: 5, output: 'fine' }])
+  assert.deepEqual([passed.result.ok, passed.seen], [true, [{ retry: false, options }]])
+  const crashed = await run([{ ok: false, ms: 5, output: 'no tests ran' }])
+  assert.deepEqual([crashed.result.output, crashed.seen.length], ['no tests ran', 1], 'a failure that wrote no rerun state is not retried')
+  const state = [{ 'test/a.test.js:3:1': { passed_on_attempt: 0, name: 'twice' } }]
+  const twice = await run([{ ok: false, ms: 5, output: '✖ twice (1ms)\n  Error: one', state }, { ok: false, ms: 7, output: 'again' }])
+  assert.deepEqual([twice.result.ok, twice.result.ms, twice.result.output, twice.seen.map(s => s.retry)], [false, 12, '✖ twice (1ms)\n  Error: one\nRan the failed tests once more, and they failed again.\n', [false, true]])
+  assert.deepEqual(noted, [])
+  assert.equal(existsSync(rerunStateFile(step.name)), false)
 })
 
 const runUrl = id => `https://github.com/Rickvu309/legan/actions/runs/${id}`
