@@ -23,6 +23,7 @@ export default defineRailway(() => {
       HOST: '0.0.0.0',
       FILES_DIR: '/data/files',
       LOG_LEVEL: 'info',
+      DECK_ENGINE: 'off',
       RAILWAY_RUN_UID: '0',
     },
   })
@@ -42,6 +43,9 @@ export default defineRailway(() => {
         'api/CHANNELS_TOKEN_KEY',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
+        'api/DECKS_WORKING',
+        'api/DECKS_AWAKE',
+        'api/DECK_MEMORY_MB',
       ],
     },
     resources: [db, files, api],
