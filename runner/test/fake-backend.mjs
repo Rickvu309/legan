@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, newest } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutDraft = null, newest } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -164,6 +164,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const form = await new Request('http://x', { method: 'POST', headers: { 'content-type': req.headers['content-type'] }, body: raw }).formData()
       if (form.get('leaseToken') !== run.leaseToken || run.status === 'lost') return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       const path = form.get('path')
+      if (cutDraft && path === cutDraft && form.get('draft')) return send(res, 503, error('upload_cut_off', 'The file was cut off on its way here. Send it again.'))
       const bytes = Buffer.from(await form.get('file').arrayBuffer())
       await busy('artifact', () => {})
       const sha256 = createHash('sha256').update(bytes).digest('hex')

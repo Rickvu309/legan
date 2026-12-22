@@ -13,7 +13,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { documents } from './index.ts'
+import { documents, type DocumentsHandle } from './index.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
@@ -27,12 +27,12 @@ const toolsOf = (spec: RunSpec): Tools => {
 }
 
 async function setup(engine: { on?: boolean } = {}) {
-  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle } | undefined
+  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
-      h = { records: use(workspace), machines: use(machines), runs: use(runs) }
+      h = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents) }
       return {}
     },
   }
@@ -258,18 +258,81 @@ const upload = async (spec: RunSpec, path: string, text: string, draft = true): 
 
 const note = (spec: RunSpec) => upload(spec, 'legan-check-deck.md', 'The deck is ready, but its check did not finish.\n')
 
-test('a report and slides made in one new chat are both kept, also when the run is stopped while the slides are checked', async () => {
-  for (const state of ['done', 'stopped', 'half'] as const) {
+const deckIdOf = async (tools: Tools) => /"deck":\s*"([^"]+)"/.exec(await s.call(tools, 'airdesign_get_app_state'))?.[1]
+const divider = 'const d = insert({ kind: "slide" }); insert({ parent: d, kind: "text", textStyle: "title", text: "Phần hai", box: { x: 120, y: 400, w: 1600, h: 80 } })'
+const documentsIn = async (sessionId: string) => (await s.records.get(s.browser.accountId, 'agentSessions', sessionId))?.data?.['documents']
+
+test('a report and slides made in one new chat are both kept, and on Stop the slides only if the agent said they are complete', async () => {
+  for (const state of ['done', 'complete', 'half'] as const) {
     const sessionId = `ses-both-${state}`
     const run = await s.start('Write the report and make slides', { sessionId })
     const spec = await s.claim()
     await s.title(toolsOf(spec), `Slides ${state}`)
-    if (state === 'half') await s.call(toolsOf(spec), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1], script: 'const p = insert({ kind: "slide" }); insert({ parent: p, kind: "text", textStyle: "title", text: "Only planned", box: { x: 120, y: 80, w: 1600, h: 80 } })' })
+    await s.call(toolsOf(spec), 'airdesign_execute', { deck: await deckIdOf(toolsOf(spec)), script: divider })
     const fileId = await upload(spec, 'report.md', `# Report ${state}\n\nText.\n`, state !== 'done')
+    if (state === 'complete') await note(spec)
     await s.report(spec, state === 'done' ? { type: 'done', text: 'Both are ready.', files: [fileId] } : { type: 'stopped' })
-    const session = (await s.records.get(s.browser.accountId, 'agentSessions', sessionId))?.data
-    assert.deepEqual(session?.['documents'], state === 'half' ? [`doc-${run.id}`] : [`doc-${run.id}`, `deck-${run.id}`], state)
+    assert.deepEqual(await documentsIn(sessionId), state === 'half' ? [`doc-${run.id}`] : [`doc-${run.id}`, `deck-${run.id}`], state)
   }
+})
+
+test('a work item’s answer waits for both the report and the slides, then names both', async () => {
+  await s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: 'issue-both', collection: 'issues', id: 'ISS-9', op: 'put', baseRev: 0, data: { title: 'Q1', status: 'todo', priority: 'none', team: 'studio', creator: 'me', created: '2026-01-01', assignee: null, labels: [] } }])
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-both-item', issueId: 'ISS-9' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Slides of the item')
+  const fileId = await upload(spec, 'report.md', '# Report\n\nText.\n', false)
+  const res = await s.app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { authorization: s.runnerAuth, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'done', text: 'Both are ready.', files: [fileId] }] }) })
+  assert.equal(res.status, 200)
+  assert.equal(await s.documents.agentOutcome(s.browser.accountId, run.id), null)
+  await s.platform.outbox.drain()
+  const answer = await s.documents.agentOutcome(s.browser.accountId, run.id)
+  assert.deepEqual(answer?.results.map(({ document, applied, file }) => [document, applied, file]), [[`doc-${run.id}`, true, 'report.md'], [`deck-${run.id}`, true, 'deck.json']])
+})
+
+test('a computer lost while it checks the slides leaves both the report and the slides, and its own later result updates them', async () => {
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-lost-both' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Before the loss')
+  await upload(spec, 'report.md', '# Report\n\nDraft.\n')
+  await note(spec)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.platform.outbox.drain()
+  assert.deepEqual(await documentsIn('ses-lost-both'), [`doc-${run.id}`, `deck-${run.id}`])
+
+  const fileId = await upload(spec, 'report.md', '# Report\n\nCorrected.\n', false)
+  await s.report(spec, { type: 'done', text: 'Both are ready.', files: [fileId] })
+  assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'done')
+  assert.deepEqual(await documentsIn('ses-lost-both'), [`doc-${run.id}`, `deck-${run.id}`])
+  assert.match(JSON.stringify((await s.records.get(s.browser.accountId, 'documents', `doc-${run.id}`))?.data?.['body']), /Corrected/)
+  for (const id of [`doc-${run.id}`, `deck-${run.id}`]) {
+    const { versions } = (await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { unchecked: boolean; reason: string }[] }
+    assert.deepEqual([versions[0]?.unchecked, versions[0]?.reason], [false, 'agent'], id)
+  }
+  assert.ok(!s.platform.logs.some(entry => entry['event'] === 'outbox.handler_failed' && entry['outboxKey'] === run.id))
+})
+
+test('a computer with an older runner gets the report’s check but nothing about checking slides, because it gets no deck tools', async () => {
+  const form = new FormData()
+  form.set('file', new Blob(['Revenue 12']), 'numbers.md')
+  const { 'content-type': _json, ...headers } = s.browser.headers as Record<string, string>
+  const file = (await (await s.app.request('/api/files', { method: 'POST', headers, body: form })).json()) as { id: string }
+  await s.start('Make slides', { sessionId: 'ses-older', files: [{ fileId: file.id }] })
+  const older = await s.claim({ version: '0.2.17' })
+  assert.equal(older.tools, undefined)
+  assert.match(older.prompt, /\.legan-check\.md/)
+  assert.doesNotMatch(older.prompt, /legan-check-deck/)
+  await ended(older)
+})
+
+test('the private note of the slides’ check is not in what the app reads about the run', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-private-note' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Checked')
+  await note(spec)
+  assert.doesNotMatch(await (await s.get(`/api/runs/${run.id}`)).text(), /legan-check/)
+  await ended(spec)
 })
 
 test('a deck stopped, failed or lost during its check is kept, marked as not checked, and shows no private note', async () => {

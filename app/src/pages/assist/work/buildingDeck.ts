@@ -12,29 +12,40 @@ type Session = Pick<AgentSession, 'id' | 'runs' | 'activities'> & Partial<AgentS
 const CUT_SHORT: Partial<Record<string, string>> = {
   failed: 'Legan couldn’t finish this deck. These slides aren’t saved.',
   stopped: 'You stopped this deck. These slides aren’t saved.',
+  lost: 'Legan lost contact with the computer making this deck. It goes on when the computer is back.',
 }
 
-type Loaded = { deck: PaintedDeck | null; steps: number; asking: Promise<void> | null }
+type Loaded = { deck: PaintedDeck | null; steps: number; asking: Promise<boolean> | null }
 
 const loaded = new Map<string, Loaded>()
 const KEPT = 10
 const SLIDE_TOOLS = 'mcp__legan__'
+const RETRY_MS = 4000
 
-function ask(run: string, steps: number, changed: () => void) {
+const notMadeYet = (error: unknown) => (error as { status?: number } | null)?.status === 404
+
+function ask(run: string, steps: number): Promise<boolean> {
   const held = loaded.get(run) ?? { deck: null, steps: -1, asking: null }
   loaded.delete(run)
   loaded.set(run, held)
   for (const old of [...loaded.keys()].slice(0, -KEPT)) loaded.delete(old)
   if (steps > held.steps) {
     held.steps = steps
-    const before = held.asking ?? Promise.resolve()
+    const before = held.asking ?? Promise.resolve(true)
     held.asking = before.then(async () => {
-      if (held.steps !== steps) return
-      const deck = await api().request<PaintedDeck>('GET', `/decks/runs/${encodeURIComponent(run)}`).catch(() => null)
-      if (deck && deck.rev >= (held.deck?.rev ?? 0)) held.deck = deck
+      if (held.steps !== steps) return true
+      try {
+        const deck = await api().request<PaintedDeck>('GET', `/decks/runs/${encodeURIComponent(run)}`)
+        if (deck.rev >= (held.deck?.rev ?? 0)) held.deck = deck
+        return true
+      } catch (error) {
+        if (notMadeYet(error)) return true
+        if (held.steps === steps) held.steps = -1
+        return false
+      }
     })
   }
-  void held.asking?.then(changed)
+  return held.asking ?? Promise.resolve(true)
 }
 
 export function useRunDeck(run: string | null, steps: number): PaintedDeck | null {
@@ -44,8 +55,17 @@ export function useRunDeck(run: string | null, steps: number): PaintedDeck | nul
   useEffect(() => {
     if (!id) return undefined
     let here = true
-    ask(id, steps, () => { if (here) show(n => n + 1) })
-    return () => { here = false }
+    let again: ReturnType<typeof setTimeout> | undefined
+    const load = () => void ask(id, steps).then(done => {
+      if (!here) return
+      show(n => n + 1)
+      if (!done) again = setTimeout(load, RETRY_MS)
+    })
+    load()
+    return () => {
+      here = false
+      clearTimeout(again)
+    }
   }, [id, steps])
   return run ? loaded.get(run)?.deck ?? null : null
 }

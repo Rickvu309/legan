@@ -18,6 +18,7 @@ type Story = StoryObj
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 
 let ready = 0
+let failing = false
 
 const deckRun = (name: string, { had = 0, planned = false }: { had?: number; planned?: boolean } = {}) => {
   const session = 'story-' + name, run = 'run-' + name, id = 'deck-' + run
@@ -41,9 +42,15 @@ const deckRun = (name: string, { had = 0, planned = false }: { had?: number; pla
       end('done')
     },
     stop: () => end('stopped'),
+    fail: (on: boolean) => { failing = on },
+    lose: () => {
+      update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === run ? { ...r, state: 'lost' as const } : r)) }))
+      change(x => ({ ...x, runs: x.runs.map(r => ({ ...r, state: 'lost' as const })) }))
+    },
     story: page('/workbench/' + session, {
       setup: () => {
         ready = 0
+        failing = false
         if (had) addPaintedDeck(id)
         scriptLive({ api: { runs: { events: async () => ({ events: [], lastSeq: 0 }) } } })
         update(s => ({
@@ -58,7 +65,7 @@ const deckRun = (name: string, { had = 0, planned = false }: { had?: number; pla
       beforeEach: () => {
         localStorage.removeItem('legan.split.work-session')
         const server = serve({
-          [`/decks/runs/${run}`]: () => (ready ? { body: { ...paintedSample, rev: ready, slides: planned ? paintedSample.slides.map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
+          [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? paintedSample.slides.map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
           [`/documents/${id}/slides`]: () => ({ body: had ? { ...paintedSample, slides: paintedSample.slides.slice(0, had) } : paintedSample, wait: new Promise(done => setTimeout(done, 300)) }),
         })
         return server.restore
@@ -100,6 +107,25 @@ export const PlannedFirst: Story = {
     outlined.show(3)
     await waitFor(() => expect(pane.getByText('Slide 3 of 4')).toBeVisible())
     await expect(pane.getByText('Legan is making this deck. 3 of 4 slides are ready.')).toBeInTheDocument()
+  },
+}
+
+const flaky = deckRun('deck-flaky')
+
+export const PreviewRetried: Story = {
+  ...flaky.story,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Chat details' })
+    flaky.fail(true)
+    flaky.show(2)
+    await new Promise(done => setTimeout(done, 400))
+    await expect(within(canvasElement).queryByRole('complementary', { name: 'Document pane' })).toBeNull()
+    flaky.fail(false)
+    const pane = within(await within(canvasElement).findByRole('complementary', { name: 'Document pane' }, { timeout: 6000 }))
+    await waitFor(() => expect(pane.getByText('Slide 2 of 2')).toBeVisible())
+    flaky.lose()
+    await waitFor(() => expect(pane.getByText(/^Legan lost contact with the computer making this deck/)).toBeVisible())
+    await waitFor(() => expect(pane.queryByText(/^Legan is making this deck/)).toBeNull())
   },
 }
 
