@@ -6,6 +6,7 @@ import { sessionDocumentIds } from './sessionDocuments.ts'
 import { plainLabel } from './resultDraft.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'
+import type { Start } from './pendingWork.ts'
 import type { AgentChat, AgentSession, Issue, Project, Team } from '../../../../shared/index.ts'
 
 type ShownState = ReturnType<typeof sessionState>
@@ -63,7 +64,6 @@ type Reruns = Readonly<Partial<Record<string, Rerun>>> | null | undefined
 
 type StartInput = { title?: string | null; message?: string; documentId?: string | null; issueId?: string | null; projectId?: string | null }
 
-type PendingStart = NonNullable<AppState['pendingWork']>[string]
 
 type NameParts = { name: string; base: string; suffix: string | null; hint: string | null }
 
@@ -115,12 +115,12 @@ function sessionItem(s: AgentSession, issues: readonly IssueRef[], agentRuns: Ag
   }
 }
 
-function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt }: PendingStart, decks: Decks | null): WorkItem {
+function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt, unsent }: Start, decks: Decks | null): WorkItem {
   const input = started as StartInput
   return {
     id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled chat',
-    subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : 'Sending…',
-    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error ? 'failed' : 'running', unread: false, icon: input.documentId ? documentMark(decks?.get(input.documentId)) : 'server', issue: input.issueId ?? null, issueStatus: null,
+    subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : unsent ? 'Not sent' : 'Sending…',
+    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error || unsent ? 'failed' : 'running', unread: false, icon: input.documentId ? documentMark(decks?.get(input.documentId)) : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at!, createdAt: at!, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
     project: input.projectId ?? null, parent: null, children: [],
   }
@@ -227,7 +227,7 @@ export function workList({
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }: {
   sessions?: readonly AgentSession[]
-  pending?: Readonly<Record<string, PendingStart>> | null
+  pending?: Readonly<Record<string, Start>> | null
   chats?: readonly ChatRef[]
   projects?: readonly ProjectRef[]
   teams?: readonly TeamRef[]
