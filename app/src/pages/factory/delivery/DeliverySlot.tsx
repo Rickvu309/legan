@@ -1,0 +1,158 @@
+import { Fragment, useId, useState, type ReactNode } from 'react'
+import type { MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { Button, Callout, Collapse, Icon, Tooltip, copyWithToast, useDelayedPending } from '../../../design-system/index.ts'
+import { useTime } from '../../../lib/presentation.ts'
+import { hrefTo } from '../../../lib/router.ts'
+import { useStore } from '../../../lib/store.ts'
+import { recentText, whenText } from '../../../lib/when.ts'
+import { recordPath, type RecordKind } from '../kit/kinds.ts'
+import { Section } from '../kit/RecordPage.tsx'
+import { revisionPath } from '../work-orders/links.ts'
+import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { deliveryApi } from './api.ts'
+import { useAsk, useDelivering } from './useDelivery.tsx'
+import { failureWords } from './words.ts'
+import './delivery.css'
+
+type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[]; onBuildAgain?: () => void }
+
+export function DeliverySlot({ order, attempts, onBuildAgain }: SlotProps) {
+  const found = useDelivering(order, attempts)
+  if (!found) return null
+  const { attempt, delivery } = found
+  return (
+    <>
+      {delivery && order.stage === 'delivery_failed' && <Failure delivery={delivery} attempt={attempt} {...(onBuildAgain && { onBuildAgain })} />}
+      <Section title="Pull request" action={delivery?.pullRequest && delivery.pullRequest.state !== 'merged' && <CheckAgain delivery={delivery} />}>
+        <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
+        <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
+      </Section>
+    </>
+  )
+}
+
+function Failure({ delivery, attempt, onBuildAgain }: { delivery: WorkDelivery; attempt: WorkAttempt; onBuildAgain?: () => void }) {
+  const { machine, machineName } = attempt.target
+  const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
+  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository })
+  const build = act === 'build' && onBuildAgain
+  return (
+    <Callout tone="error" title={title}>
+      <p>{text}</p>
+      {(command || link || build) && (
+        <div className="fac-callout-acts">
+          {command && <Button size="sm" icon="copy" aria-label={`Copy command: ${command}`} onClick={() => copyWithToast(command, 'Command copied')}><code className="dlv-command">{command}</code></Button>}
+          {link && <Button size="sm" icon="asOpenOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
+          {build && <Button size="sm" onClick={build}>Build again</Button>}
+        </div>
+      )}
+    </Callout>
+  )
+}
+
+const STATE: Record<PullRequest['state'], string> = { open: 'Open', merged: 'Merged', closed: 'Closed' }
+
+function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAttempt; delivery: WorkDelivery | null }) {
+  const computer: { repos?: MachineRepository[] | null } | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
+  const target = computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
+  const pullRequest = delivery?.pullRequest ?? null
+  const branch = delivery?.branch ?? attempt.evidence?.branch
+  const title = pullRequest?.title ?? `${order.key} ${attempt.title}`
+  return (
+    <div className="dlv-card">
+      <div className="dlv-head">
+        <div className="dlv-words">
+          {pullRequest
+            ? <a className="dlv-title" href={pullRequest.url} target="_blank" rel="noreferrer">{title} <span className="dlv-number">#{pullRequest.number}</span></a>
+            : <span className="dlv-title">{title}</span>}
+          {branch && <span className="type-id dlv-branch">{branch}{target && <><Icon name="arrowRight" /><span className="sr-only">into</span>{target}</>}</span>}
+        </div>
+        {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">Not opened yet</span>}
+      </div>
+      {pullRequest && delivery && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
+      <WhatItSays attempt={attempt.id} />
+    </div>
+  )
+}
+
+function Seen({ pullRequest: { state, seenAt } }: { pullRequest: PullRequest }) {
+  const time = useTime()
+  const seen = `Seen ${recentText(seenAt) ?? time(whenText(seenAt))}`
+  return <Tooltip label={seen}><span className="dlv-state" data-state={state} tabIndex={0}>{STATE[state]}<span className="sr-only">, {seen}</span></span></Tooltip>
+}
+
+const ENDED_BADLY = new Set(['failed', 'stopped', 'lost'])
+
+function CheckAgain({ delivery }: { delivery: WorkDelivery }) {
+  const [asked, setAsked] = useState('')
+  const run = useStore(s => s.agentRuns?.find(one => one.id === asked))
+  const { busy, ask } = useAsk(delivery.pullRequest?.seenAt)
+  const live = run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
+  const trouble = run?.state === 'queued' ? run.queuedReason : run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null
+  const check = async () => {
+    const id = await ask('refresh', input => deliveryApi().refreshDelivery(delivery.id, input))
+    if (id) setAsked(id)
+  }
+  return (
+    <span className="dlv-check">
+      <span className="dlv-trouble" role="status">{trouble}</span>
+      <Button kind="ghost" size="sm" loading={busy || live} onClick={() => void check()}>Check GitHub</Button>
+    </span>
+  )
+}
+
+type Text = { state: 'closed' | 'loading' } | { state: 'ready'; body: string } | { state: 'failed'; error: string }
+
+function WhatItSays({ attempt }: { attempt: string }) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState<Text>({ state: 'closed' })
+  const slow = useDelayedPending(text.state === 'loading', { delay: 200, minDuration: 0 })
+  const load = async () => {
+    setText({ state: 'loading' })
+    try {
+      const { body } = await deliveryApi().pullRequestText(attempt)
+      setText({ state: 'ready', body })
+    } catch (error) {
+      setText({ state: 'failed', error: refusalOf(error) })
+    }
+  }
+  const toggle = () => {
+    if (!open && text.state !== 'ready' && text.state !== 'loading') void load()
+    setOpen(!open)
+  }
+  return (
+    <div className="dlv-says">
+      <Button kind="ghost" size="sm" icon={open ? 'chevronDown' : 'chevronRight'} aria-expanded={open} aria-controls={id} onClick={toggle}>What it says</Button>
+      <div id={id}>
+        <Collapse open={open}>
+          {text.state === 'ready' && <pre className="dlv-text" tabIndex={0} role="region" aria-label="Pull request text">{text.body}</pre>}
+          {text.state === 'loading' && slow && <p className="dlv-more" role="status">Loading the text</p>}
+          {text.state === 'failed' && <div className="dlv-failed" role="alert"><p>{text.error}</p><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
+        </Collapse>
+      </div>
+    </div>
+  )
+}
+
+function Trace({ order, attempt, pullRequest }: { order: WorkOrder; attempt: WorkAttempt; pullRequest: PullRequest | null }) {
+  const steps: { id: string; link: ReactNode }[] = [
+    ...attempt.pins.requirements.map(pin => ({ id: pin.id, link: <Source kind="requirement" pin={pin} /> })),
+    { id: 'blueprint', link: <Source kind="blueprint" pin={attempt.pins.blueprint} /> },
+    { id: 'order', link: <a href={hrefTo(recordPath('workOrder', order.key))}>{order.key}</a> },
+    { id: 'attempt', link: <a href={hrefTo(`${recordPath('workOrder', order.key)}?attempt=${attempt.n}`)}>Attempt {attempt.n}</a> },
+    ...(pullRequest ? [{ id: 'pull', link: <a href={pullRequest.url} target="_blank" rel="noreferrer">#{pullRequest.number}</a> }] : []),
+  ]
+  return (
+    <ol className="dlv-trace" aria-label="Built from">
+      {steps.map(({ id, link }, i) => <Fragment key={id}><li>{i > 0 && <Icon name="chevronRight" />}{link}</li></Fragment>)}
+    </ol>
+  )
+}
+
+function Source({ kind, pin }: { kind: Extract<RecordKind, 'requirement' | 'blueprint'>; pin: SpecPin }) {
+  const revision = useStore(s => s.factoryRevisions?.find(one => one.of === pin.id && one.n === pin.revision))
+  const record = useStore(s => (kind === 'blueprint' ? s.blueprints : s.requirements)?.find(one => one.id === pin.id))
+  const key = revision?.key ?? record?.key ?? pin.id
+  return <a href={hrefTo(revisionPath(kind, key, pin.revision))} title={revision?.title ?? record?.title}>{key} revision {pin.revision}</a>
+}

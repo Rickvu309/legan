@@ -6,6 +6,8 @@ import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
 import { useBuild } from './attempts/useBuild.tsx'
 import { compose } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
+import { DeliverySlot } from './delivery/DeliverySlot.tsx'
+import { useDelivery } from './delivery/useDelivery.tsx'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { RequirementPage } from './requirements/RequirementPage.tsx'
 import { TargetSlot } from './target/TargetSlot.tsx'
@@ -28,6 +30,8 @@ slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
 slots.AttemptLine = AttemptLine
 slots.useBuild = useBuild
+slots.DeliverySlot = DeliverySlot
+slots.useDelivery = useDelivery
 
 export function Host() {
   const enabled = useStore(factoryOn)

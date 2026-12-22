@@ -1,4 +1,4 @@
-import type { Blueprint, Criterion, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkTargets } from '../../../../shared/index.ts'
+import type { Blueprint, Criterion, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -261,6 +261,9 @@ export function createApi({
       startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${segment(id)}/attempts`, { json: needsRequestId(input) })).attempt,
       log: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${segment(id)}`, options)).attempt,
+      pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string } }>('GET', `/factory/attempts/${segment(attemptId)}/pull-request`, options)).pullRequest,
+      deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${segment(attemptId)}/deliver`, { json: needsRequestId(input) })).delivery,
+      refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${segment(deliveryId)}/refresh`, { json: needsRequestId(input) })).run,
     },
     channels: {
       state: (options?: ReadOptions) => request<Fields>('GET', '/channels', options),
