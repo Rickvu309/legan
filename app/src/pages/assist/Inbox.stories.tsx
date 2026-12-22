@@ -31,8 +31,8 @@ export const InboxIssueChat: Story = {
 export const InboxIssueOneEvent: Story = { ...page('/inbox/n3'), name: 'Inbox issue with one event' }
 export const InboxLongEvent: Story = {
   ...page('/inbox/n-long', { setup: prepend(notice('n-long', {
-    who: 'ln', kind: 'mention', line: 'Lan Nguyễn mentioned you in a reply on the launch thread',
-    body: { text: '@Tuấn could you check whether the second paragraph still promises the Jan 15 date, since the webinar moved to Jan 19 and the customer list was refreshed this morning?' },
+    who: 'ln', kind: 'mention', line: 'Lan Nguyễn mentioned you in a reply on the alert thread',
+    body: { text: '@Tuấn could you check whether the second paragraph still promises the Jan 15 date, since the briefing moved to Jan 19 and the client list was refreshed this morning?' },
   })) }),
   name: 'Inbox long event',
 }
@@ -83,7 +83,7 @@ export const InboxAt320 = atPhone(320)
 export const InboxAt390 = atPhone(390)
 
 const OUTCOMES: Outcome[] = [
-  ['waiting_input', 'om-asked', 'Pick the webinar list', 'Legan needs your input', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-asked-q', runId: run.id, at: run.endedAt!, type: 'elicitation', body: 'Which list should get the invite?' }] })],
+  ['waiting_input', 'om-asked', 'Pick the briefing list', 'Legan needs your input', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-asked-q', runId: run.id, at: run.endedAt!, type: 'elicitation', body: 'Which list should get the invite?' }] })],
   ['done', 'om-done', 'Draft the bakery newsletter', 'Legan finished working on this', (run, ask) => ({ runs: [run], doneAt: run.endedAt, activities: [ask, { id: 'om-done-r', runId: run.id, at: run.endedAt!, type: 'response', body: 'The draft is ready.' }] })],
   ['failed', 'om-failed', 'Rebuild the pricing table', 'Legan couldn’t finish', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-failed-e', runId: run.id, at: run.endedAt!, type: 'error', body: 'The pricing table could not be built.' }] })],
   ['lost', 'om-lost', 'Sort the supplier receipts', 'Legan lost contact with “Studio laptop”', (run, ask) => ({ runs: [{ ...run, state: 'lost' }], activities: [ask] })],

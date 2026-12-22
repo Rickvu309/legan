@@ -15,7 +15,7 @@ test('an offline computer offers another one when one is online', () => {
 })
 
 test('an offline computer with no other online says how to bring it back and opens Computers', () => {
-  assert.deepEqual(sendReason({ remote: true, chosen: THINKPAD, computers: [THINKPAD] }), { text: '“ThinkPad” is offline. Wake it, or start Legan on it again.', action: 'computers', blocked: true })
+  assert.deepEqual(sendReason({ remote: true, chosen: THINKPAD, computers: [THINKPAD] }), { text: 'Your computer is offline. Wake it, or start Legan on it again.', action: 'computers', blocked: true })
 })
 
 test('a failed upload blocks sending until it is removed', () => {

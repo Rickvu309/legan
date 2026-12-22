@@ -203,8 +203,8 @@ test('a snapshot the server keeps refusing reports its own status, so the page c
 })
 
 test('a signed-in account starts from its own empty workspace, never the demo data', async () => {
-  const demo = fresh()
-  assert.ok(demo.projects.length > 0)
+  startStore([{ data: { projects: [{ id: 'demo-project', name: 'Demo' }] as ReturnType<typeof getState>['projects'] } }])
+  assert.equal(getState().projects.length, 1)
   const server = backend()
   const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} })
   assert.equal(result.state, 'signed-in')

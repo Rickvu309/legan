@@ -1,4 +1,4 @@
-type Kind = 'read' | 'edit' | 'write' | 'search' | 'run' | 'web' | 'other'
+type Kind = 'read' | 'edit' | 'write' | 'search' | 'web' | 'other'
 type Step = { tool?: string | null; status?: string; title?: string }
 
 const KINDS: Record<Kind, readonly [string, string]> = {
@@ -6,9 +6,8 @@ const KINDS: Record<Kind, readonly [string, string]> = {
   edit: ['edited', 'file'],
   write: ['wrote', 'file'],
   search: ['searched', 'time'],
-  run: ['ran', 'command'],
   web: ['looked up', 'page'],
-  other: ['used', 'tool'],
+  other: ['took', 'step'],
 }
 
 const KIND_OF: Partial<Record<string, Kind>> = {
@@ -20,8 +19,6 @@ const KIND_OF: Partial<Record<string, Kind>> = {
   Write: 'write',
   Grep: 'search',
   Glob: 'search',
-  Bash: 'run',
-  command_execution: 'run',
   WebFetch: 'web',
   WebSearch: 'web',
   web_search: 'web',

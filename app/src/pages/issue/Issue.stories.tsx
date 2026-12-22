@@ -147,7 +147,7 @@ export const IssueFromChannels: Story = {
     expect(within(created).getByText('Ana Ruiz')).toBeInTheDocument()
     expect(within(created).getByText('launch-notes.pdf')).toBeInTheDocument()
 
-    const docLink = (await screen.findAllByRole('button', { name: new RegExp('^' + TITLE) })).find(button => button.closest('li.ses-card'))
+    const docLink = (await screen.findAllByRole('article', { name: new RegExp('^' + TITLE) })).find(item => item.closest('li.ses-card'))
     const card = docLink!.closest<HTMLElement>('li.ses-card')!
     expect(within(card).getByText(/The brief is ready/)).toBeInTheDocument()
     expect(within(card).getByText(/Added a/)).toBeInTheDocument()
@@ -214,7 +214,7 @@ const REPORTED_HAIKU = 'claude-haiku-4-5-20251001'
 type RunEnd = { state: RunState; last: Pick<SessionActivity, 'type' | 'body' | 'signal' | 'title'> | null }
 const RUN_ENDS = {
   running: { state: 'running', last: null },
-  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the launch email use?' } },
+  waiting_input: { state: 'waiting_input', last: { type: 'elicitation', body: 'Which date should the alert email use?' } },
   stopped: { state: 'stopped', last: { type: 'response', signal: 'stop', body: 'You stopped this run.' } },
   failed: { state: 'failed', last: { type: 'error', title: 'Legan couldn’t finish', body: 'The agent exited.' } },
   lost: { state: 'lost', last: null },
@@ -224,11 +224,11 @@ const serverSends = (state: RunEndState, startedAt: string) => {
   const { last }: RunEnd = RUN_ENDS[state]
   const run: SessionRun = { id: 'run-story-haiku', state, agent: 'claude', model: REPORTED_HAIKU, startedAt, ...(state !== 'running' && { endedAt: startedAt }) }
   const activities: SessionActivity[] = [
-    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the launch email.' },
+    { id: 'run-story-haiku-ask', runId: run.id, at: startedAt, type: 'prompt', body: 'Draft the alert email.' },
     ...(last ? [{ id: 'run-story-haiku-end', runId: run.id, at: startedAt, ...last }] : []),
   ]
   update(s => ({ agentSessions: [
-    { id: 'ses-story-haiku', issue: 'ADV-1', title: 'Draft the launch email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
+    { id: 'ses-story-haiku', issue: 'ADV-1', title: 'Draft the alert email', agent: 'claude', createdAt: startedAt, sessionId: null, plan: null, runs: [run], activities } as AgentSession,
     ...s.agentSessions.filter(x => x.id !== 'ses-story-haiku'),
   ] }))
 }
@@ -448,6 +448,27 @@ export const AgentWithoutSession: Story = {
   },
 }
 
+const firstId = () => getState().issues.find(i => i.team === 'mkt')!.id
+const firstIssue = () => '/issue/' + firstId()
+
+export const IssueKeysStayOutOfAgent: Story = {
+  ...page('/issue', { setup: firstIssue }),
+  name: 'Delete does nothing to the issue while focus is in the Agent panel',
+  play: async ({ canvasElement }) => {
+    const id = firstId()
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Agent' }))
+    const close = within(await screen.findByRole('complementary', { name: 'Agent' })).getByRole('button', { name: 'Close agent' })
+    close.focus()
+    await userEvent.keyboard('{Control>}{Backspace}{/Control}')
+    await expect(getState().issues.some(i => i.id === id)).toBe(true)
+    await expect(getRoute().path).toBe('/issue/' + id)
+    c.getByRole('button', { name: 'Issue options' }).focus()
+    await userEvent.keyboard('{Control>}{Backspace}{/Control}')
+    await waitFor(() => expect(getState().issues.some(i => i.id === id)).toBe(false))
+  },
+}
+
 const FOLLOW_NAME = /^(un)?(subscribe|follow)\b/i
 const followControls = () => [...screen.queryAllByRole('button', { name: FOLLOW_NAME }), ...screen.queryAllByRole('menuitem', { name: FOLLOW_NAME })]
 
@@ -464,6 +485,41 @@ export const OneFollowControl: Story = {
     const before = follow.textContent
     await userEvent.click(follow)
     await waitFor(() => expect(followControls()[0]!.textContent).not.toBe(before))
+  },
+}
+
+export const IssueCopyKeys: Story = {
+  ...page('/issue', { setup: firstIssue }),
+  name: 'Copy the ID and the link from the keyboard',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text) } }, configurable: true })
+    try {
+      await userEvent.hover(await c.findByRole('button', { name: 'Copy issue ID' }))
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/\.$/))
+      await userEvent.keyboard('{Control>}.{/Control}')
+      await waitFor(() => expect(copied).toEqual([firstId()]))
+      await userEvent.keyboard('{Control>}{Shift>}<{/Shift}{/Control}')
+      await waitFor(() => expect(copied[1]).toMatch(new RegExp('/issue/' + firstId() + '$')))
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else delete (navigator as { clipboard?: Clipboard }).clipboard
+    }
+  },
+}
+export const IssueDeleteKeys: Story = {
+  ...page('/issue', { setup: firstIssue }),
+  name: 'Delete from the keyboard, with Undo',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Issue options' })
+    const id = firstId()
+    await userEvent.keyboard('{Control>}{Backspace}{/Control}')
+    await waitFor(() => expect(screen.getByText(id + ' deleted')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(getRoute().path).toBe('/issue/' + id))
+    await expect(getState().issues.some(i => i.id === id)).toBe(true)
   },
 }
 

@@ -126,7 +126,7 @@ function addCompare() {
   const me = getState().session.me
   const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
   const first: Block[] = [goal, { id: 'c-1', type: 'p', text: 'Send the email.' }]
-  const middle: Block[] = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
+  const middle: Block[] = [goal, { id: 'c-1', type: 'p', text: 'Send the alert email.' }, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
   const now: Block[] = [...middle, { id: 'c-3', type: 'p', text: TAB_LINE }]
   update(s => ({
     documents: [{
@@ -173,7 +173,7 @@ export const CompareWithCurrent: Story = {
 function addTwoWays() {
   const me = getState().session.me
   const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
-  const now: Block[] = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }]
+  const now: Block[] = [goal, { id: 'c-1', type: 'p', text: 'Send the alert email.' }]
   const legan: Block[] = [...now, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
   const tab: Block[] = [...legan, { id: 'c-3', type: 'p', text: TAB_LINE }]
   update(s => ({
@@ -492,12 +492,12 @@ function addHistoryThread(open: string, { kept = false, view = null }: { kept?: 
     documents: s.documents.map(d => {
       if (d.id === 'deck-run-1') {
         const first = { ...d, ...withVersion(d, { note: '', by: 'legan', at: ago(30) }) }
-        const slides = first.slides!.map((slide, i) => i === 0 ? { ...slide, title: 'Launch review, January' } : slide)
+        const slides = first.slides!.map((slide, i) => i === 0 ? { ...slide, title: 'Alert review, January' } : slide)
         const deck = { ...first, slides, ...withVersion({ ...first, slides }, { note: '', by: 'legan', at: ago(5) }) }
         return kept ? withKept(deck, me, ago(1)) : deck
       }
       if (d.id === 'doc-run-1') {
-        const before = [block('h1' as BlockType, 'Launch email plan'), block('p', 'Send the launch email on Jan 15.')]
+        const before = [block('h1' as BlockType, 'Land rights memo'), block('p', 'Land rent is due on Jan 15.')]
         return { ...d, revision: 2, revisions: [
           { n: 2, who: 'legan', date: 'Dec 16, 2026', time: '9:40 AM', body: d.body as Block[] },
           { n: 1, who: 'legan', date: 'Dec 16, 2026', time: '9:10 AM', body: before },
@@ -508,12 +508,12 @@ function addHistoryThread(open: string, { kept = false, view = null }: { kept?: 
     ...(kept && { keptEdits: { 'deck-run-1': 3 } }),
     ...(view && { documentView: view }),
     agentSessions: [{
-      id: 'story-history', issue: null, document: open, documents: ['doc-run-1', 'deck-run-1'], project: null, title: 'Prepare the launch review',
+      id: 'story-history', issue: null, document: open, documents: ['doc-run-1', 'deck-run-1'], project: null, title: 'Prepare the land review',
       creator: me, createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: 'story-history', plan: null, folder: 'work-story-history',
       runs: [{ id: 'run-history-1', state: 'done', startedAt: ago(40), endedAt: ago(30), agent: 'claude', model: 'sonnet' }],
       activities: [
-        { id: 'run-history-1-ask', runId: 'run-history-1', at: ago(40), type: 'prompt', body: 'Make a launch review deck and an email plan.' },
-        { id: 'run-history-1-end', runId: 'run-history-1', at: ago(30), type: 'response', body: 'The deck and the email plan are ready.' },
+        { id: 'run-history-1-ask', runId: 'run-history-1', at: ago(40), type: 'prompt', body: 'Make a land review deck and a memo.' },
+        { id: 'run-history-1-end', runId: 'run-history-1', at: ago(30), type: 'response', body: 'The deck and the memo are ready.' },
       ],
     }, ...s.agentSessions],
   }))
@@ -541,7 +541,7 @@ export const PaneDeckHistory: Story = {
   play: async () => {
     const p = within(await paneOf())
     await userEvent.click(await p.findByRole('button', { name: 'Version history' }))
-    await backOneLevel('Launch review deck')
+    await backOneLevel('Land review deck')
     await expect(p.getByRole('radiogroup', { name: 'View' })).toBeVisible()
     await expect(p.getByRole('button', { name: 'Version history' })).toHaveFocus()
     await iconMatchesMenu(p, p.getByRole('button', { name: 'Version history' }))
@@ -555,7 +555,7 @@ export const PaneDocumentHistory: Story = {
     const p = within(await paneOf())
     await userEvent.click(await p.findByRole('button', { name: /Document metadata/ }))
     await userEvent.click(await screen.findByRole('button', { name: /Open document history/ }))
-    await backOneLevel('Launch email plan')
+    await backOneLevel('Land rights memo')
     await expect(p.getByRole('textbox', { name: 'Title' })).toBeVisible()
   },
 }
@@ -640,10 +640,10 @@ export const PaneDeckOldTabNote: Story = {
     await onTitleEdge(pane, p.getByRole('textbox', { name: 'Title' }))
     await oneRowBar(pane)
     await userEvent.click(p.getByRole('button', { name: 'Compare' }))
-    const d = within(await historyOf('Launch review deck'))
+    const d = within(await historyOf('Land review deck'))
     await expect(option(d, 3)).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Launch review deck' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Land review deck' })).toBeNull())
     await waitFor(() => expect(pane).toBeVisible())
   },
 }

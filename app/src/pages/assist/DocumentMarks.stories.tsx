@@ -34,7 +34,7 @@ export const DocumentMarksPanelReport: Story = {
   name: 'Document marks, the agent panel names a report with the document mark',
   play: async () => {
     const root = await panel()
-    const chip = (await root.findByText('Launch email plan', { selector: '.reslink *' })).closest('.reslink')
+    const chip = (await root.findByText('Land rights memo', { selector: '.reslink *' })).closest('.reslink')
     await expect(drawing(chip)).toBe(registered('docRow'))
   },
 }
@@ -42,13 +42,13 @@ export const DocumentMarksPanelReport: Story = {
 const cited = () => {
   addServerDocuments()
   const run: AgentChat = {
-    id: 'run-mark-cites', kind: 'chat', title: 'Launch files', prompt: 'Which files cover the launch?', issue: null, model: null as unknown as string, team: 'mkt',
+    id: 'run-mark-cites', kind: 'chat', title: 'Alert files', prompt: 'Which files cover the alert?', issue: null, model: null as unknown as string, team: 'mkt',
     project: null, status: 'ready', startedAt: '9:40 AM', createdAt: '2026-12-18T09:40:00.000Z', updatedAt: '2026-12-18T09:41:00.000Z',
     sources: [], files: [], sessionOnly: true, messages: [
-      { id: 'c1', role: 'user', text: 'Which files cover the launch?' },
-      { id: 'c2', role: 'agent', text: 'Two files cover the launch.', steps: [], worked: 1, cites: [
-        { kind: 'doc', id: 'doc-run-1', label: 'Launch email plan', to: '/document/doc-run-1' },
-        { kind: 'doc', docKind: 'deck', id: 'deck-run-1', label: 'Launch review deck', to: '/document/deck-run-1' },
+      { id: 'c1', role: 'user', text: 'Which files cover the alert?' },
+      { id: 'c2', role: 'agent', text: 'Two files cover the alert.', steps: [], worked: 1, cites: [
+        { kind: 'doc', id: 'doc-run-1', label: 'Land rights memo', to: '/document/doc-run-1' },
+        { kind: 'doc', docKind: 'deck', id: 'deck-run-1', label: 'Land review deck', to: '/document/deck-run-1' },
       ] },
     ],
   }
@@ -62,8 +62,8 @@ export const DocumentMarksCites: Story = {
   play: async () => {
     const root = await panel()
     const cite = async (label: string) => (await root.findByText(label, { selector: '.as-cite, .as-cite *' })).closest('.as-cite')
-    await expect(drawing(await cite('Launch email plan'))).toBe(registered('docRow'))
-    await expect(drawing(await cite('Launch review deck'))).toBe(registered('deck'))
+    await expect(drawing(await cite('Land rights memo'))).toBe(registered('docRow'))
+    await expect(drawing(await cite('Land review deck'))).toBe(registered('deck'))
   },
 }
 
@@ -125,7 +125,7 @@ export const DocumentMarksCitesGroup: Story = {
     }, { timeout: 15000 })
     const read = reply.steps!.filter(step => step.title === 'Read documents')
     await expect(read).toHaveLength(1)
-    await expect(read[0]!.detail).toBe('Launch email plan, Launch review deck')
+    await expect(read[0]!.detail).toBe('Land rights memo, Land review deck')
     await expect(reply.cites!.filter(c => c.kind === 'doc').map(c => c.id)).toEqual(['doc-run-1', 'deck-run-1'])
   },
 }
