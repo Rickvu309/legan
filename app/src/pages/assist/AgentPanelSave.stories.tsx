@@ -34,11 +34,11 @@ function deckSession() {
   update(s => ({
     computer: { ...demoComputer(), ...s.computer, status: 'online' },
     agentSessions: [{
-      id: 'ses-deck', issue: null, document: DECK, documents: [DECK], project: null, title: 'Launch review deck', creator: s.session.me,
+      id: 'ses-deck', issue: null, document: DECK, documents: [DECK], project: null, title: 'Land review deck', creator: s.session.me,
       createdAt: at, seenAt: at, agent: 'claude', sessionId: 'ses-deck', plan: null, folder: 'work-deck',
       runs: [{ id: 'run-deck-1', state: 'done', startedAt: at, endedAt: at, agent: 'claude', model: 'sonnet' }],
       activities: [
-        { id: 'run-deck-1-ask', runId: 'run-deck-1', at, type: 'prompt', body: 'Build the launch review deck.' },
+        { id: 'run-deck-1-ask', runId: 'run-deck-1', at, type: 'prompt', body: 'Build the land review deck.' },
         { id: 'run-deck-1-end', runId: 'run-deck-1', at, type: 'response', body: 'The deck is ready.' },
       ],
     }, ...s.agentSessions],
@@ -95,6 +95,6 @@ export const AgentPanelSaveRefused = saveStory('Agent panel says the deck edit w
 }, async () => {
   const root = await editSlideThenAsk()
   await waitFor(() => expect(server!.saves.map(x => x.id)).toContain(DECK))
-  await waitFor(() => expect(within(root).getByText('Not sent. Your edits to “Launch review deck” weren’t saved.')).toBeVisible())
+  await waitFor(() => expect(within(root).getByText('Not sent. Your edits to “Land review deck” weren’t saved.')).toBeVisible())
   expect(server!.calls).toHaveLength(0)
 })

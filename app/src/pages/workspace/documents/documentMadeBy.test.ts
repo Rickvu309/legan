@@ -5,7 +5,7 @@ import { workOf } from './documentMadeBy.ts'
 type Over = { issue?: string | null; document?: string | null; documents?: string[]; createdAt?: string; activities?: { type: string; at: string }[] }
 
 const session = (id: string, over: Over = {}) => ({ id, title: 'Thread ' + id, issue: null, document: null, documents: [], createdAt: '2026-12-10T09:00:00.000Z', runs: [], activities: [], ...over })
-const ISSUES = [{ id: 'ADV-1', title: 'Launch email' }, { id: 'ADV-2', title: 'Kiosk report' }]
+const ISSUES = [{ id: 'ADV-1', title: 'Alert email' }, { id: 'ADV-2', title: 'Kiosk report' }]
 
 test('a document made from Work, with no issue, lists the thread that made it', () => {
   const doc = { id: 'doc-1', issue: null }

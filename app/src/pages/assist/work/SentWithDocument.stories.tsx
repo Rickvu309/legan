@@ -24,7 +24,7 @@ const live = (i: Issue & { archived?: boolean }) => i.team === 'mkt' && !i.archi
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 const DECK = 'deck-run-1'
-const ASK = 'Make a short review deck for the launch.'
+const ASK = 'Make a short review deck for the alert.'
 const FOLLOW = 'Add a slide on the send date.'
 
 const deckThread = () => {
@@ -38,12 +38,12 @@ const deckThread = () => {
       ] }),
       runOf({ id: 'run-deck-2', session: 'story-deck', state: 'done', document: null, sources: [], inputs: [
         { fileId: 'file-deck-copy-2', path: 'deck.json', document: DECK },
-        { fileId: 'file-deck-ref-2', path: 'reference/Launch email plan.md', document: 'doc-run-1' },
+        { fileId: 'file-deck-ref-2', path: 'reference/Land rights memo.md', document: 'doc-run-1' },
       ] }),
       ...(s.agentRuns ?? []),
     ],
     agentSessions: [{
-      id: 'story-deck', issue: null, document: DECK, documents: [DECK], project: null, title: 'Launch review deck', creator: s.session.me,
+      id: 'story-deck', issue: null, document: DECK, documents: [DECK], project: null, title: 'Land review deck', creator: s.session.me,
       createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: 'story-deck', plan: null, folder: 'work-story-deck',
       runs: [
         { id: 'run-deck-1', state: 'done', startedAt: ago(40), endedAt: ago(35), agent: 'claude', model: 'sonnet' },
@@ -68,12 +68,12 @@ export const SentWithDeckStill: Story = {
   name: 'Sent with a deck, a follow-up, still',
   play: async ({ canvasElement }) => {
     const follow = await lineUnder(canvasElement, FOLLOW)
-    await expect(within(follow).getAllByRole('link').map(l => l.textContent!.trim())).toEqual(['Launch review deck', 'Launch email plan'])
+    await expect(within(follow).getAllByRole('link').map(l => l.textContent!.trim())).toEqual(['Land review deck', 'Land rights memo'])
     await expect(within(follow).queryByRole('button', { name: /files?\b/ })).toBeNull()
     const first = await lineUnder(canvasElement, ASK)
-    await expect(within(first).queryByRole('link', { name: 'Launch review deck' })).toBeNull()
+    await expect(within(first).queryByRole('link', { name: 'Land review deck' })).toBeNull()
     await expect(within(first).getByRole('button', { name: '1 file' })).toBeVisible()
-    await expect(within(canvasElement).queryByText(/deck\.json|Launch email plan\.md/)).toBeNull()
+    await expect(within(canvasElement).queryByText(/deck\.json|Land rights memo\.md/)).toBeNull()
   },
 }
 

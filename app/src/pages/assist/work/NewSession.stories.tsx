@@ -52,9 +52,9 @@ export const WorkHomeCode: Story = {
     await expect(c.getByRole('button', { name: 'Model: Claude Sonnet' })).toBeVisible()
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
-    await userEvent.type(input, 'Tidy the launch notes{Enter}')
-    await waitFor(() => expect(getState().agentSessions.find(s => s.title === 'Tidy the launch notes')?.model).toBe('sonnet'))
-    const { id } = getState().agentSessions.find(s => s.title === 'Tidy the launch notes')!
+    await userEvent.type(input, 'Tidy the client notes{Enter}')
+    await waitFor(() => expect(getState().agentSessions.find(s => s.title === 'Tidy the client notes')?.model).toBe('sonnet'))
+    const { id } = getState().agentSessions.find(s => s.title === 'Tidy the client notes')!
     stopWork(id)
     await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)!))).toBe(false))
   },
@@ -153,7 +153,7 @@ export const WorkHomeStartWithoutOpening: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     const input = c.getByRole('textbox', { name: 'Message Legan' })
-    await userEvent.type(input, 'Summarize the launch notes')
+    await userEvent.type(input, 'Summarize the client notes')
     await userEvent.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}')
     const started = await screen.findByText('Chat started')
     await expect(input).toHaveValue('')
@@ -187,7 +187,7 @@ export const WorkHomeStopKeepsFocus: Story = {
   beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the client notes{Enter}')
     const reply = await c.findByRole('textbox', { name: 'Reply' })
     await userEvent.click(reply)
     await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
@@ -210,25 +210,25 @@ export const WorkHomeFollowUpWhileWorking: Story = {
   beforeEach: whileWorking,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the client notes{Enter}')
     const reply = await c.findByRole('textbox', { name: 'Reply' })
     await c.findByRole('button', { name: 'Stop responding' })
     const pill = reply.closest('.as-reply')!
-    await userEvent.type(reply, 'Use Appearance')
+    await userEvent.type(reply, 'Use Risks')
     const before = boxOf(pill)
     await userEvent.keyboard('{Enter}')
     const line = await c.findByText('Legan is still working.')
     await waitFor(() => expect(line).toBeVisible())
     await expect(boxOf(pill)).toEqual(before)
     await expect(line.closest('[role=status]')).toHaveClass('as-reply-held')
-    await expect(reply).toHaveValue('Use Appearance')
+    await expect(reply).toHaveValue('Use Risks')
     await expect(reply).toBeEnabled()
     await expect(reply).toHaveAccessibleDescription(/Legan is still working/)
     await userEvent.click(c.getByRole('button', { name: 'Stop Legan' }))
     await waitFor(() => expect(c.queryByText('Legan is still working.')).toBeNull())
     await expect(boxOf(pill)).toEqual(before)
     await expect(reply).toHaveFocus()
-    await expect(reply).toHaveValue('Use Appearance')
+    await expect(reply).toHaveValue('Use Risks')
     await expect(c.getByRole('button', { name: 'Send' })).toBeEnabled()
   },
 }
@@ -282,7 +282,7 @@ export const WorkHomeSend: Story = {
   ...page('/workbench'),
   name: 'Work home, send',
   play: async ({ canvasElement }) => {
-    const { c, reply, bubble, made } = await sendFromHome(canvasElement, 'Sort the launch checklist')
+    const { c, reply, bubble, made } = await sendFromHome(canvasElement, 'Sort the filing checklist')
     await expect(made).toHaveLength(1)
     await expect(made[0]!.timing).toEqual({ duration: 250, easing: 'cubic-bezier(.165, .84, .44, 1)' })
     await expect(isTransform(made[0]!.keyframes)).toBe(true)
@@ -298,13 +298,13 @@ export const WorkHomeSend: Story = {
     await expect(circle.getAnimations()).toEqual([])
     await expect(getComputedStyle(circle).animationName).toBe('none')
     await expect(reply).toHaveFocus()
-    const id = await stopSession('Sort the launch checklist')
+    const id = await stopSession('Sort the filing checklist')
     navigate('/workbench')
     await home(canvasElement)
     const spy = recordAnimate()
     try {
       navigate('/workbench/' + id)
-      const again = await c.findByText('Sort the launch checklist', { selector: '.ses-prompt .as-bubble' })
+      const again = await c.findByText('Sort the filing checklist', { selector: '.ses-prompt .as-bubble' })
       await expect(spy.made.filter(m => m.el === again)).toEqual([])
       await expect(cssAnimations(again)).toEqual([])
       await expect(getComputedStyle(canvasElement.querySelector('.as-sess-title')!).animationName).toBe('none')
@@ -319,13 +319,13 @@ export const WorkHomeSendReducedMotion: Story = {
   ...page('/workbench'),
   name: 'Work home, send with reduced motion',
   play: async ({ canvasElement }) => withReducedMotion(async () => {
-    const { reply, made } = await sendFromHome(canvasElement, 'Check the launch dates')
+    const { reply, made } = await sendFromHome(canvasElement, 'Check the filing dates')
     await expect(made).toHaveLength(1)
     await expect(made[0]!.keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
     await expect(made[0]!.timing.duration).toBe(150)
     await expect(getComputedStyle(canvasElement.querySelector('.as-sess-title')!).animationName).toBe('fade')
     await expect(reply).toHaveFocus()
-    await stopSession('Check the launch dates')
+    await stopSession('Check the filing dates')
   }),
 }
 
@@ -334,13 +334,13 @@ const runningSession = () => {
   const run = 'run-story-running'
   update(s => ({
     agentSessions: [{
-      id: 'story-running', issue: null, document: null, project: null, title: 'Rename the theme section', creator: s.session.me, createdAt: minutesAgo(3), seenAt: minutesAgo(1),
+      id: 'story-running', issue: null, document: null, project: null, title: 'Rename the risks section', creator: s.session.me, createdAt: minutesAgo(3), seenAt: minutesAgo(1),
       agent: 'claude', sessionId: 'story-running', plan: null, folder: 'work-story-running',
       runs: [{ id: run, state: 'running', startedAt: minutesAgo(2), agent: 'claude', model: 'sonnet' }],
       activities: [
-        { id: run + '-ask', runId: run, at: minutesAgo(2), type: 'prompt', body: 'Rename the theme section in settings.' },
-        { id: run + ':t1', runId: run, at: minutesAgo(2), type: 'thought', body: 'I’ll find the section title and the other settings pages that name it.' },
-        { id: run + ':s1', runId: run, at: minutesAgo(1), type: 'action', action: { tool: 'Read', label: 'Read settings/Preferences.jsx', detail: '', state: 'active' } },
+        { id: run + '-ask', runId: run, at: minutesAgo(2), type: 'prompt', body: 'Rename the risks section in the memo.' },
+        { id: run + ':t1', runId: run, at: minutesAgo(2), type: 'thought', body: 'I’ll find the section title and the other memos that name it.' },
+        { id: run + ':s1', runId: run, at: minutesAgo(1), type: 'action', action: { tool: 'Read', label: 'Read Land use certificate.pdf', detail: '', state: 'active' } },
       ],
     }, ...s.agentSessions],
   }))
@@ -354,13 +354,13 @@ export const WorkSessionFollowUpWhileRunning: Story = {
     const c = within(canvasElement)
     const reply = await c.findByRole('textbox', { name: 'Reply' })
     const pill = reply.closest('.as-reply')!
-    await userEvent.type(reply, 'Use Appearance')
+    await userEvent.type(reply, 'Use Risks')
     const before = boxOf(pill)
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(c.getByText('Legan is still working.')).toBeVisible())
     await expect(getComputedStyle(c.getByText('Legan is still working.')).animationName).toBe('fade')
     await expect(boxOf(pill)).toEqual(before)
-    await expect(reply).toHaveValue('Use Appearance')
+    await expect(reply).toHaveValue('Use Risks')
     await expect(reply).toBeEnabled()
     await waitFor(() => expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible())
   },
@@ -371,7 +371,7 @@ export const WorkSessionOpenNoSend: Story = {
   name: 'Work session, opened with no recent send',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const bubble = await c.findByText('Rename the theme section in settings.', { selector: '.ses-prompt .as-bubble' })
+    const bubble = await c.findByText('Rename the risks section in the memo.', { selector: '.ses-prompt .as-bubble' })
     await expect(bubble.getAnimations()).toEqual([])
     await expect(bubble.closest('.ses-prompt')!.getAnimations()).toEqual([])
     await expect(getComputedStyle(canvasElement.querySelector('.as-sess-title')!).animationName).toBe('none')
@@ -561,9 +561,9 @@ export const WorkHomeNoComputerSend: Story = {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the launch FAQ{Enter}')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the client FAQ{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
-    await expect(getState().agentSessions.some(s => s.title === 'Draft the launch FAQ')).toBe(false)
+    await expect(getState().agentSessions.some(s => s.title === 'Draft the client FAQ')).toBe(false)
   },
 }
 
@@ -670,10 +670,10 @@ export const WorkHomeComputerConnected: Story = {
   },
 }
 
-const LONG_NAME = 'Quarterly launch plan with every regional appendix, the signed vendor agreements and the final pricing review notes, version 12.pdf'
+const LONG_NAME = 'Quarterly filing plan with every regional appendix, the signed vendor agreements and the final pricing review notes, version 12.pdf'
 const MANY_FILES = [
-  { key: 'a', name: 'launch-notes.md', state: 'uploading', progress: 7 },
-  { key: 'b', name: 'launch-notes.md', state: 'uploading', progress: 42 },
+  { key: 'a', name: 'client-notes.md', state: 'uploading', progress: 7 },
+  { key: 'b', name: 'client-notes.md', state: 'uploading', progress: 42 },
   { key: 'c', name: LONG_NAME, state: 'uploading', progress: 63 },
   { key: 'd', name: 'budget.xlsx', state: 'failed', error: 'The upload failed.' },
   ...Array.from({ length: 16 }, (_, i) => ({ key: `f${i}`, name: `appendix-${i + 1}.pdf`, state: 'ready', text: 'ok' })),
@@ -733,7 +733,7 @@ export const WorkHomeReplyShowsFocus: Story = {
   name: 'Work home, the reply shows focus',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the launch notes{Enter}')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Summarize the client notes{Enter}')
     const reply = await c.findByRole('textbox', { name: 'Reply' })
     const pill = reply.closest('.as-reply')!
     reply.blur()
@@ -890,7 +890,7 @@ export const WorkHomeNoAgentReady: Story = {
 
 const manyIssues = () => update(s => {
   const base = s.issues.find(i => i.id === 'ADV-84')!
-  const extra = Array.from({ length: 300 }, (_, n) => ({ ...base, id: `ADV-${1000 + n}`, number: 1000 + n, title: `Check launch region ${n + 1}`, assignee: n % 3 ? null : s.session.me }))
+  const extra = Array.from({ length: 300 }, (_, n) => ({ ...base, id: `ADV-${1000 + n}`, number: 1000 + n, title: `Check client region ${n + 1}`, assignee: n % 3 ? null : s.session.me }))
   return { issues: [...s.issues, ...extra] }
 })
 
@@ -908,7 +908,7 @@ export const WorkHomeManyIssues: Story = {
     await waitFor(() => expect(attach.getAllByRole('menuitemcheckbox')).toHaveLength(1))
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('{Escape}')
-    await expect(issueChip(c, 'ADV-1298 Check launch region 299')).toBeVisible()
+    await expect(issueChip(c, 'ADV-1298 Check client region 299')).toBeVisible()
     await expect(getRoute().query['issue']).toBe('ADV-1298')
   },
 }
@@ -948,8 +948,8 @@ function SearchesAddMenu({ Story }: { Story: StoryFn }) {
         return
       }
       if (search) {
-        if (search.value !== 'launch region') {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'launch region')
+        if (search.value !== 'client region') {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'client region')
           search.dispatchEvent(new Event('input', { bubbles: true }))
         }
         return
@@ -1056,15 +1056,15 @@ export const WorkHomeNoComputerEnter: Story = {
     await pickMode(c, 'Code')
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     const send = c.getByRole('button', { name: 'Start coding' })
-    await userEvent.type(input, 'Draft the launch FAQ')
+    await userEvent.type(input, 'Draft the client FAQ')
     await expect(send).toHaveAccessibleDescription(/computer/i)
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
     await expect(getRoute().path).toBe('/workbench')
-    await expect(getState().agentSessions.some(s => s.title === 'Draft the launch FAQ')).toBe(false)
+    await expect(getState().agentSessions.some(s => s.title === 'Draft the client FAQ')).toBe(false)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull())
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Draft the launch FAQ')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Draft the client FAQ')
   },
 }
 
@@ -1089,9 +1089,9 @@ export const WorkHomeDoneBackToDraft: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await pickMode(c, 'Code')
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the launch checklist')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
     await userEvent.click(c.getByRole('button', { name: 'Add computer' }))
-    await backInDraft(c, 'Sort the launch checklist')
+    await backInDraft(c, 'Sort the filing checklist')
   },
 }
 
@@ -1102,8 +1102,8 @@ export const WorkHomeNoComputerEnterThenSend: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await pickMode(c, 'Code')
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the launch FAQ{Enter}')
-    await backInDraft(c, 'Draft the launch FAQ')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the client FAQ{Enter}')
+    await backInDraft(c, 'Draft the client FAQ')
   },
 }
 
@@ -1114,14 +1114,14 @@ export const WorkHomeTabs: Story = {
     const c = await home(canvasElement)
     const tabs = within(c.getByRole('radiogroup', { name: 'Mode' })).getAllByRole('radio')
     await expect(tabs.map(t => t.textContent.trim())).toEqual(['Issue', 'Chat', 'Code'])
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Fix the launch banner')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Fix the filing date')
     await userEvent.click(c.getByRole('radio', { name: 'Issue' }))
     const form = within(await c.findByRole('group', { name: 'New issue' }))
-    await expect(form.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Fix the launch banner')
+    await expect(form.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Fix the filing date')
     await expect(form.getByRole('textbox', { name: 'Description' })).toBeVisible()
     await expect(form.getByRole('button', { name: 'Create issue' })).toBeVisible()
     await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Fix the launch banner')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Fix the filing date')
   },
 }
 
@@ -1213,7 +1213,7 @@ export const WorkHomeOneOffline: Story = {
     const chip = c.getByRole('button', { name: 'Computer: ThinkPad, offline' })
     await expect(chip.querySelector('.as-computer-dot')).toHaveAttribute('data-state', 'offline')
     await pickMode(c, 'Code')
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the launch checklist')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
     await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('“ThinkPad” is offline. Wake it, or start Legan on it again.')
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
@@ -1227,11 +1227,11 @@ export const WorkHomeOfflineChooseAnother: Story = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await pickMode(c, 'Code')
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the launch checklist{Enter}')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist{Enter}')
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await userEvent.click(menu.getByRole('menuitemradio', { name: 'Studio Mac' }))
     await expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible()
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Sort the launch checklist')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Sort the filing checklist')
   },
 }
 
@@ -1278,9 +1278,9 @@ export const WorkHomeIssueCreate: Story = {
     const c = await home(canvasElement)
     await pickMode(c, 'Issue')
     const form = within(await c.findByRole('group', { name: 'New issue' }))
-    await userEvent.type(form.getByRole('textbox', { name: 'Issue title' }), 'Check the launch banner')
+    await userEvent.type(form.getByRole('textbox', { name: 'Issue title' }), 'Check the filing date')
     await userEvent.click(form.getByRole('button', { name: 'Create issue' }))
-    const made = getState().issues.find(i => i.title === 'Check the launch banner')
+    const made = getState().issues.find(i => i.title === 'Check the filing date')
     await expect(made).toBeTruthy()
     const toast = await screen.findByText(`${made!.id} created`)
     await expect(getRoute().path).toBe('/workbench')
