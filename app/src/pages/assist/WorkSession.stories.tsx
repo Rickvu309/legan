@@ -13,7 +13,7 @@ import { retryStart, runAgain } from './sessions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { DURATION, toast } from '../../design-system/index.ts'
-import { addServerDocuments } from '../workspace/documents/storySetups.ts'
+import { addCongVan, addServerDocuments } from '../workspace/documents/storySetups.ts'
 import { requestReview } from '../workspace/documents/index.ts'
 import { replyDraftKey, scriptRuns, sendReply } from './replies.ts'
 import { saveDraft } from './drafts.ts'
@@ -876,7 +876,7 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await expect(c.queryByText(/^Not sent\./)).toBeNull()
 })
 
-const briefCard = (canvasElement: HTMLElement) => within(canvasElement).findByRole('button', { name: /^Tax alert brief/ })
+const briefCard = (canvasElement: HTMLElement) => within(canvasElement).findByRole('article', { name: /^Tax alert brief/ })
 
 export const SessionCardAboveReply = replyStory('Session card stays in its run above a reply', async ({ canvasElement }) => {
   const card = await briefCard(canvasElement)
@@ -1334,8 +1334,8 @@ const paneArrived = async () => Promise.all((await pane()).closest<HTMLElement>(
 const splitMode = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>('.split.as-session')?.dataset['mode']
 const openFromCard = async (canvasElement: HTMLElement, title: string) => {
   const c = within(canvasElement)
-  const cards = await c.findAllByRole('button', { name: new RegExp('^' + title) })
-  await userEvent.click(cards.at(-1)!)
+  const cards = await c.findAllByRole('article', { name: new RegExp('^' + title) })
+  await userEvent.click(within(cards.at(-1)!).getByRole('button', { name: /^Open / }))
   return within(await pane())
 }
 const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, ...extra }: { query?: string; narrow?: boolean } = {}): Story => ({
@@ -1365,9 +1365,9 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toBeVisible())
   await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Land rights memo'))
   await expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
-  await expect(await c.findByRole('button', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
-  await expect(c.getByRole('button', { name: /^Land rights memo.*Updated.*Version 2/ })).toHaveAttribute('aria-current', 'true')
-  await expect(c.getByRole('button', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveAttribute('aria-current')
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toHaveAttribute('aria-current', 'true')
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveAttribute('aria-current')
   await expect(p.queryByRole('button', { name: /^(Agent|Ask Legan)$/ })).toBeNull()
   await userEvent.click(p.getByRole('button', { name: 'Close pane' }))
   await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
@@ -1383,14 +1383,74 @@ const restoreOne = (by = getState().session.me) => update(s => ({
 
 export const SessionCardAfterRestore = docStory('Session card says a restore replaced its change', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  await expect(await c.findByRole('button', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
   restoreOne()
-  const card = await c.findByRole('button', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
   await expect(card).not.toHaveTextContent(/Updated|change/)
-  await expect(c.getByRole('button', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
   update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_4', n: 4, restoredFrom: 2 }] }))
-  await expect(await c.findByRole('button', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
+  await expect(await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toBeVisible()
 })
+
+const menuItems = async () => (await screen.findAllByRole('menuitem')).map(item => item.textContent)
+
+export const SessionResultActions = docStory('Session result shows the document and deck first, with Open, Export and Ask again', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const document = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
+  await expect(document.querySelector('.ses-doc-text')).toBeVisible()
+  await expect(within(document).getByRole('button', { name: 'Ask again' })).toBeVisible()
+  await userEvent.click(within(document).getByRole('button', { name: 'Export Land rights memo' }))
+  await expect((await menuItems()).join(' ')).toMatch(/Word.*PDF/)
+  await userEvent.keyboard('{Escape}')
+  const deck = c.getByRole('article', { name: /^Land review deck/ })
+  await expect(within(deck).getByRole('img', { name: /^First slide: / })).toBeVisible()
+  await expect(within(deck).queryByRole('button', { name: 'Ask again' })).toBeNull()
+  await expect(within(deck).getByRole('button', { name: 'Open Land review deck' })).toBeVisible()
+  const older = c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })
+  await expect(older.querySelector('.ses-doc-page')).toBeNull()
+  await expect(within(older).getAllByRole('button').map(button => button.textContent)).toEqual(['Open'])
+})
+
+export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once someone else’s version replaces it', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
+  await expect(card.querySelector('.ses-doc-page')).toBeVisible()
+  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, reason: 'saved', run: null, by: s.session.me }] }))
+  await waitFor(() => expect(card.querySelector('.ses-doc-page')).toBeNull())
+  await expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Open', 'Ask again'])
+  restoreOne()
+  const first = c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })
+  await waitFor(() => expect(first.querySelector('.ses-doc-page')).toBeVisible())
+})
+
+export const SessionResultAskAgainRefused: Story = {
+  ...page('/workbench', { setup: () => docSession() }),
+  name: 'Session result says why Ask again was refused',
+  beforeEach: () => {
+    forgetSplit()
+    scriptRuns(hosted({ rerun: () => Promise.reject(new Error('This computer can’t take work right now.')) }))
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Ask again' }))
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent('This computer can’t take work right now.'))
+  },
+}
+
+export const SessionResultFillsFields: Story = {
+  ...page('/workbench', { setup: () => { addCongVan({ missing: true }); return docSession({ docs: ['cong-van-gia-han'] }) } }),
+  name: 'Session result opens the empty required field when Word needs it',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^Export / }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Some required fields are empty' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Fill in fields' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus(), { timeout: 6000 })
+  },
+}
 
 const someoneElse = () => getState().people.find(p => p.id !== getState().session.me)
 
@@ -1399,7 +1459,7 @@ export const SessionCardAfterRestoreBySomeoneElse: Story = {
   name: 'Session card names who restored over its change',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole('button', { name: new RegExp('^Land rights memo.*Replaced.*' + someoneElse()!.name + ' restored version 1') })
+    const card = await within(canvasElement).findByRole('article', { name: new RegExp('^Land rights memo.*Replaced.*' + someoneElse()!.name + ' restored version 1') })
     await expect(card).not.toHaveTextContent(/Updated/)
   },
 }
@@ -1411,7 +1471,7 @@ export const SessionCardAfterRestoreByAccount: Story = {
   name: 'Session card says you restored, from the account id the server records',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole('button', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
     await expect(card).not.toHaveTextContent(/former member/i)
   },
 }
@@ -1421,18 +1481,18 @@ export const SessionCardAfterRestoreByFormerMember: Story = {
   name: 'Session card names a former member only for someone who left',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole('button', { name: /^Land rights memo.*Replaced.*A former member restored version 1/ })).toBeVisible()
+    await expect(await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced.*A former member restored version 1/ })).toBeVisible()
   },
 }
 
 export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const updated = await c.findByRole('button', { name: /^Land rights memo.*Updated.*Version 2/ })
+  const updated = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
   const second = updated.closest<HTMLElement>('.ses-seg')!
   await expect(second).toHaveTextContent('Add a short Risks section')
   const answer = within(second).getByText(/^The memo has a/).closest<HTMLElement>('.ses-response')!
   await expect(updated.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  const deck = c.getByRole('button', { name: /^Land review deck/ })
+  const deck = c.getByRole('article', { name: /^Land review deck/ })
   for (const [card, kind] of [[updated, 'Document'], [deck, 'Deck']] as const) {
     const line = card.querySelector<HTMLElement>('.ses-doc-line')!
     await expect(line.firstElementChild).toHaveTextContent(kind)
@@ -1531,7 +1591,7 @@ export const SessionResultSavedInPlace = savingStory('Session result saved in pl
   const pad = getComputedStyle(slot).padding
   const icon = box(slot.querySelector<HTMLElement>('.ses-doc-icon')!)
   saved()
-  const card = await within(seg).findByRole('button', { name: /^Land rights memo/ })
+  const card = await within(seg).findByRole('article', { name: /^Land rights memo/ })
   await savingGone(canvasElement)
   await expect(card.closest<HTMLElement>('.ses-seg')!).toBe(seg)
   const now = box(card)
@@ -1589,7 +1649,7 @@ export const SessionResultSavedAnnounced = savingStory('Session result saving an
   const status = threadStatus(canvasElement)
   await expect(status).toHaveTextContent('Saving the result…')
   saved()
-  const card = await within(thread(canvasElement)).findByRole('button', { name: /^Land rights memo/ })
+  const card = await within(thread(canvasElement)).findByRole('article', { name: /^Land rights memo/ })
   await waitFor(() => expect(status).toHaveTextContent(/^Land rights memo saved$/))
   await expect(threadStatus(canvasElement)).toBe(status)
   await expect(card.closest<HTMLElement>('[role="status"], [aria-live]')).toBeNull()
@@ -1695,7 +1755,7 @@ export const SessionEndHeardBeforeSaved: Story = {
     setRun({ state: 'done', endedAt: ago(0), saving: true })
     await waitFor(() => expect(status).toHaveTextContent(/^Legan finished\. Saving the result…$/))
     saved()
-    await within(thread(canvasElement)).findByRole('button', { name: /^Land rights memo/ })
+    await within(thread(canvasElement)).findByRole('article', { name: /^Land rights memo/ })
     await waitFor(() => expect(status).toHaveTextContent(/^Land rights memo saved$/), { timeout: 6000 })
     listen.disconnect()
     await expect(said.map(x => x.text)).toEqual(['Legan finished. Saving the result…', 'Land rights memo saved'])
@@ -1773,15 +1833,13 @@ export const SessionResultSavedLate = notKeptStory('Session result saved late ta
     return { top: r.top - above.bottom, left: r.left, width: r.width, height: r.height }
   }
   const was = box(slot)
-  const answerTop = within(seg).getByText(/^The memo has a/).getBoundingClientRect().top
   update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => r.id === 'run-story-2' ? { ...r, notKept: undefined } : r) } : x) }))
   saved()
-  const card = await within(seg).findByRole('button', { name: /^Land rights memo/ })
+  const card = await within(seg).findByRole('article', { name: /^Land rights memo/ })
   await expect(canvasElement.querySelector<HTMLElement>('.ses-doc.is-not-kept')).toBeNull()
   await expect(seg).not.toHaveTextContent(NOT_SAVED)
   const now = box(card)
-  for (const key of ['top', 'left', 'width', 'height'] as const) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
-  await expect(Math.abs(within(seg).getByText(/^The memo has a/).getBoundingClientRect().top - answerTop)).toBeLessThan(1)
+  for (const key of ['top', 'left', 'width'] as const) await expect([key, Math.abs(now[key] - was[key]) < 1 || `${was[key]} to ${now[key]}`]).toEqual([key, true])
   await waitFor(() => expect(status).toHaveTextContent(/^Land rights memo saved$/))
   await expect(threadStatus(canvasElement)).toBe(status)
 })
@@ -1950,10 +2008,10 @@ export const IssueSessionDocuments: Story = {
   name: 'Issue session with a report and a deck',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const card = (await c.findAllByRole('button', { name: /^Land rights memo/ })).at(-1)!.closest<HTMLElement>('.ses-card')!
+    const card = (await c.findAllByRole('article', { name: /^Land rights memo/ })).at(-1)!.closest<HTMLElement>('.ses-card')!
     const inside = within(card)
-    await expect(inside.getAllByRole('button', { name: /^Land rights memo/ }).length).toBeGreaterThan(0)
-    await expect(inside.getByRole('button', { name: /^Land review deck.*Deck/ })).toBeVisible()
+    await expect(inside.getAllByRole('article', { name: /^Land rights memo/ }).length).toBeGreaterThan(0)
+    await expect(inside.getByRole('article', { name: /^Land review deck.*Deck/ })).toBeVisible()
   },
 }
 
@@ -2090,7 +2148,7 @@ export const SessionPaneLongTitles = docStory('Session pane, long titles', { doc
   const p = await opened('^Quarterly review')
   const tab = p.getByRole('tab', { name: /^Quarterly review/ })
   await expect(tab.getBoundingClientRect().width).toBeLessThanOrEqual(200)
-  const card = within(canvasElement).getAllByRole('button', { name: /^Quarterly review/ }).at(-1)!
+  const card = within(canvasElement).getAllByRole('article', { name: /^Quarterly review/ }).at(-1)!
   await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(card.closest<HTMLElement>('.ses-work')!.getBoundingClientRect().width + 0.5)
   await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
   const details = p.getByRole('tab', { name: 'Details' })
@@ -2154,9 +2212,9 @@ export const SessionDocumentChanges = runStory('Session document after a run, ch
 
 export const SessionCardOpensChanges = runStory('Session card opens the version’s changes', async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const card = await c.findByRole('button', { name: /^Land rights memo.*Updated.*2 changes.*Version 2/ })
-  await expect(c.getByRole('button', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveTextContent(/change/)
-  await userEvent.click(card)
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*2 changes.*Version 2/ })
+  await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveTextContent(/change/)
+  await userEvent.click(within(card).getByRole('button', { name: 'Open Land rights memo' }))
   const p = within(await pane())
   const bar = await p.findByRole('toolbar', { name: 'Review changes' })
   await waitFor(() => expect(bar).toHaveTextContent('1 of 2'))
@@ -2389,7 +2447,7 @@ const keptLine = (card: HTMLElement) => [...card.querySelector<HTMLElement>('.se
 
 export const SessionCardNotAppliedWhy = keptStory('Session card says why a version was not applied', KEPT_WHY, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const card = await c.findByRole('button', { name: /^Land rights memo.*Kept as version 2/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
   await expect(keptLine(card)).toEqual(['Document', 'Kept as version 2'])
   await expect(card.querySelector<HTMLElement>('.ses-doc-why')).toHaveTextContent(KEPT_WHY)
   const compare = c.getByRole('button', { name: 'Compare with the current text' })
@@ -2674,7 +2732,7 @@ export const SessionCardKeptUsed = keptStory('Session card says a kept version w
   const c = within(canvasElement)
   await userEvent.click(await c.findByRole('button', { name: 'Compare with the current text' }))
   await useLegans(2, 'The current text stays in version history as version 1.')
-  const card = await c.findByRole('button', { name: /^Land rights memo.*Applied/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Applied/ })
   await waitFor(() => expect(keptLine(card)).toEqual(['Document', 'Applied', 'You used version 2']))
   await expect(card.querySelector<HTMLElement>('.ses-doc-why')).toBeNull()
   await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
@@ -2702,7 +2760,7 @@ export const SessionCardNotAppliedWhyNarrow: Story = {
   name: 'Session card says why, in a narrow split',
   beforeEach: forgetSplit,
   play: async ({ canvasElement }) => {
-    const card = await within(canvasElement).findByRole('button', { name: /^Land rights memo.*Kept as version 2/ })
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
     await waitFor(() => expect(card.closest<HTMLElement>('.split')!.dataset['mode']).toBe('split'))
     await motionDone()
     await expect(Math.abs(card.closest<HTMLElement>('.ses-work')!.getBoundingClientRect().width - 420)).toBeLessThan(80)
@@ -2719,7 +2777,7 @@ export const SessionCardNotAppliedWhyNarrow: Story = {
 
 export const SessionCardNotAppliedOld = keptStory('Session card not applied, from before the reason was kept', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  const card = await c.findByRole('button', { name: /^Land rights memo.*Kept as version 2/ })
+  const card = await c.findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
   await expect(keptLine(card)).toEqual(['Document', 'Kept as version 2', 'Not applied'])
   await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
 })

@@ -6,7 +6,7 @@ kbd { font-family: inherit; }
 .as-row-main { flex: 1; min-width: 0; }
 .as-row-title { font-size: 13px; font-weight: 500; line-height: 16px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-row-line { margin-top: 4px; font-size: 12px; font-weight: 400; line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-unread { position: absolute; left: 4px; top: 25px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.as-unread { position: absolute; left: 4px; top: 25px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-dot); }
 .in-row { position: relative; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 14px; border-radius: 10px; cursor: default; flex: none; }
 .in-row:hover { background: var(--hover-row); }
 .in-row.selected { background: var(--current); }
@@ -285,4 +285,4 @@ h2.ap-current { margin: 0 auto 0 0; padding: 0 var(--space-1-5); line-height: 28
 .ap-start .ap-suggestion { justify-content: flex-start; width: 100%; height: 32px; padding-inline: var(--space-2); font-weight: var(--weight-normal); color: var(--body); }
 .ap-start .ap-suggestion .ico { color: var(--caption); }
 .ap-hint { margin: 0; color: var(--caption); }
-.ap-unread { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.ap-unread { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-dot); }
