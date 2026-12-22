@@ -131,6 +131,7 @@ type RunRow = {
   not_kept_at: Date | null
   streamed: boolean
   confirmed_at: Date | null
+  offered_at: Date | null
   held_since: Date | null
   draft: RunFile | null
   unchecked: boolean
@@ -162,6 +163,7 @@ const EVENTS_CHANNEL = 'runs_events'
 const FOLDS_KEPT = 200
 const DELTAS = new Set(['textDelta', 'writeDelta'])
 const HELD_AFTER_MS = 40_000
+const CONFIRM_MS = 1000
 const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
@@ -334,6 +336,12 @@ function recordInputs(inputs: RunFile[]): { inputs?: RunFile[] } {
   return Buffer.byteLength(JSON.stringify(inputs)) > RECORD_INPUT_BYTES ? {} : { inputs }
 }
 
+function mayHaveArrived(row: RunRow, at: Date, now: Date): boolean {
+  if (!row.claimed_at || !row.offered_at || !row.lease_expires_at || row.claimed_at < at) return false
+  const given = row.lease_expires_at.getTime() - LEASE_MS
+  return at.getTime() - row.offered_at.getTime() < CONFIRM_MS && now.getTime() - given < CONFIRM_MS
+}
+
 const unconfirmed = (row: RunRow): boolean => row.state === 'running' && !row.confirmed_at && row.last_seq === 0
 
 function recordData(row: RunRow): Stored<AgentRun> {
@@ -407,11 +415,11 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, pull_request`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'held_since', 'unchecked', 'evidence', 'pull_request',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'pull_request',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'pull_request'])
@@ -1083,21 +1091,26 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return rules.grants.issue(tx, { run: row.id, owner: row.account_id, caller, account: (row.work satisfies BuildSpec).account })
   }
 
-  async function work(poll: PollRequest, at: Date): Promise<RunnerCommand[]> {
+  async function work(poll: PollRequest, at: Date): Promise<{ commands: RunnerCommand[]; lookAgain: boolean }> {
     return db.tx(async tx => {
       const mayClaim = await machines.mayClaim(tx, poll.machineId)
       const now = clock.now()
       const commands: RunnerCommand[] = []
+      let lookAgain = false
       const lease = () => {
         const token = newLease()
         return { token, hash: sha256(token), expires: new Date(now.getTime() + LEASE_MS) }
       }
       const unsent = await tx.query<RunRow>(
         `select ${COLUMNS} from runs_runs where account_id = $1 and claimed_by = $2 and state in ('running', 'stopping') and last_seq = 0
-           and claimed_at < $3 and not (id = any($4)) for update skip locked`,
+           and (claimed_at < $3 or (confirmed_at is null and offered_at < $3)) and not (id = any($4)) for update skip locked`,
         [poll.accountId, poll.machineId, at, poll.running],
       )
       for (const row of unsent.rows) {
+        if (mayHaveArrived(row, at, now)) {
+          lookAgain = true
+          continue
+        }
         if (row.state === 'stopping') {
           Object.assign(row, { state: 'stopped', ended_at: now })
           await dropFreshPrompt(tx, row)
@@ -1111,7 +1124,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         }
         const next = lease()
         const shown = unconfirmed(row)
-        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, agent_model: droppedModel(row, poll.agents) })
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, agent_model: droppedModel(row, poll.agents) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
         commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null }) })
@@ -1155,7 +1168,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             continue
           }
           const next = lease()
-          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, 'inbox-claim')
@@ -1163,7 +1176,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }
-      return commands
+      if (commands.some(command => command.type === 'run')) await wake.notify(tx, poll.accountId)
+      return { commands, lookAgain }
     })
   }
 
@@ -1173,8 +1187,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     for (;;) {
       const waiter = wake.wait(poll.accountId, poll.signal)
       let commands: RunnerCommand[]
+      let timer: NodeJS.Timeout | undefined
       try {
-        commands = await work(poll, at)
+        const found = await work(poll, at)
+        commands = found.commands
+        if (found.lookAgain) timer = setTimeout(waiter.cancel, CONFIRM_MS)
       } catch (error) {
         waiter.cancel()
         throw error
@@ -1184,6 +1201,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         return commands
       }
       await waiter.promise
+      clearTimeout(timer)
       if (poll.signal.aborted) return []
     }
   }

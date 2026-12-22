@@ -114,7 +114,7 @@ export const BlueprintApproved: Story = {
   name: 'Blueprint, approved',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect((await canvas.findAllByText('Approved'))[0]).toBeVisible()
+    await waitFor(() => expect(canvas.getAllByText('Approved')[0]).toBeVisible())
     await expect(canvas.queryByRole('button', { name: /^Approve/ })).toBeNull()
   },
 }
@@ -225,6 +225,6 @@ export const NewBlueprintComposer: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('textbox', { name: 'Blueprint title' })).toHaveValue('Send reminders by text message')
     await userEvent.click(canvas.getByRole('link', { name: /REQ-1/ }))
-    await expect((await canvas.findAllByText(/Send reminders by text message/))[0]).toBeVisible()
+    await waitFor(() => expect(canvas.getAllByText(/Send reminders by text message/)[0]).toBeVisible())
   },
 }

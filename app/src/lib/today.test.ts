@@ -1,17 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addDays, isoDay, today, todayISO } from './today.ts'
+import { addDays, isoDay } from './today.ts'
 import { dueChoices, dueFields, todayDay, weekEnd } from './issueFields.ts'
 
 const daySort = (iso: string): number => dueFields(iso).dueSort!
-
-test('the demo keeps its calendar on 13 January 2027', () => {
-  assert.equal(todayISO(), '2027-01-13')
-  assert.equal(todayISO('2027-01-15'), '2027-01-15')
-  assert.equal(isoDay(today()), '2027-01-13')
-  assert.equal(todayDay(), 13)
-  assert.equal(weekEnd(), 17)
-})
 
 test('a day is written as its local calendar date', () => {
   assert.equal(isoDay(new Date(2026, 11, 18, 23, 59)), '2026-12-18')

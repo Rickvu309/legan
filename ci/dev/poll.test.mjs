@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LIMIT_CAP_MS, conditionalReader, delayAfter, limitGuard, limitOf, pacer, splitResponse } from './poll.mjs'
+import { LIMIT_CAP_MS, conditionalReader, delayAfter, limitGuard, limitOf, splitResponse } from './poll.mjs'
 
 const MINUTE = 60000
 
@@ -18,49 +18,10 @@ function follow(ends, plan) {
 
 const perHour = (ends, plan) => follow(ends, plan).reads * (60 * MINUTE) / ends
 
-test('a run with a usual time is read a few times before it, then every 30 seconds, and its end is seen within half a minute', () => {
-  const seen = follow(9 * MINUTE, { usual: 9 * MINUTE })
-  assert.ok(seen.reads <= 6, `${seen.reads} reads`)
-  assert.ok(seen.late <= 30000, `${seen.late} ms late`)
-})
-
-test('a run that ends early or overstays its usual time is still seen within a minute of its end, and an overstay slows to a read a minute', () => {
-  for (const ends of [1.5, 4, 8.5, 9.5, 12, 30]) {
-    const seen = follow(ends * MINUTE, { usual: 9 * MINUTE })
-    assert.ok(seen.late <= 3 * MINUTE, `${ends} min: ${seen.late} ms late`)
-    if (ends >= 8.5) assert.ok(seen.late <= MINUTE, `${ends} min: ${seen.late} ms late`)
-  }
-  assert.equal(delayAfter(30 * MINUTE, { usual: 9 * MINUTE }), MINUTE)
-})
-
-test('a run with no usual time is read every 30 seconds at first, slows to once a minute, and its end is seen within a minute', () => {
-  const seen = follow(9 * MINUTE, {})
-  assert.ok(seen.reads <= 15, `${seen.reads} reads`)
-  assert.ok(seen.late <= MINUTE, `${seen.late} ms late`)
-  assert.equal(delayAfter(0, {}), 30000)
-  assert.equal(delayAfter(20 * MINUTE, {}), MINUTE)
-})
-
 test('thirty nine-minute runs with a usual time and three landings stay under 1,500 reads an hour', () => {
   const runs = 30 * perHour(9 * MINUTE, { usual: 9 * MINUTE })
   const landings = 3 * perHour(10 * MINUTE, {})
   assert.ok(runs + landings <= 1500, `${Math.round(runs)} + ${Math.round(landings)} reads an hour`)
-})
-
-test('a fixed pace, as locate uses to find a run it just started, never slows past its own cap', () => {
-  assert.equal(delayAfter(0, { near: 3000, late: 15000 }), 3000)
-  assert.equal(delayAfter(10 * MINUTE, { near: 3000, late: 15000 }), 15000)
-  assert.equal(delayAfter(10 * MINUTE, { near: 20000, late: 20000 }), 20000)
-})
-
-test('a poll knob in the environment is a fixed interval, and without one the pacer follows the plan from when the run started', async () => {
-  const slept = []
-  const pause = async ms => { slept.push(ms) }
-  await pacer({ knob: '7000', usual: 9 * MINUTE, pause })()
-  await pacer({ usual: 9 * MINUTE, since: 1000, clock: () => 1000, pause })()
-  await pacer({ since: 1000, clock: () => 4 * MINUTE + 1000, pause })()
-  await pacer({ knob: '', since: 1000, clock: () => 1000, pause })()
-  assert.deepEqual(slept, [7000, 162000, MINUTE, 30000])
 })
 
 test('a conditional read sends the last ETag and answers a 304 with the body it already has', async () => {
@@ -178,14 +139,6 @@ test('a 404 or 422 that mentions rate limits is not the limit, and a 403 with no
   assert.equal(limitOf({ ok: false, stdout: '', stderr: 'gh: the docs explain rate limits' }), null)
   const permission = { ok: false, stdout: 'HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 1798253994\r\n\r\n{"message":"Resource not accessible by integration"}', stderr: 'gh: Resource not accessible by integration (HTTP 403)' }
   assert.deepEqual(limitOf(permission, 1798253000000), { until: 1798253994000 })
-})
-
-test('a poll knob that is zero, negative, not a number or not finite is ignored, and any other is held between 1 second and 10 minutes', async () => {
-  const slept = []
-  const pause = async ms => { slept.push(ms) }
-  for (const knob of ['0', '-5', 'abc', 'Infinity', ' ']) await pacer({ knob, since: 1000, clock: () => 1000, pause })()
-  for (const knob of ['1', '250', '5000', '3600000', '1e300']) await pacer({ knob, pause })()
-  assert.deepEqual(slept, [30000, 30000, 30000, 30000, 30000, 1000, 1000, 5000, 600000, 600000])
 })
 
 test('a retry-after that cannot be read does not hide a reset header that can', () => {

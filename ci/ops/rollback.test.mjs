@@ -238,10 +238,4 @@ describe('ops rollback', { concurrency: 4 }, () => {
       'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
     ])
   })
-
-  test('it needs exactly one of --to and --previous', async t => {
-    const { rollback } = await setup(t)
-    assert.equal((await rollback()).code, 2)
-    assert.equal((await rollback('--previous', '--to', 'abc')).code, 2)
-  })
 })

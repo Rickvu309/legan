@@ -25,6 +25,8 @@ export class Secret<T> {
 const secret = z.string().min(1).transform(value => new Secret(value))
 const optionalText = z.string().trim().optional().transform(value => value || undefined)
 
+const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]'])
+
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
@@ -91,6 +93,7 @@ const schema = z.object({
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
+  LEGAN_LOOPBACK_PROXIES: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
   LEGAN_VERSION: optionalText,
 })
@@ -99,6 +102,7 @@ const schema = z.object({
   .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
   .refine(e => !e.TASK_RESEND_API_KEY || Boolean(e.TASK_EMAIL_FROM), { path: ['TASK_RESEND_API_KEY'], message: 'needs TASK_EMAIL_FROM, the sender it sends replies to task email from' })
 
+  .refine(e => !e.LEGAN_LOOPBACK_PROXIES || LOCAL.has(new URL(e.SITE_ORIGIN).hostname), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
@@ -143,6 +147,7 @@ export type Config = {
   channels: ChannelsConfig
   decks: DecksConfig
   s3: S3Config | null
+  loopbackProxies: boolean
   version: string
 }
 
@@ -177,6 +182,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
         ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }
         : null,
+    loopbackProxies: e.LEGAN_LOOPBACK_PROXIES,
     version: e.RAILWAY_GIT_COMMIT_SHA ?? e.LEGAN_VERSION ?? PACKAGE_VERSION,
   }
 }

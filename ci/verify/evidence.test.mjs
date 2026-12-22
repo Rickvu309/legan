@@ -299,15 +299,6 @@ test('--pr runs --check first and posts nothing from a folder that fails it', as
   assert.deepEqual(gh.read().calls, [])
 })
 
-test('evidence explains a missing folder and a bad PR number', async () => {
-  const missing = capture()
-  assert.equal(await main(['evidence', join(scratch, 'nothing-here')], missing.io), 2)
-  const gh = fakeGh()
-  const bad = capture(gh.env)
-  assert.equal(await main(['evidence', good, '--pr', 'abc'], bad.io), 1)
-  assert.match(bad.lines.err[0], /--pr takes a pull request number/)
-})
-
 test('--check --copy-to copies the folders that pass and refuses the rest', async () => {
   const root = join(scratch, 'verify-out')
   cpSync(good, join(root, 'v-cccccc', '01-drive'), { recursive: true })

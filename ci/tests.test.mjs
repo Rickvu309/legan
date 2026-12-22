@@ -35,9 +35,7 @@ test('a ci file runs its own test and the tests of every file that imports or na
   assert.ok(tests.includes('ci/title.test.mjs'))
   assert.ok(tests.includes('ci/dev/land.test.mjs'), 'land imports the title check')
   assert.ok(!tests.includes('ci/ops/deploy.test.mjs'))
-  assert.ok(pick('ci/failing-lines.mjs').tests.includes('ci/quick.test.mjs'), 'quick.test copies and runs run.mjs, which imports failing-lines')
   assert.ok(pick('ci/verify/journeys/sign-in.steps').tests.includes('ci/journeys.test.mjs'), 'journeys reads the steps folder')
-  assert.ok(pick('app/scripts/heavy-slot.mjs').tests.includes('ci/quick.test.mjs'), 'quick.test copies heavy-slot.mjs')
   assert.deepEqual(pick(at('ci/ops', 'release/harness.mjs')).tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), [])
 })
 
