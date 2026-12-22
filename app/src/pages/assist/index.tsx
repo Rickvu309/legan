@@ -15,6 +15,7 @@ import { AgentPanel, openAgentPanel } from './AgentPanel.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { PickModelChip, modelChoice } from './work/ModelChip.tsx'
 import { BuildSends } from './SentWith.tsx'
+import { SessionBody } from './SessionView.tsx'
 
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
@@ -34,6 +35,7 @@ actions.askLegan = openAgentPanel
 actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
 actions.modelChoice = modelChoice as NonNullable<typeof actions.modelChoice>
 actions.BuildSends = BuildSends
+actions.SessionBody = SessionBody
 
 export function Host() {
   const [cmd, setCmd] = useState(false)

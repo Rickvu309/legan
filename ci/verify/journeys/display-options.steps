@@ -90,6 +90,60 @@ drawn
 find-no region Backlog
 see-no Unsaved changes
 shot view-saved-list
+go /projects
+drawn
+click button Display options
+click button Ordering: Manual
+click menuitemradio Name
+press Escape
+server storeValues has "layout":"list"
+go /initiatives
+drawn
+click button Display options
+click button Ordering: Manual
+click menuitemradio Name
+click button Health
+press Escape
+server storeValues has "health":false
+go /views
+drawn
+click button Display options
+click button Ordering: Updated
+click menuitemradio Name
+click switch Only views I created
+press Escape
+server storeValues has "mine":true
+reload
+drawn
+click button Display options
+find button Ordering: Name
+shot views-display of dialog Display options
+press Escape
+go /initiatives
+drawn
+reload
+drawn
+click button Display options
+find button Ordering: Name
+click button Reset to default
+find button Ordering: Manual
+find-no button Reset to default
+press Escape
+go /projects
+drawn
+reload
+drawn
+click button Display options
+find button Ordering: Name
+shot projects-display of dialog Display options
+press Escape
+go /initiatives
+drawn
+reload
+drawn
+click button Display options
+find button Ordering: Manual
+press Escape
 go /workbench
 drawn
 click button Display options

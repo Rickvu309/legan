@@ -4,4 +4,4 @@ layer: platform
 public: [address.ts, available.ts, agent/agentSession.ts, agent/agentTransport.ts, agent/computer.ts, agent/computerLive.ts, audit.ts, documentMark.ts, drafts.ts, feed.ts, inbox.ts, issueFields.ts, mode.ts, pageLink.ts, presentation.ts, routeMatch.ts, router.ts, store.ts, teamState.ts, triage.ts, when.ts]
 dependencies:
   - app/src/data
-max_public_names: 150
+max_public_names: 151
