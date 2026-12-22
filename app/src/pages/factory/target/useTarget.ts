@@ -68,7 +68,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'repository' | 'target'>
   useEffect(() => () => setView(order.id, null), [order.id])
   const choice = view.draft ?? order.target ?? NOTHING
   const state = readTarget(facts, order.repository, choice)
-  const open = (opened: Opened) => setView(order.id, { ...view, opened })
+  const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
   const pick = (next: Partial<Choice>) => {
     const agentOf = (id: string | null) => facts.accounts.find(a => a.id === id)?.agent
