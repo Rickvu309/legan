@@ -1,11 +1,11 @@
 import { fork } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import type { DeckFile, DeckOutline, PaintedDeck } from 'legan-deck-engine'
+import type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit } from 'legan-deck-engine'
 import type { Log } from '../../platform/index.ts'
 import { groupMemoryMb, killGroup, sandboxFlags } from './sandbox.ts'
 
-export type { DeckFile, DeckOutline, PaintedDeck }
+export type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit }
 
 export type EngineRequest = { url: string; method: string; headers: [string, string][]; body: Uint8Array }
 
@@ -13,12 +13,14 @@ export type EngineJob =
   | { op: 'start'; title: string }
   | { op: 'check'; deck: unknown }
   | { op: 'outline' | 'paint' | 'pptx' | 'pdf'; deck: DeckFile }
+  | { op: 'edit'; deck: DeckFile; edit: SlideEdit }
   | { op: 'request'; id: string; request: EngineRequest; deck: DeckFile | null }
 
 export type EngineReply =
   | { op: 'deck'; deck: DeckFile | null }
   | { op: 'outline'; outline: DeckOutline }
   | { op: 'painted'; painted: PaintedDeck }
+  | { op: 'edited'; outcome: EditOutcome }
   | { op: 'file'; bytes: Uint8Array }
   | { op: 'response'; status: number; headers: [string, string][]; body: Uint8Array; changed: DeckFile | null }
   | { op: 'unopened' }
@@ -62,6 +64,7 @@ export type Engine = {
   check(deck: unknown): Promise<DeckFile | null>
   outline(deck: DeckFile): Promise<DeckOutline>
   paint(deck: DeckFile): Promise<PaintedDeck>
+  edit(deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
   file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   request(call: EngineCall): Promise<Extract<EngineReply, { op: 'response' }>>
   saved(runId: string, rev: number): void
@@ -251,6 +254,7 @@ export function createEngine({ working, awake, memoryMb }: EngineLimits, log: Pi
     check: async deck => (await expect('deck', { op: 'check', deck })).deck,
     outline: async deck => (await expect('outline', { op: 'outline', deck })).outline,
     paint: async deck => (await expect('painted', { op: 'paint', deck })).painted,
+    edit: async (deck, edit) => (await expect('edited', { op: 'edit', deck, edit })).outcome,
     file: async (kind, deck) => (await expect('file', { op: kind, deck })).bytes,
     request({ runId, request, rev, deck, open, signal }) {
       return inSlot(runId, async () => {
