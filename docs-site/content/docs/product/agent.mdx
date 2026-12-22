@@ -1,0 +1,106 @@
+---
+title: The agent
+description: Ask Legan a question or give it work, follow the run on your computer, and reply with a follow-up.
+icon: agent
+---
+
+Legan is the agent in your workspace. You ask it in plain words, and it does the work through Claude Code or Codex on a computer you connect. It answers questions, drafts documents and decks, and posts what it did back to you.
+
+| Part | What it does |
+| --- | --- |
+| **Agent panel** | Ask Legan from any page, about what is on screen. Opens with <Kbd>⌘</Kbd> <Kbd>J</Kbd>. |
+| **Work** | Every chat and run in one place, with its steps, files and replies. |
+| **Session** | One piece of work Legan does. It holds every run, follow-up and file. |
+| **Legan agent page** | Your computers, the agents on them, what Legan may read and your recent work. |
+
+## Ask the agent
+
+<Steps>
+<Step title="Open the agent panel">
+Select **Agent** at the top right of any page, or press <Kbd>⌘</Kbd> <Kbd>J</Kbd>. Press it again to close the panel.
+</Step>
+<Step title="Check the context">
+When you open the panel on an issue, a document or a project, it shows that item above the message box. Legan reads it with your question. Remove it if you want to ask about something else.
+</Step>
+<Step title="Ask">
+Type in **Ask Legan…** and press <Kbd>↵</Kbd>. Press <Kbd>⇧</Kbd> <Kbd>↵</Kbd> for a new line. You can also pick one of the suggestions, such as **Summarize this issue** or **Make it shorter**.
+</Step>
+</Steps>
+
+<Screenshot story="pages--agent-panel-answered" alt="The agent panel with an answer from Legan" />
+
+The panel header has **Chat history**, to go back to an earlier chat, and **New chat**. To see the chat full size, select **Open in Work**.
+
+## Work
+
+**Work** in the left rail (<Kbd>G</Kbd> then <Kbd>W</Kbd>) lists every chat and session. Select **New chat** to start one there. Each row shows its state, so you can see what is running, what needs you and what is done.
+
+From an issue, **Build** starts a session for that issue. See [Hand an issue to Legan](/product/work#hand-an-issue-to-legan).
+
+<Screenshot story="pages--work" alt="The Work page with chats and sessions" />
+
+## Follow a run
+
+Each time Legan works, it makes a run. The run shows its steps as it goes: the files it searched, the pages it read and the documents it wrote. Once it ends, select the **Worked for** line to open the steps again.
+
+| State | What it means |
+| --- | --- |
+| **Starting** | The run is queued and waits for your computer to pick it up. |
+| **Waiting** | No computer can take it yet. The line says why, such as **Waiting for a computer to come online**. |
+| **Working** | Legan is doing the work on your computer. |
+| **Needs input** | Legan asked you a question. Reply to let it continue. |
+| **Stopping** | You asked it to stop and it is finishing the current step. |
+| **Done** | The run finished. Its reply and files are in the session. |
+| **Failed** | Legan couldn't finish. Select **Try again** to run it again. |
+| **Stopped** | You stopped the run. Select **Continue** to pick it up again. |
+| **Lost contact** | The computer stopped answering in the middle of the run. Select **Run again** when it is back. |
+
+To stop a run, select **Stop Legan** in the message box. To repeat a finished run, open **Session options** and select **Run again**. The same menu has **Copy response**.
+
+<Screenshot story="pages--session-running" alt="A session while Legan is working" />
+
+## Send a follow-up
+
+When a run ends, type in **Reply to Legan…** and press <Kbd>↵</Kbd>. The follow-up runs in the same session, so Legan sees what it did before, the files it wrote and any edits you made since.
+
+When Legan shows **Legan needs your input**, it has paused on a question. Answer it in the reply box and the run continues.
+
+<Callout tone="accent" title="Reply to one message">
+To answer one message in a long session, hover it and select **Reply**. Legan gets that message quoted with yours.
+</Callout>
+
+## Attach files and context
+
+Legan reads only what you give it. Add more before you send:
+
+- Select **Add to chat** in the message box. Pick **Issues** or **Documents** to link them, or **Upload files…** to add files from your computer.
+- Drag files onto the message box, or paste them.
+- On an issue, attach files to the issue itself. Legan reads them on every run for that issue.
+
+Files that Legan writes appear in the session under **Files**. Documents and decks open beside the chat. See [Documents and decks](/product/documents-and-decks).
+
+## What the agent can read
+
+Open the **Legan agent** profile from the rail to see its access under **Permissions**. Legan reads linked items only: the issues, projects, documents and files you link. It does not browse the rest of your workspace on its own.
+
+- If an issue shows **Share with Legan**, it was imported as private. Select the button to let Legan read it.
+- If **Build** is greyed out with **Legan can’t work on this team’s issues**, Legan has no access to that team.
+
+## Which computer runs it
+
+Legan runs on the computers you connect, through Claude Code or Codex. The **Legan agent** profile lists them under **Computers** and **Agents on them**. Select **Add computer** to connect another one. See [Connect your computer](/get-started/connect-your-computer).
+
+The chip under the message box shows the computer, the agent and the model for the next run. Select it to change them. If no computer can take the run, it waits and tells you why. It starts when a computer comes online. A follow-up sent while the first computer is away can run on another computer: it starts fresh there and still knows what was said before.
+
+<Callout tone="pending" title="Keep your computer on">
+Legan works on your computer, not in the cloud. If the computer sleeps or goes offline during a run, the run shows **Lost contact**.
+</Callout>
+
+## See also
+
+<Cards>
+<Card title="Issues" href="/product/work" icon="issues">Track work and hand an issue to Legan.</Card>
+<Card title="Documents and decks" href="/product/documents-and-decks" icon="documents">Review and export what Legan drafts.</Card>
+<Card title="Connect your computer" href="/get-started/connect-your-computer" icon="computer">Pair the computer Legan runs on.</Card>
+<Card title="What runs where" href="/your-computer/what-runs-where" icon="book">What stays on your computer and what syncs.</Card>
+</Cards>
