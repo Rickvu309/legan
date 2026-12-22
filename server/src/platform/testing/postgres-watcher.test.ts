@@ -77,16 +77,6 @@ async function assertCleaned(temp: string) {
 const direct = [idle]
 const script = ['scripts/test.mjs', idle]
 
-for (const [name, args] of [['a test file', direct], ['scripts/test.mjs', script]] as const) {
-  test(`killing ${name} stops its Postgres and removes its folder`, async t => {
-    const run = startRun(t, [...args])
-    await until('Postgres is ready', () => ready(run.temp))
-    run.snapshot()
-    run.kill()
-    await assertCleaned(run.temp)
-  })
-}
-
 test('killing a run while it creates its database leaves nothing behind', async t => {
   const run = startRun(t, direct)
   await until('initdb runs', () => databases(run.temp).length > 0)

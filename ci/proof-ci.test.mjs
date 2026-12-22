@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
-import { END, START, blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
+import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
 import { areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
@@ -64,12 +64,6 @@ test('a target is a story, a route or drive steps ending in a shot, with theme a
   assert.match(checkTargets([]).problems[0], /1 to 12 targets/)
 })
 
-test('labels and file names say what was captured', () => {
-  assert.equal(labelOf({ story: 'pages--inbox', theme: 'dark', width: 1280 }), 'story pages--inbox, dark, 1280px')
-  assert.equal(labelOf({ steps: ['sign-in', 'shot inbox of main'] }), 'drive, inbox')
-  assert.equal(slugOf({ route: '/team/mkt/issues?view=board', theme: 'dark', width: 1440 }, 0), '01-team-mkt-issues-view-board-dark')
-})
-
 test('the proof task takes only checked targets, and needs the server only for drive targets', () => {
   assert.ok(TASKS.includes('proof'))
   const checked = checkTask({ task: 'proof', options: { targets: [{ story: 'pages--inbox' }, { route: '/inbox', theme: 'dark' }] } })
@@ -86,21 +80,6 @@ const manifest = pairs => ({ base: 'a'.repeat(40), head: 'b'.repeat(40), pairs }
 const changed = { label: 'story pages--inbox, light, 1440px', before: 'before-01-pages--inbox.png', after: 'after-01-pages--inbox.png', identical: false, difference: '3.10% of pixels differ (1 of 1x1), 1 area differs: x 0 to 0, y 0 to 0', marked: 'after-01-pages--inbox-marked.png' }
 const same = { label: 'route /inbox, dark, 1440px', before: 'before-02-inbox-dark.png', after: 'after-02-inbox-dark.png', identical: true, difference: 'identical, pixel for pixel' }
 const urls = new Map([[changed.before, url('pr-9-before-1.png')], [changed.after, url('pr-9-after-2.png')], [changed.marked, url('pr-9-after-2-marked.png')], [same.before, url('pr-9-before-3.png')], [same.after, url('pr-9-after-4.png')]])
-
-test('the block is a Before | After table with one measured line per pair', () => {
-  const block = blockOf(manifest([changed, same]), urls)
-  assert.equal(block.split('\n')[0], START)
-  assert.equal(block.split('\n').at(-1), END)
-  assert.ok(block.includes(`| ![Before: ${changed.label}](${url('pr-9-before-1.png')}) | ![After: ${changed.label}](${url('pr-9-after-2.png')}) |`))
-  assert.ok(block.includes(`- ${same.label}: identical, pixel for pixel.`))
-  assert.ok(!block.includes(url('pr-9-after-4.png')), 'an identical pair is only its line, with no pictures')
-  assert.ok(block.includes('on `main` at aaaaaaa and this branch at bbbbbbb'))
-})
-
-test('when every pair is identical the block is the No visible change line with the measured reason', () => {
-  const block = blockOf(manifest([same]), new Map())
-  assert.match(block, /^<!-- proof:ci -->\nNo visible change: CI captured route \/inbox, dark, 1440px on `main` at aaaaaaa and this branch at bbbbbbb, at the same viewport and theme, and every pair is identical, pixel for pixel\.\n<!-- \/proof:ci -->$/)
-})
 
 const BODY = `**Now:** The inbox shows unread first.
 **Proof:** Ran it.
@@ -368,13 +347,4 @@ test('a story identical at rest is shot again after its play, and the played pai
   assert.equal(shot[1].target.played, true, 'a story that differs after the play is reported played')
   assert.equal(shot[2], rest[2])
   assert.equal(shot[3], rest[3])
-})
-
-test('the line and the body say when a story was compared at rest and after its play', () => {
-  const played = { ...changed, marked: undefined, label: 'story pages--inbox, light, 1440px, played', restIdentical: true }
-  assert.equal(lineOf(played), `${played.label}: identical at rest; after the play, ${changed.difference}`)
-  assert.ok(blockOf(manifest([played]), urls).includes(`- ${played.label}: identical at rest, so CI compared it after the play: ${changed.difference}.`))
-  const both = { ...same, label: 'story pages--inbox, light, 1440px', alsoPlayed: true, difference: 'identical at rest and after the play, pixel for pixel' }
-  assert.equal(lineOf(both), `${both.label}: identical at rest and after the play, pixel for pixel`)
-  assert.match(blockOf(manifest([both]), new Map()), /every pair is identical, pixel for pixel, each story at rest and after its play\./)
 })

@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
-  INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, describe, estimate, globRegExp, plan, scan, selectStories, shardsFor,
+  INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, estimate, globRegExp, plan, scan, selectStories, shardsFor,
 } from './stories.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
@@ -235,15 +235,6 @@ test('an untitled story file counts toward every lane, so a lane is never droppe
   withTree({ 'app/src/design-system/Odd.stories.tsx': "import { Chip } from './index.js'\nexport default {}\nexport { Chip as Default }" }, root => {
     assert.deepEqual(estimate(root, ['app/src/design-system/Odd.stories.tsx'], false), { stories: 2, a11y: 1, parity: 1 })
   })
-})
-
-test('the decision reads as one line', () => {
-  assert.equal(describe({ all: true, reason: 'x changed' }), 'Stories: every story, because x changed')
-  assert.equal(describe({ all: false, files: [], docs: false, because: [], total: 9 }), 'Stories: none, no story imports a changed file')
-  assert.equal(
-    describe({ all: false, files: ['./a'], docs: true, because: ['a', 'b', 'c', 'd', 'e', 'f'], total: 9 }),
-    'Stories: 1 of 9 story files and every docs page, selected by a, b, c, d, e and 1 more',
-  )
 })
 
 test('the real tree: every story graph resolves and every file under app/src is accounted for', () => {

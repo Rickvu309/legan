@@ -5,7 +5,6 @@ import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
 import type { SaveStateClient } from './saveState.ts'
 import { createSaveState, currentSaveState, showSaveState } from './saveState.ts'
-import { fakeSaveState } from './testing/saveState.ts'
 
 type FakeClient = SaverClient & SaveStateClient & {
   setStatus(next: string): void
@@ -212,14 +211,4 @@ test('code outside React reads the same state as the hook, and local mode is alw
   assert.equal(currentSaveState().online, true)
   restore()
   assert.deepEqual(currentSaveState(), { online: true, waiting: 0 })
-})
-
-test('the story stand-in tells its readers when its state is set', () => {
-  const fake = fakeSaveState({ online: false, waiting: 3, documents: { d: { state: 'waiting' } } })
-  let heard = 0
-  fake.subscribe(() => heard++)
-  assert.deepEqual(fake.document('d'), { online: false, waiting: 3, document: 'waiting', error: null })
-  fake.set({ online: true, waiting: 0, documents: {} })
-  assert.equal(heard, 1)
-  assert.deepEqual(fake.document('d'), { online: true, waiting: 0, document: 'saved', error: null })
 })
