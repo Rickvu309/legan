@@ -18,7 +18,7 @@ const H = 7.5
 const cq = (v: number) => (v * W) / 100
 const pt = (v: number) => Math.round(v * 9.6 * 10) / 10
 
-const C = { paper: 'FFFFFF', ink: '202124', caption: '62666D', rule: 'CDCFD2', header: 'F3F4F5', accent: '288164', estimate: 'A3C9BC' }
+const C = { paper: 'FFFFFF', ink: '202124', caption: '62666D', rule: 'CDCFD2', header: 'F3F4F5', accent: '288164', estimate: 'A3C9BC', muted: 'BFC3C8' }
 const FONT = 'Arial'
 const LANG = 'vi-VN'
 const MASTER_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml'
@@ -179,6 +179,13 @@ function tablePages(slide: Slide, slides: Slide[]): Slide[] {
   })
 }
 
+const isEstimate = (label: string) => label.endsWith('E')
+
+function barColors(series: { label: string; value: number }[]): string[] {
+  const key = Math.max(...series.filter(p => !isEstimate(p.label)).map(p => p.value))
+  return series.map(p => (isEstimate(p.label) ? C.estimate : p.value === key ? C.accent : C.muted))
+}
+
 const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
   title: {
     name: 'Title',
@@ -245,7 +252,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
       }], {
         x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
         barDir: 'col', barGapWidthPct: 60,
-        chartColors: chart.series.map(p => (p.label.endsWith('E') ? C.estimate : C.accent)),
+        chartColors: barColors(chart.series),
         showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
         dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
         catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
