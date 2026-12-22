@@ -21,8 +21,18 @@ test('every recorded fixture replays to the same events as the original parsers'
   assert.equal(golden['codex-write-blocked.jsonl'].at(-1).reason, 'sandbox')
 })
 
+test('a file Claude Code starts writing shows as a step before any of its content has streamed', () => {
+  const lines = fixture('write-streaming').trim().split('\n')
+  const parse = createStreamParser({ cwd: FIXTURE_CWD })
+  const at = lines.findIndex(line => parse(line).some(e => e.type === 'step'))
+  const streamed = lines.slice(0, at + 1).map(line => JSON.parse(line).event?.delta?.partial_json ?? '').join('')
+  assert.ok(streamed.includes(`"file_path": "${FIXTURE_CWD}/note.md"`) && !streamed.includes('"content"'), streamed)
+  assert.deepEqual(golden['write-streaming.jsonl'].slice(1, 3).map(({ type, label, detail }) => [type, label, detail]), [['step', 'Writing note.md', ''], ['stepDone', 'Wrote note.md', '3 lines']])
+})
+
 test('Claude Code never gets a shell, and Codex stays in its workspace-write sandbox', () => {
   const claude = claudeArgs({ model: 'haiku', sessionId: 'session-42' })
+  assert.ok(claude.includes('--include-partial-messages'))
   assert.doesNotMatch(claude[claude.indexOf('--tools') + 1], /Bash/)
   assert.deepEqual(claude.slice(claude.indexOf('--resume'), claude.indexOf('--resume') + 2), ['--resume', 'session-42'])
   const codex = codexArgs({})
