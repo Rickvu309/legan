@@ -7,7 +7,7 @@ function applyTheme(choice: Choice) {
   const dark = choice === 'dark' || (choice === 'system' && media.matches)
   const root = document.documentElement
   root.dataset.theme = dark ? 'dark' : 'light'
-  root.dataset.themeChoice = choice
+  root.dataset.themePref = choice
   document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.themeChoice === choice))
   })
@@ -18,7 +18,7 @@ function applyTheme(choice: Choice) {
 }
 
 function setupTheme() {
-  const stored = (document.documentElement.dataset.themeChoice as Choice | undefined) ?? 'system'
+  const stored = (document.documentElement.dataset.themePref as Choice | undefined) ?? 'system'
   applyTheme(stored)
   document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]').forEach(button => {
     button.addEventListener('click', () => {
@@ -30,7 +30,7 @@ function setupTheme() {
       applyTheme(choice)
     })
   })
-  media.addEventListener('change', () => applyTheme((document.documentElement.dataset.themeChoice as Choice) ?? 'system'))
+  media.addEventListener('change', () => applyTheme((document.documentElement.dataset.themePref as Choice) ?? 'system'))
 }
 
 function setupSidebar() {

@@ -25,7 +25,7 @@ const root = resolve(import.meta.dirname, '..')
 const registry = JSON.parse(readFileSync(join(import.meta.dirname, 'nx/projects.json'), 'utf8'))
 const nxJson = JSON.parse(readFileSync(join(import.meta.dirname, '../nx.json'), 'utf8'))
 const plugin = createRequire(import.meta.url)('./nx/plugin.cjs')
-const EXPECTED_PROJECTS = ['app', 'ci', 'cli', 'nx-cache', 'railway', 'runner', 'server', 'shared', 'site']
+const EXPECTED_PROJECTS = ['app', 'ci', 'cli', 'docs', 'nx-cache', 'railway', 'runner', 'server', 'shared', 'site']
 const CHECK_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'server:typecheck', 'server:lint', 'railway:typecheck', 'ci:boundaries']
 const TEST_IDS = ['app:test-contracts', 'runner:test', 'cli:test', 'nx-cache:test']
 const CACHED_IDS = [...CHECK_IDS, ...TEST_IDS]
@@ -283,7 +283,7 @@ test('the plugin writes task results atomically, and never fails the run when it
   assert.deepEqual(readdirSync(dir), ['results.json'])
 })
 
-test('live: Nx 24 sees exactly the 9 registry projects, infers no package script, caches only the static checks and fast tests and reports results', { timeout: 300_000 }, async t => {
+test('live: Nx 24 sees exactly the 10 registry projects, infers no package script, caches only the static checks and fast tests and reports results', { timeout: 300_000 }, async t => {
   const isolatedDir = scratch(t)
   const bin = ensureNx(root)
   assert.ok(existsSync(bin))
