@@ -3,6 +3,7 @@ import type { Settings } from '../../../../shared/index.ts'
 import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system/index.ts'
 import { update, getState } from '../../lib/store.ts'
 import { hrefTo } from '../../lib/router.ts'
+import { docsUrl, type DocsPage } from '../../lib/docs/docs.ts'
 
 
 type Refusal = { message: string; suggestion?: string | null | undefined }
@@ -33,11 +34,16 @@ export const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"
 
 type Crumbs = { to: string; label: ReactNode; icon?: string; current?: string }
 
-type PageProps = { title?: ReactNode; sub?: ReactNode; icon?: ReactNode; crumbs?: Crumbs | undefined; actions?: ReactNode; children?: ReactNode }
+type PageProps = { title?: ReactNode; sub?: ReactNode; docs?: DocsPage; icon?: ReactNode; crumbs?: Crumbs | undefined; actions?: ReactNode; children?: ReactNode }
 
-export function Page({ title, sub, icon, crumbs, actions, children }: PageProps) {
+function LearnMore({ page }: { page: DocsPage }) {
+  return <a className="s-learn" href={docsUrl(page)} target="_blank" rel="noreferrer">Learn more</a>
+}
+
+export function Page({ title, sub, docs, icon, crumbs, actions, children }: PageProps) {
+  const description = docs ? <>{sub}{sub ? ' ' : null}<LearnMore page={docs} /></> : sub
   return (
-    <SettingsPage className="s-page" title={title || undefined} description={sub ?? undefined}
+    <SettingsPage className="s-page" title={title || undefined} description={description ?? undefined}
       icon={icon} actions={actions} above={crumbs && (
         <a className="s-backlink" href={hrefTo(crumbs.to)}><Icon name="sBack" />{crumbs.label}</a>
       )}>

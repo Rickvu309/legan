@@ -18,6 +18,15 @@ export const RailHelpHoldsHelpOnly = {
     const menu = await screen.findByRole('menu')
     await waitFor(() => expect(menu).toBeVisible())
     await onlyHelp(menu)
+    const open = window.open
+    const opened = []
+    window.open = url => { opened.push(url); return null }
+    try {
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'Docs' }))
+    } finally {
+      window.open = open
+    }
+    await expect(opened).toEqual(['https://docs.legan.app'])
   },
 }
 
