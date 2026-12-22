@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AccountId, MachineId } from '../../platform/index.ts'
+import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import type { RunView, StartInput } from './index.ts'
+import { WORK_TOPIC, type WorkRunChanged } from './store.ts'
+import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
+
+const REPO = 'github.com/acme/app'
+const BASE = 'a'.repeat(40)
+const HEAD = 'b'.repeat(40)
+const BUILDER = { version: '0.2.18', commands: true, repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }] }
+
+const build = (attempt = 1): WorkSpec => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account: 'agac_1', proxy: null })
+const deliver: WorkSpec = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1-attempt-1', base: BASE, head: HEAD, title: 'Add the job', body: '', pullRequest: null }
+const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
+  repository: REPO, base: BASE, head: HEAD, branch: 'legan/wo-1-attempt-1', files: [{ path: 'src/dữ liệu.ts', change: 'modified', added: 3, removed: 1 }], patch: null, patchTruncated: false, redacted: false,
+  checks: [{ name: 'Tests', command: 'npm test', status: 'failed', exitCode: 1, durationMs: 1200, log: null }], ...more,
+})
+
+const work = (machineId: MachineId, attempt = 1, more: Partial<StartInput> = {}): StartInput =>
+  ({ sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build the reminder job.', agent: 'claude', model: 'haiku', machineId, work: build(attempt), ...more })
+
+async function bench() {
+  const s = await setup()
+  const accountId = newAccount()
+  const desk = await s.pair(accountId, 'Desk')
+  const laptop = await s.pair(accountId, 'Laptop')
+  const claim = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = BUILDER) => (await s.poll(token, running, agents, more)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  await claim(desk.token)
+  await claim(laptop.token)
+  const changed: WorkRunChanged[] = []
+  s.platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async message => void changed.push(message.payload))
+  const start = (input: StartInput) => s.runs.start(accountId, input)
+  const state = async (run: Pick<RunView, 'id'>) => (await s.runs.get(accountId, run.id))?.state
+  const lose = async () => {
+    s.platform.clock.advance(61_000)
+    await s.runs.sweep()
+  }
+  return { ...s, accountId, desk, laptop, claim, start, state, lose, changed }
+}
+
+const only = (specs: RunSpec[]): RunSpec => {
+  const [spec, ...rest] = specs
+  assert.ok(spec)
+  assert.equal(rest.length, 0)
+  return spec
+}
+
+const answer = (s: Pick<Setup, 'runs'>, accountId: AccountId, run: RunView, requestId = 'answer-1') => s.runs.answer(accountId, run.id, { text: 'In UTC.', requestId })
+
+test('a build goes only to its own computer with its work and its prompt untouched, and gives documents, channels and the issue nothing', async () => {
+  const s = await bench()
+  s.runs.promptRules(async () => ({ instructions: 'Write report.md' }))
+  s.runs.keepResults()
+  const run = await s.start(work(s.laptop.machineId))
+  assert.deepEqual([run.state, run.queuedReason, run.message, run.work], ['queued', null, 'Attempt 1', build()])
+  assert.deepEqual(await s.claim(s.desk.token), [])
+  const spec = only(await s.claim(s.laptop.token))
+  assert.deepEqual([spec.id, spec.prompt, spec.model, spec.inputs, spec.resumeSessionId, spec.work], [run.id, 'Build the reminder job.', 'haiku', [], undefined, build()])
+  await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Added it.', files: [], evidence: evidence() }])
+  const done = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([done?.state, done?.saving, done?.evidence], ['done', false, evidence()])
+  assert.deepEqual(await s.outbox(), [])
+  assert.ok(s.changed.length >= 3 && s.changed.every(m => m.runId === run.id && m.accountId === s.accountId))
+  assert.deepEqual((await s.record(s.accountId, 'agentRuns', run.id))?.['work'], { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1 })
+})
+
+test('a build and a delivery never ask for a run’s tools, also when their command is sent twice, and a chat still does', async () => {
+  const s = await bench()
+  const asked: string[] = []
+  s.runs.tools(async (_tx, run) => {
+    asked.push(run.runId)
+    return { path: '/api/tools', token: 'tools-token', allow: ['deck'] }
+  })
+  for (const more of [{}, { work: deliver, requestId: 'deliver' }]) {
+    const run = await s.start(work(s.laptop.machineId, 1, more))
+    assert.equal('tools' in only(await s.claim(s.laptop.token)), false)
+    s.platform.clock.advance(1000)
+    const again = only(await s.claim(s.laptop.token))
+    assert.deepEqual([again.id, 'tools' in again], [run.id, false])
+    await s.report(s.laptop.token, run.id, again.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])
+  }
+  assert.deepEqual(asked, [])
+  const chat = await s.runs.start(s.accountId, { sessionId: 'ses-chat', agent: 'claude', message: 'Làm slide giúp tôi' })
+  assert.equal(only(await s.claim(s.desk.token)).tools?.token, 'tools-token')
+  assert.deepEqual(asked, [chat.id])
+})
+
+test('a document run carries nothing about work in its record or in what its computer gets', async () => {
+  const s = await bench()
+  const run = await s.runs.start(s.accountId, { sessionId: 'ses-doc', agent: 'claude', message: 'Xin chào' })
+  const spec = only(await s.claim(s.desk.token, [], [CLAUDE], {}))
+  assert.equal('work' in spec, false)
+  assert.equal('work' in (await s.record(s.accountId, 'agentRuns', run.id) ?? {}), false)
+})
+
+test('a build waits for its computer by name, and for a runner that can build', async () => {
+  const s = await bench()
+  s.platform.clock.advance(60_000)
+  await s.claim(s.desk.token)
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  await s.machines.sweep()
+  const run = await s.start(work(s.laptop.machineId))
+  assert.deepEqual([run.queuedCause, /“Laptop” is offline/.test(run.queuedReason ?? '')], ['chosen_offline', true])
+  assert.deepEqual(await s.claim(s.laptop.token, [], [CLAUDE], { version: '0.2.16' }), [])
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  const waiting = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([waiting?.queuedCause, waiting?.requestedMachineId], ['chosen_not_ready', s.laptop.machineId])
+  assert.equal(only(await s.claim(s.laptop.token)).id, run.id)
+})
+
+test('pausing or removing the computer ends a waiting build with the reason, never moves it, and refuses a new one', async () => {
+  const s = await bench()
+  const paused = await s.start(work(s.laptop.machineId))
+  await s.machines.setPaused(s.accountId, s.laptop.machineId, true)
+  const after = await s.runs.get(s.accountId, paused.id)
+  assert.deepEqual([after?.state, after?.reason], ['failed', 'machine_paused'])
+  await assert.rejects(s.start(work(s.laptop.machineId, 2)), { code: 'machine_paused' })
+  assert.equal((await s.start(work(s.laptop.machineId))).id, paused.id)
+  await s.machines.setPaused(s.accountId, s.laptop.machineId, false)
+  const lost = await s.start(work(s.laptop.machineId, 2))
+  const spec = only(await s.claim(s.laptop.token))
+  await s.report(s.laptop.token, lost.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  await s.machines.revoke(s.accountId, s.laptop.machineId)
+  const ended = await s.runs.get(s.accountId, lost.id)
+  assert.deepEqual([ended?.state, ended?.reason, ended?.requestedMachineId], ['failed', 'machine_revoked', s.laptop.machineId])
+  await assert.rejects(s.start(work(s.laptop.machineId, 3)), { code: 'machine_revoked' })
+  assert.deepEqual(await s.claim(s.desk.token), [])
+})
+
+test('the attempt and its run are saved together or not at all, and one press starts one run', async () => {
+  const s = await bench()
+  const crash = s.platform.db.tx(async tx => {
+    await s.runs.start(s.accountId, work(s.laptop.machineId), { tx })
+    throw new Error('crash')
+  })
+  await assert.rejects(crash, /crash/)
+  assert.deepEqual(await s.claim(s.laptop.token), [])
+  const presses = await Promise.all(Array.from({ length: 5 }, () => s.start(work(s.laptop.machineId))))
+  assert.equal(new Set(presses.map(run => run.id)).size, 1)
+  await assert.rejects(s.start(work(s.laptop.machineId, 2)), { code: 'session_busy' })
+  assert.equal((await s.claim(s.laptop.token)).length, 1)
+})
+
+test('lost contact is not an end: the computer can come back and finish, until a newer attempt takes over', async () => {
+  const s = await bench()
+  const first = await s.start(work(s.laptop.machineId))
+  const old = only(await s.claim(s.laptop.token))
+  await s.report(s.laptop.token, first.id, old.leaseToken, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  assert.equal(await s.state(first), 'lost')
+  await s.report(s.laptop.token, first.id, old.leaseToken, [{ seq: 2, type: 'text', text: 'Back.' }])
+  assert.equal(await s.state(first), 'running')
+  await s.lose()
+  const second = await s.start(work(s.laptop.machineId, 2))
+  const late = await s.report(s.laptop.token, first.id, old.leaseToken, [{ seq: 3, type: 'done', text: 'Late', evidence: evidence() }])
+  assert.deepEqual([late.status, await errorCode(late)], [409, 'lease_lost'])
+  assert.deepEqual([await s.state(first), await s.state(second)], ['lost', 'queued'])
+  assert.equal((await s.runs.get(s.accountId, first.id))?.evidence, null)
+})
+
+test('a stop that races a finish keeps what the computer reports: finished if it finished, stopped if it stopped', async () => {
+  const s = await bench()
+  for (const [attempt, end, state] of [[1, { type: 'done', text: 'Done', evidence: evidence() }, 'done'], [2, { type: 'stopped' }, 'stopped']] as const) {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+    assert.equal((await s.runs.stop(s.accountId, run.id))?.state, 'stopping')
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 2, ...end }])
+    assert.equal(await s.state(run), state)
+    assert.equal((await s.runs.stop(s.accountId, run.id))?.state, state)
+  }
+})
+
+test('a finish Legan can’t read, or that names another repository or a file nobody sent, never counts as done', async () => {
+  const s = await bench()
+  const bad = [undefined, { ...evidence(), checks: [{ ...evidence().checks[0], status: 'fine' }] }, evidence({ repository: 'github.com/acme/other' }), evidence({ patch: 'file_not_sent' }), evidence({ base: 'main' }), { ...evidence(), redacted: undefined }]
+  for (const [i, reported] of bad.entries()) {
+    const run = await s.start(work(s.laptop.machineId, i + 1))
+    const spec = only(await s.claim(s.laptop.token))
+    assert.equal((await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'All good', evidence: reported }])).status, 200)
+    const after = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([after?.state, after?.reason, after?.evidence], ['failed', 'report_unreadable', null], String(i))
+  }
+})
+
+test('an answer continues the same attempt as a new run with everything in its prompt, once', async () => {
+  const s = await bench()
+  const ask = async (attempt: number) => {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
+    assert.equal(await s.state(run), 'waiting_input')
+    return run
+  }
+  const asked = await ask(1)
+  const next = await answer(s, s.accountId, asked)
+  assert.equal((await answer(s, s.accountId, asked)).id, next.id)
+  await assert.rejects(answer(s, s.accountId, asked, 'answer-2'), { code: 'session_busy' })
+  assert.equal((await s.runs.stop(s.accountId, asked.id))?.state, 'waiting_input')
+  const spec = only(await s.claim(s.laptop.token))
+  assert.deepEqual([spec.id, spec.work, spec.model], [next.id, build(), 'haiku'])
+  assert.match(spec.prompt, /^Build the reminder job\.[^]*Which time zone\?[^]*In UTC\.$/)
+  const current = await s.platform.db.tx(tx => s.runs.buildOf(tx, s.accountId, { order: 'wor_1', attempt: 1 }))
+  assert.equal(current?.id, next.id)
+  await s.report(s.laptop.token, next.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Done', evidence: evidence() }])
+
+  const waiting = await ask(2)
+  const [stopped, answered] = await Promise.allSettled([s.runs.stop(s.accountId, waiting.id), answer(s, s.accountId, waiting, 'answer-3')])
+  assert.equal(stopped.status, 'fulfilled')
+  assert.equal(await s.state(waiting), answered.status === 'fulfilled' ? 'waiting_input' : 'stopped')
+})
+
+test('a work order’s session takes no chat and no rerun, and another account can’t see its run', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  await s.runs.stop(s.accountId, run.id)
+  await assert.rejects(s.runs.rerun(s.accountId, run.id), { code: 'work_order_run' })
+  await assert.rejects(s.runs.start(s.accountId, { sessionId: 'wo-wor_1', agent: 'claude', message: 'Hi' }), { code: 'work_order_run' })
+  assert.equal(await s.runs.get(newAccount(), run.id), null)
+  await assert.rejects(s.runs.start(newAccount(), work(s.laptop.machineId)), { code: 'machine_revoked' })
+})
+
+const grantOf = (spec: RunSpec) => (spec.work?.action === 'build' ? spec.work.proxy?.grant : null)
+
+test('a build gets its grant when it is claimed, again when the command must be sent twice, and loses it when it ends', async () => {
+  const s = await bench()
+  const issued: string[] = []
+  const ended: string[] = []
+  let refusal: { reason: string; error: string } | null = null
+  s.runs.workGrants({
+    issue: async (_tx, grant) => {
+      assert.deepEqual([grant.owner, grant.caller, grant.account], [s.accountId, s.laptop.machineId, 'agac_1'])
+      issued.push(grant.run)
+      return refusal ?? { proxy: { machine: 'mach_2', address: null, grant: `grant-${issued.length}` } }
+    },
+    end: async (_tx, run) => void ended.push(run),
+  })
+  const run = await s.start(work(s.laptop.machineId))
+  assert.equal(grantOf(only(await s.claim(s.laptop.token))), 'grant-1')
+  s.platform.clock.advance(1000)
+  const spec = only(await s.claim(s.laptop.token))
+  assert.equal(grantOf(spec), 'grant-2')
+  assert.equal(JSON.stringify(await s.runs.get(s.accountId, run.id)).includes('grant-'), false)
+  await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.deepEqual(ended, [run.id])
+  refusal = { reason: 'account_expired', error: 'Sign in again on “Desk”.' }
+  const refused = await s.start(work(s.laptop.machineId, 2))
+  assert.deepEqual(await s.claim(s.laptop.token), [])
+  const after = await s.runs.get(s.accountId, refused.id)
+  assert.deepEqual([after?.state, after?.reason, after?.error], ['failed', 'account_expired', 'Sign in again on “Desk”.'])
+})
+
+test('a delivery needs no ready agent and no grant, keeps its pull request as reported, and puts nothing in the inbox', async () => {
+  const s = await bench()
+  s.runs.workGrants({ issue: async () => assert.fail('a delivery asked for a grant'), end: async () => {} })
+  const pullRequest = { url: 'https://github.com/acme/app/pull/7', number: 7, title: 'Add the job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: '2026-12-22T10:00:00.000Z' }
+  for (const [i, reported] of [pullRequest, { ...pullRequest, url: 'javascript:alert(1)' }].entries()) {
+    const run = await s.start({ ...work(s.laptop.machineId, 1, { work: deliver, requestId: `deliver-${i}`, message: 'Deliver attempt 1' }), prompt: null })
+    const spec = only(await s.claim(s.laptop.token, [], []))
+    assert.deepEqual(spec.work, deliver)
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: reported }])
+    const after = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([after?.state, after?.pullRequest], i ? ['failed', null] : ['done', pullRequest])
+  }
+  const inbox = (await s.records.snapshot(s.accountId)).records.filter(r => r.collection === 'inbox')
+  assert.deepEqual(inbox, [])
+  assert.equal(await s.platform.db.tx(tx => s.runs.buildOf(tx, s.accountId, { order: 'wor_1', attempt: 1 })), null)
+})

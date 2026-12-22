@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { WorkSpec } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
@@ -25,6 +26,7 @@ export type RunSpec = {
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
+  work?: WorkSpec
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }
