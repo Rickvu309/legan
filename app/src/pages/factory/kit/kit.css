@@ -19,6 +19,7 @@
 }
 
 .fac-save { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-end: var(--space-2); font: var(--type-caption); color: var(--caption); white-space: nowrap; }
+.fac-save > [role=status] { padding-top: 1px; line-height: var(--control-sm); }
 .fac-save[data-stuck] { color: var(--error-text); }
 .fac-page .iss-main > .callout { margin-top: var(--space-4); }
 .fac-page .callout-text > .btn, .fac-callout-acts { margin-top: var(--space-2); }
