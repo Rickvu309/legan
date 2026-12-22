@@ -95,6 +95,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     setTimeout(() => { fs.rmSync('scratch.csv'); fs.writeFileSync('answer.md', '# Answer\\n'); result('Wrote answer.md.') }, 2000); return
   }
   if (prompt.includes('[check]')) {
+    const deck = prompt.includes('[deck]')
     const NOTE = 'The report is ready, but its check did not finish.\\n'
     const stream = event => out({ type: 'stream_event', event, parent_tool_use_id: null })
     const write = (id, name, content, index) => {
@@ -116,12 +117,17 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       fs.writeFileSync('report.md', '# Dr'); begin('w1', 'report.md', 0); begin('c1', '.legan-check.md', 1)
       return setTimeout(() => { say('Both open.'); setInterval(() => {}, 1000) }, 300)
     }
-    write('w1', 'report.md', '# Draft\\n', 0)
+    if (!deck) write('w1', 'report.md', '# Draft\\n', 0)
+    const editing = prompt.includes('[slow-slide]')
+    if (editing) out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id: 'd1', name: 'mcp__legan__airdesign_execute', input: {} }] } })
     if (prompt.includes('[note-open]')) {
       begin('c1', '.legan-check.md', 1)
       return prompt.includes('[crash]') ? setTimeout(() => process.exit(1), 400) : setInterval(() => {}, 1000)
     }
-    write('c1', '.legan-check.md', NOTE, 1)
+    write('c1', deck ? '.legan-check-deck.md' : '.legan-check.md', NOTE, 1)
+    if (editing) setTimeout(() => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'd1', content: 'ok' }] } }), 900)
+    if (prompt.includes('[then-deck]')) setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); write('c2', '.legan-check-deck.md', 'The slides are ready, but their check did not finish.\\n', 2); say('Checking slides.') }, 300)
+    if (prompt.includes('[then-deck]') || editing) return setInterval(() => {}, 1000)
     setTimeout(() => {
       fs.writeFileSync('report.md', '# Dra')
       say('Correcting.')

@@ -349,6 +349,8 @@ test('export downloads the document file under the name the server gives it, and
   assert.deepEqual(new Uint8Array(await got.blob.arrayBuffer()), bytes)
   assert.deepEqual(calls.map(c => [c.method, c.url, c.credentials]), [['GET', '/api/documents/doc%201/export', 'same-origin']])
 
+  await api.documents.export('gone', undefined, '?format=pdf').catch(() => {})
+  assert.equal(calls.at(-1)?.url, '/api/documents/gone/export?format=pdf')
   await assert.rejects(api.documents.export('gone'), (e: unknown) => e instanceof ApiError && e.code === 'not_found' && e.status === 404)
   const offline = createApi({ fetch: async () => { throw new TypeError('Failed to fetch') } })
   await assert.rejects(offline.documents.export('doc 1'), (e: unknown) => e instanceof ApiError && e.network)

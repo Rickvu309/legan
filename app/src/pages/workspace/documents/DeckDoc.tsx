@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Dispatch, KeyboardEvent, ReactNode, Ref, SetStateAction } from 'react'
+import type { Dispatch, KeyboardEvent, ReactNode, Ref, RefObject, SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import type { Block, Doc, Slide, SlideLayout } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textarea, toast, Tooltip, useLayer, usePopover } from '../../../design-system/index.ts'
@@ -10,6 +10,8 @@ import { ChartData } from './ChartData.tsx'
 import { TableData } from './TableData.tsx'
 import { rowsOff, splitTableSlide } from './tableEdits.ts'
 import { SlideView, sectionNumber } from './SlideView.tsx'
+import { PaintedSlideView } from './PaintedSlideView.tsx'
+import { isPainted, type AnySlide } from './anySlide.ts'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.ts'
 import { useServerVersions, useVersionContent } from './serverVersions.ts'
 import { contentOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.ts'
@@ -88,21 +90,37 @@ function useAskLabel(): [Dispatch<SetStateAction<HTMLElement | null>>, boolean] 
   return [setNode, hidden]
 }
 
-type SlideStripProps = {
-  slides: Slide[]
-  selected: string
-  onSelect: (id: string) => void
+type SlideEdits = {
   onMove: (from: number, to: number) => void
   onAdd: (layout: SlideLayout) => void
   onDuplicate: (id: string) => void
   onDelete: (id: string) => void
   onLayout: SetLayout
-  readOnly?: boolean | undefined
-  railRef?: Ref<HTMLElement> | undefined
-  row?: boolean
 }
 
-function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly, railRef, row = false }: SlideStripProps) {
+type SlideFaceProps = { slides: readonly AnySlide[]; index: number; label?: string | undefined; className?: string | undefined; skeleton?: boolean | undefined }
+
+function SlideFace({ slides, index, label, className, skeleton }: SlideFaceProps) {
+  const slide = slides[index]!
+  if (isPainted(slide)) return <PaintedSlideView slide={slide} label={label ?? slideName(slide, index)} className={className} />
+  return <SlideView slide={slide} number={index + 1} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
+}
+
+export const slideName = (slide: AnySlide, index: number) => `Slide ${index + 1}${isPainted(slide) ? '' : `, ${layoutLabel(slide.layout)}`}: ${slide.title || 'Untitled'}`
+
+type SlideStripProps = {
+  slides: readonly AnySlide[]
+  selected: string
+  onSelect: (id: string) => void
+  edits?: SlideEdits | undefined
+  railRef?: Ref<HTMLElement> | undefined
+  row?: boolean
+  growing?: boolean
+}
+
+function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, growing = false }: SlideStripProps) {
+  const [known] = useState(() => new Set(slides.map(s => s.id)))
+  const readOnly = !edits
   const list = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
@@ -113,32 +131,32 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = index
     if (e.altKey && STEPS.includes(e.key)) {
-      if (readOnly) return
+      if (!edits) return
       e.preventDefault()
       const to = BACK.includes(e.key) ? i - 1 : i + 1
       if (to < 0 || to >= slides.length) return
-      onMove(i, to)
+      edits.onMove(i, to)
       focusAt(to)
     } else if ([...STEPS, 'Home', 'End'].includes(e.key)) {
       e.preventDefault()
       const to = e.key === 'Home' ? 0 : e.key === 'End' ? slides.length - 1 : Math.min(slides.length - 1, Math.max(0, i + (BACK.includes(e.key) ? -1 : 1)))
       onSelect(slides[to]!.id)
       focusAt(to)
-    } else if (!readOnly && (e.key === 'Delete' || e.key === 'Backspace')) {
+    } else if (edits && (e.key === 'Delete' || e.key === 'Backspace')) {
       e.preventDefault()
-      onDelete(slides[i]!.id)
-    } else if (!readOnly && e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey)) {
+      edits.onDelete(slides[i]!.id)
+    } else if (edits && e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
-      onDuplicate(slides[i]!.id)
+      edits.onDuplicate(slides[i]!.id)
       focusAt(i + 1)
     }
   }
 
-  const itemsFor = (slide: Slide, i: number) => [
+  const itemsFor = (slide: AnySlide, i: number, { onDuplicate, onMove, onLayout, onDelete }: SlideEdits) => [
     { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => onDuplicate(slide.id) },
     { id: 'up', label: row ? 'Move left' : 'Move up', shortcut: row ? '⌥ ←' : '⌥ ↑', disabled: i === 0, onSelect: () => onMove(i, i - 1) },
     { id: 'down', label: row ? 'Move right' : 'Move down', shortcut: row ? '⌥ →' : '⌥ ↓', disabled: i === slides.length - 1, onSelect: () => onMove(i, i + 1) },
-    { id: 'layout', label: 'Layout', icon: 'dkLayoutAction', submenu: layoutItems(slide, onLayout), submenuWidth: 200 },
+    ...(isPainted(slide) ? [] : [{ id: 'layout', label: 'Layout', icon: 'dkLayoutAction', submenu: layoutItems(slide, onLayout), submenuWidth: 200 }]),
     { separator: true },
     { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => onDelete(slide.id) },
   ]
@@ -148,7 +166,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
     const from = drag.from
     const target = to > from ? to - 1 : to
     setDrag(null)
-    if (target !== from) onMove(from, target)
+    if (target !== from) edits?.onMove(from, target)
   }
 
   return (
@@ -160,7 +178,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
           const current = slide.id === selected
           const thumb = (
             <div role="option" aria-selected={current} tabIndex={current ? 0 : -1}
-              className={'dk-thumb' + (current ? ' selected' : '') + (drag?.from === i ? ' dragging' : '')
+              className={'dk-thumb' + (current ? ' selected' : '') + (growing && !known.has(slide.id) ? ' arrived' : '') + (drag?.from === i ? ' dragging' : '')
                 + (drag && drag.over === i && drag.from !== i && drag.from !== i - 1 ? ' drop-before' : '')
                 + (drag && drag.over === slides.length && i === slides.length - 1 && drag.from !== i ? ' drop-after' : '')}
               draggable={!readOnly}
@@ -177,15 +195,15 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
                 if (over !== drag.over) setDrag({ ...drag, over })
               }}
               onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(drag?.over ?? i) }}>
-              <span className="sr-only">{`Slide ${i + 1}, ${layoutLabel(slide.layout)}: ${slide.title || 'Untitled'}`}</span>
+              <span className="sr-only">{slideName(slide, i)}</span>
               <span className="dk-thumb-no" aria-hidden="true">{i + 1}</span>
-              <SlideView slide={slide} number={i + 1} section={sectionNumber(slides, i)} className="dk-thumb-slide" label="" skeleton />
+              <SlideFace slides={slides} index={i} className="dk-thumb-slide" label="" skeleton />
             </div>
           )
-          return readOnly ? <div key={slide.id}>{thumb}</div> : <ContextMenu key={slide.id} items={itemsFor(slide, i)} width={220}>{thumb}</ContextMenu>
+          return !edits ? <div key={slide.id}>{thumb}</div> : <ContextMenu key={slide.id} items={itemsFor(slide, i, edits)} width={220}>{thumb}</ContextMenu>
         })}
       </div>
-      {!readOnly && <div className="dk-strip-foot"><AddSlideButton onAdd={onAdd} compact={row} /></div>}
+      {edits && <div className="dk-strip-foot"><AddSlideButton onAdd={edits.onAdd} compact={row} /></div>}
     </nav>
   )
 }
@@ -207,6 +225,60 @@ function AddSlideButton({ onAdd, compact }: AddSlideButtonProps) {
   )
 }
 
+type DeckFrameProps = {
+  slides: readonly AnySlide[]
+  index: number
+  selected: string | null
+  onSelect: (id: string) => void
+  onAsk?: ((slideId: string) => void) | undefined
+  asking?: 'ghost' | 'secondary'
+  edits?: SlideEdits | undefined
+  head: ReactNode
+  railRef?: Ref<HTMLElement> | undefined
+  layout?: ((narrow: boolean) => ReactNode) | undefined
+  tools?: ((narrow: boolean, menuOpen: RefObject<boolean>) => ReactNode) | undefined
+  growing?: boolean
+  children: ReactNode
+}
+
+export function DeckFrame({ slides, index, selected, onSelect, onAsk, asking = 'ghost', edits, head, railRef, layout, tools, growing = false, children }: DeckFrameProps) {
+  const slide = slides[index]!
+  const pending = useRef<FocusPlace>(null)
+  const slideMenu = useRef(false)
+  const [root, narrow, rootNode] = useNarrow(node => { pending.current = focusPlace(node, slideMenu.current) })
+  const [askRef, askHidden] = useAskLabel()
+  useLayoutEffect(() => {
+    const place = pending.current
+    pending.current = null
+    if (!narrow) slideMenu.current = false
+    if (!place || !rootNode) return
+    const target = place === 'strip'
+      ? rootNode.querySelector<HTMLElement>('.dk-strip [role=option][aria-selected=true]')
+      : rootNode.querySelector<HTMLElement>(narrow ? '.dk-slidebar [data-slide-action=menu]' : '.dk-slidebar [data-slide-action=duplicate]')
+    target?.focus({ preventScroll: true })
+  }, [narrow, rootNode])
+  useEffect(() => { if (slide.id !== selected) onSelect(slide.id) }, [slide.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
+  const strip = <SlideStrip railRef={narrow ? undefined : railRef} row={narrow} slides={slides} selected={slide.id} onSelect={onSelect} edits={edits} growing={growing} />
+  const ask = `Ask Legan about slide ${index + 1}`
+  return (
+    <div ref={root} className={'dk-doc' + (narrow ? ' is-narrow' : '')} data-growing={growing || undefined}>
+      {!narrow && strip}
+      <div className="dk-stage">
+        {head}
+        <div className="dk-slidebar" role="toolbar" aria-label="Slide">
+          <span className="dk-slidebar-n">Slide {index + 1} of {slides.length}</span>
+          {layout?.(narrow)}
+          <span className="spacer" />
+          {onAsk && <Tooltip side="top" label={askHidden ? ask : null}><Button ref={askRef} kind={asking} size="sm" icon="agent" aria-label={ask} onClick={() => onAsk(slide.id)}><span className="dk-slidebar-ask">Ask Legan</span></Button></Tooltip>}
+          {tools?.(narrow, slideMenu)}
+        </div>
+        {narrow && strip}
+        {children}
+      </div>
+    </div>
+  )
+}
+
 type DeckBodyProps = {
   doc: Doc
   readOnly?: boolean | undefined
@@ -223,20 +295,6 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
   const slide = slides[index]
   const layout = usePopover<HTMLButtonElement>()
   const [over, setOver] = useState<{ id: string | null; n: number }>({ id: null, n: 0 })
-  const pending = useRef<FocusPlace>(null)
-  const slideMenu = useRef(false)
-  const [root, narrow, rootNode] = useNarrow(node => { pending.current = focusPlace(node, slideMenu.current) })
-  const [askRef, askHidden] = useAskLabel()
-  useLayoutEffect(() => {
-    const place = pending.current
-    pending.current = null
-    if (!narrow) slideMenu.current = false
-    if (!place || !rootNode) return
-    const target = place === 'strip'
-      ? rootNode.querySelector<HTMLElement>('.dk-strip [role=option][aria-selected=true]')
-      : rootNode.querySelector<HTMLElement>(narrow ? '.dk-slidebar [data-slide-action=menu]' : '.dk-slidebar [data-slide-action=duplicate]')
-    target?.focus({ preventScroll: true })
-  }, [narrow, rootNode])
   const [below, setBelow] = useState<HTMLDivElement | null>(null)
   const focusFirst = useRef<string | null>(null)
   useLayoutEffect(() => {
@@ -244,7 +302,6 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     focusFirst.current = null
     document.querySelector<HTMLElement>(`.dk-canvas [data-table="${slide.id}"] [data-cell="0,0"]`)?.focus({ preventScroll: true })
   }, [slide?.id])
-  useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = (next: Slide[]) => setSlides(doc.id, next)
   const editSlide = (id: string, changes: Partial<Slide>) => write(getDeck(doc.id)!.slides!.map(s => s.id === id ? { ...s, ...changes } : s))
@@ -289,7 +346,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
 
   if (!slide) {
     return (
-      <div ref={root} className="dk-doc">
+      <div className="dk-doc">
         <div className="dk-stage">
           {head}
           <div className="dk-blank">
@@ -301,10 +358,6 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     )
   }
 
-  const strip = (
-    <SlideStrip railRef={narrow ? undefined : railRef} row={narrow} slides={slides} selected={slide.id} onSelect={onSelect} readOnly={readOnly}
-      onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
-  )
   const slideItems = [
     { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => duplicate(slide.id) },
     { id: 'left', label: 'Move left', shortcut: '⌥ ←', disabled: index === 0, onSelect: () => move(index, index - 1) },
@@ -313,44 +366,43 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => remove(slide.id) },
   ]
 
+  const layoutControl = (narrow: boolean) => (
+    <>
+      {readOnly
+        ? <span className="dk-slidebar-layout wx-static"><Icon name={LAYOUTS.find(l => l.id === slide.layout)?.icon as string} /><span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span></span>
+        : <Button ref={layout.ref} kind="ghost" size="sm" className="dk-slidebar-layout" icon={LAYOUTS.find(l => l.id === slide.layout)?.icon}
+          aria-haspopup="menu" aria-expanded={layout.open} aria-label={`Layout: ${layoutLabel(slide.layout)}`} onClick={layout.toggle}>
+          {!narrow && <span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span>}<Icon name="caretDown" />
+        </Button>}
+      {layout.open && <Menu anchor={layout.anchor} onClose={layout.close} width={220} label="Layout" items={layoutItems(slide, setLayout)} />}
+    </>
+  )
+  const tools = (narrow: boolean, menuOpen: RefObject<boolean>) => narrow
+    ? <ActionMenu label={`Slide ${index + 1} actions`} size="sm" width={220} items={slideItems} data-slide-action="menu" onOpenChange={(open: boolean) => { menuOpen.current = open }} />
+    : <>
+      <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" data-slide-action="duplicate" onClick={() => duplicate(slide.id)} />
+      <IconButton icon="trash" size="sm" label="Delete slide" data-slide-action="delete" disabled={slides.length === 1} onClick={() => remove(slide.id)} />
+    </>
+
   return (
-    <div ref={root} className={'dk-doc' + (narrow ? ' is-narrow' : '')}>
-      {!narrow && strip}
-      <div className="dk-stage">
-        {head}
-        <div className="dk-slidebar" role="toolbar" aria-label="Slide">
-          <span className="dk-slidebar-n">Slide {index + 1} of {slides.length}</span>
-          {readOnly
-            ? <span className="dk-slidebar-layout wx-static"><Icon name={LAYOUTS.find(l => l.id === slide.layout)?.icon as string} /><span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span></span>
-            : <Button ref={layout.ref} kind="ghost" size="sm" className="dk-slidebar-layout" icon={LAYOUTS.find(l => l.id === slide.layout)?.icon}
-              aria-haspopup="menu" aria-expanded={layout.open} aria-label={`Layout: ${layoutLabel(slide.layout)}`} onClick={layout.toggle}>
-              {!narrow && <span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span>}<Icon name="caretDown" />
-            </Button>}
-          {layout.open && <Menu anchor={layout.anchor} onClose={layout.close} width={220} label="Layout" items={layoutItems(slide, setLayout)} />}
-          <span className="spacer" />
-          {onAsk && <Tooltip side="top" label={askHidden ? `Ask Legan about slide ${index + 1}` : null}><Button ref={askRef} kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${index + 1}`} onClick={() => onAsk(slide.id)}><span className="dk-slidebar-ask">Ask Legan</span></Button></Tooltip>}
-          {!readOnly && !narrow && <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" data-slide-action="duplicate" onClick={() => duplicate(slide.id)} />}
-          {!readOnly && !narrow && <IconButton icon="trash" size="sm" label="Delete slide" data-slide-action="delete" disabled={slides.length === 1} onClick={() => remove(slide.id)} />}
-          {!readOnly && narrow && <ActionMenu label={`Slide ${index + 1} actions`} size="sm" width={220} items={slideItems} data-slide-action="menu" onOpenChange={(open: boolean) => { slideMenu.current = open }} />}
+    <DeckFrame slides={slides} index={index} selected={selected} onSelect={onSelect} onAsk={onAsk} head={head} railRef={railRef} layout={layoutControl} tools={readOnly ? undefined : tools}
+      edits={readOnly ? undefined : { onMove: move, onAdd: add, onDuplicate: duplicate, onDelete: remove, onLayout: setLayout }}>
+      <div className="dk-canvas-wrap">
+        <div className="dk-canvas">
+          <SlideView key={slide.id} slide={slide} number={index + 1} section={sectionNumber(slides, index)}
+            label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
+            onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} below={readOnly ? undefined : below} />
         </div>
-        {narrow && strip}
-        <div className="dk-canvas-wrap">
-          <div className="dk-canvas">
-            <SlideView key={slide.id} slide={slide} number={index + 1} section={sectionNumber(slides, index)}
-              label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
-              onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} below={readOnly ? undefined : below} />
-          </div>
-          <div className="dk-below" ref={setBelow} />
-        </div>
-        {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
-        {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} onMove={() => moveOver(slide.id)} />}
-        <div className="dk-notes">
-          <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
-          <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
-            placeholder="Add notes for the presenter" onChange={e => editSlide(slide.id, { notes: e.target.value })} />
-        </div>
+        <div className="dk-below" ref={setBelow} />
       </div>
-    </div>
+      {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
+      {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} onMove={() => moveOver(slide.id)} />}
+      <div className="dk-notes">
+        <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
+        <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
+          placeholder="Add notes for the presenter" onChange={e => editSlide(slide.id, { notes: e.target.value })} />
+      </div>
+    </DeckFrame>
   )
 }
 
@@ -433,7 +485,13 @@ export function saveLocalDocument(doc: Pick<Doc, 'id' | 'revisions' | 'body'>) {
 
 type Props = { doc: Doc; readOnly?: boolean | undefined; onOpenHistory?: (() => void) | undefined }
 
+function SavedByLegan({ doc }: { doc: Doc }) {
+  const shown = newestApplied(useServerVersions(doc.id))
+  return <DeckSaveControl status={shown && { text: `Version ${shown.n} saved` }} onSave={() => {}} />
+}
+
 export function SaveVersionControls({ doc, readOnly, onOpenHistory }: Props) {
+  if (doc.design) return <SavedByLegan doc={doc} />
   if (!available('localDocuments')) return <ServerSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
   if (doc.kind === 'deck') return <DeckSaveControl status={saveStatus(localHeader(doc), readOnly)} onSave={() => openSaveVersion(doc.id)} />
   return <DeckSaveControl status={saveStatus(localDocumentHeader(doc), readOnly)} onSave={() => saveLocalDocument(doc)} />
@@ -465,7 +523,7 @@ function SaveVersionDialog({ id, close }: SaveVersionDialogProps) {
 export const openSaveVersion = (id: string) => openDialog(close => <SaveVersionDialog id={id} close={close} />)
 
 
-type PresenterProps = { slides: Slide[]; start?: number; onClose: () => void }
+type PresenterProps = { slides: readonly AnySlide[]; start?: number; onClose: () => void }
 
 export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
   const root = useRef<HTMLDivElement>(null)
@@ -508,7 +566,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
             <p>Click or press Esc to exit.</p>
           </div>
         ) : (
-          <div className="dk-present-slide"><SlideView slide={slide!} number={at + 1} section={sectionNumber(slides, at)} /></div>
+          <div className="dk-present-slide"><SlideFace slides={slides} index={at} /></div>
         )}
       </div>
       {notes && !end && (

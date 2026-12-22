@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deterministicScore, formatChartValue, runChecks } from './checks.mjs'
+import { chartLabels, deterministicScore, formatChartValue, runChecks } from './checks.mjs'
 import { parseVerdict, CRITERIA } from './rubric.mjs'
 
 const shape = (paragraphs, box = null, placeholder = null) => ({ name: 'Box', placeholder, box, paragraphs })
@@ -88,6 +88,12 @@ test('work that drops most source facts fails, and the check is absent without f
 test('chart labels are read the way the number format prints them', () => {
   assert.equal(formatChartValue('131.2', '#,##0"million"'), '131million')
   assert.equal(formatChartValue('0.125', '0.0%'), '12.5%')
+})
+
+test('a chart label with its own text is read as that text, and a plain one through its number format', () => {
+  const series = label => `<c:ser><c:dLbls><c:dLbl><c:idx val="0"/>${label}</c:dLbl><c:numFmt formatCode="0.0"/></c:dLbls><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>214.5</c:v></c:pt><c:pt idx="1"><c:v>238.7</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>`
+  assert.deepEqual(chartLabels(series('<c:tx><c:rich><a:p><a:fld><a:t>214,5</a:t></a:fld></a:p></c:rich></c:tx>')), ['214,5', '238.7'])
+  assert.deepEqual(chartLabels(series('')), ['214.5', '238.7'])
 })
 
 test('the score is the weighted share of passed checks', () => {

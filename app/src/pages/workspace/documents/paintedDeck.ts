@@ -1,0 +1,51 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Doc, PaintedDeck } from '../../../../../shared/index.ts'
+import { toast } from '../../../design-system/index.ts'
+import { api } from '../../../lib/remote/index.ts'
+
+export type Painting =
+  | { status: 'loading'; deck: null }
+  | { status: 'ready'; deck: PaintedDeck }
+  | { status: 'error'; deck: null; error: unknown; retry: () => void }
+
+export const fetchSlides = (id: string, { version, signal }: { version?: number; signal?: AbortSignal } = {}) =>
+  api().request<PaintedDeck>('GET', `/documents/${encodeURIComponent(id)}${version ? '/versions/' + version : ''}/slides`, { signal })
+
+const seen = new Map<string, PaintedDeck>()
+
+type Loaded = { id: string | undefined; deck: PaintedDeck | null; error: unknown }
+
+export function usePaintedDeck(doc: Pick<Doc, 'id' | 'design'> | undefined, building: PaintedDeck | null = null): Painting | null {
+  const id = doc?.id
+  const stored = !!doc?.design
+  const [loaded, setLoaded] = useState<Loaded>({ id, deck: null, error: null })
+  const [attempt, setAttempt] = useState(0)
+  const live = useRef(building)
+  live.current = building
+  const retry = () => setAttempt(n => n + 1)
+  useEffect(() => {
+    if (building) setLoaded({ id, deck: building, error: null })
+  }, [id, building])
+  useEffect(() => {
+    if (!id || !stored || live.current) return undefined
+    const leave = new AbortController()
+    setLoaded(now => (now.id === id && !now.error ? now : { id, deck: null, error: null }))
+    fetchSlides(id, { signal: leave.signal }).then(deck => {
+      if (leave.signal.aborted) return
+      seen.set(id, deck)
+      setLoaded({ id, deck, error: null })
+    }, (error: unknown) => {
+      if (leave.signal.aborted) return
+      setLoaded(now => {
+        const kept = now.deck ?? seen.get(id)
+        if (kept) toast('Couldn’t load the latest slides', { tone: 'error', replaceKey: 'deck-' + id, action: 'Try again', onAction: retry })
+        return { id, deck: kept ?? null, error }
+      })
+    })
+    return () => leave.abort()
+  }, [id, stored, doc?.design, !building, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!id || (!stored && !building)) return null
+  const deck = building ?? (loaded.id === id ? loaded.deck : null) ?? seen.get(id)
+  if (deck) return { status: 'ready', deck }
+  return loaded.id === id && loaded.error ? { status: 'error', deck: null, error: loaded.error, retry } : { status: 'loading', deck: null }
+}

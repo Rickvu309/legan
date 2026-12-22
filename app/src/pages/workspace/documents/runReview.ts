@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import type { Doc } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { REVIEWED_PREFIX, markedIds, stepCount, overflowKeys, parseReviewed, reviewedKey, runEntries, runSpan } from './runChanges.ts'
+import type { ShownDoc } from './anySlide.ts'
 import { useServerVersions, useVersionContent } from './serverVersions.ts'
 import { contentOf } from './versionHistory.ts'
 
@@ -45,9 +45,9 @@ export function markReviewed(documentId: string, n: number): void {
 
 const useReviewed = (documentId: string | null | undefined): number => useSyncExternalStore(subscribe, () => (documentId ? readReviewed(documentId) : 0))
 
-const kindOf = (doc: Pick<Doc, 'kind'> | null | undefined) => (doc?.kind === 'deck' ? 'deck' : 'document')
+const kindOf = (doc: Pick<ShownDoc, 'kind'> | null | undefined) => (doc?.kind === 'deck' ? 'deck' : 'document')
 
-export function useRunChanges(doc: Pick<Doc, 'id' | 'kind' | 'slides' | 'body'> | null | undefined, n: number | null = null, { skipReviewed = false, onPage = true }: { skipReviewed?: boolean; onPage?: boolean } = {}) {
+export function useRunChanges(doc: Pick<ShownDoc, 'id' | 'kind' | 'slides' | 'body'> | null | undefined, n: number | null = null, { skipReviewed = false, onPage = true }: { skipReviewed?: boolean; onPage?: boolean } = {}) {
   const versions = useServerVersions(doc?.id)
   const span = useMemo(() => runSpan(versions, n), [versions, n])
   const kind = kindOf(doc)
