@@ -155,6 +155,14 @@ test('a run queued for a known reason says what it waits for, without a spinner;
   assert.deepEqual([by['later']!.status, by['later']!.subtitle], ['running', 'Starting…'])
 })
 
+test('a row calls the file being written what the chat calls it, and leaves a finished answer in its own words', () => {
+  const line = (session: AgentSession) => workList({ sessions: [session] }).loose[0]!.subtitle
+  const writing = (file: string) => applyEvent(running('a'), 'a-r', { type: 'step', id: 'w1', tool: 'Write', label: `Writing ${file}` }, NOW)
+  assert.deepEqual([line(writing('report.md')), line(writing('deck.json')), line(writing('notes.md'))], ['Writing the document', 'Writing the deck', 'Writing notes.md'])
+  assert.equal(line(running('a')), 'Working…')
+  assert.equal(line(applyEvent(running('a'), 'a-r', { type: 'done', text: 'I saved it as report.md' }, NOW)), 'I saved it as report.md')
+})
+
 test('a run its computer has not confirmed reads as starting in its row, like a queued one, until the record says it is confirmed', async () => {
   const { itemFor } = await import('./workList.ts')
   const row = (unconfirmed?: true) => workList({ sessions: [running('a')], agentRuns: [{ id: 'a-r', ...(unconfirmed && { unconfirmed }) }] }).loose[0]!
