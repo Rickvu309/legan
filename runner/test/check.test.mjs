@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
 import { setup, types } from './harness.mjs'
 
@@ -10,9 +12,11 @@ const textOf = (backend, id) => backend.files.get(id).bytes.toString()
 const drafts = (backend, run) => run.uploads.filter(u => u.draft).map(u => [u.path, textOf(backend, u.fileId)])
 
 test('a report’s check shows as one step, and nothing of the private note reaches the screen', async t => {
-  const { backend, start } = await setup(t)
+  const { backend, start, home } = await setup(t, { backend: { transferMs: 600 } })
   start()
-  const run = backend.queueRun({ prompt: '[check] [finish]', folder: 'check-step', streams: STREAMS })
+  const run = backend.queueRun({ prompt: '[check] [finish] [hold]', folder: 'check-step', streams: STREAMS })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'stepDone' && e.label === CHECKING), 30000, 'the check on screen')
+  writeFileSync(join(home.tasks, 'check-step', '.go'), '')
   await backend.settled(run.id)
   const events = backend.events(run.id)
   assert.ok(events.some(e => e.type === 'writeDelta' && e.id === 'w1'), 'the report itself is streamed')

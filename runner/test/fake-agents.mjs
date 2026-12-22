@@ -122,14 +122,16 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       return prompt.includes('[crash]') ? setTimeout(() => process.exit(1), 400) : setInterval(() => {}, 1000)
     }
     write('c1', '.legan-check.md', NOTE, 1)
-    setTimeout(() => {
+    const checked = () => {
+      if (prompt.includes('[hold]') && !fs.existsSync('.go')) return setTimeout(checked, 20)
       fs.writeFileSync('report.md', '# Dra')
       say('Correcting.')
       if (prompt.includes('[crash]')) process.exit(1)
       if (!prompt.includes('[finish]')) return setInterval(() => {}, 1000)
       fs.writeFileSync('report.md', '# Checked\\n'); result('Here is the report.')
       if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 900)
-    }, 400)
+    }
+    setTimeout(checked, 400)
     if (prompt.includes('[linger]')) setInterval(() => {}, 1000)
     return
   }
