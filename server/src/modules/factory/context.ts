@@ -7,6 +7,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Revisions } from './revisions.ts'
 import type { FactoryStore } from './store.ts'
+import type { Orders } from './workOrders.ts'
 
 export type Factory = {
   platform: Platform
@@ -18,6 +19,7 @@ export type Factory = {
   runs: RunsHandle
   store: FactoryStore
   revisions: Revisions
+  orders: Orders
 }
 
 export type Lane = { routes(app: Hono<Env>): void }

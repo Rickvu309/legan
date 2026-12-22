@@ -20,6 +20,7 @@ type OwnFields = 'id' | 'key' | 'createdAt' | 'updatedAt'
 export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 
 export type FactoryStore = {
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>): Promise<T>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
@@ -51,11 +52,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
   }
 
   const store: FactoryStore = {
+    async lock(tx, accountId) {
+      await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
+    },
+
     async once(accountId, key, make) {
       const first = await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
       if (first) return first.response
       return db.tx(async tx => {
-        await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
+        await store.lock(tx, accountId)
         const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (again) return again.response
         const response = await make(tx)
