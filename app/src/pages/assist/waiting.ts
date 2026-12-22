@@ -38,6 +38,19 @@ export function checkingOn(run: { id: string; state?: string; requestedMachine?:
   return computers && computers.length > 0 && !computers.some(c => c.status === 'online') ? computers.length === 1 ? computers[0]!.name : 'its computer' : null
 }
 
+const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason })
+const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason
+
+let known: { from: readonly RunRecord[] | undefined; facts: readonly RunRecord[] } = { from: undefined, facts: [] }
+
+export function runFacts(s: { agentRuns?: readonly RunRecord[] | undefined }): readonly RunRecord[] {
+  if (s.agentRuns === known.from) return known.facts
+  const facts = (s.agentRuns ?? []).map(factsOf)
+  const kept = facts.length === known.facts.length && facts.every((run, i) => sameFacts(run, known.facts[i]))
+  known = { from: s.agentRuns, facts: kept ? known.facts : facts }
+  return known.facts
+}
+
 let listed: { computers: ListState['computers']; computer: ListState['computer']; list: Listed } = { computers: undefined, computer: undefined, list: [] }
 
 export function computerList(s: ListState): Listed {
