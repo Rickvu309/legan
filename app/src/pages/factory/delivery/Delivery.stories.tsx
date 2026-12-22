@@ -176,6 +176,8 @@ const narrow = (id: string, name: string): Story => ({
     const card = doc.querySelector('.dlv-card')!
     await expect(card.scrollWidth, 'nothing in the card is cut').toBeLessThanOrEqual(card.clientWidth)
     await expect(card.getBoundingClientRect().right, 'the card stays on screen').toBeLessThanOrEqual(320)
+    const title = card.querySelector('.dlv-words')!.getBoundingClientRect()
+    await expect(title.width, 'the title has the whole width of the card').toBeGreaterThan(card.clientWidth - 40)
   },
 })
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')

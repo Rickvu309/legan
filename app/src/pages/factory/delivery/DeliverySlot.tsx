@@ -65,7 +65,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
           {pullRequest
             ? <a className="dlv-title" href={pullRequest.url} target="_blank" rel="noreferrer">{title} <span className="dlv-number">#{pullRequest.number}</span></a>
             : <span className="dlv-title">{title}</span>}
-          {branch && <span className="type-id dlv-branch">{branch}{target && <><Icon name="arrowRight" /><span className="sr-only">into</span>{target}</>}</span>}
+          {branch && <span className="type-id dlv-branch"><span>{branch}</span>{target && <><Icon name="arrowRight" /><span className="sr-only">into</span><span>{target}</span></>}</span>}
         </div>
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">Not opened yet</span>}
       </div>

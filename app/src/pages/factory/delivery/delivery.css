@@ -1,11 +1,11 @@
 .dlv-card { margin-top: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-2); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
-.dlv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
-.dlv-words { display: grid; gap: var(--space-1); min-width: 0; }
+.dlv-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+.dlv-words { display: grid; flex: 1 1 260px; gap: var(--space-1); min-width: 0; }
 .dlv-title { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); overflow-wrap: anywhere; text-wrap: pretty; }
 a.dlv-title:hover { text-decoration: underline; }
 .dlv-number { color: var(--muted); font-variant-numeric: tabular-nums; }
-.dlv-branch { color: var(--muted); overflow-wrap: anywhere; }
-.dlv-branch .icon { display: inline-block; margin-inline: var(--space-1); vertical-align: middle; }
+.dlv-branch { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1-5); min-width: 0; color: var(--muted); }
+.dlv-branch > * { min-width: 0; overflow-wrap: anywhere; }
 .dlv-state { flex: none; font: var(--type-caption); color: var(--muted); }
 .dlv-more { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
 .dlv-says { margin: var(--space-2) 0 0 calc(-1 * var(--space-2)); }

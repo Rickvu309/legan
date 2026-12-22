@@ -45,6 +45,8 @@ export function useAsk(done: unknown) {
   return { busy, ask }
 }
 
+const midSentence = (when: string): string => when.replace(/^(?:Today|Yesterday)/, day => day.toLowerCase())
+
 export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saving: boolean): Step | null {
   const time = useTime()
   const found = useDelivering(order, attempts)
@@ -66,7 +68,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
     const { pullRequest, endedAt } = delivery ?? {}
     return {
       primary: pullRequest && <Button icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>,
-      note: endedAt ? `Delivered ${time(whenText(endedAt))}` : null,
+      note: endedAt ? `Delivered ${time(midSentence(whenText(endedAt)))}` : null,
     }
   }
   const waiting = run?.state === 'queued' ? run.queuedReason ?? `Waiting for ${machineName}.` : null
