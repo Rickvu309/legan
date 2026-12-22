@@ -26,7 +26,7 @@ drawn
 go /settings/connections
 drawn
 go /issues
-click button Create new issue C
+in complementary Home: click button New issue
 fill textbox Issue title = Live check work item
 click button Create issue
 server new issues has Live check work item
