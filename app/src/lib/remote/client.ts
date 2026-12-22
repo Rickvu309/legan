@@ -612,7 +612,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
           const k = rk(raw.collection, raw.id)
           keep(k, raw.collection, raw.id, fields, base, pins.get(k)?.armed ? pins.get(k) : null)
         }
-        if (before && raw.op === 'patch') edits.push({ k: rk(raw.collection, raw.id), data: raw.data, at: now() })
+        if (before && !keeper && change?.op === 'patch') edits.push({ k: rk(change.collection, change.id), data: change.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
           enqueue(key, change, { prior })

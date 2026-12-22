@@ -55,13 +55,13 @@ type Server = ReturnType<typeof makeServer>
 
 function makeBrowser() {
   const map = new Map<string, string>()
-  const full = { at: Infinity }
+  const full = { at: Infinity, total: Infinity }
   const writes = { count: 0 }
   const storage = {
     get length() { return map.size },
     key: (i: number) => [...map.keys()][i] ?? null,
     getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => { if (v.length > full.at) throw new Error('QuotaExceededError'); writes.count++; map.set(k, v) },
+    setItem: (k: string, v: string) => { const others = [...map].reduce((sum, [name, text]) => sum + (name === k ? 0 : text.length), 0); if (v.length > full.at || others + v.length > full.total) throw new Error('QuotaExceededError'); writes.count++; map.set(k, v) },
     removeItem: (k: string) => { map.delete(k) },
   }
   const holders = new Map<string, { page: object; end: () => void }>()
@@ -132,11 +132,12 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const slow: KeptLocks = { request: (name, options, work) => (name.endsWith(own) ? real.request(name, options, work) : options.ifAvailable ? Promise.resolve(work(null)) : new Promise(resolve => { gate.push(() => resolve(real.request(name, options, work))) })) }
   let keeper: Keeper | null = null
   let asks: Ask[] = []
+  let edits: readonly unknown[] = []
   let keeping: Promise<unknown> | null = null
   const client = createClient({ store, fetch, EventSource: Stream, defaults: () => ({ ...base() }), cache: browser.cache, before: browser.keep().length ? () => keep() : null, now, every: () => () => {}, visible: () => () => {}, sleep: () => never })
   const keep = () => {
     if (!keeping) {
-      keeper = client.keep(queue => keepChanges(queue, { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, tell: next => { asks = next }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
+      keeper = client.keep(queue => keepChanges((edits = queue.edits, queue), { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, tell: next => { asks = next }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
       keeping = keeper.taken
     }
     return keeping
@@ -151,7 +152,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const crash = () => { page.dead = true; browser.gone(page) }
   const close = () => { keeper?.save(); crash() }
   const find = (key: 'issues' | 'projects' | 'documents', id: string) => state[key].find(x => x.id === id)
-  return { client, keep, questions: () => asks, answer: (id: string, use: boolean, record?: string) => keeper!.answer(id, use, record), store, net, late, posts, change, add, say, tick, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
+  return { client, keep, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: string) => keeper!.answer(id, use, record), store, net, late, posts, change, add, say, tick, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
 }
 
 type Page = Awaited<ReturnType<typeof openPage>>
@@ -453,6 +454,47 @@ test('a change answered at once is never written, waiting changes share one writ
   const next = await openPage(server, browser)
   await turn()
   assert.equal(next.questions().length, 0)
+})
+
+test('typing for a long time after a reload with a kept change collects nothing more, and never a document’s text', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { fates: ['cut'] })
+  first.change('issues', 'ISS-1', { title: 'Mine' })
+  await turn()
+  first.close()
+  const next = await openPage(server, browser, { restore: false })
+  next.change('documents', 'd-1', { body: ['typed early'] })
+  await next.keep()
+  await turn()
+  const before = next.collected()
+  assert.equal(before.includes('typed early'), false)
+  for (let i = 0; i < 200; i++) next.change('documents', 'd-1', { title: `Title ${i}`, body: [`text ${i}`] })
+  await turn()
+  assert.equal(next.collected(), before)
+})
+
+test('another tab’s list stays on the device until this tab has written it, also when both do not fit at once', async () => {
+  for (const room of ['for one list', 'for one, and this tab has a change of its own'] as const) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser, { fates: ['cut'] })
+    first.change('issues', 'ISS-1', { title: 'Mine' })
+    await turn()
+    first.close()
+    const size = browser.keep()[0]![1].length
+    browser.full.total = size + 40
+    const next = await openPage(server, browser, { fates: ['cut'], restore: false })
+    if (room !== 'for one list') next.change('projects', 'p-1', { name: 'Also mine' })
+    await next.keep()
+    await turn()
+    assert.deepEqual([room, browser.keep().length, browser.keep()[0]?.[1].includes('Mine')], [room, 1, true])
+    next.crash()
+    browser.full.total = Infinity
+    await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual([room, server.get('issues', 'ISS-1')?.['title'], server.log.filter(e => e.k === 'issues/ISS-1').length], [room, 'Mine', 2])
+  }
 })
 
 test('when the device is full, side notes make room for the changes themselves', async () => {

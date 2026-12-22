@@ -55,6 +55,7 @@ export const KEPT_PREFIX = 'legan.drafts.changes.'
 const FORMAT = 1
 export const OLD_MS = 7 * 24 * 60 * 60 * 1000
 const REFITS = 20
+const HISTORY = 5
 const GONE: readonly string[] = ['deleted', 'not_found']
 const NAMED: Readonly<Record<string, readonly string[]>> = { issues: ['title', 'status'], projects: ['name', 'status'], documents: ['title', 'status'] }
 const LIST = 'activity'
@@ -168,12 +169,12 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     }
   }
 
-  function save() {
+  function save(): boolean {
     cancel?.()
     cancel = null
-    if (stopped) return
+    if (stopped) return false
     const changes = [...asks, ...pending.filter(e => !over.has(e)).flatMap(e => itemOf(e) ?? [])]
-    if (!write(changes)) write(changes.filter(item => asked(item)))
+    return write(changes) || write(changes.filter(item => asked(item)))
   }
 
   function note() {
@@ -182,8 +183,16 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
 
   const say = () => tell(asks.map(item => ({ id: item.id, collection: item.collection, record: item.record, kind: item.ask!, mine: item.data, theirs: server.get(rk(item.collection, item.record))?.data ?? null })))
 
-  const madeOf = (k: string, field: string) => edits.filter(e => e.k === k && field in e.data).map(e => ({ at: e.at, value: e.data[field] }))
-  const made = (k: string, data: Data, at: number) => { if (!edits.some(e => e.k === k && e.at === at)) edits.push({ k, data, at }) }
+  const history = new Map<string, { at: number; value: unknown }[]>()
+  const madeOf = (k: string, field: string) => history.get(`${k}\n${field}`) ?? []
+
+  function made(k: string, data: Data, at: number) {
+    for (const [field, value] of Object.entries(data)) {
+      if (BOOKKEEPING.includes(field)) continue
+      const known = madeOf(k, field)
+      if (!known.some(one => one.at === at)) history.set(`${k}\n${field}`, [...known, { at, value }].sort((a, b) => b.at - a.at).slice(0, HISTORY))
+    }
+  }
 
   const newerEdit = (item: Kept, field: string): boolean => madeOf(rk(item.collection, item.record), field).some(one => one.at > item.at)
 
@@ -333,7 +342,6 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       const key = keyOf(x.collection, x.record)
       if (!key) continue
       const change = { op: x.op, collection: x.collection, id: x.record, data: isList(x.collection) ? toSend(x, server.get(rk(x.collection, x.record))).data : x.data } as Change
-      if (x.op === 'patch') made(rk(x.collection, x.record), x.data, now())
       enqueue(key, change)
       markDirty(key)
     }
@@ -341,19 +349,28 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
   }
 
   function seen() {
-    for (const e of pending) if (!items.has(e)) itemOf(e)
+    for (const e of pending) {
+      if (items.has(e)) continue
+      const item = itemOf(e)
+      if (!e.quiet && e.m.op === 'patch') made(e.rk, e.m.data, item?.at ?? now())
+    }
     for (const e of items.keys()) if (!pendingIds.has(e.m.mutationId)) { items.delete(e); over.delete(e) }
     note()
   }
 
   function claim(key: string) {
-    if (stopped || storage.getItem(key) === null) return
+    const text = storage.getItem(key)
+    if (stopped || text === null) return
     const changes = read(key)
     if (changes.length) adopt(changes)
-    save()
     storage.removeItem(key)
+    if (save()) return
+    try {
+      storage.setItem(key, text)
+    } catch {}
   }
 
+  for (const { k, data, at } of edits.splice(0)) made(k, data, at)
   const off = queue.onQueue(seen)
   seen()
   const others: string[] = []
