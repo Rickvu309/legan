@@ -14,6 +14,7 @@ import {
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
   type Agent,
+  type EventPage,
   type IncomingEvent,
   type PromptRules,
   type PromptRulesRun,
@@ -42,7 +43,7 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
-  events(accountId: AccountId, runId: RunId, after?: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
+  events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number }>
   promptRules(provider: PromptRules): void
   session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
@@ -53,6 +54,7 @@ export type RunsHandle = {
 }
 
 const SWEEP_EVERY_MS = 1000
+const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
 const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'plan', 'done', 'failed', 'stopped', 'question'] as const
 const MAX_EVENT_BYTES = 256 * 1024
@@ -273,7 +275,7 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       get: (accountId, runId) => store.find(accountId, runId),
-      events: (accountId, runId, after = 0) => store.eventPage(accountId, runId, after),
+      events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       sweep,
       session,
       linkDocument,
@@ -328,7 +330,9 @@ export const runs: Module<RunsHandle> = {
           const rawAfter = c.req.query('after')
           const parsedAfter = rawAfter && /^\d+$/.test(rawAfter) ? Number(rawAfter) : 0
           const after = Number.isSafeInteger(parsedAfter) && parsedAfter <= 2_147_483_647 ? parsedAfter : 0
-          const page = await store.eventPage(accountId, runParam(c), after)
+          const runId = runParam(c)
+          const wait = c.req.query('wait') === '1' ? AbortSignal.any([AbortSignal.timeout(EVENTS_HOLD_MS), c.req.raw.signal, platform.shutdown]) : undefined
+          const page = await store.eventPage(accountId, runId, after, wait)
           if (!page) throw notFound()
           return c.json(page)
         })
