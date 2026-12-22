@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { homedir, hostname } from 'node:os'
+import { homedir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
@@ -190,7 +190,7 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
       const preferred = installed.find(a => a.id === defaultAgent) ?? installed[0]
       return {
         available: installed.length > 0, agents, defaultAgent: preferred?.id ?? 'claude',
-        computer: { name: hostname(), os: await systemName() }, worker: 'dev',
+        computer: { name: 'Office desktop', os: await systemName() }, worker: 'dev',
       }
     })
     return probed

@@ -27,7 +27,7 @@ const PROJECTS = [
   { value: 'pricing', label: 'Pricing page', icon: 'project' },
 ]
 
-const COMPUTERS = [{ id: 'ubuntu', name: 'ubuntu-2404-110' }, { id: 'studio', name: 'Studio Mac', offline: true }]
+const COMPUTERS = [{ id: 'ubuntu', name: 'Office desktop' }, { id: 'studio', name: 'Studio Mac', offline: true }]
 
 function WorkFooter() {
   const [model, setModel] = useState('opus')
@@ -182,7 +182,7 @@ export const PromptWork: Story = {
     await expect(args.onModeChange).toHaveBeenCalledWith('chat')
     await expect(c.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true')
     await expect(c.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'false')
-    await expect(c.getByRole('button', { name: 'ubuntu-2404-110' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(c.getByRole('button', { name: 'Office desktop' })).toHaveAttribute('aria-pressed', 'false')
     await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Studio Mac/ }))
     await expect(c.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'true')
