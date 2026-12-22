@@ -11,7 +11,7 @@ const AT = '2027-01-10T08:00:00.000Z'
 const attemptOf = ({ order, n, title, outOfScope, criteria, pins, repository }: AttemptInputs, extra: Partial<WorkAttempt> = {}): WorkAttempt => ({
   id: `att-${n}`, order: order.id, project: order.project, n, run: `run-${n}`, session: `wo-${order.id}`, state: 'queued', title, outOfScope, criteria, pins, repository,
   target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },
-  checks: [], feedback: [], evidence: null, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: null, ...extra,
+  checks: [], feedback: [], builtOn: null, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: null, ...extra,
 })
 
 const reviewOf = (attempt: WorkAttempt, decision: WorkReview['decision']): WorkReview => ({

@@ -197,6 +197,8 @@ export type WorkFailure =
   | 'not_github'
   | 'github_unreachable'
 
+export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary' }
+
 export type WorkAttempt = {
   id: string
   order: string
@@ -213,6 +215,7 @@ export type WorkAttempt = {
   repository: string
   checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
+  builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   summary: string | null
   error: string | null
