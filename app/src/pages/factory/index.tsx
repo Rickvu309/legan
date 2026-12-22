@@ -2,7 +2,10 @@ import type { ComponentType } from 'react'
 import { useHotkey } from '../../design-system/index.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { useStore } from '../../lib/store.ts'
-import { compose } from './kit/compose.ts'
+import { BlueprintPage } from './blueprints/BlueprintPage.tsx'
+import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
+import { openRevisions } from './blueprints/Revisions.tsx'
+import { compose, dialogs } from './kit/compose.ts'
 import { useEditSaving } from './kit/useEdits.ts'
 import { openNewRequirement } from './requirements/NewRequirement.tsx'
 import { RequirementPage } from './requirements/RequirementPage.tsx'
@@ -13,9 +16,12 @@ type Route = { path: string; area: 'home'; layout: 'home'; Component: ComponentT
 
 export const routes: Route[] = [
   { path: '/requirement/:id', area: 'home', layout: 'home', Component: RequirementPage },
+  { path: '/blueprint/:id', area: 'home', layout: 'home', Component: BlueprintPage },
 ]
 
 compose.requirement = openNewRequirement
+compose.blueprint = openNewBlueprint
+dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 
 export function Host() {
   const enabled = useStore(factoryOn)

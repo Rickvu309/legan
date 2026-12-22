@@ -1,4 +1,4 @@
-import type { Block, Blueprint, Requirement, SpecRevision } from '../../../../shared/index.ts'
+import type { Block, Blueprint, Requirement, SpecRevision, SpecRevisionContent } from '../../../../shared/index.ts'
 import { markOf } from './kit/spec.ts'
 
 const PROJECT = 'invoices'
@@ -36,8 +36,8 @@ const requirement = (n: number, spec: Spec, days: [number, number], kept: Partia
   id: `rqm-${n}`, key: `REQ-${n}`, project: PROJECT, ...spec, revision: null, revisionMark: null, createdAt: at(days[0]), updatedAt: at(days[1]), ...kept,
 })
 
-const revision = (kind: SpecRevision['kind'], of: { id: string; key: string }, n: number, spec: { title: string; body: Block[]; criteria: Requirement['criteria']; requirements: SpecRevision['requirements'] }, mark: string, day: number): SpecRevision => ({
-  id: `${of.id}:${n}`, kind, of: of.id, key: of.key, project: PROJECT, n, title: spec.title, criteria: spec.criteria, requirements: spec.requirements, mark, at: at(day, '04:00'), by: ME, cause: 'approved',
+const revision = (kind: SpecRevision['kind'], of: { id: string; key: string }, n: number, spec: { title: string; body: Block[]; criteria: Requirement['criteria']; requirements: SpecRevision['requirements'] }, mark: string, day: number): SpecRevisionContent => ({
+  id: `${of.id}:${n}`, kind, of: of.id, key: of.key, project: PROJECT, n, title: spec.title, body: spec.body, criteria: spec.criteria, requirements: spec.requirements, mark, at: at(day, '04:00'), by: ME, cause: 'approved',
 })
 
 const REMIND = { title: 'Remind clients before an invoice is due', body: REMINDER_BODY, criteria: REMINDER_CRITERIA }

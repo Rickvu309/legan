@@ -8,7 +8,7 @@ type EditRun = { kind: 'edit'; del: string; ins: string }
 
 type Run = SameRun | EditRun
 
-type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[] }
+export type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[] }
 
 type Counted = { kind: string }
 
