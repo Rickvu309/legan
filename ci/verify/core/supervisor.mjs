@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { adoptSlot, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
+import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
@@ -110,7 +110,8 @@ async function main() {
   const stopAll = async signal => {
     if (stopping) return
     stopping = true
-    say(`stopping on ${signal}`)
+    const by = signal === 'SIGTERM' && stoppedBy()
+    say(`stopping on ${signal}${by ? `: ${by}` : ''}`)
     for (const child of [...runners, ...seconds]) if (alive(child)) child.kill('SIGTERM')
     for (const call of agentCalls(join(work, 'agent-calls.jsonl'))) {
       try {

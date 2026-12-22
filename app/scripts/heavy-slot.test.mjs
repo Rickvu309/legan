@@ -202,6 +202,43 @@ test('the sweep stops a stack past the idle limit whose agent is gone, and keeps
   assert.match(said.join('\n'), /swept: stopped node ci\/verify\.mjs stack up in \S+, up 31m\d\ds with its agent gone/)
 })
 
+test('the sweep leaves a stack that was used in the last minutes alone, whoever started it, and tells the one it stops who did it and why', async t => {
+  const dir = slotDir(t)
+  const gone = spawnSync(process.execPath, ['-e', '']).pid
+  const start = async name => {
+    const touched = join(dir, `${name}.json`)
+    writeFileSync(touched, '{}')
+    const source = `import { registerStack, stoppedBy, stopWhenIdle } from ${JSON.stringify(script)}
+process.on('SIGTERM', () => { console.log('stopped by: ' + stoppedBy()); process.exit(0) })
+registerStack('fake stack', { owner: ${gone} })
+stopWhenIdle(${JSON.stringify(touched)}, () => {})
+console.log('registered')
+setInterval(() => {}, 1000)`
+    const child = spawn(process.execPath, ['--input-type=module', '-e', source], { env: envFor(dir), stdio: ['ignore', 'pipe', 'inherit'] })
+    t.after(() => child.kill('SIGKILL'))
+    const stack = { child, touched, out: '', closed: new Promise(resolve => child.once('close', resolve)) }
+    await new Promise((resolve, reject) => {
+      child.stdout.on('data', chunk => { stack.out += chunk; if (stack.out.includes('registered')) resolve() })
+      child.once('exit', code => reject(new Error(`stack exited with ${code}: ${stack.out}`)))
+    })
+    const path = join(dir, `stack-${child.pid}.json`)
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), start: Date.now() - 45 * 60_000 }))
+    return stack
+  }
+  const ago = minutes => new Date(Date.now() - minutes * 60_000)
+  const used = await start('used')
+  const unused = await start('unused')
+  utimesSync(used.touched, ago(9), ago(9))
+  utimesSync(unused.touched, ago(11), ago(11))
+  const swept = sweep({ LEGAN_HEAVY_DIR: dir }, () => {}, { tmp: dir, by: 'node ci/proof.mjs' })
+  assert.deepEqual(swept.stacks, [unused.child.pid])
+  await unused.closed
+  assert.match(unused.out, new RegExp(`stopped by: node ci/proof\\.mjs in \\S+ \\(process ${process.pid}\\) stopped it: up 45m\\d\\ds, unused for 11m\\d\\ds, with its agent gone`))
+  assert.equal(used.child.exitCode, null)
+  utimesSync(used.touched, ago(11), ago(11))
+  assert.deepEqual(sweep({ LEGAN_HEAVY_DIR: dir }, () => {}, { tmp: dir }).stacks, [used.child.pid])
+})
+
 test('the sweep stops a Chrome left behind by a check that exited, and leaves one its check still runs', async t => {
   const dir = slotDir(t)
   const left = spawnSync('sh', ['-c', `${process.execPath} -e 'setInterval(() => {}, 1000)' -- --user-data-dir=${join(dir, 'legan-stories-left')} >/dev/null 2>&1 & echo $!`], { encoding: 'utf8' })
