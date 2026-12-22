@@ -3453,7 +3453,7 @@ test('hiding the page sends an unanswered save again for the edit it was made fr
   await page.timers.run()
   page.edit(['A'])
   await settled(page.tab.client)
-  const dropped = page.tab.client.held('documents', 'd')
+  const undone = page.tab.client.held('documents', 'd')?.fields
   page.theirs()
   await settled(page.tab.client)
   page.edit(['C'])
@@ -3461,7 +3461,7 @@ test('hiding the page sends an unanswered save again for the edit it was made fr
   await page.saver.hide()
   answer.resolve()
   await page.drain()
-  assert.deepEqual({ dropped, body: bodyOf(server), held: page.tab.client.held('documents', 'd') }, { dropped: null, body: ['C'], held: null })
+  assert.deepEqual({ undone, body: bodyOf(server), held: page.tab.client.held('documents', 'd') }, { undone: { body: ['A'] }, body: ['C'], held: null })
   page.tab.client.stop()
 })
 
@@ -3478,14 +3478,14 @@ async function ownDraft() {
   return { server, page, kept: draftOf(page.storage)?.content.body ?? null }
 }
 
-test('a draft this page kept on hiding stays on the device when the text was let go and other text is then saved', async () => {
+test('a draft this page kept on hiding goes from the device when its text was undone and other text is then saved', async () => {
   const { server, page, kept } = await ownDraft()
   page.edit(['A'])
   await settled(page.tab.client)
   page.edit(['F'])
   await settled(page.tab.client)
   await page.drain()
-  assert.deepEqual({ kept, body: bodyOf(server), left: draftOf(page.storage)?.content.body ?? null }, { kept: ['C'], body: ['F'], left: ['C'] })
+  assert.deepEqual({ kept, body: bodyOf(server), left: draftOf(page.storage)?.content.body ?? null }, { kept: ['C'], body: ['F'], left: null })
   page.tab.client.stop()
 })
 
@@ -5431,4 +5431,603 @@ test('a page still gets its own change when the server saved it but the answer n
   await tab.save()
   assert.deepEqual(claims(server, tab.saves.at(-1)!), [])
   tab.client.stop()
+})
+
+type Undo = {
+  field?: 'body' | 'slides'
+  edits?: unknown[][]
+  at: 'out' | 'landed' | 'echoed' | 'answered'
+  fate?: 'saved' | 'lost answer' | 'refused' | 'conflict'
+  leaving?: boolean
+  other?: boolean
+  reload?: boolean
+}
+
+async function undone({ field = 'body', edits = [['x'], ['para', 'x']], at, fate = 'saved', leaving = false, other = false, reload = false }: Undo) {
+  const server = strictDocs()
+  const route = saveRoute(server)
+  const arrive = deferred()
+  const answer = deferred()
+  let first = true
+  const api: Route['api'] = { documents: { save: async (id, input, options) => {
+    if (!first) return route.api.documents.save(id, input, options)
+    first = false
+    await arrive.promise
+    if (fate === 'refused') throw tooLarge()
+    const got = await route.api.documents.save(id, input, options)
+    await answer.promise
+    if (fate === 'lost answer') throw Object.assign(new Error(''), { code: 'http_504', status: 504 })
+    return got
+  } } }
+  const storage = memoryStorage()
+  const tab = await savingTab(server, api, server.fetch, storage, [{ id: 'd', title: 'Plan', ...(field === 'slides' && { kind: 'deck' }), [field]: ['para', 'x'] }])
+  const saverOf = (page: typeof tab, saves: Route['api']) => {
+    page.saver.stop()
+    return createSaver({ client: page.client, api: saves, setTimer: (fn, ms) => (ms < 1000 ? setTimeout(fn, ms) : 0), clearTimer: timer => clearTimeout(timer as number), storage, account: 'acct_1', now: () => 1, retries: [1], settleWithin: 15 })
+  }
+  let saver = saverOf(tab, api)
+  const speak = muteStream(server)
+  const edit = async (value: unknown[]) => { tab.edit('d', { [field]: value, updatedAt: String(value) }); await ticks(4) }
+  await edit(edits[0]!)
+  const saving = (leaving ? saver.hide() : saver.save('d')).catch((error: unknown) => error)
+  await ticks(4)
+  const undo = async () => { for (const value of edits.slice(1)) await edit(value) }
+  const theirs = (text: string) => server.mutate([{ mutationId: `other-${text}`, op: 'patch', collection: 'documents', id: 'd', baseRev: server.records.get('documents/d').rev, data: { [field]: [text] } }])
+  if (fate === 'conflict') theirs('theirs first')
+  if (at === 'out') await undo()
+  arrive.resolve()
+  await ticks()
+  if (at === 'landed') await undo()
+  if (at === 'echoed') { await speak(); await ticks(); await undo() }
+  answer.resolve()
+  await ticks()
+  if (at === 'answered') await undo()
+  if (other) theirs('theirs')
+  if (reload) await Promise.race([saver.hide(), ticks(8)])
+  if (reload) { saver.stop(); tab.client.stop() }
+  await speak()
+  await saving
+  const page = reload ? await savingTab(server, route.api, server.fetch, storage) : tab
+  if (reload) saver = saverOf(page, route.api)
+  if (reload) await saver.restore()
+  for (let i = 0; i < 4; i++) { await settled(page.client); await saver.save('d').catch(() => null) }
+  await settled(page.client)
+  const now = server.records.get('documents/d').data[field] as unknown[]
+  const shown = page.store.getState().documents.find(d => d.id === 'd')![field]
+  page.client.stop()
+  return { now, shown, kept: realConflicts(route).map(v => v.content as unknown[]), held: page.client.held('documents', 'd') }
+}
+
+const MOMENTS = ['out', 'landed', 'echoed', 'answered'] as const
+
+test('text put back with undo stays on screen and on the server, wherever the save that removed it has got to', async () => {
+  for (const field of ['body', 'slides'] as const) for (const at of MOMENTS) for (const fate of ['saved', 'lost answer', 'refused'] as const) for (const leaving of [false, true]) for (const reload of [false, true]) {
+    const { now, shown, held } = await undone({ field, at, fate, leaving, reload })
+    assert.deepEqual({ now, shown, held }, { now: ['para', 'x'], shown: ['para', 'x'], held: null }, JSON.stringify({ field, at, fate, leaving, reload }))
+  }
+})
+
+test('text taken away with undo does not come back, wherever the save that added it has got to', async () => {
+  for (const field of ['body', 'slides'] as const) for (const at of MOMENTS) for (const fate of ['saved', 'lost answer', 'refused'] as const) for (const leaving of [false, true]) {
+    const { now, shown, kept } = await undone({ field, edits: [['para', 'x', 'new'], ['para', 'x']], at, fate, leaving })
+    assert.deepEqual({ now, shown, kept }, { now: ['para', 'x'], shown: ['para', 'x'], kept: [] }, JSON.stringify({ field, at, fate, leaving }))
+  }
+})
+
+test('text put back with undo is kept as a version when another writer changes the document after the save that removed it landed', async () => {
+  for (const at of ['landed', 'echoed', 'answered'] as const) for (const fate of ['saved', 'lost answer'] as const) for (const leaving of [false, true]) {
+    const { now, shown, kept } = await undone({ at, fate, leaving, other: true })
+    assert.deepEqual({ now, shown, kept: kept.some(text => text.includes('para')) }, { now: ['theirs'], shown: ['theirs'], kept: true }, JSON.stringify({ at, fate, leaving }))
+  }
+})
+
+test('an undo of an edit that never reached the server gives way to another writer and keeps no version of its own', async () => {
+  const { now, shown, kept, held } = await undone({ at: 'out', fate: 'conflict' })
+  assert.deepEqual({ now, shown, kept, held }, { now: ['theirs first'], shown: ['theirs first'], kept: [['x']], held: null })
+})
+
+async function gatedPage(storage = memoryStorage(), docs: Row[] | null = [{ id: 'd', title: 'Plan', body: ['para', 'x'] }], server = strictDocs()) {
+  const route = saveRoute(server)
+  const gates: { arrive: Deferred; answer: Deferred }[] = []
+  const api: Route['api'] = { documents: { save: async (id, input, options) => {
+    const gate = { arrive: deferred(), answer: deferred() }
+    gates.push(gate)
+    await gate.arrive.promise
+    const got = await route.api.documents.save(id, input, options)
+    await gate.answer.promise
+    return got
+  } } }
+  const sync = slowSync(server)
+  const tab = await savingTab(server, api, sync.fetch, storage, docs)
+  const edit = async (body: unknown[]) => { tab.edit('d', { body, updatedAt: String(body) }); await ticks(4) }
+  const land = async (n: number) => { gates[n]!.arrive.resolve(); await ticks(6) }
+  const answer = async (n: number) => { gates[n]!.arrive.resolve(); gates[n]!.answer.resolve(); await ticks(8) }
+  const body = () => tab.store.getState().documents.find(d => d.id === 'd')!.body
+  return { server, route, storage, sync, tab, gates, edit, land, answer, body }
+}
+
+test('hiding the page between a save’s answer and its live update leaves the saved text on screen, and typing on it saves', async () => {
+  const { server, route, sync, tab, edit, answer, body } = await gatedPage()
+  const speak = muteStream(server)
+  const slow = deferred()
+  await edit(['para', 'x', 'new'])
+  void tab.saver.save('d')
+  await ticks(4)
+  sync.gate.before = () => slow.promise
+  await answer(0)
+  void tab.saver.hide()
+  await ticks(6)
+  assert.deepEqual(body(), ['para', 'x', 'new'])
+  slow.resolve()
+  await edit(['para', 'x', 'new', 'more'])
+  void tab.saver.save('d')
+  await ticks(4)
+  await answer(1)
+  await speak()
+  await ticks()
+  assert.deepEqual([bodyOf(server), body(), realConflicts(route).length], [['para', 'x', 'new', 'more'], ['para', 'x', 'new', 'more'], 0])
+  tab.client.stop()
+})
+
+test('a late second answer to an older save does not make text put back since look saved', async () => {
+  const { server, tab, edit, land, answer, body } = await gatedPage()
+  await edit(['para', 'x', 'new'])
+  void tab.saver.save('d')
+  await ticks(4)
+  void tab.saver.hide()
+  await ticks(4)
+  await answer(1)
+  await edit(['para', 'x'])
+  void tab.saver.save('d')
+  await ticks(4)
+  void tab.saver.hide()
+  await ticks(4)
+  await edit(['para', 'x', 'new'])
+  await answer(0)
+  for (let n = 2; n < 8; n++) { if (!tab.client.held('documents', 'd')) break; void tab.saver.save('d').catch(() => null); await ticks(4); await land(Math.min(n, 2)); for (let i = 0; i < 8; i++) await answer(i).catch(() => {}) }
+  await settled(tab.client)
+  assert.deepEqual([bodyOf(server), body()], [['para', 'x', 'new'], ['para', 'x', 'new']])
+  tab.client.stop()
+})
+
+test('a draft still being sent after a reload is not replaced by the next draft, and both are kept', async () => {
+  const first = await gatedPage()
+  await first.edit(['para', 'x', 'first'])
+  void first.tab.saver.hide()
+  await ticks(4)
+  first.tab.saver.stop()
+  first.tab.client.stop()
+  first.server.mutate([{ mutationId: 'agent', op: 'patch', collection: 'documents', id: 'd', baseRev: first.server.records.get('documents/d').rev, data: { body: ['theirs'] } }])
+  const second = await gatedPage(first.storage, null, first.server)
+  void second.tab.saver.restore()
+  await ticks()
+  await second.edit(['theirs', 'second'])
+  void second.tab.saver.hide()
+  await ticks(4)
+  second.tab.saver.stop()
+  second.tab.client.stop()
+  const route = saveRoute(first.server)
+  const last = await savingTab(first.server, route.api, first.server.fetch, first.storage)
+  await last.saver.restore()
+  for (let i = 0; i < 3; i++) { await last.saver.save('d').catch(() => null); await settled(last.client) }
+  const texts = [bodyOf(first.server), ...route.versions.map(v => v.content)].flat()
+  assert.deepEqual([texts.includes('first'), texts.includes('second'), first.storage.getItem(DRAFTS)], [true, true, null])
+  last.client.stop()
+})
+
+test('a draft that comes back while someone is typing is kept as a version, and neither text is lost', async () => {
+  const first = await gatedPage()
+  await first.edit(['para', 'x', 'draft'])
+  void first.tab.saver.hide()
+  await ticks(4)
+  first.tab.saver.stop()
+  first.tab.client.stop()
+  const route = saveRoute(first.server)
+  const page = await savingTab(first.server, route.api, first.server.fetch, first.storage)
+  page.client.pin('documents', 'd', { body: ['para', 'x'] })
+  await page.saver.restore()
+  page.client.arm('documents', 'd', { body: ['para', 'x', 'typed'] })
+  page.edit('d', { body: ['para', 'x', 'typed'] })
+  page.client.unpin('documents', 'd')
+  for (let i = 0; i < 3; i++) { await page.saver.save('d').catch(() => null); await settled(page.client) }
+  assert.deepEqual([bodyOf(first.server), realConflicts(route).map(v => v.content)], [['para', 'x', 'typed'], [['para', 'x', 'draft']]])
+  page.client.stop()
+})
+
+test('a draft kept while an edit was undone goes once the edit is put back and saved, so a reload does not undo it again', async () => {
+  const { server, storage, tab, edit, answer } = await gatedPage()
+  await edit(['para', 'x', 'new'])
+  void tab.saver.save('d')
+  await ticks(4)
+  await edit(['para', 'x'])
+  void tab.saver.hide()
+  await ticks(4)
+  await edit(['para', 'x', 'new'])
+  await answer(0)
+  void tab.saver.save('d')
+  await ticks(4)
+  await answer(1)
+  await settled(tab.client)
+  tab.saver.stop()
+  tab.client.stop()
+  const next = await savingTab(server, saveRoute(server).api, server.fetch, storage)
+  await next.saver.restore()
+  await next.saver.save('d')
+  await settled(next.client)
+  assert.deepEqual([bodyOf(server), next.store.getState().documents.find(d => d.id === 'd')!.body], [['para', 'x', 'new'], ['para', 'x', 'new']])
+  next.client.stop()
+})
+
+test('a draft that fits is back, and a save sends it, before a reopened page has checked its copy', async () => {
+  const first = await gatedPage()
+  await first.edit(['para', 'x', 'draft'])
+  void first.tab.saver.hide()
+  await ticks(4)
+  first.tab.saver.stop()
+  first.tab.client.stop()
+  const { server, storage } = first
+  const copy = { seq: 0, records: [...(server.records as unknown as Map<string, StoredRow>)].map(([k, row]) => ({ collection: k.split('/')[0]!, id: k.split('/')[1]!, data: row.data, rev: row.rev, deleted: false })) }
+  const check = deferred()
+  const slow: Fetch = async (url, init) => { if (url.endsWith('/sync/snapshot')) await check.promise; return server.fetch(url, init) }
+  const tab = open(server, undefined, { fetch: slow, cache: { read: async () => copy, write: async () => {} } } as Partial<ClientOptions>)
+  await tab.client.start()
+  const route = saveRoute(server)
+  const saver = createSaver({ client: tab.client, api: route.api, setTimer: () => 0, clearTimer: () => {}, storage, account: 'acct_1', now: () => 1 })
+  void saver.restore()
+  let sent = false
+  const wait = saver.stored('d')!.then(() => { sent = true })
+  await ticks()
+  assert.deepEqual([tab.store.getState().documents.find(d => d.id === 'd')!.body, sent, route.saves.length], [['para', 'x', 'draft'], true, 1])
+  check.resolve()
+  await wait
+  await settled(tab.client)
+  assert.deepEqual([bodyOf(server), realConflicts(route).length], [['para', 'x', 'draft'], 0])
+  saver.stop()
+  tab.client.stop()
+})
+
+const FIELDS = ['body', 'slides'] as const
+const start = (field: (typeof FIELDS)[number]): Row => (field === 'body' ? { id: 'd', title: 'Plan', body: ['para', 'x'] } : { id: 'd', kind: 'deck', title: 'Plan', slides: ['para', 'x'] })
+type Way = 'arrive late' | 'never arrive'
+
+async function latePage(server: FakeServer, storage: MemoryStorage, field: (typeof FIELDS)[number], docs: Row[] | null) {
+  const route = saveRoute(server)
+  const plans: ('ok' | Way)[] = []
+  const late: { land: () => Promise<unknown>; fail: () => void }[] = []
+  const cut: { sync: Deferred | null; count: number } = { sync: null, count: 0 }
+  const api: Route['api'] = { documents: { save: async (id, input, options) => {
+    if ((plans.shift() ?? 'ok') === 'ok') {
+      const row = server.records.get(`documents/${id}`)
+      const unchanged = input.baseRev === row.rev && same(input[field], (row.data as Row)[field]) && (!input.title || input.title === row.data.title)
+      return unchanged ? { status: 'saved', rev: row.rev, version: { n: 1 } } : route.api.documents.save(id, input, options)
+    }
+    const answer = deferred()
+    late.push({ land: () => route.api.documents.save(id, input, options), fail: () => answer.resolve() })
+    await answer.promise
+    throw Object.assign(new Error('http_504'), { code: 'http_504', status: 504 })
+  } } }
+  const fetch: Fetch = async (url, init) => { if (url.endsWith('/sync/mutations')) { cut.count++; if (cut.sync) await cut.sync.promise } return server.fetch(url, init) }
+  const tab = await savingTab(server, api, fetch, storage, docs)
+  const write = async (text: unknown[]) => { tab.edit('d', { [field]: text, updatedAt: String(text) }); await ticks(6) }
+  const save = async () => { void tab.saver.save('d').catch(() => null); await ticks(6) }
+  const settle = async () => { for (let i = 0; i < 4; i++) { await tab.saver.save('d').catch(() => null); await settled(tab.client); await ticks(4) } }
+  const close = () => { void tab.saver.hide(); tab.saver.stop(); tab.client.stop() }
+  const shown = () => (tab.store.getState().documents.find(d => d.id === 'd') as Row)[field]
+  return { ...tab, route, plans, late, cut, write, save, settle, close, shown }
+}
+
+const storedIn = (server: FakeServer, field: (typeof FIELDS)[number]) => (server.records.get('documents/d').data as Row)[field]
+
+for (const field of FIELDS) {
+  test(`an undo whose own save changes nothing survives an older ${field} save that lands long after`, async () => {
+    const server = strictDocs()
+    const page = await latePage(server, memoryStorage(), field, [start(field)])
+    page.plans.push('arrive late')
+    await page.write(['x'])
+    void page.saver.hide()
+    await ticks(6)
+    page.late[0]!.fail()
+    await ticks(6)
+    const slow = deferred()
+    page.cut.sync = slow
+    await page.write(['para', 'x'])
+    await page.saver.save('d')
+    await ticks(6)
+    await page.late[0]!.land()
+    await ticks(6)
+    page.cut.sync = null
+    slow.resolve()
+    await ticks(6)
+    await page.settle()
+    assert.deepEqual([storedIn(server, field), page.shown()], [['para', 'x'], ['para', 'x']])
+    page.close()
+  })
+
+  test(`an undo while a ${field} save is out survives closing and reopening the page before that save lands`, async () => {
+    const server = strictDocs()
+    const storage = memoryStorage()
+    const first = await latePage(server, storage, field, [start(field)])
+    first.plans.push('arrive late')
+    await first.write(['x'])
+    await first.save()
+    await first.write(['para', 'x'])
+    first.close()
+    await ticks(6)
+    const next = await latePage(server, storage, field, null)
+    await next.saver.restore()
+    await first.late[0]!.land()
+    await ticks(6)
+    await next.settle()
+    assert.deepEqual([storedIn(server, field), next.shown(), storage.getItem(DRAFTS)], [['para', 'x'], ['para', 'x'], null])
+    next.close()
+  })
+
+  test(`an undo while a ${field} save is out survives a reopen when the connection was gone on closing and nothing more could be sent`, async () => {
+    for (const lands of ['before the page reopens', 'after the drafts are back', 'after the reopened page has settled']) {
+      const server = strictDocs()
+      const storage = memoryStorage()
+      const first = await latePage(server, storage, field, [start(field)])
+      first.plans.push('arrive late')
+      await first.write(['x'])
+      await first.save()
+      first.cut.sync = deferred()
+      await first.write(['para', 'x'])
+      first.close()
+      await ticks(6)
+      if (lands === 'before the page reopens') await first.late[0]!.land()
+      const next = await latePage(server, storage, field, null)
+      await next.saver.restore()
+      if (lands === 'after the drafts are back') await first.late[0]!.land()
+      await ticks(6)
+      await next.settle()
+      if (lands === 'after the reopened page has settled') await first.late[0]!.land()
+      await next.settle()
+      assert.deepEqual([lands, storedIn(server, field), next.shown(), storage.getItem(DRAFTS)], [lands, ['para', 'x'], ['para', 'x'], null])
+      next.close()
+    }
+  })
+
+  test(`leaving a page after an undo while a ${field} save is out moves the document on once, so that save can only become a version`, async () => {
+    const server = strictDocs()
+    const page = await latePage(server, memoryStorage(), field, [start(field)])
+    page.plans.push('arrive late')
+    await page.write(['x'])
+    await page.save()
+    await page.write(['para', 'x'])
+    const sent = page.cut.count
+    void page.saver.hide()
+    await ticks(8)
+    void page.saver.hide()
+    await ticks(8)
+    const moved = page.cut.count - sent
+    await page.late[0]!.land()
+    assert.deepEqual([moved, storedIn(server, field), realConflicts(page.route).map(v => v.content)], [1, ['para', 'x'], [['x']]])
+    page.close()
+  })
+
+  test(`signing out right after an undo while a ${field} save is out keeps the undo when that save lands after the sign-out`, async () => {
+    const server = strictDocs()
+    const storage = memoryStorage()
+    const page = await latePage(server, storage, field, [start(field)])
+    page.plans.push('arrive late')
+    await page.write(['x'])
+    await page.save()
+    await page.write(['para', 'x'])
+    const slow = deferred()
+    page.cut.sync = slow
+    const sent = page.cut.count
+    let done = false
+    const leaving = Promise.all([page.saver.flushAll(), page.client.idle()]).then(() => { done = true })
+    await ticks(6)
+    assert.deepEqual([page.cut.count - sent, done], [1, false])
+    slow.resolve()
+    await ticks(8)
+    page.saver.stop()
+    page.client.stop()
+    storage.map.clear()
+    await page.late[0]!.land()
+    page.late[0]!.fail()
+    void leaving
+    assert.deepEqual([storedIn(server, field), realConflicts(page.route).map(v => v.content)], [['para', 'x'], [['x']]])
+  })
+
+  test(`a ${field} draft of this page’s own making is not sent as a version when the page looks for older drafts`, async () => {
+    const server = strictDocs()
+    const page = await latePage(server, memoryStorage(), field, [start(field)])
+    const speak = muteStream(server)
+    page.plans.push('arrive late')
+    await page.write(['x'])
+    void page.saver.hide()
+    await ticks(6)
+    await page.late[0]!.land()
+    page.late[0]!.fail()
+    await ticks(6)
+    await page.write(['para', 'x'])
+    const restoring = page.saver.restore()
+    await ticks(6)
+    await speak()
+    await restoring
+    await page.settle()
+    assert.deepEqual([storedIn(server, field), page.shown(), realConflicts(page.route).length], [['para', 'x'], ['para', 'x'], 0])
+    page.close()
+  })
+
+  test(`${field} text pasted just before a reload is not overwritten by text typed on the older copy the reopened page still showed`, async () => {
+    const server = strictDocs()
+    const storage = memoryStorage()
+    const first = await latePage(server, storage, field, [start(field)])
+    first.plans.push('arrive late')
+    await first.write(['pasted'])
+    first.close()
+    await ticks(6)
+    const second = await latePage(server, storage, field, null)
+    second.plans.push('never arrive', 'never arrive')
+    await second.write(['para', 'x', 'typed'])
+    void second.saver.restore()
+    await ticks(8)
+    second.close()
+    await first.late[0]!.land()
+    const third = await latePage(server, storage, field, null)
+    await third.saver.restore()
+    await third.settle()
+    const versions = [...realConflicts(third.route), ...realConflicts(second.route)].map(v => v.content)
+    assert.deepEqual([storedIn(server, field), versions], [['pasted'], [['para', 'x', 'typed']]])
+    third.close()
+  })
+}
+
+for (const from of ['a kept draft', 'typing']) {
+  test(`after a conflict, when another person’s text went by and the first text is back, text from ${from} ${from === 'typing' ? 'saves again' : 'stays a version'}`, async () => {
+    const server = strictDocs()
+    const storage = memoryStorage()
+    const page = await latePage(server, storage, 'body', [start('body')])
+    const rev = () => server.records.get('documents/d').rev
+    if (from === 'a kept draft') {
+      storage.setItem(DRAFTS, JSON.stringify({ d: { requestId: 'left-1', baseRev: rev(), content: { body: ['x'] }, base: [{ body: ['para', 'x'] }], at: 1 } }))
+      await page.saver.restore()
+    } else await page.write(['para', 'x', 'mine'])
+    const mine = page.shown()
+    const speak = muteStream(server)
+    server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: rev(), data: { body: ['gone'] } }])
+    const saving = page.saver.save('d')
+    await ticks(6)
+    server.mutate([{ mutationId: 'agent-2', op: 'patch', collection: 'documents', id: 'd', baseRev: rev(), data: { body: ['para', 'x'] } }])
+    await speak()
+    await saving
+    await page.settle()
+    assert.deepEqual([bodyOf(server), realConflicts(page.route).map(v => v.content)], [from === 'typing' ? mine : ['para', 'x'], [mine]])
+    page.close()
+  })
+}
+
+async function uncheckedPage(server: FakeServer, storage: MemoryStorage) {
+  const copy = { seq: 0, records: [...(server.records as unknown as Map<string, StoredRow>)].map(([k, row]) => ({ collection: k.split('/')[0]!, id: k.split('/')[1]!, data: row.data, rev: row.rev, deleted: false })) }
+  const check = deferred()
+  const limit = deferred()
+  const fetch: Fetch = async (url, init) => { if (url.endsWith('/sync/snapshot')) await check.promise; return server.fetch(url, init) }
+  const tab = open(server, undefined, { fetch, cache: { read: async () => copy, write: async () => {} } } as Partial<ClientOptions>)
+  await tab.client.start()
+  const route = saveRoute(server)
+  const saver = createSaver({ client: tab.client, api: route.api, setTimer: () => 0, clearTimer: () => {}, wait: () => limit.promise, storage, account: 'acct_1', now: () => 1 })
+  const edit = (body: unknown[]) => tab.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, body } : d)) }))
+  return { ...tab, route, saver, check, limit, edit }
+}
+
+const UNPLACED = { d: { requestId: 'left-1', baseRev: 7, content: { body: ['para', 'x', 'left'] }, base: [{ body: ['newer'] }], at: 1 } }
+
+test('Send on a page still checking its copy stops with a reason when a kept draft cannot be placed yet, and works once the check is done', async () => {
+  const server = strictDocs()
+  const first = await savingTab(server, saveRoute(server).api, server.fetch, memoryStorage(), [start('body')])
+  first.client.stop()
+  const storage = memoryStorage()
+  storage.setItem(DRAFTS, JSON.stringify(UNPLACED))
+  const page = await uncheckedPage(server, storage)
+  const restoring = page.saver.restore()
+  const said = Promise.resolve(page.saver.stored('d')).then(() => 'sent', (error: { code?: string }) => error.code)
+  page.limit.resolve()
+  assert.equal(await said, 'drafts_unchecked')
+  page.check.resolve()
+  await restoring
+  await settled(page.client)
+  await page.saver.stored('d')
+  assert.deepEqual([bodyOf(server), realConflicts(page.route).map(v => v.content), storage.getItem(DRAFTS)], [['para', 'x'], [['para', 'x', 'left']], null])
+  page.saver.stop()
+  page.client.stop()
+})
+
+test('Send on a page still checking its copy saves text typed since the reload at once, and the older draft is kept as a version after the check', async () => {
+  const server = strictDocs()
+  const first = await savingTab(server, saveRoute(server).api, server.fetch, memoryStorage(), [start('body')])
+  first.client.stop()
+  const storage = memoryStorage()
+  storage.setItem(DRAFTS, JSON.stringify(UNPLACED))
+  const page = await uncheckedPage(server, storage)
+  const restoring = page.saver.restore()
+  page.edit(['para', 'x', 'typed'])
+  await page.saver.stored('d')
+  assert.deepEqual(bodyOf(server), ['para', 'x', 'typed'])
+  page.check.resolve()
+  await restoring
+  await settled(page.client)
+  assert.deepEqual([bodyOf(server), realConflicts(page.route).map(v => v.content)], [['para', 'x', 'typed'], [['para', 'x', 'left']]])
+  page.saver.stop()
+  page.client.stop()
+})
+
+test('text typed within the first second after a reload does not cost the unsaved text from before it', async () => {
+  for (const flushed of ['before the drafts are looked for', 'after']) {
+    const server = strictDocs()
+    const storage = memoryStorage()
+    const first = await latePage(server, storage, 'body', [start('body')])
+    first.plans.push('never arrive')
+    await first.write(['para', 'x unsaved'])
+    first.close()
+    await ticks(6)
+    const next = await latePage(server, storage, 'body', null)
+    const editor = bodyEditor(next, 'd')
+    editor.type(['para', 'x again'])
+    if (flushed === 'before the drafts are looked for') editor.flush()
+    const restoring = next.saver.restore()
+    await ticks(6)
+    editor.flush()
+    await restoring
+    await next.settle()
+    const all = JSON.stringify([bodyOf(server), next.route.versions])
+    assert.deepEqual([flushed, bodyOf(server), all.includes('x unsaved'), storage.getItem(DRAFTS)], [flushed, ['para', 'x again'], true, null])
+    next.close()
+  }
+})
+
+const slots = (storage: MemoryStorage) => Object.values(JSON.parse(storage.getItem(DRAFTS) ?? '{}') as Record<string, { content: { body: unknown[] } }>).map(entry => entry.content.body.at(-1))
+
+async function manyInterruptedReloads(storage: MemoryStorage, text: (n: number) => string) {
+  const server = strictDocs()
+  for (let n = 1; n <= 14; n++) {
+    const page = await latePage(server, storage, 'body', n === 1 ? [start('body')] : null)
+    page.plans.push('never arrive', 'never arrive')
+    page.cut.sync = deferred()
+    await page.write(['para', 'x', text(n)])
+    page.close()
+    await ticks(4)
+  }
+  return slots(storage)
+}
+
+test('reloads interrupted again and again keep the newest draft and at most ten older texts, each once', async () => {
+  const different = await manyInterruptedReloads(memoryStorage(), n => `text ${n}`)
+  const repeated = await manyInterruptedReloads(memoryStorage(), n => `text ${n % 2}`)
+  assert.deepEqual([different.length, different.includes('text 14'), different.includes('text 4'), different.includes('text 3'), repeated.sort()], [11, true, true, false, ['text 0', 'text 1']])
+})
+
+test('when the device is full the newest draft is kept and older ones make room', async () => {
+  const storage = memoryStorage()
+  const room = storage.setItem
+  storage.setItem = (k: string, v: unknown) => { if (String(v).length > 900) throw new Error('QuotaExceededError'); return room(k, v) }
+  const kept = await manyInterruptedReloads(storage, n => `text ${n}`)
+  assert.deepEqual([kept.includes('text 14'), kept.length < 11], [true, true])
+})
+
+test('a draft kept with an unsaved title after its text was undone does not bring the undone text back when the page reopens', async () => {
+  const server = strictDocs()
+  const storage = memoryStorage()
+  const { tab, edit, answer, sync } = await gatedPage(storage, undefined, server)
+  await edit(['para', 'x', 'W'])
+  void tab.saver.hide()
+  await ticks(4)
+  await edit(['para', 'x'])
+  sync.gate.before = () => new Promise(() => {})
+  tab.edit('d', { title: 'Plan 2' })
+  await ticks(4)
+  void tab.saver.hide()
+  await ticks(4)
+  await edit(['para', 'x', 'W'])
+  await answer(0)
+  tab.saver.stop()
+  tab.client.stop()
+  const next = await latePage(server, storage, 'body', null)
+  await next.saver.restore()
+  await next.settle()
+  const row = server.records.get('documents/d').data
+  assert.deepEqual([row.body, row.title], [['para', 'x', 'W'], 'Plan 2'])
+  next.close()
 })
