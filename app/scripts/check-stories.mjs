@@ -177,7 +177,9 @@ async function checkNarrowPreview(id, inventory) {
       const bounds = bar.getBoundingClientRect()
       const controls = bar.querySelectorAll('button, a[href], input, [role=tab]')
       for (const control of controls) {
-        const rect = control.getBoundingClientRect()
+        const strip = control.closest('[role=tablist]')
+        const shown = strip && bar.contains(strip) && ['auto', 'scroll'].includes(getComputedStyle(strip).overflowX) ? strip : control
+        const rect = shown.getBoundingClientRect()
         if (!rect.width || !rect.height) continue
         const name = control.ariaLabel || control.textContent || control.className
         if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) return 'Clipped control: ' + name
