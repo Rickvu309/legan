@@ -231,6 +231,7 @@ export type CriterionVerdict = { id: string; verdict: 'met' | 'unmet' | 'unclear
 export type ReviewFinding = 'defect' | 'changed_understanding' | 'lesson'
 
 export type ReviewGap =
+  | { kind: 'redacted' }
   | { kind: 'evidence' }
   | { kind: 'checks' }
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
