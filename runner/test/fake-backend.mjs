@@ -13,6 +13,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
   const drops = []
   const log = []
   const listeners = new Set()
+  const answers = { hold: null }
   const transfers = { input: { now: 0, peak: 0 }, artifact: { now: 0, peak: 0 } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
@@ -73,14 +74,25 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
       const { agents, running, version } = json()
       Object.assign(machine, { agents, running, version, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
-      if (!commands.length) await new Promise(ok => { waiters.add(ok); setTimeout(ok, holdMs) })
+      const at = Date.now()
+      for (const run of runs.values()) {
+        const unheard = run.machineId === machineId && run.status === 'running' && run.claimedAt < at && !run.events.size && !running?.includes(run.id)
+        if (!unheard) continue
+        run.leaseToken = randomBytes(16).toString('hex')
+        run.spec = { ...run.spec, leaseToken: run.leaseToken }
+        run.givenOut++
+        commands.push({ type: 'run', run: run.spec })
+      }
+      if (!commands.length) await new Promise(ok => { waiters.add(ok); res.once('close', ok); setTimeout(ok, holdMs).unref() })
+      if (res.destroyed) return
       const out = commands.splice(0)
       for (const command of out) {
         if (command.type !== 'run') continue
         const run = runs.get(command.run.id)
-        Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId })
+        Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now() })
       }
       changed()
+      if (out.length) await answers.hold
       return send(res, 200, { commands: out })
     }
 
@@ -93,11 +105,12 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
       if (drop === 'before') return req.socket.destroy()
       if (drop === 'hang') return
       if (leaseToken !== run.leaseToken || run.status === 'lost' || Date.now() > run.leaseUntil) {
-        if (run.status === 'running' || run.status === 'stopping') run.status = 'lost'
+        if (leaseToken === run.leaseToken && (run.status === 'running' || run.status === 'stopping')) run.status = 'lost'
         run.refused++
         changed()
         return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       }
+      if (run.onPost.some(hook => hook(events))) return req.socket.destroy()
       run.posts++
       run.leaseUntil = Date.now() + leaseMs
       for (const event of events) {
@@ -165,7 +178,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
   }
 
   return {
-    url, log, machines, runs, files, transfers,
+    url, log, answers, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })
@@ -184,7 +197,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs 
     queueRun(spec) {
       const run = {
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',
-        events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, onEvent: [],
+        events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, givenOut: 0, onEvent: [], onPost: [],
       }
       run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], ...spec }
       runs.set(run.id, run)
