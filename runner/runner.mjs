@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet, toolsOf, withModels } from './agents.mjs'
-import { CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { alive } from './home.mjs'
 import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -13,9 +13,10 @@ const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
-const CHECKING = 'Checking the report against your files'
-const UNCHECKED = 'The report is ready, but its check against your files did not finish.'
-const NOT_SENT = 'The check of the report took too long, and the report could not be sent.'
+const CHECKS = {
+  [CHECK_FILE]: { shown: 'Checking the report against your files', unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' },
+  [DECK_CHECK_FILE]: { shown: 'Checking the slides against your files', unchecked: 'The slides are ready, but their check against your files did not finish.', notSent: 'The check of the slides took too long, and the slides could not be sent.' },
+}
 const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
@@ -318,7 +319,7 @@ export function createRunner({
     })
     async function closedInCheck(code) {
       await Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])])
-      run.checkReply = await checkReply(run.cwd)
+      run.checkReply = await checkReply(run.cwd, run.checkMarker)
       closed(code)
     }
     function closed(code) {
@@ -337,19 +338,26 @@ export function createRunner({
       }
       const error = outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`)
       if (run.draft) return deliverDraft(run, outcome?.costUsd)
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? NOT_SENT : error } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error } })
     }
   }
 
   function watchCheck(run, event) {
-    if (event.type === 'step' && event.label.endsWith(CHECK_FILE)) {
-      run.checkStep = event.id
-      if (run.reportWritten) startCheck(run, event)
+    const marker = event.type === 'step' && Object.keys(CHECKS).find(file => event.label.endsWith(file))
+    if (marker) {
+      run.checkStep = { id: event.id, marker }
+      if (marker === CHECK_FILE && run.reportWritten) startCheck(run, event, marker)
     }
-    if (run.checkStep && event.id === run.checkStep) {
-      if (event.type === 'stepDone' && event.ok) startCheck(run, event)
+    if (run.checkStep && event.id === run.checkStep.id) {
+      const { marker: written } = run.checkStep
+      if (event.type === 'stepDone' && event.ok) {
+        if (written === DECK_CHECK_FILE && run.deckSteps?.size) run.deckWaits = event
+        else startCheck(run, event, written)
+      }
       return null
     }
+    if (event.type === 'step' && event.tool?.startsWith('mcp__legan__')) (run.deckSteps ??= new Set()).add(event.id)
+    if (event.type === 'stepDone' && run.deckSteps?.delete(event.id) && !run.deckSteps.size && run.deckWaits) startCheck(run, run.deckWaits, DECK_CHECK_FILE)
     if (event.type === 'step' && WRITES.has(event.tool) && event.label.endsWith(` ${REPORT_FILE}`)) {
       run.reportStep = event.id
       run.reportWritten = false
@@ -358,25 +366,32 @@ export function createRunner({
     return event
   }
 
-  const startCheck = (run, event) => { run.check ??= showCheck(run, event) }
+  function startCheck(run, event, marker) {
+    run.checks ??= new Set()
+    if (run.checks.has(marker)) return
+    run.checks.add(marker)
+    run.check = (run.check ?? Promise.resolve()).then(() => showCheck(run, event, marker))
+  }
 
-  async function showCheck(run, { id, tool }) {
-    await beginCheck(run)
+  async function showCheck(run, { id, tool }, marker) {
+    await beginCheck(run, marker)
     if (!run.draft || run.state !== 'running') return
-    const shown = { id, label: CHECKING, detail: '' }
+    const shown = { id, label: CHECKS[run.checkMarker].shown, detail: '' }
     emit(run, { type: 'step', tool: tool ?? 'Write', ...shown })
     emit(run, { type: 'stepDone', ok: true, ...shown })
   }
 
-  async function beginCheck(run) {
+  async function beginCheck(run, marker) {
+    run.checkMarker = marker
+    clearTimeout(run.checkTimer)
     run.checkTimer = setTimeout(() => {
       if (run.state !== 'running') return
-      log(`run ${run.id}: the check took over ${Math.round(checkMs / 1000)} s, so the report goes out as it was.`)
+      log(`run ${run.id}: the check took over ${Math.round(checkMs / 1000)} s, so the result goes out as it was.`)
       run.overdue = true
       kill(run)
     }, checkMs)
     try {
-      const copy = await copyDraft(run.cwd)
+      const copy = await copyDraft(run.cwd, run.checks.has(CHECK_FILE))
       const { fileId } = await retrying(run, () => sendFile(run, copy, true))
       run.draft = { fileId }
     } catch (error) {
@@ -386,7 +401,7 @@ export function createRunner({
     }
   }
 
-  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || UNCHECKED, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
+  const deliverDraft = (run, costUsd) => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...(costUsd !== undefined && { costUsd }) } })
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 

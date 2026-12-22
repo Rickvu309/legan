@@ -39,7 +39,7 @@ export function writeReport(outDir, meta, tasks, { history = null } = {}) {
   const lines = [
     `# ${meta.judge === null ? 'Fixed checks alone, not the score' : 'Legan deliverable score'}: ${cell(summary.overall)} / 100 (readings ${cell(summary.low)} to ${cell(summary.high)})`,
     '',
-    `- Mode: ${meta.mode}; code ${meta.commit}; agent ${meta.agent ?? 'none'} ${meta.model ?? ''}; judge ${meta.judge ?? 'off'}`,
+    `- Mode: ${meta.mode}; code ${meta.commit}; agent ${meta.agent ?? 'none'} ${meta.model ?? ''}${meta.engine ? `; ${meta.engine} deck engine` : ''}; judge ${meta.judge ?? 'off'}`,
     `- Started ${meta.startedAt}, ${meta.minutes ?? '?'} min`,
     `- Delivered ${summary.delivered} of ${summary.asked} artefacts. A missing artefact scores 0.`,
     `- Reports ${cell(summary.report)}, decks ${cell(summary.deck)}; deterministic checks ${cell(summary.deterministic)}, rubric ${cell(summary.rubric)}`,

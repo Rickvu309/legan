@@ -282,10 +282,10 @@ function hold(path, dir) {
 
 let taken = null
 
-export async function heavySlot(label, { stack = false, alongside = false } = {}) {
+export async function heavySlot(label, { stack = false, alongside = false, reason: own = null } = {}) {
   const env = process.env
   if (env.CI || heldAbove(env)) return () => {}
-  const reason = localReason(env)
+  const reason = localReason(env) ?? own
   if (!reason || repeatsATest(reason)) {
     console.error(reason ? repeatRefusal(label) : reasonRefusal(label))
     process.exit(NEEDS_REASON)

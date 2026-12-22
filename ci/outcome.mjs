@@ -18,7 +18,7 @@ const HOME_DIR = process.env.LEGAN_OUTCOME_DIR ?? join(homedir(), 'tmp/legan-out
 const KEY_FILE = process.env.LEGAN_LINEAR_KEY_FILE ?? join(homedir(), '.config/legan/linear-key')
 
 export const USAGE = `Usage:
-  node ci/outcome.mjs run    [--code <checkout>] [--tasks <id,id>] [--kind report|deck] [--agent claude|codex] [--model <m>] [--jobs <n>] [--out <dir>] [--no-judge]
+  node ci/outcome.mjs run    [--code <checkout>] [--tasks <id,id>] [--kind report|deck] [--agent claude|codex] [--model <m>] [--engine new|old] [--jobs <n>] [--out <dir>] [--no-judge]
   node ci/outcome.mjs replay [--code <checkout>] [--from <run dir>] [--kind report|deck] [--out <dir>] [--no-judge]
   node ci/outcome.mjs compare <run dir before> <run dir after> [--out <dir>] [--readings <n>]
   node ci/outcome.mjs score  <file.docx|file.pptx>... [--lang vi|en] [--out <dir>] [--no-judge]
@@ -29,7 +29,8 @@ Scores the reports (DOCX) and decks (PPTX) Legan hands over, from 0 to 100.
 run      starts a fresh local Legan from --code (default this checkout): embedded Postgres, its server, its runner, and
          the real Claude Code (or Codex) on --model (default opus, the app's default). Each task uploads fictional
          source files to a project and asks for a report or deck the way a person would. Every artefact is exported,
-         rendered with LibreOffice, checked and judged by a model against a consulting-grade bar.
+         rendered with LibreOffice, checked and judged by a model against a consulting-grade bar. --engine turns that
+         deck engine on (default old, as the product has it). A deck the other engine made is a failed task, not a score.
 replay   puts the documents a past run saved (default: ${join(HOME_DIR, 'baseline')}) into a fresh local Legan from --code and
          scores its exports again. No agent: it measures the exporters (pptx.ts, docx*.ts) of that checkout alone.
 compare  scores the files of two runs or replays together, and says which differences are larger than the noise.
@@ -60,6 +61,7 @@ export function parseCli(argv) {
         kind: { type: 'string' },
         agent: { type: 'string', default: 'claude' },
         model: { type: 'string' },
+        engine: { type: 'string' },
         jobs: { type: 'string', default: '3' },
         readings: { type: 'string', default: '3' },
         out: { type: 'string' },
@@ -83,6 +85,7 @@ export function parseCli(argv) {
   if (v.kind && !['report', 'deck'].includes(v.kind)) return { error: '--kind is report or deck' }
   if (!['claude', 'codex'].includes(v.agent)) return { error: '--agent is claude or codex' }
   if (!['vi', 'en'].includes(v.lang)) return { error: '--lang is vi or en' }
+  if (v.engine && !['new', 'old'].includes(v.engine)) return { error: '--engine is new or old' }
   const jobs = Number(v.jobs)
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8) return { error: '--jobs is a whole number from 1 to 8' }
   const readings = Number(v.readings)
@@ -100,6 +103,7 @@ export function parseCli(argv) {
     kind: v.kind ?? null,
     agent: v.agent,
     model: v.model ?? (v.agent === 'codex' ? 'gpt-5-codex' : 'opus'),
+    engine: v.engine ?? 'old',
     jobs,
     out: v.out ? resolve(v.out) : null,
     from: v.from ? resolve(v.from) : null,
@@ -154,12 +158,12 @@ async function run(o) {
   const started = Date.now()
   const outDir = o.out ?? join(HOME_DIR, `${stamp()}-run`)
   mkdirSync(outDir, { recursive: true })
-  const meta = { mode: 'run', code: o.code, commit: commitOf(o.code), agent: o.agent, model: o.model, judge: o.judge ? o.judgeModel : null, startedAt: new Date().toISOString(), tasks: tasks.map(t => t.id) }
+  const meta = { mode: 'run', code: o.code, commit: commitOf(o.code), agent: o.agent, model: o.model, engine: o.engine, judge: o.judge ? o.judgeModel : null, startedAt: new Date().toISOString(), tasks: tasks.map(t => t.id) }
   say(`${tasks.length} tasks on ${meta.commit} with ${o.agent} ${o.model}, ${o.jobs} at a time, into ${outDir}`)
-  const stack = await startStack({ code: o.code, agent: o.agent, claude: o.claude, codex: o.codex, say })
+  const stack = await startStack({ code: o.code, agent: o.agent, engine: o.engine, claude: o.claude, codex: o.codex, say })
   let results
   try {
-    results = await pool(tasks, o.jobs, t => runTask(stack, t, { outDir, model: o.model, agent: o.agent, timeoutMs: 30 * 60_000, say }))
+    results = await pool(tasks, o.jobs, t => runTask(stack, t, { outDir, model: o.model, agent: o.agent, engine: o.engine, timeoutMs: 30 * 60_000, say }))
   } finally {
     await stack.stop()
   }

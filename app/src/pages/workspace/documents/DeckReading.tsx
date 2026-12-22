@@ -1,5 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import type { Slide, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
+import type { PaintedSlide, Slide, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
 import { Button, Icon, Input, Textarea, Tooltip, useCut } from '../../../design-system/index.ts'
 import { layoutLabel, makeSlide } from './deckModel.ts'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
@@ -7,6 +7,8 @@ import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.ts'
 import { enterAddsNoLine, oneLine } from './tableActions.ts'
 import { useScrollCue } from './tableScroll.ts'
 import { Bullets } from './SlideView.tsx'
+import { PaintedSlideView } from './PaintedSlideView.tsx'
+import { isPainted, type AnySlide } from './anySlide.ts'
 import './DeckReading.css'
 import './deckIcons.ts'
 
@@ -14,7 +16,7 @@ type SetSlide = (changes: Partial<Slide>) => void
 type OpenSlide = (slideId: string) => void
 
 type Props = {
-  slides: Slide[]
+  slides: readonly AnySlide[]
   title?: string
   onChange?: ((slides: Slide[]) => void) | undefined
   onOpenSlide?: OpenSlide | undefined
@@ -26,6 +28,7 @@ type Props = {
 }
 
 export function DeckReading({ slides, title = '', onChange, onOpenSlide, onAsk, changed, removed, marksArrived = false, reviewing = false }: Props) {
+  const own = slides.filter((slide): slide is Slide => !isPainted(slide))
   const editable = !!onChange
   const root = useRef<HTMLDivElement>(null)
   const added = useRef<string | null>(null)
@@ -50,41 +53,43 @@ export function DeckReading({ slides, title = '', onChange, onOpenSlide, onAsk, 
     return () => scroller?.removeEventListener('scroll', note)
   })
   const cover = useRef<string | null>(null)
-  if (cover.current === null && slides.length) cover.current = slides[0]!.layout === 'title' && sameTitle(slides[0]!.title, title) ? slides[0]!.id : ''
+  const [opening] = slides
+  if (cover.current === null && opening) cover.current = !isPainted(opening) && opening.layout === 'title' && sameTitle(opening.title, title) ? opening.id : ''
   const add = () => {
     const slide = makeSlide({ layout: 'action', title: '', body: '' })
     added.current = slide.id
-    onChange!([...slides, slide])
+    onChange!([...own, slide])
   }
   return (
     <div className={'dr' + (marksArrived && changed?.size ? ' dr-marks-new' : '')} ref={root}>
       {slides.length === 0 && <p className="dr-blank">This deck has no slides.</p>}
-      {slides.map((slide, i) => (
-        <SlideSection key={slide.id} slide={slide} number={i + 1 - slides.slice(0, i).filter(s => removed?.has(s.id)).length}
-          changed={!!changed?.has(slide.id)} removed={!!removed?.has(slide.id)} onOpen={onOpenSlide} onAsk={onAsk} quiet={reviewing}
-          cover={i === 0 && slide.layout === 'title' && slide.id === cover.current}
-          set={editable ? changes => onChange(withSlide(slides, slide.id, changes)) : undefined} />
-      ))}
+      {slides.map((slide, i) => {
+        const at = {
+          number: i + 1 - slides.slice(0, i).filter(s => removed?.has(s.id)).length,
+          changed: !!changed?.has(slide.id), removed: !!removed?.has(slide.id), onOpen: onOpenSlide, onAsk,
+        }
+        return isPainted(slide) ? <PaintedSection key={slide.id} slide={slide} {...at} />
+          : <SlideSection key={slide.id} slide={slide} {...at} quiet={reviewing}
+            cover={i === 0 && slide.layout === 'title' && slide.id === cover.current}
+            set={editable ? changes => onChange(withSlide(own, slide.id, changes)) : undefined} />
+      })}
       {editable && !reviewing && <div className="dr-add"><Button kind="ghost" size="sm" icon="plus" onClick={add}>Add slide</Button></div>}
     </div>
   )
 }
 
-type SectionProps = {
-  slide: Slide
+type FrameProps = {
   number: number
   changed: boolean
   removed: boolean
   onOpen: OpenSlide | undefined
   onAsk: OpenSlide | undefined
-  set: SetSlide | undefined
-  quiet: boolean
-  cover: boolean
 }
 
-function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, quiet, cover }: SectionProps) {
+type SectionFrameProps = FrameProps & { slide: AnySlide; asking?: 'ghost' | 'secondary'; layout?: string; children: (name: string) => ReactNode }
+
+function SectionFrame({ slide, number, changed, removed, onOpen, onAsk, asking = 'ghost', layout, children }: SectionFrameProps) {
   const name = removed ? 'Removed slide' : `Slide ${number}`
-  const Body = BODIES[slide.layout] || ActionText
   return (
     <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined} data-removed={removed || undefined}
       aria-description={changed ? CHANGED : undefined}>
@@ -93,9 +98,39 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, qui
           ? <Tooltip label="Open in Layout"><Button kind="ghost" size="sm" className="dr-num" aria-label={`Open slide ${number} in Layout`}
             onClick={() => onOpen(slide.id)}>{name}</Button></Tooltip>
           : <span className="dr-num">{name}</span>}
-        <span className="dr-layout">{layoutLabel(slide.layout)}</span>
-        {onAsk && <span className="dr-ask"><Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
+        {layout && <span className="dr-layout">{layout}</span>}
+        {onAsk && <span className="dr-ask"><Button kind={asking} size="sm" icon="agent" aria-label={`Ask Legan about slide ${number}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button></span>}
       </div>
+      {children(name)}
+    </section>
+  )
+}
+
+function PaintedSection({ slide, ...frame }: FrameProps & { slide: PaintedSlide }) {
+  return (
+    <SectionFrame slide={slide} {...frame} asking="secondary">
+      {name => (
+        <>
+          <h2 className="sr-only">{name}: {slide.title || 'Untitled'}</h2>
+          <PaintedSlideView slide={slide} label={`${name}: ${slide.title || 'Untitled'}`} className="dr-painted" />
+          <NotesText notes={slide.notes} name={name} />
+        </>
+      )}
+    </SectionFrame>
+  )
+}
+
+type SectionProps = FrameProps & {
+  slide: Slide
+  set: SetSlide | undefined
+  quiet: boolean
+  cover: boolean
+}
+
+function SlideSection({ slide, set, quiet, cover, ...frame }: SectionProps) {
+  const Body = BODIES[slide.layout] || ActionText
+  return (
+    <SectionFrame slide={slide} {...frame} layout={layoutLabel(slide.layout)}>{name => <>
       {cover ? <h2 className="sr-only">{name}: {slide.title?.trim()}</h2> : !(quiet && blank('title', slide.title)) && <h2 className="dr-title">
         <span className="sr-only">{name}: </span>
         {set
@@ -104,10 +139,10 @@ function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set, qui
             onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
           : slide.title.trim()}
       </h2>}
-      <Body slide={slide} set={set} name={name} quiet={quiet} onOpen={onOpen} />
+      <Body slide={slide} set={set} name={name} quiet={quiet} onOpen={frame.onOpen} />
       {slide.layout !== 'title' && <Source slide={slide} set={set} name={name} quiet={quiet} />}
       <Notes slide={slide} set={set} name={name} quiet={quiet} />
-    </section>
+    </>}</SectionFrame>
   )
 }
 
@@ -292,18 +327,22 @@ function Notes({ slide, set, name, quiet }: BodyProps) {
   const written = useRef(false)
   if (notes.trim()) written.current = true
   if (!written.current || ((!set || quiet) && !notes.trim())) return null
+  if (!set) return <NotesText notes={notes} name={name} />
   return (
     <div className="dr-notes" role="note" aria-label={`${name} speaker notes`}>
-      {set
-        ? <>
-          <label className="dr-notes-label" htmlFor={id}><Icon name="dkNotes" />Speaker notes</label>
-          <Textarea id={id} bare autoSize rows={1} className="dr-notes-text" value={notes} placeholder="Add notes for the presenter"
-            aria-label={`${name} speaker notes`} onChange={e => set({ notes: e.target.value })} />
-        </>
-        : <>
-          <span className="dr-notes-label" aria-hidden="true"><Icon name="dkNotes" />Speaker notes</span>
-          <p className="dr-notes-text">{notes.trim()}</p>
-        </>}
+      <label className="dr-notes-label" htmlFor={id}><Icon name="dkNotes" />Speaker notes</label>
+      <Textarea id={id} bare autoSize rows={1} className="dr-notes-text" value={notes} placeholder="Add notes for the presenter"
+        aria-label={`${name} speaker notes`} onChange={e => set({ notes: e.target.value })} />
+    </div>
+  )
+}
+
+function NotesText({ notes, name }: { notes: string; name: string }) {
+  if (!notes.trim()) return null
+  return (
+    <div className="dr-notes" role="note" aria-label={`${name} speaker notes`}>
+      <span className="dr-notes-label" aria-hidden="true"><Icon name="dkNotes" />Speaker notes</span>
+      <p className="dr-notes-text">{notes.trim()}</p>
     </div>
   )
 }
