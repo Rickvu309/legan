@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
+import type { Block } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type Env, type MachineId, type Module } from '../../platform/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -8,6 +9,8 @@ import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
+import { writeReport } from './convert.ts'
+import type { DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
 
@@ -17,6 +20,7 @@ export type { ExportedFile }
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<ExportedFile | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  markdown(body: Block[]): Promise<string>
 }
 
 const MAX_SAVE_BODY = 2_000_000
@@ -71,7 +75,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.promptRules(work.promptRules)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId) }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), markdown: body => writeReport(body as DocumentBody) }
 
     return {
       ...handle,

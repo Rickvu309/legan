@@ -1,4 +1,5 @@
 import type { Module } from '../../platform/index.ts'
+import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -38,6 +39,7 @@ export const factory: Module<FactoryHandle> = {
       requireAccount: use(identity).requireAccount,
       records,
       files: use(files),
+      documents: use(documents),
       machines: use(machines),
       runs: use(runs),
       store,
