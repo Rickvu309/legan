@@ -55,6 +55,83 @@ test('a run in the first answer waits for the fresh probe, and an agent it finds
   assert.deepEqual(calls(dir), [])
 })
 
+test('a run in the first answer is reported as received before the probe ends, and its agent starts only after it', async t => {
+  withEnv(t, { LEGAN_FAKE_PROBE_MS: '2000' })
+  const { backend, home, start, dir } = await setup(t)
+  home.writeState({ folders: {}, agents: CACHED })
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'confirm-early-1' })
+  const { lines } = start({ heartbeatMs: 60000 })
+  const probed = () => lines.some(l => l.startsWith('Agents on this computer'))
+  await backend.until(() => run.posts > 0, 10000, 'the first report')
+  assert.ok(!probed(), 'the report came before the probe ended')
+  assert.deepEqual([backend.events(run.id), calls(dir)], [[], []])
+  await backend.settled(run.id, 15000)
+  assert.deepEqual([probed(), run.status, calls(dir).length], [true, 'done', 1])
+})
+
+test('a stop while a run waits for the first probe ends it at once, and its agent never starts', async t => {
+  withEnv(t, { LEGAN_FAKE_PROBE_MS: '2000' })
+  const { backend, home, start, dir } = await setup(t)
+  home.writeState({ folders: {}, agents: CACHED })
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'stop-wait-1' })
+  const { lines } = start({ heartbeatMs: 60000 })
+  const probed = () => lines.some(l => l.startsWith('Agents on this computer'))
+  await backend.until(() => run.posts > 0, 10000, 'the first report')
+  backend.askStop(run.id)
+  await backend.settled(run.id, 10000)
+  assert.ok(!probed(), 'the stop did not wait for the probe')
+  await eventually(probed, 'the probe to end', 10000)
+  await sleep(300)
+  assert.deepEqual(types(backend.events(run.id)), ['stopped'])
+  assert.deepEqual(calls(dir), [])
+})
+
+test('two runs for one folder that both wait for the first probe: the first one runs and the second is refused', async t => {
+  withEnv(t, { LEGAN_FAKE_PROBE_MS: '1000' })
+  const { backend, home, start } = await setup(t)
+  home.writeState({ folders: {}, agents: CACHED })
+  const first = backend.queueRun({ prompt: 'write a note', folder: 'same-wait' })
+  const second = backend.queueRun({ prompt: 'write a note', folder: 'same-wait' })
+  start()
+  await backend.settled(first.id, 15000)
+  await backend.settled(second.id, 15000)
+  assert.deepEqual([first.status, backend.events(second.id).at(-1).reason], ['done', 'folder_busy'])
+})
+
+test('closing the runner while a run waits for the first probe never starts its agent', async t => {
+  withEnv(t, { LEGAN_FAKE_PROBE_MS: '1000' })
+  const { backend, home, start, dir } = await setup(t)
+  home.writeState({ folders: {}, agents: CACHED })
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'close-wait-1' })
+  const { runner } = start()
+  await backend.until(() => run.posts > 0, 10000, 'the first report')
+  await runner.close()
+  await sleep(1500)
+  assert.deepEqual(calls(dir), [])
+})
+
+test('a runner killed while a run waits for the first probe leaves the run to be given out again, and it runs once', async t => {
+  withEnv(t, { LEGAN_FAKE_PROBE_MS: '3000' })
+  const ctx = await setup(t)
+  const { backend, home, dir } = ctx
+  home.writeState({ folders: {}, agents: CACHED })
+  const held = backend.queueRun({ prompt: 'write a note', folder: 'kill-wait-1' })
+  const first = cli(ctx)
+  t.after(() => first.child.kill('SIGKILL'))
+  await backend.until(() => held.posts > 0, 15000, 'the first report')
+  first.child.kill('SIGKILL')
+  await first.exited
+  const machine = [...backend.machines.values()][0]
+  const polls = machine.polls
+  const restarted = cli(ctx)
+  t.after(() => restarted.child.kill('SIGKILL'))
+  await backend.until(() => machine.polls > polls, 15000, 'the poll after the restart')
+  assert.deepEqual([machine.running, backend.events(held.id), calls(dir)], [[], [], []])
+  const again = backend.queueRun({ id: held.id, prompt: 'write a note', folder: 'kill-wait-1' })
+  await backend.settled(again.id, 20000)
+  assert.deepEqual([again.status, calls(dir).length], ['done', 1])
+})
+
 test('a first probe that hangs holds a run only for the wait limit, then the cached agents are used', async t => {
   withEnv(t, { LEGAN_FAKE_PROBE_MS: '4000' })
   const { backend, home, start } = await setup(t)

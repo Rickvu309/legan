@@ -206,11 +206,17 @@ export function createRunner({
     run.cwd = join(home.tasks, run.folder)
     const problem = invalidRun(run)
     if (problem) return dispatch(run, { type: 'fail', error: problem })
+    const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
+    if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
+    if (probing) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
+    else prepare(run)
+  }
+
+  function prepare(run) {
+    if (run.state !== 'claimed' || lifetime.signal.aborted) return
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here.` })
     if (agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
-    const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
-    if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     dispatch(run, { type: 'prepare' })
   }
 
@@ -437,18 +443,7 @@ export function createRunner({
       }
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
-      const commands = Array.isArray(answer?.commands) ? answer.commands : []
-      const stopped = new Set()
-      for (const command of commands) {
-        const run = command?.type === 'stop' && runs.get(command.runId)
-        if (run) { stopped.add(command); dispatch(run, { type: 'stop' }) }
-      }
-      if (probing && commands.some(c => c?.type === 'run')) {
-        await Promise.race([probing, pause(probeWaitMs)])
-        probing = null
-      }
-      for (const command of commands) {
-        if (stopped.has(command)) continue
+      for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
         if (command?.type === 'run') claim(command)
         else if (command?.type === 'stop') {
           const run = runs.get(command.runId)
