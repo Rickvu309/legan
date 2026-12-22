@@ -69,7 +69,7 @@ export const Accepted: Story = {
     await expect(await within(card).findByRole('region', { name: 'Pull request text' })).toHaveTextContent('Lint: **Not run**')
     await expect(canvas.getByText('Opens a pull request in kestrel/client-portal from attempt 2. Legan doesn’t merge it.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver' }))
-    await waitFor(() => expect(canvas.getByRole('button', { name: 'Delivering' })).toBeDisabled())
+    await waitFor(() => expect(canvas.getByRole('button', { name: /Delivering$/ })).toBeDisabled())
     await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toHaveAttribute('href', `https://${REPOSITORY}/pull/128`)
     await expect(within(card).getByText('Open')).toBeVisible()
   },
