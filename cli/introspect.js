@@ -85,6 +85,9 @@ const PART_SUMMARIES = {
   'Composer': 'Message, comment or reply editor with mode switcher and Cmd+Enter submit.',
   'Tabs': 'Horizontal view switcher with counts and roving arrow-key focus.',
   'SegmentedControl': 'Compact pill or bar switcher for mutually exclusive modes.',
+  'PageOutline': 'On this page outline of a long page that marks the section being read.',
+  'PagerLinks': 'Previous and next page links at the end of a docs page.',
+  'Cards': 'Two-column grid of linked cards, each with a title, an icon and one line.',
   'Kbd': 'Keyboard shortcut keycap formatted for macOS and Windows.',
   'Chip': 'Compact metadata pill with optional icon, dot or interactive click.',
   'Badge': 'Small inline count or status label badge.',
@@ -98,6 +101,7 @@ const PART_SUMMARIES = {
   'MentionChip': 'Inline person or entity mention pill.',
   'ResourceLink': 'External document or URL attachment link chip.',
   'CodeBlock': 'Formatted code block with copy button and InlineCode.',
+  'Steps': 'Numbered steps joined by a thin rule, each with a heading and body.',
   'Collapse': 'Animated disclosure container for collapsible list groups.',
   'EmptyState': 'Illustrated feature, compact or inline empty state with shortcut chords.',
   'Skeleton': 'Shimmer loading placeholders for rows, cards and text blocks.',
@@ -167,6 +171,7 @@ const INTENTS = [
   { keywords: ['tag', 'pill', 'chip', 'badge', 'label', 'status', 'priority', 'health', 'avatar', 'progress', 'chart', 'sparkline', 'code', 'diff'], exports: ['Chip', 'LabelChip', 'Badge', 'StatusIcon', 'PriorityIcon', 'HealthBadge', 'Avatar', 'AvatarStack', 'ProgressRing', 'Sparkline', 'CodeBlock', 'DiffView'] },
   { keywords: ['tooltip', 'hover', 'preview', 'hint'], exports: ['Tooltip', 'HoverCard'] },
   { keywords: ['copy', 'clipboard'], exports: ['copyText', 'copyWithToast'] },
+  { keywords: ['docs', 'documentation', 'steps', 'howto', 'outline', 'toc', 'pager', 'cards', 'article'], exports: ['Steps', 'Step', 'PageOutline', 'PagerLinks', 'Cards', 'Card', 'Callout', 'Kbd'] },
   { keywords: ['typography', 'font', 'heading', 'prose', 'text', 'layout', 'spacing'], exports: ['Text', 'Stack', 'Inline', 'Divider', '.type-title', '.type-reading', '.type-section', '.type-caption', '.type-id'] },
 ]
 
