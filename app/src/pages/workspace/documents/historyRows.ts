@@ -7,6 +7,7 @@ type VersionRow = {
   author?: string | null
   restoredFrom?: number | null | undefined
   applied?: boolean | null
+  unchecked?: boolean | undefined
   note?: string
   time?: string
   at?: string
@@ -15,7 +16,7 @@ type VersionRow = {
 
 type Autosaved = Partial<VersionRow>
 
-type Noted = Pick<VersionRow, 'reason' | 'restoredFrom'>
+type Noted = Pick<VersionRow, 'reason' | 'restoredFrom' | 'unchecked'>
 
 type NameOf = (id: string) => string | null | undefined
 
@@ -44,7 +45,13 @@ export const localVersions = (revisions: readonly DocRevision[] | null | undefin
   time: r.time ?? '',
 }))
 
+const UNCHECKED = 'Check not finished'
+
 export function versionNote(v: Noted): string {
+  return [reasonNote(v), v.unchecked && UNCHECKED].filter(Boolean).join(', ')
+}
+
+function reasonNote(v: Noted): string {
   if (v.reason === 'restore') return v.restoredFrom ? `Restored version ${v.restoredFrom}` : 'Restored an earlier version'
   if (v.reason === 'conflict') return 'Not applied, edited elsewhere'
   if (v.reason === 'agent_not_applied') return 'Not applied, edited while Legan worked'

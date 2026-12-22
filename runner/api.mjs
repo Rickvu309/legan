@@ -126,11 +126,12 @@ export function createApi({ server, token, log = () => {} }) {
       if (!res.ok) await body(res)
       return res.body ?? Readable.from([])
     },
-    async artifact(runId, leaseToken, path, file, sha256, signal) {
+    async artifact(runId, leaseToken, path, file, sha256, signal, draft = false) {
       const form = new FormData()
       form.set('leaseToken', leaseToken)
       form.set('path', path)
       if (sha256) form.set('sha256', sha256)
+      if (draft) form.set('draft', '1')
       form.set('file', await openAsBlob(file), path.split('/').at(-1))
       return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, { form, timeout: UPLOAD_TIMEOUT, signal })
     },

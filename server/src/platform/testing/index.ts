@@ -305,3 +305,4 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
+export { holdBack } from './outbox.ts'

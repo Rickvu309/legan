@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, test } from 'node:test'
 import JSZip from 'jszip'
 import { type AccountId, type Module } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { holdBack, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -85,26 +85,31 @@ async function setup() {
       assert.equal(res.status, 200)
       return res.text()
     }
-    const finish = async (spec: RunSpec, result: Record<string, string>, settle = true) => {
+    const upload = async (spec: RunSpec, result: Record<string, string>, draft = false) => {
       const fileIds: string[] = []
       for (const [path, text] of Object.entries(result)) {
         const form = new FormData()
         form.set('leaseToken', spec.leaseToken)
         form.set('path', path)
+        if (draft) form.set('draft', '1')
         form.set('file', new Blob([text]), path)
         const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: auth, body: form })
         assert.equal(res.status, 200, await res.clone().text())
         fileIds.push(((await res.json()) as { fileId: string }).fileId)
       }
+      return fileIds
+    }
+    const end = async (spec: RunSpec, event: Record<string, unknown>, settle = true) => {
       const res = await app.request(`/api/runner/runs/${spec.id}/events`, {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json' },
-        body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'done', text: 'Xong.', files: fileIds }] }),
+        body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }),
       })
       assert.equal(res.status, 200)
       if (settle) await platform.outbox.drain()
     }
-    return { claim, input, finish }
+    const finish = async (spec: RunSpec, result: Record<string, string>, settle = true) => end(spec, { type: 'done', text: 'Xong.', files: await upload(spec, result) }, settle)
+    return { claim, input, upload, end, finish }
   }
   const ask = (browser: TestSignIn, id: string, body: Record<string, unknown> = {}) =>
     ok<{ run: RunView }>(browser, 'POST', `/api/documents/${id}/ask`, { requestId: `ask-${id}-${Math.random().toString(36).slice(2, 8)}`, sessionId: `ses-${Math.random().toString(36).slice(2, 10)}`, message: 'Viết thêm phần chi phí.', agent: 'claude', ...body })
@@ -611,6 +616,130 @@ test('the file a person downloads names its project, and the file handed to a re
   assert.doesNotMatch(handed, /Chim Ưng/)
 })
 
+const NOT_CHECKED = 'Legan did not finish checking it against your files.'
+
+test('a run stopped during the check of its report still makes the document, marked as not checked; a stop before that makes none', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-4', op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt' } }])
+  const early = await s.runs.start(browser.accountId, { sessionId: 'ses-1', issueId: 'MKT-4', agent: 'claude', message: 'Viết báo cáo' })
+  const first = await runner.claim()
+  await runner.upload(first, { 'report.md': '# Nửa' })
+  await runner.end(first, { type: 'stopped' })
+  assert.equal((await s.records.get(browser.accountId, 'documents', `doc-${early.id}`))?.data ?? null, null)
+
+  for (const [event, state] of [[{ type: 'stopped' }, 'stopped'], [{ type: 'failed', error: 'Agent died.' }, 'failed']] as const) {
+    const issueId = `MKT-${state}`
+    await s.sync(browser, [{ mutationId: `i-${state}`, collection: 'issues', id: issueId, op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt' } }])
+    const run = await s.runs.start(browser.accountId, { sessionId: `ses-${state}`, issueId, agent: 'claude', message: 'Viết báo cáo' })
+    const spec = await runner.claim()
+    await runner.upload(spec, { 'report.md': '# Báo cáo thị trường\n\nNội dung.\n' }, true)
+    await runner.end(spec, event)
+    const settled = await s.runs.get(browser.accountId, run.id)
+    assert.deepEqual([settled?.state, settled?.unchecked], [state, true])
+    assert.equal((await s.doc(browser.accountId, `doc-${run.id}`)).data['title'], 'Báo cáo thị trường')
+    assert.deepEqual((await s.versions(browser, `doc-${run.id}`)).map(v => [v.n, v.unchecked]), [[1, true]])
+    const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'])
+    assert.equal(said?.['text'], `Legan made the document “Báo cáo thị trường” for this work item. ${NOT_CHECKED}`)
+  }
+})
+
+test('a run lost during the check delivers its draft, and the checked report replaces it when the computer comes back', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-lost', agent: 'claude', message: 'Viết báo cáo' })
+  const spec = await runner.claim()
+  await runner.upload(spec, { 'report.md': '# Báo cáo\n\nBản nháp.\n' }, true)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.platform.outbox.drain()
+  const id = `doc-${run.id}`
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.state, 'lost')
+  assert.match(JSON.stringify((await s.doc(browser.accountId, id)).data['body']), /Bản nháp/)
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.unchecked]), [[1, true]])
+
+  await runner.finish(spec, { 'report.md': '# Báo cáo\n\nBản đã kiểm tra.\n' })
+  const back = await s.runs.get(browser.accountId, run.id)
+  assert.deepEqual([back?.state, back?.unchecked], ['done', false])
+  assert.match(JSON.stringify((await s.doc(browser.accountId, id)).data['body']), /Bản đã kiểm tra/)
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.unchecked]), [[2, false], [1, true]])
+})
+
+test('a draft handled late never touches a report a later run made: it becomes its own document, and the conversation stays on the newer one', async () => {
+  for (const ended of ['lost', 'stopped'] as const) {
+    const s = await setup()
+    const browser = await testSignIn(s.app, s.platform)
+    const runner = s.runner(await s.pair(browser.accountId))
+    const old = await s.runs.start(browser.accountId, { sessionId: 'ses-retry', agent: 'claude', message: 'Viết báo cáo' })
+    const spec = await runner.claim()
+    await runner.upload(spec, { 'report.md': '# Báo cáo cũ\n\nBản nháp cũ.\n' }, true)
+    if (ended === 'stopped') await runner.end(spec, { type: 'stopped' }, false)
+    else {
+      s.platform.clock.advance(61_000)
+      await s.runs.sweep()
+    }
+    assert.equal((await s.runs.get(browser.accountId, old.id))?.state, ended)
+    const release = await holdBack(s.platform, 'runs.settled.documents', old.id)
+
+    const next = await s.runs.start(browser.accountId, { sessionId: 'ses-retry', agent: 'claude', message: 'Viết báo cáo' })
+    await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo mới\n\nBản đã kiểm tra.\n' })
+    await release()
+    await s.platform.outbox.drain()
+
+    const newer = await s.doc(browser.accountId, `doc-${next.id}`)
+    assert.match(JSON.stringify(newer.data['body']), /Bản đã kiểm tra/, ended)
+    assert.deepEqual((await s.versions(browser, `doc-${next.id}`)).map(v => [v.n, v.run, v.unchecked]), [[1, next.id, false]])
+    assert.match(JSON.stringify((await s.doc(browser.accountId, `doc-${old.id}`)).data['body']), /Bản nháp cũ/)
+    assert.deepEqual((await s.versions(browser, `doc-${old.id}`)).map(v => [v.n, v.unchecked]), [[1, true]])
+    const session = (await s.records.get(browser.accountId, 'agentSessions', 'ses-retry'))?.data
+    assert.equal(session?.['document'], `doc-${next.id}`)
+    assert.deepEqual(session?.['documents'], [`doc-${next.id}`, `doc-${old.id}`])
+  }
+})
+
+test('a lost run’s draft is kept aside, not applied, when its document changed since the run started', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  await s.ask(browser, 'doc-1')
+  await runner.upload(await runner.claim(), { 'report.md': '# Báo cáo\n\nBản nháp.\n' }, true)
+  await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.platform.outbox.drain()
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_A)
+  const [kept] = await s.versions(browser, 'doc-1')
+  assert.deepEqual([kept?.applied, kept?.unchecked], [false, true])
+
+  const restored = await s.ok<{ version: VersionSummary }>(browser, 'POST', `/api/documents/doc-1/versions/${kept?.n}/restore`, { requestId: 'take-draft' })
+  assert.deepEqual([restored.version.reason, restored.version.unchecked], ['restore', true])
+  const back = await s.ok<{ version: VersionSummary }>(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'take-first' })
+  assert.equal(back.version.unchecked, false)
+})
+
+test('an unfinished check is recorded whatever the reply says, and also when the person had edited the report', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const late = await s.runs.start(browser.accountId, { sessionId: 'ses-late', agent: 'claude', message: 'Viết báo cáo' })
+  const spec = await runner.claim()
+  const sent = await runner.upload(spec, { 'report.md': '# Báo cáo\n\nNội dung.\n' }, true)
+  await runner.end(spec, { type: 'done', text: '', files: sent, unchecked: true })
+  assert.deepEqual((await s.versions(browser, `doc-${late.id}`)).map(v => v.unchecked), [true])
+
+  await s.newDocument(browser, 'doc-1', {})
+  const { run } = await s.ask(browser, 'doc-1')
+  const asked = await runner.claim()
+  await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
+  await runner.upload(asked, { 'report.md': '# Báo cáo của Legan\n\nViết lại.\n' }, true)
+  await runner.end(asked, { type: 'stopped' })
+  const [kept] = await s.versions(browser, 'doc-1')
+  assert.deepEqual([kept?.run, kept?.applied, kept?.unchecked], [run.id, false, true])
+})
+
 test('a templated document exports one Word file, the same from the page and for a channel reply, in its template’s format', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -1086,7 +1215,7 @@ test('on a work item, an edit by the person during the run keeps Legan’s repor
   assert.deepEqual(said.map(a => a['document']).toSorted(), [deck, 'doc-90'].toSorted())
   assert.ok((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document`))?.data?.['text']?.toString().includes('was edited while Legan worked'))
   assert.equal((await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document-new`))?.data?.['text'], 'Legan made the deck “Thị trường quý 1” for this work item.')
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', applied: false, file: 'report.md' }, { document: deck, applied: true, file: 'deck.json' }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: 'doc-90', applied: false, results: [{ document: 'doc-90', version: 3, applied: false, file: 'report.md' }, { document: deck, version: 1, applied: true, file: 'deck.json' }] })
 
   const before = await s.records.changesSince(browser.accountId, 0)
   assert.equal(await s.redeliver(browser.accountId, run), 1)
@@ -1102,7 +1231,7 @@ test('a deck made while the report stays untouched is the run’s outcome, so a 
   await s.newDocument(browser, 'doc-91', { title: 'Báo cáo', body: BODY, issue: 'MKT-91' })
   const run = await startWork(s, browser, { sessionId: 'ses-91', issueId: 'MKT-91', message: 'Làm slide' })
   await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, applied: true, file: null }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: `deck-${run.id}`, applied: true, results: [{ document: `deck-${run.id}`, version: 1, applied: true, file: null }] })
   assert.equal(await s.records.get(browser.accountId, 'activity', `act-${run.id}-document-new`), null)
 })
 

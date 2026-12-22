@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -106,6 +106,19 @@ export async function changedFiles(dir, known = {}, cache = {}) {
     if (known[file.path] !== sha) changed.push({ path: file.path, full: file.full, size: file.stat.size, sha })
   }
   return { changed, skipped, cache: next }
+}
+
+export const CHECK_FILE = '.legan-check.md'
+const DRAFT_FILE = '.legan-draft.md'
+const REPORT_FILE = 'report.md'
+
+export const forgetCheck = dir => Promise.all([CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
+
+export async function copyDraft(dir) {
+  const full = join(dir, DRAFT_FILE)
+  await copyFile(join(dir, REPORT_FILE), full)
+  const [note, sha] = await Promise.all([readFile(join(dir, CHECK_FILE), 'utf8').catch(() => ''), hashFile(full)])
+  return { path: REPORT_FILE, full, sha, reply: note.trim().split('\n')[0].slice(0, 1000) }
 }
 
 export async function inOrder(items, limit, work, signal) {
