@@ -3,20 +3,19 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { changedSince, mergeBase } from '../diff.mjs'
-import { faults, missing, proofLinks, repositoryOf, seen } from '../pr-body.mjs'
+import { branchCommits, commitFaults, faults, missing, proofLinks, repositoryOf, seen } from '../pr-body.mjs'
 import { checkTitle } from '../title.mjs'
 
 export const summary = 'write the pull request body skeleton from this branch, or check a body with the code CI runs'
 
 export const DEFAULT_FILE = '.legan/pr-body.md'
-export const FOOTER = '🤖 Generated with [Claude Code](https://claude.com/claude-code)'
 
-const USAGE = `Usage: node ci/dev.mjs body new [--out <file>] [--force] [--no-footer]
+const USAGE = `Usage: node ci/dev.mjs body new [--out <file>] [--force]
        node ci/dev.mjs body check [<file>] [--title "type(scope): subject"]
 
 new    writes ${DEFAULT_FILE} (or --out) from this branch: the **Now:** and **Proof:** lead, ## Before / after
        with the proof command and the stories next to the files a person sees, ## What changed with the changed
-       files, ## Verification, "Part of LEG-<number>" from the branch name and the footer line. Every line to
+       files, ## Verification, "Part of LEG-<number>" from the branch name. Every line to
        write starts with TODO, and check refuses the body until none is left. It never overwrites without --force.
 check  checks the body with the same faults() the pr-body CI job runs, against the files this branch changes,
        and the title (--title, or the first commit's subject, which land uses) with ci/title.mjs. It names each
@@ -70,7 +69,7 @@ export function storyIds(root, paths, limit = 3) {
 
 const listed = (paths, limit) => `${paths.slice(0, limit).map(path => `\`${path}\``).join(', ')}${paths.length > limit ? ` and ${paths.length - limit} more` : ''}`
 
-export function skeleton({ branch, paths, stories = [], footer = true }) {
+export function skeleton({ branch, paths, stories = [] }) {
   const issue = issueOf(branch)
   const shown = [...new Set(paths.filter(seen))]
   const pair = shown.length
@@ -94,7 +93,6 @@ export function skeleton({ branch, paths, stories = [], footer = true }) {
     '',
     '- `node ci/run.mjs changed`: TODO what it ran and which lanes it left to CI.',
     ...(issue ? ['', `Part of ${issue}.`] : []),
-    ...(footer ? ['', FOOTER] : []),
     '',
   ].join('\n')
 }
@@ -122,7 +120,7 @@ export async function run(argv, io) {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { out: { type: 'string' }, force: { type: 'boolean' }, 'no-footer': { type: 'boolean' }, title: { type: 'string' }, help: { type: 'boolean' } },
+      options: { out: { type: 'string' }, force: { type: 'boolean' }, title: { type: 'string' }, help: { type: 'boolean' } },
     })
   } catch (error) {
     io.err(`${error.message}\n\n${USAGE}`)
@@ -147,7 +145,7 @@ export async function run(argv, io) {
       return 1
     }
     mkdirSync(dirname(out), { recursive: true })
-    writeFileSync(out, skeleton({ branch, paths, stories, footer: !values['no-footer'] }))
+    writeFileSync(out, skeleton({ branch, paths, stories }))
     const title = git('log', '--reverse', '--format=%s', 'origin/main..HEAD').split('\n')[0]
     const problems = title ? checkTitle(title) : []
     io.out([
@@ -165,7 +163,7 @@ export async function run(argv, io) {
   }
   const repository = repositoryOf(git('remote', 'get-url', 'origin'))
   const body = readFileSync(target, 'utf8')
-  const found = [...explain(faults({ body, paths, repository }), { stories }), ...await missing(proofLinks(body, repository), { fetch: io.fetch })]
+  const found = [...explain(faults({ body, paths, repository }), { stories }), ...commitFaults(branchCommits(root, mergeBase(root))), ...await missing(proofLinks(body, repository), { fetch: io.fetch })]
   const title = values.title ?? git('log', '--reverse', '--format=%s', 'origin/main..HEAD').split('\n')[0]
   const titled = title ? checkTitle(title).map(problem => `Title "${title}": ${problem} Pass land --title "type(scope): subject".`) : []
   const all = [...found, ...titled]

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { faults, images, missing, noVisibleChange, proofLinks, repositoryOf, section, seen } from './pr-body.mjs'
+import { aiCredits, commitFaults, faults, images, missing, noVisibleChange, parseLog, proofLinks, repositoryOf, section, seen } from './pr-body.mjs'
 
 const repository = 'Rickvu309/legan'
 const template = readFileSync(join(import.meta.dirname, '../.github/pull_request_template.md'), 'utf8')
@@ -150,4 +150,42 @@ test('the repository comes from either form of origin', () => {
   assert.equal(repositoryOf('https://github.com/Rickvu309/legan.git\n'), repository)
   assert.equal(repositoryOf('git@github.com:Rickvu309/legan.git'), repository)
   assert.throws(() => repositoryOf('https://gitlab.com/a/b'), /not a GitHub repository/)
+})
+
+test('an AI co-author trailer or a generated-with line is a credit, and a person or a sentence about Claude Code is not', () => {
+  const message = [
+    'fix(runs): stream the reply',
+    '',
+    'The runner reads what Claude Code prints as it goes.',
+    '',
+    'Co-authored-by: Tuấn Đỗ <tuan@kestrel.example>',
+    'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>',
+    'co-authored-by: Codex <codex@openai.com>',
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
+  ].join('\n')
+  assert.deepEqual(aiCredits(message), [
+    'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>',
+    'co-authored-by: Codex <codex@openai.com>',
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
+  ])
+  assert.deepEqual(aiCredits('Co-authored-by: Ada <ada@example.com>\nThe docs explain Claude Code and Codex.'), [])
+})
+
+test('a body that credits an AI tool fails, unless the line sits in a code block', () => {
+  const plain = body('No visible change: the server answers the same, only faster.')
+  const credited = `${plain}\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n`
+  assert.match(faults({ body: credited, paths: ['server/src/app.ts'], repository, template }).join('\n'), /credits an AI tool: "🤖 Generated with/)
+  const quoted = `${plain}\n\`\`\`\nCo-Authored-By: Claude <noreply@anthropic.com>\n\`\`\`\n`
+  assert.deepEqual(faults({ body: quoted, paths: ['server/src/app.ts'], repository, template }), [])
+})
+
+test('commits that credit an AI tool fail once, with each commit and the way to fold them', () => {
+  const log = 'aaaaaaaa11111111\x00feat(app): one\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\x01\nbbbbbbbb22222222\x00fix(app): two\n\x01\n'
+  const commits = parseLog(log)
+  assert.deepEqual(commits.map(commit => commit.oid), ['aaaaaaaa11111111', 'bbbbbbbb22222222'])
+  const found = commitFaults(commits)
+  assert.equal(found.length, 1)
+  assert.match(found[0], /^1 commit on this branch credits an AI tool: aaaaaaaa \("Co-Authored-By: Claude Code/)
+  assert.match(found[0], /git reset --soft \$\(git merge-base origin\/main HEAD\)/)
+  assert.deepEqual(commitFaults([commits[1]]), [])
 })

@@ -82,6 +82,38 @@ export async function missing(links, { fetch = globalThis.fetch, timeout = 8000 
   return answers.filter(Boolean).map(link => `The picture ${link} answers 404: the proof release holds no such file, so GitHub draws nothing. ${PASTE}`)
 }
 
+const aiTool = /\b(claude|anthropic|openai|chatgpt|codex|copilot|gemini|cursor|devin|aider)\b/i
+const creditTrailer = /^co-authored-by:(.*)$/i
+const creditLine = /^\W*generated (with|by)\b.*\b(claude|anthropic|openai|chatgpt|codex|copilot|gemini|cursor|devin|aider)\b/i
+
+export function aiCredits(text) {
+  return String(text ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => {
+    const trailer = line.match(creditTrailer)
+    return trailer ? aiTool.test(trailer[1]) : creditLine.test(line)
+  })
+}
+
+const SQUASH = 'land squashes the branch anyway, so fold it into one commit without those lines: git reset --soft $(git merge-base origin/main HEAD), git commit -m "<type(scope): subject>", then git push --force-with-lease. Turn the credit off where those commits were made (Claude Code: "attribution": {"commit": "", "pr": ""} in its settings).'
+
+export function commitFaults(commits) {
+  const credited = commits.map(({ oid, message }) => ({ oid, lines: aiCredits(message) })).filter(commit => commit.lines.length)
+  if (!credited.length) return []
+  const named = credited.slice(0, 5).map(({ oid, lines }) => `${oid.slice(0, 8)} ("${lines[0].slice(0, 70)}")`).join(', ')
+  const more = credited.length > 5 ? ` and ${credited.length - 5} more` : ''
+  return [`${credited.length === 1 ? '1 commit on this branch credits' : `${credited.length} commits on this branch credit`} an AI tool: ${named}${more}. Commits in this repository are authored by the owner alone, and squashing copies these lines into main. ${SQUASH}`]
+}
+
+export function parseLog(log) {
+  return log.split('\x01').map(entry => entry.replace(/^\s+/, '')).filter(Boolean).map(entry => {
+    const [oid, message = ''] = entry.split('\x00')
+    return { oid, message }
+  })
+}
+
+export function branchCommits(root, base) {
+  return parseLog(execFileSync('git', ['log', '--format=%H%x00%B%x01', `${base}..HEAD`], { cwd: root, encoding: 'utf8' }))
+}
+
 const localPath = /(^|[\s`'"(<[=:])((\/home\/|\/Users\/|\/tmp\/|file:\/\/)[^\s`'")\]>]*)/
 const localImage = /!\[[^\]]*\]\((?!https:\/\/)([^)\s]+)/
 const placeholder = /\b(TODO|TBD|FIXME)\b|LEG-<n>|<n>/
@@ -95,6 +127,9 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
 
   const plain = first.startsWith('**Now:**') && prose.some(line => line.text.trim().startsWith('**Proof:**'))
   const page = prose.filter(line => line.text.trim()).slice(0, 4).some(line => line.text.trim().startsWith('**Result.**'))
+  for (const line of aiCredits(prose.map(line => line.text).join('\n')))
+    found.push(`The body credits an AI tool: "${line.slice(0, 80)}". Pull requests in this repository are authored by the owner alone. Delete the line.`)
+
   if (!plain && !page)
     found.push('The body opens with neither lead. Open it with a **Now:** line (what is true after this change) and a **Proof:** line (what you ran and saw), or with the show-legan page and its **Result.** line.')
 
@@ -150,6 +185,13 @@ async function main() {
   const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
   const paths = changedSince(root, mergeBase(root)).map(change => change.path)
   const found = faults({ body, paths, repository })
+  const commits = pr
+    ? run('gh', ['api', '--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.message] | @json']).split('\n').filter(Boolean).map(line => {
+        const [oid, message] = JSON.parse(line)
+        return { oid, message }
+      })
+    : branchCommits(root, mergeBase(root))
+  found.push(...commitFaults(commits))
   found.push(...await missing(proofLinks(body, repository)))
   if (found.length) {
     console.log(found.map(fault => `- ${fault}`).join('\n'))
