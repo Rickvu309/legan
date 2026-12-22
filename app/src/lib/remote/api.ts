@@ -1,4 +1,4 @@
-import type { Blueprint, Criterion, Requirement, SlideEdit, SlideEditResult, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
+import type { AgentAccount, Blueprint, Criterion, Requirement, SlideEdit, SlideEditResult, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -229,6 +229,10 @@ export function createApi({
         await request('DELETE', `/machines/${segment(machineId)}`)
       },
       setPaused: async (machineId: string, paused: boolean) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/paused`, { json: { paused } })).computer,
+      connectAccount: async (machineId: string, input: Pick<AgentAccount, 'agent' | 'method' | 'label' | 'person'>) => (await request<{ account: AgentAccount }>('POST', `/machines/${segment(machineId)}/accounts`, { json: input })).account,
+      disconnectAccount: async (machineId: string, accountId: string) => {
+        await request('DELETE', `/machines/${segment(machineId)}/accounts/${segment(accountId)}`)
+      },
     },
     runs: {
       start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,

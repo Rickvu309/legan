@@ -42,7 +42,7 @@ export function CopyMark({ copied }: { copied: boolean }) {
   )
 }
 
-function CopyChip({ text }: { text: string }) {
+export function CopyChip({ text }: { text: string }) {
   const [copied, copy] = useCopy(text)
   return (
     <>

@@ -1,0 +1,210 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentAccount, Computer } from '../../../../shared/index.ts'
+import { OverlayHost } from '../../design-system/index.ts'
+import { ApiError, api } from '../../lib/remote/index.ts'
+import { getState, reset, update } from '../../lib/store.ts'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
+import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
+import { Page } from './kit.tsx'
+import { ComputerAccounts } from './accounts.tsx'
+import './icons.ts'
+import './settings.css'
+
+const meta = {
+  title: 'Pages/Settings accounts',
+  id: 'pages-accounts',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+type Machines = ReturnType<typeof api>['machines']
+
+const seen = '2026-12-18T03:29:00.000Z'
+const STUDIO: Computer = {
+  id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.1', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
+}
+const CLAUDE: AgentAccount = {
+  id: 'acct_claude', machine: STUDIO.id, agent: 'claude', method: 'claude.ai', plan: 'max', label: 't•••@k•••.com', person: 'p1', state: 'ready',
+  connectedAt: '2026-12-01T09:00:00.000Z', checkedAt: seen, expiresAt: null,
+}
+const CODEX: AgentAccount = { ...CLAUDE, id: 'acct_codex', agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'm•••@d•••.vn' }
+const FOUND: AgentAccount = { ...CODEX, state: 'disconnected', connectedAt: null }
+const LONG = 'Máy tính của Nguyễn Thị Phương Thảo ở văn phòng Quận Bình Thạnh, tầng mười hai'
+
+const shown = (accounts: AgentAccount[], computer: Partial<Computer> = {}, machines: Partial<Machines> = {}) => {
+  const shownOn = { ...STUDIO, ...computer }
+  return {
+    beforeEach: [atClock(STORY_NOW), () => {
+      reset()
+      update({ computers: [shownOn], agentAccounts: accounts })
+      const live = api().machines
+      const before = { ...live }
+      Object.assign(live, machines)
+      return () => { Object.assign(live, before) }
+    }],
+    render: () => (
+      <OverlayHost>
+        <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}>
+          <Page title={shownOn.name}><ComputerAccounts computer={shownOn} /></Page>
+        </div>
+      </OverlayHost>
+    ),
+  }
+}
+
+const rowOf = (canvas: HTMLElement, label: RegExp) => within(within(canvas).getByText(label, { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!)
+
+const stacked = async (canvas: HTMLElement) => {
+  for (const row of canvas.querySelectorAll('.setlist-row')) {
+    const boxes = [...row.querySelectorAll('.pc-line, .pc-run')].map(line => line.getBoundingClientRect())
+    for (let i = 1; i < boxes.length; i++) await expect(boxes[i]!.top).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom)
+  }
+}
+
+export const ReadyAndFound: Story = {
+  ...shown([CLAUDE, FOUND]),
+  name: 'One account ready, one found but not connected',
+  play: async ({ canvasElement }) => {
+    const claude = rowOf(canvasElement, /^Claude Code/)
+    await expect(claude.getByText('Connected')).toBeVisible()
+    await expect(claude.getByText('t•••@k•••.com')).toBeVisible()
+    const codex = rowOf(canvasElement, /^Codex/)
+    await expect(codex.getByText('Not connected')).toBeVisible()
+    await expect(codex.getByRole('button', { name: 'Connect Codex' })).toBeEnabled()
+  },
+}
+
+export const SignedOutAndExpired: Story = {
+  ...shown([{ ...CLAUDE, state: 'signed_out' }, { ...CODEX, state: 'expired' }]),
+  name: 'Signed out, and expired',
+  play: async ({ canvasElement }) => {
+    await expect(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Copy legan account login claude' })).toBeVisible()
+    await expect(rowOf(canvasElement, /^Codex/).getByRole('button', { name: 'Copy legan account login codex' })).toBeVisible()
+    await expect(within(canvasElement).queryByText('Connected')).toBeNull()
+    await stacked(canvasElement)
+  },
+}
+
+export const ChangedAndKey: Story = {
+  ...shown([{ ...CLAUDE, state: 'changed' }, { ...CODEX, method: 'api_key', label: 'API key', plan: null }]),
+  name: 'A different sign-in, and an API key',
+  play: async ({ canvasElement }) => {
+    const claude = rowOf(canvasElement, /^Claude Code/)
+    await expect(claude.getByText('Different sign-in')).toBeVisible()
+    await expect(claude.getByText('Now signed in as t•••@k•••.com. Connect it again if that’s you.')).toBeVisible()
+    await expect(claude.getByRole('button', { name: 'Connect Claude Code' })).toBeVisible()
+    await expect(rowOf(canvasElement, /^Codex/).getByText('Legan can’t tell whose it is.')).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
+export const NoAccounts: Story = {
+  ...shown([], { agents: [{ ...STUDIO.agents[0]!, problem: 'signed_out' }] }),
+  name: 'No account found, and Codex is not installed',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(canvasElement, /^No account found$/)
+    await expect(row.getByText('Sign in on Studio Mac, and it shows here within a minute.')).toBeVisible()
+    await expect(row.getByRole('button', { name: 'Copy legan account login claude' })).toBeVisible()
+    await expect(row.queryByRole('button', { name: 'Copy legan account login codex' })).toBeNull()
+    await expect(row.getByRole('link', { name: 'How to install Codex' })).toBeVisible()
+  },
+}
+
+export const Offline: Story = {
+  ...shown([{ ...CLAUDE, state: 'unknown' }, FOUND], { status: 'offline' }),
+  name: 'The computer is offline',
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByText('Computer is offline')).toHaveLength(2)
+    await expect(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Actions for the Claude Code account' })).toBeVisible()
+    await expect(rowOf(canvasElement, /^Codex/).queryByRole('button')).toBeNull()
+  },
+}
+
+const asked: unknown[] = []
+
+export const Connects: Story = {
+  ...shown([CLAUDE, FOUND], {}, {
+    connectAccount: async (machine, input) => {
+      asked.push([machine, input])
+      return { ...FOUND, state: 'ready', connectedAt: seen }
+    },
+  }),
+  name: 'Connecting with the keyboard, focus moves to the menu that replaces the button',
+  play: async ({ canvasElement }) => {
+    asked.length = 0
+    rowOf(canvasElement, /^Codex/).getByRole('button', { name: 'Connect Codex' }).focus()
+    await userEvent.keyboard('{Enter}')
+    const button = await rowOf(canvasElement, /^Codex/).findByRole('button', { name: 'Actions for the Codex account' })
+    await waitFor(() => expect(button).toHaveFocus())
+    await expect(rowOf(canvasElement, /^Codex/).getByText('Connected')).toBeVisible()
+    await expect(asked).toEqual([[STUDIO.id, { agent: 'codex', method: 'chatgpt', label: 'm•••@d•••.vn', person: 'p1' }]])
+  },
+}
+
+export const ConnectRefused: Story = {
+  ...shown([CLAUDE, FOUND], {}, { connectAccount: async () => { throw new ApiError({ code: 'account_moved', status: 409 }) } }),
+  name: 'The sign-in changed while connecting',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(rowOf(canvasElement, /^Codex/).getByRole('button', { name: 'Connect Codex' }))
+    await waitFor(() => expect(screen.getByText(/The sign-in on Studio Mac changed\./)).toBeVisible())
+    await waitFor(() => expect(rowOf(canvasElement, /^Codex/).getByRole('button', { name: 'Connect Codex' })).toBeEnabled())
+  },
+}
+
+export const Disconnects: Story = {
+  ...shown([CLAUDE, FOUND], {}, { disconnectAccount: async () => {} }),
+  name: 'Disconnecting asks first, focus moves to Connect, and a newer record wins',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Actions for the Claude Code account' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }))
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Claude Code on Studio Mac?' }))
+    await expect(dialog.getByText(/Claude Code stays signed in on the computer/)).toBeInTheDocument()
+    await userEvent.click(dialog.getByRole('button', { name: 'Disconnect account' }))
+    await expect(await rowOf(canvasElement, /^Claude Code/).findByText('Not connected')).toBeVisible()
+    await waitFor(() => expect(rowOf(canvasElement, /^Claude Code/).getByRole('button', { name: 'Connect Claude Code' })).toHaveFocus())
+    update({ agentAccounts: getState().agentAccounts!.map(a => a.id === CLAUDE.id ? { ...a, state: 'signed_out' } : a) })
+    await expect(await rowOf(canvasElement, /^Claude Code/).findByText('Signed out')).toBeVisible()
+  },
+}
+
+export const WorstCase: Story = {
+  ...shown([
+    { ...CLAUDE, state: 'changed', plan: 'enterprise_education_unlimited', label: 'Đ•••@quanlyduantruyenthongvanhoanghethuat•••.international' },
+    { ...CODEX, state: 'expired', method: 'api_key_helper', label: 'API key from a script', plan: null },
+  ], { name: LONG }),
+  name: 'Long names and labels',
+}
+
+export const WorstCaseAt320: Story = {
+  ...inFrame('pages-accounts--worst-case', 320, 'Accounts at 320'),
+  name: 'At 320 long names and labels stay inside the page',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-accounts--worst-case', found => found.querySelectorAll('.setlist-row').length === 2)
+    for (const el of doc.querySelectorAll('.setlist-row *')) {
+      if (el.closest('.sr-only')) continue
+      const row = el.closest('.setlist-row')!.getBoundingClientRect()
+      await expect(el.getBoundingClientRect().right, `${el.className} ends inside its row`).toBeLessThanOrEqual(row.right + 1)
+    }
+    await expect(doc.querySelector('.s-panel')!.scrollWidth).toBeLessThanOrEqual(doc.querySelector('.s-panel')!.clientWidth)
+  },
+}
+
+export const FixesAt320: Story = {
+  ...inFrame('pages-accounts--signed-out-and-expired', 320, 'Accounts to fix at 320'),
+  name: 'At 320 the state comes before the command that fixes it',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-accounts--signed-out-and-expired', found => found.querySelectorAll('.setlist-row').length === 2)
+    for (const row of doc.querySelectorAll('.setlist-row')) {
+      const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect()
+      await expect(box('.pc-state').top).toBeGreaterThanOrEqual(box('.setlist-label').bottom)
+      await expect(box('.setlist-note').top).toBeGreaterThanOrEqual(box('.pc-state').bottom)
+      await expect(box('.pc-line').left).toBe(box('.setlist-label').left)
+    }
+  },
+}
