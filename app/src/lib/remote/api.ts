@@ -1,4 +1,4 @@
-import type { AgentAccount, Blueprint, Criterion, Requirement, SlideEdit, SlideEditResult, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
+import type { AgentAccount, SlideEdit, SlideEditResult } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -220,6 +220,7 @@ export function createApi({
     files: {
       upload,
       downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
+      read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       text: (fileId: string, options?: ReadOptions) => request<Fields>('GET', `/files/${segment(fileId)}/text`, options),
     },
     machines: {
@@ -251,15 +252,6 @@ export function createApi({
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
       exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
       export: (documentId: string, options?: ReadOptions, query = '') => download(`/documents/${segment(documentId)}/export${query}`, options),
-    },
-    factory: {
-      createRequirement: async (input: WithRequestId) => (await request<{ requirement: Requirement }>('POST', '/factory/requirements', { json: needsRequestId(input) })).requirement,
-      createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: needsRequestId(input) })).blueprint,
-      approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${segment(id)}/approve`, { json: needsRequestId(input) })).blueprint,
-      revision: async (id: string, n: number, options?: ReadOptions) => (await request<{ revision: SpecRevisionContent }>('GET', `/factory/revisions/${segment(id)}/${segment(n)}`, options)).revision,
-      createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: needsRequestId(input) })).workOrder,
-      changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${segment(id)}/${change}`, { json: needsRequestId(input) })).workOrder,
-      moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${segment(id)}/pins`, { json: needsRequestId(input) })).workOrder,
     },
     channels: {
       state: (options?: ReadOptions) => request<Fields>('GET', '/channels', options),

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseCli } from './outcome.mjs'
@@ -110,4 +110,19 @@ test('the command runs when it is started through a linked folder', t => {
   const r = spawnSync(process.execPath, [join(dir, 'ci/outcome.mjs'), 'tasks'], { encoding: 'utf8', env: { ...process.env, LEGAN_OUTCOME_DIR: join(dir, 'home') } })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout.trim().split('\n').length, TASKS.length)
+})
+
+test('nightly --post prints what waits without a key, starts no run, and is done once the files are deleted', t => {
+  const home = mkdtempSync(join(tmpdir(), 'outcome-post-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const dir = join(home, 'nightly')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ last: {}, rows: [], notices: [{ id: 'x', name: 'table', body: 'the running table' }] }))
+  const post = () => spawnSync(process.execPath, [join(import.meta.dirname, 'outcome.mjs'), 'nightly', '--post'], { encoding: 'utf8', env: { ...process.env, LEGAN_OUTCOME_DIR: home, LEGAN_LINEAR_KEY_FILE: join(home, 'none'), PATH: '' } })
+  const first = post()
+  assert.equal(first.status, 0, first.stderr)
+  assert.match(first.stdout, /the running table[\s\S]*1 comment still to post/)
+  assert.equal(existsSync(join(dir, 'runs')), false)
+  rmSync(join(dir, 'outbox/table.md'))
+  assert.match(post().stdout, /Nothing left to post; 1 done/)
 })

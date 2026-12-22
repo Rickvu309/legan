@@ -62,6 +62,7 @@
       "{workspaceRoot}/server/src/modules/channels/index.ts",
       "{workspaceRoot}/server/src/modules/documents/docxText.ts",
       "{workspaceRoot}/server/src/modules/factory/mark.ts",
+      "{workspaceRoot}/server/src/modules/factory/gaps.ts",
       "{workspaceRoot}/site/src/partials/header.html",
       "{workspaceRoot}/site/src/partials/footer.html",
       "{workspaceRoot}/docs-site/content/**/*"

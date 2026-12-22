@@ -6,15 +6,15 @@ type Content = { title?: string | undefined; body?: unknown; criteria?: unknown;
 export const markOf = (data: Content): string =>
   contentMark({ title: (data.title ?? '').trim(), body: data.body ?? [], criteria: data.criteria ?? [], requirements: data.requirements ?? [] })
 
-export type SpecState = { state: 'draft' | 'approved' | 'frozen' | 'edited'; revision: number | null; words: string }
+export type SpecState = { state: 'draft' | 'approved' | 'frozen' | 'edited'; revision: number | null; words: string; short: string }
 
 type Kept = { id: string; mark: string }
 
 export function specState(record: Requirement | Blueprint, revisions: readonly Kept[] = []): SpecState {
   const approved = 'approved' in record ? record.approved : null
   const revision = approved?.revision ?? record.revision
-  if (revision == null) return { state: 'draft', revision: null, words: 'Draft' }
+  if (revision == null) return { state: 'draft', revision: null, words: 'Draft', short: 'Draft' }
   const kept = revision === record.revision ? record.revisionMark : revisions.find(r => r.id === `${record.id}:${revision}`)?.mark
-  if (markOf(record) !== kept) return { state: 'edited', revision, words: `Edited since revision ${revision}` }
-  return approved ? { state: 'approved', revision, words: 'Approved' } : { state: 'frozen', revision, words: `Revision ${revision}` }
+  if (markOf(record) !== kept) return { state: 'edited', revision, words: `Edited since revision ${revision}`, short: 'Edited' }
+  return approved ? { state: 'approved', revision, words: 'Approved', short: 'Approved' } : { state: 'frozen', revision, words: `Revision ${revision}`, short: `Revision ${revision}` }
 }

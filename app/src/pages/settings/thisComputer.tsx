@@ -8,9 +8,10 @@ import {
 } from '../../design-system/index.ts'
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
-  AGENTS, AGENT_IDS, AGENT_STATE, agentOf, agentIssue, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
+  AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
   checkAgent, computerOf, setComputer,
 } from '../../lib/agent/computer.ts'
+import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
 import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.ts'
 import './computer.css'
 

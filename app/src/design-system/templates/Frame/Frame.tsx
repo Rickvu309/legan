@@ -16,7 +16,7 @@ export interface FrameProps extends HTMLAttributes<HTMLDivElement> {
 export function Frame({ navigation, sidebar, children, className = '', ...props }: FrameProps) {
   const frame = useRef<HTMLDivElement>(null)
   const [control, setControl] = useState<SidebarControl | null>(null)
-  const [size, setSize] = useState<SidebarSize>('wide')
+  const [size, setSize] = useState(() => sizeOf(window.innerWidth))
   const hasRail = !!navigation
   const context = useMemo(() => ({ size, hasRail, control, setControl }), [size, hasRail, control])
   useLayoutEffect(() => {

@@ -79,6 +79,16 @@ const atPhone = (width: number): Story => ({
   },
 })
 
+export const InboxNothingYet: Story = { ...page('/inbox', { fresh: true }), name: 'Inbox with nothing yet' }
+export const InboxNothingYetAt390: Story = {
+  ...inFrame('pages--inbox-nothing-yet', 390, 'Empty inbox at 390px'),
+  name: 'Inbox with nothing yet at 390px: the tray and one message',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-nothing-yet', (found: Document) => !!found.querySelector('.in-none-yet'))
+    const trays = [...doc.querySelectorAll('[aria-label="Empty inbox tray"]')].filter(shown)
+    await expect(trays).toHaveLength(1)
+  },
+}
 export const InboxAt320 = atPhone(320)
 export const InboxAt390 = atPhone(390)
 

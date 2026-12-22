@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { currentSaveState, remote } from '../../../lib/remote/index.ts'
+import { ApiError, currentSaveState, remote } from '../../../lib/remote/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, useStore } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
@@ -57,12 +57,20 @@ export function useEditSaving(): void {
 
 export const editRecord = (collection: DraftCollection, id: string, fields: Fields): void => edits.edit(collection, id, fields)
 
+export async function recordSaved(collection: DraftCollection, id: string): Promise<void> {
+  const state = await edits.saved(collection, id)
+  if (state === 'saved') return
+  if (state === 'waiting') throw new ApiError({ code: 'network', message: '', status: 0 })
+  throw new ApiError({ code: 'not_saved', message: 'Nothing happened, because your last edits aren’t saved. Save them first, then try again.', status: 409 })
+}
+
 export type Edits<C extends DraftCollection = DraftCollection> = {
   value: DraftOf<C>
   view: EditView
   busy: boolean
   edit(fields: Partial<DraftOf<C>>): void
   retry(): void
+  saved(): Promise<void>
   keepMine(): void
   takeTheirs(): void
 }
@@ -77,6 +85,7 @@ export function useEdits<C extends DraftCollection>(collection: C, record: Draft
     busy: Object.keys(view.mine).length > 0,
     edit: fields => edits.edit(collection, id, fields as Fields),
     retry: () => edits.flush(collection, id),
+    saved: () => recordSaved(collection, id),
     keepMine: () => edits.keepMine(collection, id),
     takeTheirs: () => edits.takeTheirs(collection, id),
   }), [collection, id, record, view])

@@ -17,6 +17,12 @@
   .fac-words { min-width: 0; max-width: 34cqi; overflow: hidden; text-overflow: ellipsis; }
   .fac-key { min-width: 46px; }
 }
+.fac-short { display: none; }
+@container fac-list (max-width: 480px) {
+  .fac-short { display: inline; }
+  .fac-short + .fac-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fac-words { max-width: none; }
+}
 
 .fac-save { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; margin-inline-end: var(--space-2); font: var(--type-caption); color: var(--caption); white-space: nowrap; }
 .fac-save > [role=status] { padding-top: 1px; line-height: var(--control-sm); }
@@ -46,6 +52,7 @@
   .fac-crit-x { opacity: 1; }
 }
 
+.fac-page .iss-inline .proplist-chevron { opacity: 1; }
 .fac-next { margin-bottom: var(--space-6); }
 .fac-page .fac-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
 .fac-inline-more { margin-top: var(--space-8); padding-top: var(--space-5); border-top: 1px solid var(--rule); }
@@ -56,7 +63,7 @@
 .fac-ref:hover { background: var(--hover-row); }
 .fac-ref-id { flex: none; color: var(--muted); }
 .fac-ref-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
-.fac-ref-end { flex: none; font: var(--type-caption); color: var(--muted); }
+.fac-ref-end { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--muted); }
 
 .fac-ni-name { padding-inline-start: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .fac-ni-fields { overflow-y: auto; }

@@ -1,0 +1,210 @@
+import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
+import { useEffect, useState } from 'react'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentAccount, Computer, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
+import { Button, DesignSystemProvider, OverlayHost } from '../../../design-system/index.ts'
+import { getState, reset, update, useStore } from '../../../lib/store.ts'
+import { BuildWith, TargetNote } from './BuildWith.tsx'
+import { standIn } from './standIn.ts'
+import { useTarget } from './useTarget.ts'
+
+const REPO = 'github.com/kestrel/client-portal'
+const CLIENT: MachineRepository = { key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }
+
+const computer = (id: string, name: string, changes: Partial<Computer> = {}): Computer => ({
+  id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-19T11:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, repos: [CLIENT], proxy: null,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
+})
+const account = (id: string, machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
+  id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
+})
+const order = (target: WorkOrder['target'], repository: string | null = REPO): WorkOrder => ({
+  id: 'order-1', key: 'WO-1', project: 'p1', title: 'Send the reminder email', body: [], outOfScope: '', criteria: [], ready: true, repository, target, pins: null, stage: 'ready', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: '2026-12-01T00:00:00.000Z',
+})
+
+const STUDIO = computer('studio', 'Studio Mac')
+const WORKSTATION = computer('desk', 'Workstation', { os: 'Ubuntu 24.04', proxy: { address: '100.101.102.103:4460', name: null } })
+const THINKPAD = computer('thinkpad', 'ThinkPad', { os: 'Windows 11' })
+const HERE = account('a-studio', 'studio')
+const THERE = account('a-desk', 'desk')
+const CODEX = account('a-codex', 'desk', { agent: 'codex', plan: 'Plus', state: 'expired' })
+
+type Scene = {
+  computers: Computer[]
+  accounts: AgentAccount[]
+  order: WorkOrder
+  warning?: string
+  fail?: boolean
+  fixed?: boolean
+  width?: number
+}
+
+const scene = { fail: false }
+
+function Side({ fixed = false }: { fixed?: boolean }) {
+  const orders = useStore(s => s.workOrders)
+  const found = orders?.find(o => o.id === 'order-1')
+  return found ? <OrderSide order={found} fixed={fixed} /> : null
+}
+
+const Rows = ({ order: shown, fixed }: { order: WorkOrder; fixed: boolean }) => <BuildWith target={useTarget(shown)} fixed={fixed} />
+
+function OrderSide({ order: shown, fixed }: { order: WorkOrder; fixed: boolean }) {
+  const target = useTarget(shown)
+  return (
+    <aside style={{ display: 'grid', gap: 12 }}>
+      <Button kind="primary" disabled={!target.ready}>Build</Button>
+      <TargetNote target={target} />
+      <Rows order={shown} fixed={fixed} />
+    </aside>
+  )
+}
+
+function Stage({ scene: next }: { scene: Scene }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const before = standIn.answer
+    standIn.answer = async repository => {
+      if (scene.fail) throw new Error('offline')
+      const found = await before(repository)
+      return next.warning ? { ...found, computers: found.computers.map(c => ({ ...c, accounts: Object.fromEntries(Object.entries(c.accounts).map(([id, one]) => [id, { ...one, warning: next.warning ?? null }])) })) } : found
+    }
+    scene.fail = next.fail ?? false
+    reset()
+    update({ computers: next.computers, agentAccounts: next.accounts, workOrders: [next.order] })
+    setReady(true)
+    return () => { standIn.answer = before; reset() }
+  }, [next])
+  return ready && <div style={{ width: `min(${next.width ?? 276}px, 100%)`, padding: 12 }}><Side {...(next.fixed && { fixed: true })} /></div>
+}
+
+const framed: Decorator = Story => <DesignSystemProvider><OverlayHost><Story /></OverlayHost></DesignSystemProvider>
+
+const meta = {
+  title: 'Pages/Factory computer and account',
+  id: 'factory-target',
+  component: Stage,
+  tags: ['!autodocs'],
+  parameters: { layout: 'padded', controls: { disable: true }, actions: { disable: true } },
+  decorators: [framed],
+} satisfies Meta<typeof Stage>
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const both = { computers: [STUDIO, WORKSTATION, THINKPAD], accounts: [HERE, THERE, CODEX] }
+const chosen = { machine: 'studio', account: 'a-studio', model: null }
+
+export const NothingChosen: Story = {
+  name: 'Nothing chosen, then both picked',
+  args: { scene: { ...both, order: order(null) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Build needs a computer and an account.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await userEvent.click(c.getByRole('button', { name: /Computer/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText('Can’t be used')).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Runs Windows, and builds need macOS or Linux.')).toBeVisible())
+    await userEvent.click(menu.getByText('Studio Mac'))
+    await expect(await c.findByText('Build needs an account.')).toBeVisible()
+    await expect(getState().workOrders?.[0]?.target).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: /Account/ }))
+    const accounts = within(await screen.findByRole('menu', { name: 'Account' }))
+    await userEvent.click(accounts.getByText('On Workstation. The files go there over Tailscale.'))
+    await expect(await c.findByText(/The prompt and a copy of the files go from Studio Mac to Workstation/)).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: 'a-desk', model: null }), { timeout: 5000 })
+  },
+}
+
+export const GoesOffline: Story = {
+  name: 'The chosen computer goes offline while the page is open',
+  args: { scene: { ...both, order: order(chosen) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    update({ computers: [{ ...STUDIO, status: 'offline' }, WORKSTATION, THINKPAD] })
+    await expect(await c.findByText(/Studio Mac has been offline since/)).toBeVisible()
+    await expect(c.getByRole('status')).toHaveTextContent(/Studio Mac has been offline since/)
+    await expect(c.getByText('Legan won’t switch to another computer or account by itself.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(getState().workOrders?.[0]?.target).toEqual(chosen)
+  },
+}
+
+export const Unchecked: Story = {
+  name: 'Legan can’t be asked, then it can',
+  args: { scene: { ...both, order: order(chosen), fail: true } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Legan couldn’t check your computers.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    scene.fail = false
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+  },
+}
+
+export const BlockedAccount: Story = {
+  name: 'The account’s sign-in expired',
+  args: { scene: { ...both, order: order({ machine: 'desk', account: 'a-codex', model: 'gpt-6.3-astra' }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('The Codex sign-in on Workstation has expired.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeVisible()
+  },
+}
+
+export const EditsOnly: Story = {
+  name: 'A computer that can’t run checks',
+  args: { scene: { ...both, computers: [{ ...STUDIO, commands: false }, WORKSTATION], order: order(chosen), warning: 'Studio Mac can’t run commands, so the agent only edits files and your checks will show as not run.' } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(c.getByRole('button', { name: 'How to fix' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /Computer/ }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText('Can’t run your checks there. It can still edit files.')).toBeVisible())
+  },
+}
+
+export const Removed: Story = {
+  name: 'The chosen computer was removed',
+  args: { scene: { ...both, order: order({ machine: 'gone', account: 'a-studio', model: null }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('The computer you chose was removed from Legan.')).toBeVisible()
+    await expect(c.getByText('Removed computer')).toBeVisible()
+  },
+}
+
+export const NoComputers: Story = { name: 'No computer yet', args: { scene: { computers: [], accounts: [], order: order(null) } } }
+
+export const Running: Story = {
+  name: 'Fixed while an attempt runs',
+  args: { scene: { ...both, order: order({ machine: 'studio', account: 'a-desk', model: 'sonnet' }), fixed: true } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Claude Code Max on Workstation')).toBeVisible()
+    await expect(c.queryByRole('button', { name: /Computer/ })).toBeNull()
+  },
+}
+
+const LONG = 'Máy trạm phòng kế toán của Nguyễn Thị Hồng Hạnh tại Thành phố Hồ Chí Minh ' + 'x'.repeat(60)
+export const Worst: Story = {
+  name: 'Forty computers with long names, on a phone',
+  args: {
+    scene: {
+      computers: Array.from({ length: 40 }, (_, i) => computer('m' + i, `${LONG} ${i + 1}`, { repos: i < 5 ? [CLIENT] : [] })), accounts: Array.from({ length: 40 }, (_, i) => account('a' + i, 'm' + i)),
+      order: order({ machine: 'm3', account: 'a7', model: null }), width: 296,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Computer/ }))
+    await userEvent.type(await screen.findByPlaceholderText('Find computer…'), 'Minh')
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth)
+  },
+}

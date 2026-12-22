@@ -50,3 +50,10 @@ test('a recent time reads as how long ago, and an older one gives way', () => {
   assert.equal(recentText(ago(24 * 60), now), null)
   assert.equal(recentText(null, now), null)
 })
+
+test('inside a sentence the day is lower case, and a month keeps its capital', () => {
+  assert.equal(whenText(at(2026, 11, 18, 21, 24), { now, mid: true }), 'today, 9:24 PM')
+  assert.equal(whenText(at(2026, 11, 17, 21, 30), { now, mid: true, day: true }), 'yesterday')
+  assert.equal(whenText(at(2026, 11, 19, 8, 0), { now, mid: true }), 'tomorrow, 8:00 AM')
+  assert.equal(whenText(at(2026, 10, 2, 12, 0), { now, mid: true }), 'Nov 2, 12:00 PM')
+})

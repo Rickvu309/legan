@@ -1,0 +1,45 @@
+import type { Blueprint, Criterion, CriterionVerdict, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets } from '../../../../shared/index.ts'
+import type { api } from '../../lib/remote/index.ts'
+
+type Request = ReturnType<typeof api>['request']
+
+type WithRequestId = { requestId: string; [field: string]: unknown }
+
+type ReadOptions = { signal?: AbortSignal | undefined }
+
+export type ReviewRequest = WithRequestId & {
+  after: string | null
+  decision: WorkReview['decision']
+  acceptUnproved: boolean
+  changesShown: boolean
+  note: string
+  criteria: CriterionVerdict[]
+  change?: Pick<SpecProposal, 'kind' | 'of' | 'title' | 'body' | 'criteria' | 'why'>
+  lesson?: string
+}
+
+function kept<T extends WithRequestId>(input: T): T {
+  if (!input.requestId) throw new TypeError('Make a requestId with newRequestId() once per user action and pass the same one on a retry.')
+  return input
+}
+
+const at = (value: string | number): string => encodeURIComponent(String(value))
+
+export const createCalls = (request: Request) => ({
+  createRequirement: async (input: WithRequestId) => (await request<{ requirement: Requirement }>('POST', '/factory/requirements', { json: kept(input) })).requirement,
+  createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: kept(input) })).blueprint,
+  approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${at(id)}/approve`, { json: kept(input) })).blueprint,
+  revision: async (id: string, n: number, options?: ReadOptions) => (await request<{ revision: SpecRevisionContent }>('GET', `/factory/revisions/${at(id)}/${at(n)}`, options)).revision,
+  createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: kept(input) })).workOrder,
+  changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/${change}`, { json: kept(input) })).workOrder,
+  moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/pins`, { json: kept(input) })).workOrder,
+  reviewAttempt: async (id: string, input: ReviewRequest) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${at(id)}/review`, { json: kept(input) })).review,
+  decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId & { mark?: string }) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${at(id)}/${decision}`, { json: kept(input) })).proposal,
+  decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${at(id)}/${decision}`, { json: kept(input) })).note,
+  startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,
+  pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
+  deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
+  refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${at(deliveryId)}/refresh`, { json: kept(input) })).run,
+  targets: (repository: string | null, options?: ReadOptions) => request<WorkTargets>('GET', `/machines/targets${repository ? `?repository=${encodeURIComponent(repository)}` : ''}`, options),
+})

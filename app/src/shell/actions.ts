@@ -48,7 +48,7 @@ type Actions = {
   ModelChip: ComponentType<Record<string, unknown>> | null
   modelChoice: ((computer: ThisComputer | undefined, listed: Computer[] | undefined, pick: unknown) => unknown) | null
   BuildSends: ComponentType<{ issueId: string }> | null
-  SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean }> | null
+  SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
   toggleTeamFavorite?: ((team: Team) => void) | null

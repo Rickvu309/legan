@@ -25,6 +25,8 @@ export const SEND_AFTER_MS = 500
 export const SAVED_FOR_MS = 2000
 export const NOTHING: EditView = Object.freeze({ state: 'idle', mine: Object.freeze({}), problem: null, clashes: Object.freeze([]) as readonly string[] })
 
+const STUCK: ReadonlySet<EditState> = new Set(['waiting', 'failed', 'blocked', 'clash', 'gone'])
+
 const some = (fields: Fields): boolean => Object.keys(fields).length > 0
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -153,6 +155,21 @@ export function createEdits(door: EditDoor) {
     flush(collection: DraftCollection, id: string) {
       const entry = entries.get(editKey(collection, id))
       if (entry && some(entry.mine) && entry.view.state !== 'clash') void send(entry)
+    },
+    saved(collection: DraftCollection, id: string): Promise<EditState> {
+      const entry = entries.get(editKey(collection, id))
+      if (!entry || !some(entry.mine)) return Promise.resolve('saved')
+      if (entry.view.state !== 'clash') void send(entry)
+      return new Promise(resolve => {
+        const look = () => {
+          const { state } = entry.view
+          if (some(entry.mine) && !STUCK.has(state)) return
+          listeners.delete(look)
+          resolve(some(entry.mine) ? state : 'saved')
+        }
+        listeners.add(look)
+        look()
+      })
     },
     flushAll() {
       for (const entry of entries.values()) if (some(entry.mine) && entry.view.state !== 'clash') void send(entry)

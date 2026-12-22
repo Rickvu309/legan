@@ -103,7 +103,8 @@
   :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-state { display: none; }
   .ws-doc-col { padding-top: 32px; }
   .ws-doc-metarow { flex-direction: column; align-items: flex-start; }
-  .ws-doc-by { flex-wrap: wrap; max-width: 100%; }
+  .ws-doc-by { flex-wrap: wrap; align-self: stretch; margin-left: -9px; }
+  .ws-doc-by > .ws-doc-meta, .ws-doc-by > .ws-doc-meta:first-child { margin-left: 0; padding-inline: 8px; }
   .btn.ws-addpage { order: -1; margin-inline-start: calc(-1px - var(--space-2)); }
 }
 :is(.ds-tools, .panel-tools):has(> .ds-working) { position: relative; }

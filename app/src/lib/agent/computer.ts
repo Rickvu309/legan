@@ -12,10 +12,6 @@ type ComputerView = Omit<ThisComputer, 'status'> & { status: string }
 
 type ComputerEntry = Pick<Computer, 'id' | 'name' | 'status'> & { os: string | null } & Partial<Omit<Computer, 'id' | 'name' | 'os' | 'status'>>
 
-type AgentStep = { title: string; text: string; command?: string }
-
-type AgentProblem = { title: string; text: string; steps: AgentStep[] }
-
 type DemoState = 'not_connected' | 'online' | 'cli_missing' | 'version_old' | 'codex_sandbox'
 
 type AgentFields = Pick<ThisComputer, 'agents'>
@@ -83,15 +79,6 @@ export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id:
     ?? { value: value ?? 'default', label: value ?? `${AGENTS[id].label} default`, description: 'Used until you pick one.' }
 }
 
-export const AGENT_STATE: Record<string, { label: string; tone: string }> = {
-  ready: { label: 'Ready', tone: 'review' },
-  missing: { label: 'Not found', tone: 'error' },
-  outdated: { label: 'Update needed', tone: 'pending' },
-  sandbox: { label: 'Can’t write files', tone: 'error' },
-  signed_out: { label: 'Not signed in', tone: 'error' },
-  unknown: { label: 'Not checked', tone: 'neutral' },
-}
-
 export function computersOf(state: { computers?: Computer[] | undefined; computer?: ThisComputer | undefined }): { synced: boolean; list: ComputerEntry[] } {
   if (state.computers || remoteMode()) return { synced: true, list: state.computers ?? [] }
   const c = state.computer
@@ -110,48 +97,6 @@ export function workTarget(computer: ThisComputer, listed: Computer[] | undefine
   const target: ComputerView = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer
   const agentIds = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
   return { synced, list, chosen, target, agentIds }
-}
-
-export const agentIssues = (c: ComputerView): AgentId[] => c.status === 'online' ? AGENT_IDS.filter(id => agentOf(c, id).state !== 'ready') : []
-export const computerStatus = (c: ComputerView): string => c.status === 'online' && agentOf(c, c.agent).state !== 'ready' ? 'error' : c.status
-
-const BWRAP_PROFILE = `sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
-abi <abi/4.0>,
-include <tunables/global>
-profile bwrap /usr/bin/bwrap flags=(unconfined) {
-  userns,
-}
-EOF
-sudo systemctl reload apparmor`
-
-export function agentIssue(c: Partial<AgentFields>, id: AgentId): AgentProblem | null {
-  const a = AGENTS[id]
-  const st = agentOf(c, id)
-  const check: AgentStep = { title: 'Check again', text: `Legan tests ${a.label} again. Legan can use it once it works.` }
-  if (st.state === 'missing') return {
-    title: `${a.label} not found`,
-    text: `The Legan worker is running, but it can’t find ${a.label} on this computer.`,
-    steps: [
-      { title: `Install ${a.label}`, text: 'Run this in Terminal.', command: a.install },
-      { title: 'Sign in once', text: `Run ${a.command} and follow the steps. Legan uses your own plan.` },
-      check,
-    ],
-  }
-  if (st.state === 'outdated') return {
-    title: `${a.label} ${st.version} is too old`,
-    text: `Legan needs ${a.label} ${a.min} or newer.`,
-    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.install + '@latest' }, check],
-  }
-  if (st.state === 'sandbox') return {
-    title: `${a.label} can’t write files on this computer`,
-    text: `${a.label} saves files from inside a bubblewrap sandbox, and the sandbox can’t start here: bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs. Legan never runs ${a.label} without its sandbox.`,
-    steps: [
-      { title: 'Install bubblewrap', text: `${a.label} uses this small tool to build its sandbox.`, command: 'sudo apt install bubblewrap' },
-      { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap do it and nothing else.', command: BWRAP_PROFILE },
-      check,
-    ],
-  }
-  return null
 }
 
 export const setComputer = (changes: Partial<ThisComputer>): void => update(s => ({ computer: { ...s.computer, ...changes } }))

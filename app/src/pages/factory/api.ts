@@ -1,10 +1,15 @@
-import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, WorkOrder } from '../../../../shared/index.ts'
+import type { Blueprint, Requirement, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
+import { attemptContent, startAttempt } from './attempts/standIn.ts'
+import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
+import { createCalls } from './calls.ts'
+import { freeze, missing, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
+import { decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 
-type FactoryApi = ReturnType<typeof api>['factory']
+type FactoryApi = ReturnType<typeof createCalls>
 
 export const standIn = { reachable: true, refusesEdits: false, waitMs: 0 }
 
@@ -21,25 +26,9 @@ function nextKey(prefix: string, records: readonly { key: string }[] = []): stri
   return `${prefix}-${Math.max(0, ...records.map(r => Number(r.key.split('-')[1]) || 0)) + 1}`
 }
 
-function freeze(kind: SpecRevision['kind'], record: Requirement | Blueprint, pins: SpecPin[]): number {
-  const mark = markOf(record)
-  const kept = (getState().factoryRevisions ?? []).filter(r => r.of === record.id).toSorted((a, b) => b.n - a.n)[0]
-  if (kept?.mark === mark && JSON.stringify(kept.requirements) === JSON.stringify(pins)) return kept.n
-  const n = (kept?.n ?? 0) + 1
-  const revision: SpecRevisionContent = {
-    id: `${record.id}:${n}`, kind, of: record.id, key: record.key, project: record.project, n, title: record.title, body: record.body,
-    criteria: 'criteria' in record ? record.criteria : [], requirements: pins, mark, at: new Date().toISOString(), by: getState().session.me, cause: 'approved',
-  }
-  insert('factoryRevisions', revision)
-  patch(kind === 'requirement' ? 'requirements' : 'blueprints', record.id, { revision: n, revisionMark: mark })
-  return n
-}
-
-const refusal = (status: number, code: string, message: string) => new ApiError({ status, code, message })
-
 function orderById(id: string): WorkOrder {
   const order = getState().workOrders?.find(one => one.id === id)
-  if (!order) throw refusal(404, 'not_found', 'Nothing is here.')
+  if (!order) throw missing()
   return order
 }
 
@@ -73,7 +62,7 @@ const standIns = {
   }),
   approveBlueprint: (id, { requestId, marks }) => once(requestId, () => {
     const blueprint = getState().blueprints?.find(b => b.id === id)
-    if (!blueprint) throw refusal(404, 'not_found', 'Nothing is here.')
+    if (!blueprint) throw missing()
     const seen = marks as Record<string, string>
     const requirements = (getState().requirements ?? []).filter(r => blueprint.requirements.includes(r.id))
     const changed = [blueprint, ...requirements].find(r => seen[r.id] !== markOf(r))
@@ -113,9 +102,21 @@ const standIns = {
     ...(change === 'reopen' && { stage: orderById(id).ready ? 'ready' : 'draft' }),
   })),
   moveWorkOrder: (id, { requestId, criteria }) => once(requestId, () => changed(id, { pins: approvedPins(orderById(id).pins?.blueprint.id), ...(criteria && { criteria }) })),
+  startAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model })),
+  attempt: id => once(uid('read'), () => attemptContent(id)),
+  reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
+  decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),
+  decideGuidance: (id, decision, { requestId }) => once(requestId, () => decideGuidance(id, decision)),
+  pullRequestText: id => once(uid('read'), () => pullRequestText(id)),
+  deliverAttempt: (id, { requestId }) => once(requestId, () => deliver(id)),
+  refreshDelivery: (id, { requestId }) => once(requestId, () => refresh(id)),
 } satisfies Partial<FactoryApi>
 
-export const factoryApi = (): Pick<FactoryApi, keyof typeof standIns> => remote() ? api().factory : standIns
+let calls: FactoryApi | null = null
+
+export const serverCalls = (): FactoryApi => (calls ??= createCalls(api().request))
+
+export const factoryApi = (): Pick<FactoryApi, keyof typeof standIns> => remote() ? serverCalls() : standIns
 
 const ARRIVES_WITHIN_MS = 4000
 

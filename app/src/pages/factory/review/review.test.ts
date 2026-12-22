@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
+import { EMPTY, readDraft, verdictsOf, writeDraft } from './draft.ts'
+import { gapsOf } from '../gaps.ts'
+import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
+import { evidenceShort, gapWords, plainText, resultOf, tookText, verdictShort } from './words.ts'
+
+const c = (id: string, text = id) => ({ id, text })
+
+test('a half-written review comes back after a reload, and nothing is kept of an empty one', () => {
+  const draft = { ...EMPTY, verdicts: { c1: 'unmet' as const }, notes: { c1: 'Gửi hai lần.' }, step: 'changes' as const, note: 'Sửa lại', lesson: '' }
+  assert.deepEqual(readDraft(writeDraft(draft)), draft)
+  assert.equal(writeDraft(EMPTY), '')
+})
+
+test('a damaged saved draft opens as an empty or partly filled review, never as a crash', () => {
+  assert.deepEqual(readDraft('{'), EMPTY)
+  assert.deepEqual(readDraft('[]'), EMPTY)
+  assert.deepEqual(readDraft(JSON.stringify({ verdicts: { c1: 'great', c2: 'met' }, notes: 4, step: 'x', note: 1, change: { kind: 'other' } })), { ...EMPTY, verdicts: { c2: 'met' } })
+})
+
+test('a note without a verdict is sent as unclear, so it reaches the next attempt', () => {
+  assert.deepEqual(verdictsOf([c('c1'), c('c2'), c('c3')], { ...EMPTY, verdicts: { c1: 'met' }, notes: { c2: ' Which time zone? ' } }), [{ id: 'c1', verdict: 'met' }, { id: 'c2', verdict: 'unclear', note: 'Which time zone?' }])
+})
+
+test('what is not proved is said for every check, criterion and missing part', () => {
+  const check = { name: 'Tests', command: 'npm test', exitCode: null, durationMs: null, log: null }
+  const gaps = gapsOf({ criteria: [c('c1', 'One email.')], checks: [], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', files: [], patch: null, patchTruncated: false, redacted: false, checks: [{ ...check, status: 'not_run', reason: 'The sandbox can’t start.' }, { ...check, name: 'Lint', status: 'passed', exitCode: 0 }] } }, [], true)
+  assert.deepEqual(gaps.map(gap => gapWords(gap, [c('c1')])), ['Tests wasn’t run. The sandbox can’t start.', 'You can’t see all the changes here.', 'Not judged, criterion 1: One email.'])
+  assert.equal(evidenceShort(gaps), 'Checks: 1 not run. Not all changes are shown')
+  assert.equal(verdictShort([c('a'), c('b'), c('d')], { a: 'unmet', b: 'met' }), '1 not met, 1 of 3 criteria left to judge')
+  assert.equal(verdictShort([c('a')], { a: 'met' }), 'The criterion is met')
+})
+
+test('a check that did not run never reads as a result', () => {
+  const check = { name: 'Tests', command: 'npm test', exitCode: 1, durationMs: 600_000, log: null }
+  assert.deepEqual((['failed', 'timed_out', 'not_run', 'passed'] as const).map(status => resultOf({ ...check, status })), ['Failed, exit code 1, 10 min', 'Timed out after 10 min', 'Not run', 'Passed, 10 min'])
+})
+
+test('moving to a newer revision takes its criteria, and keeps what was reworded for this work order', () => {
+  const change = (id: string, change: 'added' | 'changed' | 'removed', before: string | null, after: string | null) => ({ id, requirement: 'REQ-1', change, before, after })
+  const move = moveOf([c('a', 'A'), c('b', 'B, for iPhone'), c('own', 'Own')], [change('a', 'changed', 'A', 'A2'), change('b', 'changed', 'B', 'B2'), change('e', 'added', null, 'E'), change('left', 'removed', 'L', null)])
+  assert.deepEqual(move.criteria, [c('a', 'A2'), c('b', 'B, for iPhone'), c('own', 'Own'), c('e', 'E')])
+  assert.deepEqual(move.changes.map(item => item.id), ['a', 'e'])
+})
+
+test('an accepted requirement change is approved, then chosen, then in use, one explicit step at a time', () => {
+  const pin = (revision: number) => ({ id: 'r', revision })
+  const order = { stage: 'changes_requested', criteria: [c('a')], pins: { blueprint: { id: 'b', revision: 1 }, requirements: [pin(1)], at: '' } } as unknown as WorkOrder
+  const blueprint = { id: 'b', approved: { revision: 1, requirements: [pin(1)] } } as unknown as Blueprint
+  const newer = { ...blueprint, approved: { revision: 2, at: '', by: '', requirements: [pin(2)] } }
+  const proposal = { kind: 'requirement', of: 'r', state: 'accepted', revision: 2 } as unknown as SpecProposal
+  const revisions = [{ of: 'r', n: 1, criteria: [c('a')] }, { of: 'r', n: 2, criteria: [c('a'), c('b')] }] as unknown as SpecRevision[]
+  assert.equal(nextStepOf({ ...proposal, state: 'proposed' }, order, blueprint, revisions).step, 'decide')
+  assert.equal(nextStepOf(proposal, order, blueprint, revisions).step, 'approve')
+  const use = nextStepOf(proposal, order, newer, revisions)
+  assert.deepEqual(use.step === 'use' && [use.revision, use.move.criteria], [2, [c('a'), c('b')]])
+  assert.equal(nextStepOf(proposal, { ...order, stage: 'accepted' }, newer, revisions).step, 'closed')
+  assert.equal(nextStepOf(proposal, { ...order, pins: { blueprint: { id: 'b', revision: 2 }, requirements: [pin(2)], at: '' } }, newer, revisions).step, 'used')
+})
+
+test('the approve button names the revision that approving makes', () => {
+  const blueprint = { id: 'b', revision: 2, revisionMark: 'm' } as unknown as Blueprint
+  const revisions = [{ of: 'b', n: 2, requirements: [{ id: 'r', revision: 1 }] }] as unknown as SpecRevision[]
+  const linked = (mark: string, revision = 1) => [{ id: 'r', revision, revisionMark: 'q', mark }]
+  assert.equal(nextRevision(blueprint, linked('q'), 'm', revisions), 2)
+  assert.equal(nextRevision(blueprint, linked('q'), 'edited', revisions), 3)
+  assert.equal(nextRevision(blueprint, linked('q', 2), 'm', revisions), 3)
+  assert.equal(nextRevision(blueprint, linked('edited'), 'm', revisions), 3)
+})
+
+test('what the agent says is plain text, and a short build is told in seconds', () => {
+  assert.equal(plainText('## Changes\n\n* `slug()` is **shorter**\n  * và nhanh hơn\n\n\n1. Done #2'), 'Changes\n- slug() is shorter\n  - và nhanh hơn\n1. Done #2')
+  assert.deepEqual([tookText('2027-01-01T00:00:00Z', '2027-01-01T00:00:15Z'), tookText('2027-01-01T00:00:00Z', '2027-01-01T00:14:10Z'), tookText('2027-01-01T00:00:00Z', null)], ['15 s', '14 min', null])
+})
+
+test('a passed check with a warning, an unseen file and a change that was not shown are each said', () => {
+  const attempt = { criteria: [], checks: [{ name: 'Lint', command: 'l' }], evidence: { repository: 'r', base: 'a', head: 'b', branch: 'x', patch: 'p', patchTruncated: false, redacted: false,
+    files: [{ path: 'run\u202E.sh', change: 'modified' as const, added: null, removed: null }], checks: [{ name: 'Tests', command: 't', status: 'passed' as const, exitCode: 0, durationMs: 1, log: null, reason: 'The agent changed test.sh, which this check runs.' }] } }
+  const gaps = gapsOf(attempt, [], false)
+  assert.deepEqual(gaps.map(gap => gapWords(gap, [])), [
+    'Tests passed, but this needs a look. The agent changed test.sh, which this check runs.', 'Lint wasn’t run. The computer lists this check but sent no result for it.',
+    'A changed file has no text to show: run\\u202E.sh.', 'You can’t see all the changes here.',
+  ])
+  assert.equal(evidenceShort(gaps), 'Checks: 1 not run. A passed check needs a look. You can’t see run\\u202E.sh here. Not all changes are shown')
+  assert.equal(evidenceShort([{ kind: 'unseen', files: ['app/public/logo.png'] }]), 'You can’t see logo.png here')
+  assert.equal(evidenceShort([{ kind: 'unseen', files: ['a.png', 'b.png'] }]), 'You can’t see 2 files here')
+})
