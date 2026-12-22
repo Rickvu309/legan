@@ -3,7 +3,7 @@ import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTem
 import type { AgentAccount, Blueprint, GuidanceNote, Requirement, SpecProposal, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from './factory.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
-import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, WorkView } from './work.ts'
+import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
 
 export type SyncedRecords = {
   people: Person
@@ -56,6 +56,9 @@ export type SyncedValues = {
   issuesList: IssuesList
   inboxView: InboxView
   searchView: SearchView
+  projectsView: ProjectsView
+  initiativesView: ListView
+  viewsView: ViewsView
   recents: string[]
   workView: WorkView
   documentView: DocumentViewChoice
@@ -92,7 +95,7 @@ export type SyncedState = { [K in keyof SyncedRecords]: SyncedRecords[K][] } & {
 
 export type FactoryKey = 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'agentAccounts'
 
-export type UnseededKey = 'agentModel' | 'documentView' | 'agentRuns' | 'computers' | 'documentVersions' | FactoryKey
+export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'documentVersions' | FactoryKey
 
 export type Synced = Omit<SyncedState, UnseededKey> & Partial<Pick<SyncedState, UnseededKey>>
 

@@ -1,6 +1,6 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import type { Milestone, PriorityId, ProjectStatus, Team } from '../../../../shared/index.ts'
+import type { Milestone, PriorityId, ProjectStatus, ProjectsView, Team } from '../../../../shared/index.ts'
 import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
@@ -12,6 +12,7 @@ import { documentRole } from './documents/index.ts'
 import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, progressSeries, scopeSeries } from './common.tsx'
 import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
+import { keptView } from './kit/listView.ts'
 import { PickButton } from './kit/pick.tsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.tsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.ts'
@@ -189,9 +190,10 @@ const PROPS = [
 ]
 const GROUPINGS: [string, string][] = [['none', 'No grouping'], ['status', 'Status'], ['priority', 'Priority'], ['health', 'Health'], ['lead', 'Lead'], ['team', 'Team'], ['initiative', 'Initiative']]
 const ORDERINGS: [string, string][] = [['manual', 'Manual'], ['name', 'Name'], ['status', 'Status'], ['priority', 'Priority'], ['health', 'Health'], ['lead', 'Lead'], ['start', 'Start date'], ['target', 'Target date'], ['issues', 'Issues']]
-type ProjectView = { layout: DisplayView; grouping: string; ordering: string; dir: string; closed: string; props: Record<string, boolean>; collapsed?: Record<string, boolean> }
-type ViewChange = Partial<ProjectView> | ((view: ProjectView) => Partial<ProjectView>)
-export const PROJECT_VIEW: ProjectView = { layout: 'list', grouping: 'none', ordering: 'manual', dir: 'asc', closed: 'all', props: { priority: true, status: true, health: true, lead: true, target: true, issues: true } }
+type ViewChange = Partial<ProjectsView> | ((view: ProjectsView) => Partial<ProjectsView>)
+const CLOSED_CHOICES = [{ value: 'all', label: 'All' }, { value: 'none', label: 'None' }]
+const PROJECT_VIEW: ProjectsView = { layout: 'list', grouping: 'none', ordering: 'manual', dir: 'asc', closed: 'all', collapsed: {}, props: { priority: true, status: true, health: true, lead: true, target: true, issues: true } }
+const PROJECT_CHOICES = { layout: ['list', 'board'] as const, grouping: GROUPINGS.map(([id]) => id), ordering: ORDERINGS.map(([id]) => id), dir: ['asc', 'desc'] as const, closed: CLOSED_CHOICES.map(c => c.value) }
 const STATUS_RANK = Object.fromEntries(PROJECT_STATUS.map((s, i) => [s.id, i]))
 const CLOSED: string[] = ['completed', 'canceled']
 const noAnchor = (x: number, y: number) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
@@ -247,9 +249,9 @@ export function Projects({ team }: ProjectsProps) {
   const teams = useStore(s => s.teams)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
-  const saved = useStore(s => s.projectsView) as Partial<ProjectView> | undefined
-  const view = { ...PROJECT_VIEW, ...saved, props: { ...PROJECT_VIEW.props, ...saved?.props } }
-  const setView = (changes: ViewChange) => update(s => ({ projectsView: { ...PROJECT_VIEW, ...s.projectsView, ...(typeof changes === 'function' ? changes({ ...PROJECT_VIEW, ...s.projectsView }) : changes) } }))
+  const saved = useStore(s => s.projectsView)
+  const view = useMemo(() => keptView(saved, PROJECT_VIEW, PROPS, PROJECT_CHOICES), [saved])
+  const setView = (changes: ViewChange) => update({ projectsView: { ...view, ...(typeof changes === 'function' ? changes(view) : changes) } })
   const [filters, setFilters] = useState<Filter[]>([])
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
@@ -347,18 +349,18 @@ export function Projects({ team }: ProjectsProps) {
 
   const shown = PROPS.filter(x => view.props[x.id] && (health || x.id !== 'health'))
   const display = (
-    <Popover anchor={displayBtn.current} onClose={() => setPop(null)} align="end" width={330} className="ws-pdisp">
+    <Popover anchor={displayBtn.current} onClose={() => setPop(null)} align="end" width={330} className="ws-pdisp" label="Display options">
       <DisplayPopover inline={false}
         view={view.layout} onViewChange={v => setView({ layout: v })}
         grouping={view.grouping} groupingOptions={GROUPINGS.map(([value, label]) => ({ value, label }))} onGroupingChange={g => setView({ grouping: g })}
         ordering={view.ordering} orderingOptions={ORDERINGS.map(([value, label]) => ({ value, label }))} onOrderingChange={o => setView({ ordering: o, dir: 'asc' })}
         properties={view.layout === 'list' ? PROPS.filter(x => health || x.id !== 'health').map(x => ({ ...x, visible: !!view.props[x.id] })) : []}
-        onToggleProperty={(id, v) => setView(cur => ({ props: { ...PROJECT_VIEW.props, ...cur.props, [id]: v } }))}
+        onToggleProperty={(id, v) => setView(cur => ({ props: { ...cur.props, [id]: v } }))}
         onReset={() => update({ projectsView: undefined })} />
       <div className="dpop-section ws-pdisp-closed">
         <div className="dpop-row">
           <span className="dpop-row-label">Show closed projects</span>
-          <Select size="sm" value={view.closed} options={[{ value: 'all', label: 'All' }, { value: 'none', label: 'None' }]} onChange={v => setView({ closed: v })} ariaLabel="Show closed projects" width={180} />
+          <Select size="sm" value={view.closed} options={CLOSED_CHOICES} onChange={v => setView({ closed: v })} ariaLabel="Show closed projects" width={180} />
         </div>
       </div>
     </Popover>
