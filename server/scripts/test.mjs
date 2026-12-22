@@ -7,6 +7,7 @@ import EmbeddedPostgres from 'embedded-postgres'
 const userArgs = process.argv.slice(2)
 const testArgs = ['--test', ...(userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
 const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
+const postgresWatcher = join(import.meta.dirname, '../src/platform/testing/postgres-watcher.ts')
 
 function runNode(args, env) {
   return new Promise((resolve, reject) => {
@@ -35,6 +36,11 @@ if (!userArgs.length && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
   process.exitCode = await runNode(testArgs, process.env)
 } else {
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
+  const watcher = spawn('sh', ['-c', '"$@" &', 'sh', process.execPath, postgresWatcher, dir], {
+    cwd: '/',
+    detached: true,
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
+  })
   const postgres = new EmbeddedPostgres({
     databaseDir: dir,
     port: 5432,
@@ -69,5 +75,6 @@ if (!userArgs.length && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
   } finally {
     if (started) await postgres.stop().catch(() => {})
     rmSync(dir, { recursive: true, force: true })
+    watcher.stdio[3].destroy()
   }
 }
