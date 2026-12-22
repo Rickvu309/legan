@@ -1,0 +1,150 @@
+import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
+import { whenText } from '../../../lib/when.ts'
+import { StageMark } from '../kit/marks.tsx'
+import { useChoices } from './SpecChange.tsx'
+import { reviewPath } from './paths.ts'
+import type { ReviewState } from './useReview.ts'
+import { evidenceShort, gapWords, verdictShort } from './words.ts'
+
+const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
+
+const onEscape = (close: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  close()
+}
+
+function Lesson({ review }: { review: ReviewState }) {
+  const { draft, set } = review
+  if (draft.lesson === null) return <Button kind="ghost" size="sm" icon="plus" onClick={() => set({ lesson: '' })}>Keep a lesson</Button>
+  return (
+    <div className="fac-rv-extra">
+      <Field label="Lesson" description="You decide once more before any build gets it.">
+        <Textarea bordered autoSize rows={1} maxLength={1000} placeholder="A short rule for later work orders in this project" value={draft.lesson} onChange={event => set({ lesson: event.target.value })} />
+      </Field>
+      <IconButton icon="close" label="Remove the lesson" onClick={() => set({ lesson: null })} />
+    </div>
+  )
+}
+
+function Change({ review }: { review: ReviewState }) {
+  const { attempt, draft, set } = review
+  const choices = useChoices(attempt)
+  const open = () => review.setWriting(true)
+  if (!draft.change) return <Button kind="ghost" size="sm" icon="plus" onClick={open}>Change the requirement or blueprint</Button>
+  const { of, why } = draft.change
+  const choice = choices.find(item => item.id === of)
+  return (
+    <div className="fac-rv-extra is-card">
+      <p><b>New text for {choice?.key}</b><span>{why}</span></p>
+      <Button size="sm" onClick={open}>Edit</Button>
+      <IconButton icon="close" label={`Remove the change to ${choice?.key}`} onClick={() => set({ change: null })} />
+    </div>
+  )
+}
+
+function RequestStep({ review }: { review: ReviewState }) {
+  const { attempt, draft, set, problem, press, close, confirm } = review
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => field.current?.focus({ preventScroll: true }), [])
+  const sent = attempt.criteria.filter(item => draft.verdicts[item.id] === 'unmet').length
+  const ready = !!draft.note.trim() || review.unmet > 0 || !!draft.change
+  return (
+    <form className="fac-rv-step" aria-label="Request changes" onKeyDown={onEscape(close)} onSubmit={event => {
+      event.preventDefault()
+      confirm()
+    }}>
+      <div className="fac-rv-step-fields">
+        <Field label="What should change?" description={sent ? `The agent also gets the ${sent === 1 ? 'criterion' : `${sent} criteria`} you marked not met.` : 'The agent reads this first on the next attempt.'}>
+          <Textarea ref={field} bordered autoSize rows={2} maxLength={20_000} value={draft.note} onChange={event => set({ note: event.target.value })} />
+        </Field>
+        <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>
+      </div>
+      <Problem text={problem} />
+      {!ready && !problem && <p className="fac-rv-hint">Say what should change, or mark a criterion not met.</p>}
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="⌘ ↵" disabled={!ready} loading={press.busy}>Request changes</Button></div>
+    </form>
+  )
+}
+
+function AcceptStep({ review }: { review: ReviewState }) {
+  const { attempt, draft, set, gaps, problem, press, close, confirm } = review
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => list.current?.focus({ preventScroll: true }), [])
+  return (
+    <form className="fac-rv-step" aria-label={`Accept attempt ${attempt.n}`} onKeyDown={onEscape(close)} onSubmit={event => {
+      event.preventDefault()
+      confirm()
+    }}>
+      <div className="fac-rv-step-fields">
+        <h2 className="type-section" id="fac-rv-unproved">Accept with this not proved?</h2>
+        <ul ref={list} tabIndex={-1} className="fac-rv-gaps" aria-labelledby="fac-rv-unproved">{gaps.map((gap, i) => <li key={i}><Icon name="alert" /><span>{gapWords(gap, attempt.criteria)}</span></li>)}</ul>
+        <Field label="Why that’s fine" description="Optional. Kept with your decision.">
+          <Textarea bordered autoSize rows={1} maxLength={20_000} value={draft.acceptNote} onChange={event => set({ acceptNote: event.target.value })} />
+        </Field>
+        <div className="fac-rv-extras"><Lesson review={review} /></div>
+      </div>
+      <Problem text={problem} />
+      <div className="fac-rv-acts"><Button type="button" onClick={close}>Back</Button><Button type="submit" kind="primary" kbd="⌘ ↵" loading={press.busy}>Accept anyway</Button></div>
+    </form>
+  )
+}
+
+function Decided({ review, leave }: { review: ReviewState; leave: () => void }) {
+  const { order, attempt, latest, decided, reopen } = review
+  if (!decided) return null
+  const accepted = decided.decision === 'accepted'
+  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
+  return (
+    <div className="fac-rv-decided">
+      <p className="fac-rv-decided-head"><StageMark stage={decided.decision} /><b>{accepted ? 'You accepted this attempt' : 'You asked for changes'}, {whenText(decided.at)}</b></p>
+      {decided.note && <p className="fac-rv-note">{decided.note}</p>}
+      {accepted && decided.unproved.length > 0 && (
+        <div className="fac-rv-unproved">
+          <h3>Not proved</h3>
+          <ul className="fac-rv-gaps">{decided.unproved.map((gap, i) => <li key={i}><Icon name="alert" /><span>{gapWords(gap, attempt.criteria)}</span></li>)}</ul>
+        </div>
+      )}
+      <div className="fac-rv-acts">
+        {reopen && accepted && <Button onClick={reopen}>Request changes</Button>}
+        <Button kind="primary" onClick={leave}>{go}</Button>
+      </div>
+    </div>
+  )
+}
+
+export function Decision({ review, leave }: { review: ReviewState; leave: () => void }) {
+  const { order, attempt, latest, decided, judging, draft, openGaps, primary, problem, press, accept, request } = review
+  if (!latest) {
+    return (
+      <div className="fac-rv-decided">
+        {decided && <p className="fac-rv-decided-head"><StageMark stage={decided.decision} /><b>{decided.decision === 'accepted' ? 'You accepted this attempt' : 'You asked for changes'}, {whenText(decided.at)}</b></p>}
+        <p className="fac-rv-hint">Attempt {order.attempts} is newer. You can only review the newest finished attempt.</p>
+        <div className="fac-rv-acts"><Button to={reviewPath(order.key)}>Go to attempt {order.attempts}</Button></div>
+      </div>
+    )
+  }
+  if (!judging) return decided ? <Decided review={review} leave={leave} /> : (
+    <div className="fac-rv-decided">
+      <p className="fac-rv-hint">{order.stage === 'canceled' ? `${order.key} is canceled, so this attempt can’t be decided.` : `Attempt ${attempt.n} hasn’t finished, so there is nothing to decide yet.`}</p>
+      <div className="fac-rv-acts"><Button onClick={leave}>Go to {order.key}</Button></div>
+    </div>
+  )
+  if (draft.step === 'changes') return <RequestStep review={review} />
+  if (draft.step === 'accept') return <AcceptStep review={review} />
+  const open = evidenceShort(openGaps)
+  return (
+    <div className="fac-rv-decide">
+      <div aria-live="polite">
+        <p className="fac-rv-state">{verdictShort(attempt.criteria, draft.verdicts)}</p>
+        {open && <p className="fac-rv-open">{open}</p>}
+      </div>
+      <Problem text={problem} />
+      <div className="fac-rv-acts">
+        <Button kind={primary === 'request' ? 'primary' : 'secondary'} onClick={request} {...(primary === 'request' && { kbd: '⌘ ↵' })}>Request changes</Button>
+        <Button kind={primary === 'accept' ? 'primary' : 'secondary'} onClick={accept} loading={press.busy} {...(primary === 'accept' && { kbd: '⌘ ↵' })}>Accept</Button>
+      </div>
+    </div>
+  )
+}

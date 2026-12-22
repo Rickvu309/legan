@@ -1,0 +1,245 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { standIn } from '../api.ts'
+import { attempt, evidence, textOnly, LONG_CRITERIA, manyFiles, PASSED, review, showReview } from './fixtures.ts'
+import { storedTexts } from './reviewApi.ts'
+
+export default {
+  title: 'Pages/Factory review',
+  id: 'pages-factory-review',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+type Story = StoryObj
+
+const PATH = '/work-order/WO-7/review'
+const online = () => {
+  Object.assign(standIn, { reachable: true, waitMs: 0 })
+  return () => void Object.assign(standIn, { reachable: true, waitMs: 0 })
+}
+const story = (setup: () => string) => page(PATH, { setup, beforeEach: online })
+
+const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })] })
+const second = () => showReview({ attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2' }) })], reviews: [review(1, 'changes_requested')] })
+const worst = () => {
+  const { files, patch } = manyFiles(300)
+  const path = showReview({ attempts: [attempt(1, {
+    title: 'Gửi email nhắc thanh toán cho mọi khách hàng doanh nghiệp và cá nhân ba ngày trước khi hóa đơn đến hạn, bằng ngôn ngữ của họ',
+    criteria: LONG_CRITERIA, summary: 'Đã thêm tác vụ chạy mỗi giờ. '.repeat(14),
+    evidence: evidence({ files, patch: 'text-large', patchTruncated: true, checks: [...evidence().checks, { name: 'kiem_tra_toan_ven_du_lieu_hoa_don_va_nhac_thanh_toan', command: `npm run ${'very-long-check-name-'.repeat(6)}`, status: 'timed_out', exitCode: null, durationMs: 600_000, log: 'text-gone' }] }),
+  })] })
+  storedTexts.put('text-large', patch)
+  return path
+}
+
+const parts = async (canvasElement: HTMLElement) => {
+  const c = within(canvasElement)
+  const decision = within(await c.findByRole('region', { name: 'Decision' }))
+  return { c, decision }
+}
+const row = (c: ReturnType<typeof within>, n: number) => within(c.getByRole('listitem', { name: new RegExp(`^Criterion ${n}\\.`) }))
+const judge = (c: ReturnType<typeof within>, n: number, verdict: string) => userEvent.click(row(c, n).getByRole('radio', { name: verdict }))
+
+export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'A failed check and one that didn’t run' }
+
+export const Worst: Story = { ...story(worst), name: 'Worst case' }
+
+export const Second: Story = { ...story(second), name: 'Second attempt' }
+
+export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
+
+export const NoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'No checks in the repository' }
+
+export const Key: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { evidence: textOnly({ redacted: true }) })] })),
+  name: 'The changes hold what looks like a key',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await expect(c.getByText('These changes contain what looks like a key')).toBeInTheDocument()
+    await expect(decision.getByText('The changes contain what looks like a key')).toBeVisible()
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
+    await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getAllByRole('listitem')[0]).toHaveTextContent(/looks like a key/)
+    await userEvent.click(decision.getByRole('button', { name: 'Back' }))
+    await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
+    await expect(await decision.findByRole('textbox', { name: 'What should change?' })).toHaveValue('These changes contain what looks like a key. Remove it, and read it from the environment instead.')
+  },
+}
+
+export const PassedButChanged: Story = {
+  ...story(() => showReview({ attempts: [attempt(1, { evidence: textOnly({ checks: PASSED.map((item, i) => i ? item : { ...item, reason: 'The agent changed scripts/types.sh, which this check runs.' }) }) })] })),
+  name: 'A passed check whose script the agent changed',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    const open = within(c.getByRole('region', { name: 'Checks to look at' }))
+    await expect(open.getByText('The agent changed scripts/types.sh, which this check runs.')).toBeVisible()
+    await expect(c.getByRole('button', { name: /^3 checks passed/ })).toBeInTheDocument()
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
+    await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText(/^Types passed, but this needs a look/)).toBeVisible()
+    await expect(getState().workReviews).toEqual([])
+  },
+}
+
+export const ChangesNotLoaded: Story = {
+  ...story(() => {
+    const path = clean()
+    storedTexts.put('text-only', null)
+    return path
+  }),
+  name: 'Changes that didn’t load are not accepted silently',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await waitFor(() => expect(c.getByText('The changes didn’t load.')).toBeInTheDocument())
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: 'Accept' }))
+    await expect(within(await decision.findByRole('list', { name: 'Accept with this not proved?' })).getByText('You can’t see all the changes here.')).toBeVisible()
+  },
+}
+
+export const At390: Story = {
+  ...inFrame('pages-factory-review--ordinary', 390, 'A review on a phone'),
+  name: 'Ordinary at 390',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--ordinary', found => found.querySelector('.fac-rv-switch'))
+    const c = within(doc.body)
+    await expect(c.getByRole('region', { name: 'Decision' })).toBeVisible()
+    await userEvent.click(c.getByRole('radio', { name: 'Files' }))
+    await waitFor(() => expect(c.getByRole('region', { name: 'Changed files' })).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Accept' })).toBeVisible()
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
+  },
+}
+
+export const WorstAt390: Story = {
+  ...inFrame('pages-factory-review--worst', 390, 'The worst case on a phone'),
+  name: 'Worst case at 390',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--worst', found => found.querySelector('.fac-rv-switch'))
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
+  },
+}
+
+export const Accept: Story = {
+  ...story(clean),
+  name: 'Everything proved is accepted at once',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await expect(decision.getByRole('button', { name: /^Accept/ })).toBeVisible()
+    await waitFor(() => expect(decision.queryByText('Not all changes are shown')).toBeNull())
+    for (const n of [1, 2, 3, 4]) await judge(c, n, 'Met')
+    await expect(decision.getByText('All 4 criteria met')).toBeVisible()
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await waitFor(() => expect(getState().workReviews?.at(-1)?.unproved).toEqual([]))
+    await expect(getState().workOrders?.find(item => item.key === 'WO-7')?.stage).toBe('accepted')
+  },
+}
+
+export const AcceptAnyway: Story = {
+  ...story(() => showReview({ attempts: [attempt(1)] })),
+  name: 'Accepting says what was not proved',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await judge(c, 1, 'Met')
+    await userEvent.click(decision.getByRole('button', { name: /^Accept/ }))
+    await expect(getState().workReviews, 'the first press only asks').toEqual([])
+    const listed = await decision.findByRole('list', { name: 'Accept with this not proved?' })
+    await expect(within(listed).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'Lint failed.', 'End to end wasn’t run. Studio Mac can’t start its sandbox.', 'A changed file has no text to show: app/public/mail-logo.png.',
+      ...[2, 3, 4].map(n => `Not judged, criterion ${n}: ${getState().workAttempts?.[0]?.criteria[n - 1]?.text}`),
+    ])
+    await userEvent.click(decision.getByRole('button', { name: /^Accept anyway/ }))
+    await waitFor(() => expect(getState().workReviews?.at(-1)?.unproved.length).toBe(6))
+  },
+}
+
+export const Keys: Story = {
+  ...story(clean),
+  name: 'By keyboard only',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await userEvent.keyboard('j2')
+    await expect(row(c, 1).getByRole('radio', { name: 'Not met' })).toBeChecked()
+    await userEvent.keyboard('m')
+    await waitFor(() => expect(row(c, 1).getByRole('textbox')).toHaveFocus())
+    await userEvent.keyboard('Gửi hai lần.{Escape}j1')
+    await expect(row(c, 2).getByRole('radio', { name: 'Met' })).toBeChecked()
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    const note = await decision.findByRole('textbox', { name: 'What should change?' })
+    await waitFor(() => expect(note).toHaveFocus())
+    await userEvent.keyboard('Chỉ gửi một lần.{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(getState().workReviews?.at(-1)?.note).toBe('Chỉ gửi một lần.'))
+    await expect(getState().workReviews?.at(-1)?.criteria).toEqual([{ id: 'c1', verdict: 'unmet', note: 'Gửi hai lần.' }, { id: 'c2', verdict: 'met' }])
+  },
+}
+
+export const Offline: Story = {
+  ...story(clean),
+  name: 'A note survives when Legan can’t be reached',
+  play: async ({ canvasElement }) => {
+    const { decision } = await parts(canvasElement)
+    standIn.reachable = false
+    await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
+    await userEvent.type(await decision.findByRole('textbox', { name: 'What should change?' }), 'Send it once.')
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await expect(await decision.findByText(/Your review wasn’t saved/)).toBeVisible()
+    await expect(decision.getByRole('textbox', { name: 'What should change?' })).toHaveValue('Send it once.')
+    await expect(Object.values(getState().composerDrafts).join()).toContain('Send it once.')
+    standIn.reachable = true
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await waitFor(() => expect(getState().workReviews?.length).toBe(1))
+    await expect(Object.values(getState().composerDrafts).join()).not.toContain('Send it once.')
+  },
+}
+
+export const ChangedMind: Story = {
+  ...story(clean),
+  name: 'A changed requirement is accepted, approved and used',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
+    await userEvent.click(await decision.findByRole('button', { name: 'Keep a lesson' }))
+    await userEvent.type(decision.getByRole('textbox', { name: /^Lesson/ }), 'Check the filing status before every email.')
+    await userEvent.click(decision.getByRole('button', { name: 'Change the requirement or blueprint' }))
+    const spec = within(await c.findByRole('region', { name: 'Change REQ-1' }))
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), 'Clients who paid still got it.')
+    await userEvent.type(await spec.findByPlaceholderText('Add a criterion…'), 'Nobody is reminded after they pay.')
+    await userEvent.click(spec.getByRole('button', { name: 'Add to the review' }))
+    await userEvent.click(await decision.findByRole('button', { name: /^Request changes/ }))
+    const follow = within(await c.findByRole('region', { name: 'From this review' }))
+    await userEvent.click(await follow.findByRole('button', { name: 'See changes' }))
+    const compared = within(await screen.findByRole('dialog'))
+    await waitFor(() => expect(compared.getByText('Nobody is reminded after they pay.')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(follow.getByRole('button', { name: 'Accept change' }))
+    const order = () => getState().workOrders?.find(item => item.key === 'WO-7')
+    await userEvent.click(await follow.findByRole('button', { name: 'Approve BP-1 (revision 3)' }))
+    await expect(order()?.pins?.blueprint.revision, 'the work order waits for its own step').toBe(2)
+    await userEvent.click(await follow.findByRole('button', { name: 'Use it in WO-7' }))
+    await waitFor(() => expect(order()?.pins).toMatchObject({ blueprint: { revision: 3 }, requirements: [{ revision: 3 }] }))
+    await expect(order()?.criteria.at(-1)?.text).toBe('Nobody is reminded after they pay.')
+    await expect(getState().workAttempts?.[0]?.pins.blueprint.revision, 'the reviewed attempt keeps its own').toBe(2)
+    await userEvent.click(follow.getByRole('button', { name: 'Keep' }))
+    await expect(await follow.findByText('Lesson kept')).toBeVisible()
+    await expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+
+export const Accepted: Story = {
+  ...story(() => showReview({
+    attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { review: 'rvw-2' })],
+    reviews: [review(1, 'changes_requested'), review(2, 'accepted', { note: 'Lint is fixed in the next work order.', unproved: [{ kind: 'check', name: 'Lint', status: 'failed' }, { kind: 'check', name: 'End to end', status: 'not_run', reason: 'Studio Mac can’t start its sandbox.' }] })],
+  })),
+  name: 'Accepted without proof, with history',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await expect(decision.getByRole('heading', { name: 'Not proved' })).toBeVisible()
+    await expect(within(c.getByRole('region', { name: 'Earlier reviews' })).getByText('What changed in attempt 2')).toBeInTheDocument()
+    await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
+    await expect(await decision.findByRole('textbox', { name: 'What should change?' })).toBeVisible()
+  },
+}

@@ -1,0 +1,167 @@
+import { useMemo, useRef, useState, type RefObject } from 'react'
+import type { Blueprint, Requirement, ReviewGap, WorkAttempt, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
+import { toast, useHotkey } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
+import { gapsOf } from '../gaps.ts'
+import { useReviewDraft, verdictsOf, type ReviewDraft } from './draft.ts'
+import { usePress, type Press } from './press.ts'
+import { reviewApi } from './reviewApi.ts'
+import { REMOVE_KEY, VERDICTS } from './words.ts'
+
+type Earlier = { n: number; review: WorkReview }
+
+export type ReviewState = {
+  order: WorkOrder
+  attempt: WorkAttempt
+  latest: boolean
+  decided: WorkReview | null
+  before: Earlier | null
+  draft: ReviewDraft
+  set: (change: Partial<ReviewDraft>) => void
+  judging: boolean
+  reopen: (() => void) | null
+  gaps: ReviewGap[]
+  primary: 'accept' | 'request' | null
+  unmet: number
+  problem: string | null
+  press: Press
+  current: string | null
+  setCurrent: (id: string | null) => void
+  noting: string | null
+  setNoting: (id: string | null) => void
+  openGaps: ReviewGap[]
+  setChangesShown: (whole: boolean | null) => void
+  writing: boolean
+  setWriting: (on: boolean) => void
+  root: RefObject<HTMLDivElement | null>
+  accept: () => void
+  request: () => void
+  close: () => void
+  confirm: () => void
+}
+
+const LOCKED: readonly WorkOrder['stage'][] = ['delivering', 'delivered', 'canceled']
+const NONE: never[] = []
+
+export const useAttempts = (order: string | undefined): WorkAttempt[] => {
+  const all = useStore(s => s.workAttempts) ?? NONE
+  return useMemo(() => all.filter(item => item.order === order).toSorted((a, b) => a.n - b.n), [all, order])
+}
+
+export const useReviews = (order: string | undefined): WorkReview[] => {
+  const all = useStore(s => s.workReviews) ?? NONE
+  return useMemo(() => all.filter(item => item.order === order).toSorted((a, b) => a.n - b.n), [all, order])
+}
+
+export const useSpecs = (): { requirements: Requirement[]; blueprints: Blueprint[] } => {
+  const requirements = useStore(s => s.requirements) ?? NONE
+  const blueprints = useStore(s => s.blueprints) ?? NONE
+  return useMemo(() => ({ requirements, blueprints }), [requirements, blueprints])
+}
+
+export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: readonly WorkAttempt[], accepted: () => void): ReviewState {
+  const reviews = useReviews(order.id)
+  const [draft, set, clear] = useReviewDraft(attempt.id)
+  const [sent, setSent] = useState<WorkReview | null>(null)
+  const [again, setAgain] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [current, setCurrent] = useState<string | null>(null)
+  const [noting, setNoting] = useState<string | null>(null)
+  const [writing, setWriting] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const press = usePress()
+
+  const stored = reviews.find(item => item.id === attempt.review) ?? null
+  const decided = sent && (!stored || sent.n > stored.n) ? sent : stored
+  const latest = order.latestAttempt === attempt.id
+  const can = latest && attempt.state === 'done' && !LOCKED.includes(order.stage)
+  const judging = can && (!decided || again)
+  const verdicts = verdictsOf(attempt.criteria, draft)
+  const [shown, setChangesShown] = useState<boolean | null>(null)
+  const changesShown = shown === true
+  const gaps = gapsOf(attempt, verdicts, changesShown)
+  const unmet = verdicts.filter(item => item.verdict !== 'met').length
+  const primary = !gaps.length ? 'accept' : verdicts.some(item => item.verdict === 'unmet') ? 'request' : null
+  const earlier = attempts.findLast(item => item.n < attempt.n && item.review)
+  const earlierReview = reviews.find(item => item.id === earlier?.review)
+
+  const change = (next: Partial<ReviewDraft>) => {
+    setProblem(null)
+    press.clear()
+    set(next)
+  }
+
+  const send = (decision: WorkReview['decision']) => press.press(
+    requestId => reviewApi().reviewAttempt(attempt.id, {
+      requestId,
+      after: decided?.id ?? null,
+      decision,
+      changesShown,
+      acceptUnproved: decision === 'accepted' && gaps.length > 0,
+      note: decision === 'accepted' ? draft.acceptNote : draft.note,
+      criteria: verdicts,
+      ...(decision === 'changes_requested' && draft.change && { change: { ...draft.change, title: draft.change.title.trim() } }),
+      ...(draft.lesson?.trim() && { lesson: draft.lesson.trim() }),
+    }),
+    review => {
+      setSent(review)
+      setAgain(false)
+      clear()
+      if (decision === 'changes_requested') return void toast(`Changes requested on attempt ${attempt.n}`)
+      toast(`Attempt ${attempt.n} accepted`)
+      accepted()
+    },
+  )
+
+  const accept = () => {
+    if (gaps.length) change({ step: 'accept' })
+    else void send('accepted')
+  }
+  const request = () => change({ step: 'changes', ...(attempt.evidence?.redacted && !draft.note.trim() && { note: REMOVE_KEY }) })
+  const confirm = () => {
+    if (!judging || press.busy) return
+    if (draft.step === 'accept') void send('accepted')
+    else if (draft.step === 'changes') {
+      if (draft.note.trim() || unmet || draft.change) void send('changes_requested')
+      else setProblem('Say what should change, or mark a criterion not met.')
+    } else if (primary === 'request') request()
+    else if (primary === 'accept') accept()
+  }
+  const reopen = () => {
+    if (decided) set({ verdicts: Object.fromEntries(decided.criteria.map(item => [item.id, item.verdict])), notes: Object.fromEntries(decided.criteria.flatMap(item => item.note ? [[item.id, item.note]] : [])), step: 'changes' })
+    setAgain(true)
+  }
+  return {
+    openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
+    order, attempt, latest, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
+    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm,
+    close: () => {
+      if (decided) setAgain(false)
+      change({ step: null })
+    },
+  }
+}
+
+export function useReviewKeys(review: ReviewState, leave: () => void): void {
+  const { attempt, root, current, setCurrent, judging, draft, set } = review
+  const ids = attempt.criteria.map(item => item.id)
+  const go = (by: number) => {
+    const at = current ? ids.indexOf(current) : -1
+    const id = ids[at < 0 ? 0 : Math.min(ids.length - 1, Math.max(0, at + by))]
+    if (!id) return
+    setCurrent(id)
+    const row = root.current?.querySelector<HTMLElement>(`[data-criterion="${CSS.escape(id)}"]`)
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest' })
+  }
+  useHotkey('j', () => go(1), { within: root })
+  useHotkey('k', () => go(-1), { within: root })
+  useHotkey(['1', '2', '3'], event => {
+    const verdict = VERDICTS[Number(event.key) - 1]
+    if (!current) go(0)
+    else if (verdict) set({ verdicts: { ...draft.verdicts, [current]: verdict.id } })
+  }, { within: root, enabled: judging })
+  useHotkey('m', () => current ? review.setNoting(current) : go(0), { within: root, enabled: judging })
+  useHotkey('mod+enter', review.confirm, { within: root, allowInInput: true, enabled: judging })
+  useHotkey('escape', () => review.writing ? review.setWriting(false) : draft.step && judging ? review.close() : leave(), { within: root })
+}
