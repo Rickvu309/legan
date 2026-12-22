@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a29cb7-3e27-7823-b810-9b55abea18dd"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Counting text manually**\n**Refining agenda instructions**\n**Refining task guidance**"}}
+{"type":"item.completed","item":{"id":"item_1","type":"reasoning","text":"**Comparing tradeoffs**\n**Starting with top proposals**"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"A weekly planning meeting should help the team decide what it can finish by the end of the week. Everyone should leave knowing which outcomes matter most, who owns each one, and what can wait. Reserve forty minutes for a team of six to eight people. Choose a regular time when everyone can attend and arrive prepared to make decisions.\n\nThe day before the meeting, the facilitator should share a short agenda and a link to the team’s work board. Ask everyone to update their tasks, flag anything that needs a decision, and note upcoming absences or holidays. For each proposed priority, ask the person suggesting it to explain who will benefit and why the work needs attention this week.","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":14177,"cached_input_tokens":9472,"cache_write_input_tokens":0,"output_tokens":2323,"reasoning_output_tokens":1641}}

@@ -19,7 +19,7 @@ export function claudeArgs({ model = 'sonnet', sessionId } = {}) {
 
 export function codexArgs({ model, sessionId, windowsSandbox } = {}) {
   const shared = [
-    '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"',
+    '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
     ...(windowsSandbox ? ['-c', `windows.sandbox=${windowsSandbox}`] : []), ...(model ? ['-m', model] : []),
   ]
   return sessionId
