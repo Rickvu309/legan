@@ -50,7 +50,7 @@
         },
         "test-contracts": {
           "command": "node ci/nx/task.mjs app bun run --silent test:contracts",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/app/**/*", "{workspaceRoot}/shared/**/*", "appTestReads", "appInstalled"],
           "outputs": []
         }
@@ -88,7 +88,7 @@
       "targets": {
         "test": {
           "command": "node ci/nx/task.mjs runner bun run test",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/runner/**/*"],
           "outputs": []
         }
@@ -101,7 +101,7 @@
       "targets": {
         "test": {
           "command": "node ci/nx/task.mjs cli bun run test",
-          "cache": false,
+          "cache": true,
           "inputs": ["toolchain", "{workspaceRoot}/cli/**/*", "{workspaceRoot}/app/**/*", "{workspaceRoot}/packwerk.yml", "{workspaceRoot}/shared/**/*", "appInstalled"],
           "outputs": []
         }

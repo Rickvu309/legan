@@ -22,7 +22,8 @@ const CACHED_CHECK_CONFIGS = new Set([
   'server/oxlint.config.ts',
 ])
 export const readsOfCachedChecks = p => !p.endsWith('.md') && (CACHED_CHECK_CONFIGS.has(p) || p.startsWith('ci/nx/')
-  || /(^|\/)(package\.json|bun\.lock)$/.test(p) || /^(app|server)\/scripts\//.test(p) || p.startsWith('cli/'))
+  || /(^|\/)(package\.json|bun\.lock)$/.test(p) || /^(app|server)\/scripts\//.test(p) || p.startsWith('cli/')
+  || /^app\/.*\.test\.[^/]+$/.test(p) || p.startsWith('runner/test/'))
 
 const ROWS = [
   {

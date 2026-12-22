@@ -13,13 +13,17 @@ import { PACKWERK_BINARIES, packwerkBinary } from './nx/boundaries.mjs'
 import { judgeServerFiles } from './ops/release/image.mjs'
 import { partsAt } from './ops/release/state.mjs'
 import { runnerFiles } from '../runner/install/build.mjs'
+import { readShaky, rerunFailures, rerunStateFile } from './shaky.mjs'
+import { noteShaky } from '../app/scripts/retry-once.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const registry = JSON.parse(readFileSync(join(import.meta.dirname, 'nx/projects.json'), 'utf8'))
 const nxJson = JSON.parse(readFileSync(join(import.meta.dirname, '../nx.json'), 'utf8'))
 const plugin = createRequire(import.meta.url)('./nx/plugin.cjs')
 const EXPECTED_PROJECTS = ['app', 'ci', 'cli', 'railway', 'runner', 'server', 'shared', 'site']
-const CACHED_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'server:typecheck', 'server:lint', 'railway:typecheck', 'ci:boundaries']
+const CHECK_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'server:typecheck', 'server:lint', 'railway:typecheck', 'ci:boundaries']
+const TEST_IDS = ['app:test-contracts', 'runner:test', 'cli:test']
+const CACHED_IDS = [...CHECK_IDS, ...TEST_IDS]
 const STATIC_IDS = ['app:tokens', 'app:icons', 'app:lint', 'app:typecheck', 'app:harness', 'app:ds-audit', 'ci:boundaries']
 const SERVER_IDS = ['server:typecheck', 'server:lint', 'ci:boundaries']
 const PR2_FILES = [
@@ -36,6 +40,12 @@ const PR1_FILES = [
   ...['package.json', 'bun.lock', 'projects.json', 'plugin.cjs', 'task.mjs'].map(file => `ci/nx/${file}`),
   ...['nx', 'checks/nx'].flatMap(stem => [`ci/${stem}.mjs`, `ci/${stem}.test.mjs`]),
   ...['changes', 'tests'].map(stem => `ci/${stem}.test.mjs`),
+]
+const PR3_FILES = [
+  'ci/nx/projects.json',
+  'ci/nx/audit.test.mjs',
+  ...['run', 'shaky', 'changes'].map(stem => `ci/${stem}.mjs`),
+  ...['nx', 'changes', 'shaky'].map(stem => `ci/${stem}.test.mjs`),
 ]
 const PRODUCT_FILES = [
   ...['app', 'server', 'site', '.railway'].flatMap(dir => [`${dir}/package.json`, `${dir}/bun.lock`]),
@@ -193,7 +203,7 @@ test('the task launcher passes only the allow-listed environment, stays inside t
   assert.equal(launch(['.', 'legan-no-such-command']).status, 127)
 })
 
-test('the plugin builds every registry project at its root, caching exactly the ten static checks', () => {
+test('the plugin builds every registry project at its root, caching exactly the ten static checks and the three fast test suites', () => {
   assert.equal(plugin.name, 'legan-nx-plugin')
   assert.equal(plugin.createNodesV2, undefined)
   const [glob, create] = plugin.createNodes
@@ -249,7 +259,7 @@ test('the plugin writes task results atomically, and never fails the run when it
   assert.deepEqual(readdirSync(dir), ['results.json'])
 })
 
-test('live: Nx 24 sees exactly the 8 registry projects, infers no package script, caches only the static checks and reports results', { timeout: 300_000 }, async t => {
+test('live: Nx 24 sees exactly the 8 registry projects, infers no package script, caches only the static checks and fast tests and reports results', { timeout: 300_000 }, async t => {
   const isolatedDir = scratch(t)
   const bin = ensureNx(root)
   assert.ok(existsSync(bin))
@@ -285,15 +295,15 @@ test('live: Nx 24 sees exactly the 8 registry projects, infers no package script
   assert.ok(readdirSync(join(isolatedDir, 'workspace-data')).some(f => f.endsWith('.db')), 'Nx kept its database in the isolated folder, not in ~/.nx')
 })
 
-test('the PR 1 and PR 2 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
-  for (const file of [...PR1_FILES, ...PR2_FILES]) {
+test('the PR 1, PR 2 and PR 3 diffs deploy nothing: neither the site nor the backend, and no runner, product manifest or lockfile changes', t => {
+  for (const file of [...PR1_FILES, ...PR2_FILES, ...PR3_FILES]) {
     assert.ok(!PRODUCT_FILES.includes(file), file)
     assert.ok(!['app/', 'server/', 'site/', 'runner/', '.railway/', 'shared/', 'cli/'].some(dir => file.startsWith(dir)), file)
   }
   const runnerShips = new Set(runnerFiles().map(name => `runner/${name}`))
-  assert.deepEqual([...PR1_FILES, ...PR2_FILES].filter(file => runnerShips.has(file)), [])
+  assert.deepEqual([...PR1_FILES, ...PR2_FILES, ...PR3_FILES].filter(file => runnerShips.has(file)), [])
   const dockerignore = readFileSync(join(root, 'server/.dockerignore'), 'utf8')
-  assert.deepEqual(judgeServerFiles([...PR1_FILES, ...PR2_FILES], dockerignore).runtime, [])
+  assert.deepEqual(judgeServerFiles([...PR1_FILES, ...PR2_FILES, ...PR3_FILES], dockerignore).runtime, [])
   const dir = scratch(t)
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim()
   git('init', '-q', '-b', 'main')
@@ -304,7 +314,7 @@ test('the PR 1 and PR 2 diffs deploy nothing: neither the site nor the backend, 
   git('add', '-A')
   git('commit', '-q', '-m', 'live')
   const live = git('rev-parse', 'HEAD')
-  for (const file of [...PR1_FILES, ...PR2_FILES]) write(dir, file, `${file}\n`)
+  for (const file of [...PR1_FILES, ...PR2_FILES, ...PR3_FILES]) write(dir, file, `${file}\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'nx')
   const target = git('rev-parse', 'HEAD')
@@ -335,14 +345,17 @@ test('a batch is one nx run-many whose targets times projects are exactly the id
   assert.deepEqual(batchPlan(registry, STATIC_IDS), { ids: STATIC_IDS, projects: ['app', 'ci'], targets: ['tokens', 'icons', 'lint', 'typecheck', 'harness', 'ds-audit', 'boundaries'] })
   assert.deepEqual(batchPlan(registry, SERVER_IDS).projects, ['server', 'ci'])
   assert.deepEqual(batchPlan(registry, ['railway:typecheck']), { ids: ['railway:typecheck'], projects: ['railway'], targets: ['typecheck'] })
-  assert.deepEqual(batchPlan(registry, CACHED_IDS).ids, CACHED_IDS, 'the ten cached checks form one exact batch')
+  assert.deepEqual(batchPlan(registry, CHECK_IDS).ids, CHECK_IDS, 'the ten cached checks form one exact batch')
+  assert.deepEqual(batchPlan(registry, [...STATIC_IDS, 'app:test-contracts']), { ids: [...STATIC_IDS, 'app:test-contracts'], projects: ['app', 'ci'], targets: ['tokens', 'icons', 'lint', 'typecheck', 'harness', 'ds-audit', 'boundaries', 'test-contracts'] }, 'the static lane runs app:test-contracts in its one batch')
+  for (const id of ['runner:test', 'cli:test']) assert.deepEqual(batchPlan(registry, [id]).ids, [id])
+  assert.throws(() => batchPlan(registry, CACHED_IDS), /would also run server:test; split/, 'server:test is never cached, so no batch may pull it in')
   assert.throws(() => batchPlan(registry, ['app:typecheck', 'server:lint']), /would also run app:lint, server:typecheck; split/)
   assert.throws(() => batchPlan(registry, ['app:nope']), /has no target app:nope/)
   assert.throws(() => batchPlan(registry, ['nope']), /has no target nope/)
   assert.deepEqual(planBatches(registry, ['app:typecheck', 'server:lint']), [['app:typecheck'], ['server:lint']])
   assert.deepEqual(planBatches(registry, [...STATIC_IDS, 'server:typecheck']), [STATIC_IDS, ['server:typecheck']], 'app and server with typecheck and lint would also run server:lint')
   const sorted = groups => groups.map(group => [...group].sort())
-  assert.deepEqual(sorted(planBatches(registry, [...STATIC_IDS, 'server:typecheck', 'railway:typecheck', 'server:lint'])), sorted([CACHED_IDS]), 'groups merge once a later id makes their union exact')
+  assert.deepEqual(sorted(planBatches(registry, [...STATIC_IDS, 'server:typecheck', 'railway:typecheck', 'server:lint'])), sorted([CHECK_IDS]), 'groups merge once a later id makes their union exact')
   assert.deepEqual(sorted(planBatches(registry, ['app:lint', 'server:typecheck', 'app:typecheck', 'server:lint'])), [['app:lint', 'app:typecheck', 'server:lint', 'server:typecheck']])
   assert.throws(() => planBatches(registry, ['app:lint', 'x:y']), /has no target x:y/)
 })
@@ -433,6 +446,18 @@ import { join } from 'node:path'
 appendFileSync(join(process.env.TMPDIR, 'runs.log'), process.argv[2] + '\\n')
 process.exit(readFileSync('input.txt', 'utf8').trim() === 'fail' ? 1 : 0)
 `
+const FLAKY_TEST = `import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+appendFileSync(join(process.env.TMPDIR, 'runs.log'), 'unit\\n')
+test('steady', () => {})
+test('flaky once', () => {
+  const seen = join(process.env.TMPDIR, 'flaky-seen')
+  if (existsSync(seen)) return
+  writeFileSync(seen, '')
+  throw new Error('the first try fails')
+})
+`
 const FAKE_TOMORROW = `const Real = Date
 const shift = 86_400_000
 globalThis.Date = class extends Real {
@@ -452,8 +477,10 @@ function demoWorkspace(t) {
   for (const file of ['ci/nx.mjs', 'ci/nx/plugin.cjs', 'ci/nx/task.mjs', 'ci/nx/package.json', 'ci/nx/bun.lock']) cpSync(join(root, file), join(dir, file))
   write(dir, 'nx.json', JSON.stringify({ ...nxJson, namedInputs: { toolchain: nxJson.namedInputs.toolchain, demoInstalled: ['{workspaceRoot}/demo/package.json', { runtime: 'node ci/nx.mjs installed demo' }] } }, null, 2))
   const target = (name, inputs) => ({ command: `node ci/nx/task.mjs demo node check.mjs ${name}`, cache: true, inputs: ['toolchain', '{workspaceRoot}/demo/**/*', ...inputs], outputs: [] })
-  write(dir, 'ci/nx/projects.json', JSON.stringify({ cacheEpoch: 1, projects: [{ name: 'demo', root: 'demo', implicitDependencies: [], targets: { check: target('check', ['demoInstalled']), dated: target('dated', [{ runtime: 'node ci/nx.mjs utc-date' }]) } }] }, null, 2))
+  const unit = { command: 'node ci/nx/task.mjs demo node --test unit.test.mjs', cache: true, inputs: ['toolchain', '{workspaceRoot}/demo/**/*'], outputs: [] }
+  write(dir, 'ci/nx/projects.json', JSON.stringify({ cacheEpoch: 1, projects: [{ name: 'demo', root: 'demo', implicitDependencies: [], targets: { check: target('check', ['demoInstalled']), dated: target('dated', [{ runtime: 'node ci/nx.mjs utc-date' }]), unit } }] }, null, 2))
   write(dir, 'demo/check.mjs', DEMO_CHECK)
+  write(dir, 'demo/unit.test.mjs', FLAKY_TEST)
   write(dir, 'demo/input.txt', 'a\n')
   write(dir, 'demo/package.json', '{ "name": "demo" }\n')
   write(dir, 'demo/node_modules/dep/package.json', JSON.stringify({ version: '1.0.0' }))
@@ -563,4 +590,33 @@ test('adversary: a second worktree of the same repo replays every entry the firs
   assert.ok(readdirSync(join(home, '.nx')).length > 0, 'the cache lives in the shared home pool, not in either worktree')
   const telemetry = readFileSync(join(dir, '.git', TELEMETRY), 'utf8').trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(telemetry.map(r => [r.worktree, r.id, r.cacheHit]), [[dir, 'demo:check', false], [dir, 'demo:dated', false], [other, 'demo:check', false], [other, 'demo:check', true], [other, 'demo:dated', true]])
+})
+
+test('adversary: on CI a cached test step that fails, then passes on its rerun, is noted shaky, and the pass on retry is never cached', { timeout: 180_000 }, async t => {
+  ensureNx(root)
+  const { dir, runs, env } = demoWorkspace(t)
+  const isolatedDir = scratch(t)
+  const shakyDir = scratch(t)
+  const ciEnv = env({ CI: '1', GITHUB_WORKFLOW: 'ci', LEGAN_SHAKY_FILE: join(shakyDir, 'shaky.jsonl') })
+  const step = { name: 'demo:unit', tests: 'demo', nx: 'demo:unit' }
+  const attempts = []
+  const attempt = async (stepEnv, { retry }) => {
+    attempts.push({ retry, options: stepEnv.NODE_OPTIONS })
+    const task = await one(dir, 'demo:unit', { isolatedDir, env: stepEnv, fresh: retry })
+    return { name: step.name, ok: task.ok, cache: task.cacheHit, ms: task.ms, output: task.output }
+  }
+  const state = rerunStateFile(step.name)
+  writeFileSync(state, 'a stale state from an earlier run\n')
+  const flaky = await rerunFailures({ lane: 'cli-unit', step, env: ciEnv, attempt, note: noteShaky })
+  assert.deepEqual([flaky.ok, flaky.cache, runs()], [true, false, 2], flaky.output)
+  assert.deepEqual(attempts, [{ retry: false, options: `--test-rerun-failures=${state}` }, { retry: true, options: `--test-rerun-failures=${state}` }], 'both attempts rerun only what failed, and the retry skips the Nx cache')
+  assert.equal(existsSync(state), false, 'the rerun state is removed once the step is done')
+  const [record] = readShaky(shakyDir)
+  assert.deepEqual([readShaky(shakyDir).length, record.lane, record.name, record.files], [1, 'cli-unit', 'flaky once', ['demo/unit.test.mjs']])
+  assert.equal(record.error, 'Error: the first try fails', 'the first failure is read out of the colored log Nx kept')
+  const next = await one(dir, 'demo:unit', { isolatedDir, env: ciEnv })
+  assert.deepEqual([next.cacheHit, next.ok, runs()], [false, true, 3], 'the same tree runs live again, so the pass on retry was not cached')
+  const steady = await rerunFailures({ lane: 'cli-unit', step, env: ciEnv, attempt, note: noteShaky })
+  assert.deepEqual([steady.ok, steady.cache, runs(), attempts.length], [true, true, 3, 3], 'a live pass on the first try is cached and replays with no retry')
+  assert.equal(readShaky(shakyDir).length, 1, 'a pass on the first try notes nothing shaky')
 })

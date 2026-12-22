@@ -143,6 +143,12 @@ test('a change that can move what a cached check reads also runs the nx-audit la
   for (const path of ['cli/README.md', 'docs/a.md', 'app/src/pages/org/Views.tsx', 'server/src/main.ts', 'shared/synced.ts', 'site/src/worker.ts']) assert.ok(!changes([path]).lanes.includes('nx-audit'), path)
 })
 
+test('a change to a test of the cached app:test-contracts, cli:test or runner:test also runs the nx-audit lane, so a new cross-folder read is caught on the PR', () => {
+  for (const path of ['app/src/lib/time.test.ts', 'app/src/pages/org/Views.test.tsx', 'app/scripts/check-tokens.test.mjs', 'cli/test/create.test.js', 'runner/test/runner.test.mjs', 'runner/test/harness.mjs', 'runner/test/fixtures/a.json']) assert.ok(changes([path]).lanes.includes('nx-audit'), path)
+  for (const path of ['app/src/lib/time.ts', 'app/src/lib/test.ts', 'runner/runner.mjs', 'runner/install/install.sh', 'server/src/modules/runs/states.test.ts', 'runner/test/NOTES.md']) assert.ok(!changes([path]).lanes.includes('nx-audit'), path)
+  assertSelects(['runner/test/runner.test.mjs'], audited(runner))
+})
+
 test('the remote workflow runs the static lane, where ci/remote.test.mjs reads it', () => {
   assertSelects(['.github/workflows/remote.yml'], staticOnly)
 })
