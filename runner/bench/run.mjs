@@ -20,10 +20,14 @@ export async function eventLinesOf(runnerDir, timeline, cwd) {
   const { AGENTS } = await import(pathToFileURL(join(runnerDir, 'agents.mjs')).href)
   const parse = AGENTS[timeline.agent].parser({ cwd })
   const lines = []
+  let end = null
   timeline.lines.forEach(({ line }, i) => {
-    for (const event of parse(inCwd(line, cwd))) if (!ENDED.has(event.type)) lines.push(i)
+    for (const event of parse(inCwd(line, cwd))) {
+      if (!ENDED.has(event.type)) lines.push(i)
+      else end ??= i
+    }
   })
-  return lines
+  return Object.assign(lines, { end })
 }
 
 function bins(dir, env) {
@@ -88,7 +92,7 @@ export async function benchOnce({ runnerDir, timelineName = 'document', speed = 
     const start = marks.queue
     const agent = JSON.parse(readFileSync(agentLog, 'utf8'))
     const result = score({
-      runnerStartAt, queuedAt: run.queuedAt, claimAt: run.claimAt, requests: backend.requests, events: backend.events(run.id), eventLines,
+      runnerStartAt, queuedAt: run.queuedAt, claimAt: run.claimAt, requests: backend.requests, events: backend.events(run.id), eventLines, endLine: eventLines.end,
       agent, writes, cpu: { user: end.user - start.user, system: end.system - start.system }, uploads: run.uploads, expectedFiles: timeline.files ?? {}, status: run.status,
     })
     return { ...result, logs: keep ? logs : undefined }

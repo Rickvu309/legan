@@ -7,6 +7,7 @@ export const ROWS = [
   ['lineToPostP50', 'agent line → POST received p50', 'ms'],
   ['lineToPostP95', 'agent line → POST received p95', 'ms'],
   ['lineToPostMax', 'agent line → POST received max', 'ms'],
+  ['resultToDone', 'agent result line → done on server', 'ms'],
   ['exitToDone', 'agent exit → done on server', 'ms'],
   ['sendToDone', 'send → done on server', 'ms'],
   ['bytesDown', 'bytes down (server → runner)', 'B'],
@@ -36,7 +37,7 @@ export function median(values) {
 
 const round = v => v == null ? null : Math.round(v * 10) / 10
 
-export function score({ runnerStartAt, queuedAt, claimAt, requests, events, eventLines, agent, writes, cpu, uploads, expectedFiles, status }) {
+export function score({ runnerStartAt, queuedAt, claimAt, requests, events, eventLines, endLine = null, agent, writes, cpu, uploads, expectedFiles, status }) {
   const firstPoll = requests.find(r => r.route === 'poll')
   const live = events.filter(e => !['done', 'failed', 'stopped', 'question'].includes(e.type))
   const first = types => live.find(e => types.includes(e.type))?.arrive
@@ -54,6 +55,7 @@ export function score({ runnerStartAt, queuedAt, claimAt, requests, events, even
     lineToPostP50: percentile(latencies, 50),
     lineToPostP95: percentile(latencies, 95),
     lineToPostMax: latencies.length ? Math.max(...latencies) : null,
+    resultToDone: end && endLine != null ? end.arrive - agent.emitted[endLine] : null,
     exitToDone: end ? end.arrive - agent.exitAt : null,
     sendToDone: since(end?.arrive),
     bytesDown: requests.reduce((sum, r) => sum + r.bytesOut, 0),
