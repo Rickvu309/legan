@@ -11,6 +11,7 @@ import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { repo } from './repos.mjs'
+import { leganHere, linkCommand, usage } from './command.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { createUpdater, installed } from './update.mjs'
@@ -32,10 +33,12 @@ const USAGE = `Usage:
   legan proxy on|off|status                          let your other computers use the accounts here
   legan version`
 
+const ASKED = new Set(['repo', 'account', 'proxy', 'status', 'link'])
 const print = line => console.log(line)
 const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
+  if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
@@ -48,13 +51,14 @@ export async function main(argv, home = legan()) {
   if (command === 'forget') return forget(home)
   if (command === 'account') return account(home, rest, { commands: commands(), print })
   if (command === 'proxy') return proxyCommand(home, rest, print)
+  if (command === 'link') { print(leganHere()); return 0 }
   if (command === 'version') { print(VERSION); return 0 }
-  print(USAGE)
+  print(usage(USAGE))
   return 64
 }
 
 async function pair(home, code, { server, name }) {
-  if (!code?.trim() || !server) { print(USAGE); return 64 }
+  if (!code?.trim() || !server) { print(usage(USAGE)); return 64 }
   try {
     const api = createApi({ server })
     const previous = home.readConfig()

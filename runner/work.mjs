@@ -10,6 +10,7 @@ import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, unsupported } from './repos.mjs'
 import { uncontained } from './sandbox.mjs'
+import { ANYWHERE } from './command.mjs'
 
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
@@ -70,7 +71,7 @@ async function fetchBase(repo, signal, log) {
   if (!ok) {
     log(`couldn't fetch ${repo.key}: ${timedOut ? 'it took too long' : redact(stderr.trim())}`)
     throw new WorkError('fetch_failed', /couldn't find remote ref/.test(stderr)
-      ? `${repo.key} no longer has a branch named ${repo.defaultBranch}. Add the repository again on this computer with: legan repo add <folder>`
+      ? `${repo.key} no longer has a branch named ${repo.defaultBranch}. In its folder on that computer, run: ${ANYWHERE} repo add .`
       : `This computer couldn't get the latest ${repo.defaultBranch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
   }
   return must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${repo.defaultBranch} branch`)
@@ -228,8 +229,8 @@ async function talk({ agent, model, prompt, place, base, reads, signal, runAgent
 }
 
 export async function build(job, { id, agent, model, prompt, home, repo, blocked, signal, runAgent, agentEnded, emit, onAgent, onDone, send, log, secrets = [], limitMs, checkMs, contained }) {
-  if (!repo) throw new WorkError('repo_missing', `Legan may not build in ${job.repository} on this computer. To allow it, run there: legan repo add <folder>`)
-  if (!existsSync(repo.path)) throw new WorkError('repo_missing', `The folder of ${repo.key} is gone from this computer. Add it again there with: legan repo add <folder>`)
+  if (!repo) throw new WorkError('repo_missing', `Legan may not build in ${job.repository} on this computer. To allow it, run this in its folder there: ${ANYWHERE} repo add .`)
+  if (!existsSync(repo.path)) throw new WorkError('repo_missing', `The folder of ${repo.key} is gone from this computer. In its new folder there, run: ${ANYWHERE} repo add .`)
   let steps = 0
   async function step(label, work) {
     const shown = { id: `legan-${++steps}`, label, detail: '' }

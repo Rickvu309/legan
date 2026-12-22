@@ -17,6 +17,7 @@ import { UNSETTLED, transition } from './run-machine.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { build, forgetOld, invalidJob } from './work.mjs'
+import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const TERMINAL = new Set(['done', 'failed'])
@@ -54,7 +55,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
   const accounts = watchAccounts({ commands, home, log, onChange: () => refreshPoll() })
-  const gathering = { open: false, turn: 0, asked: null }
+  const gathering = { open: false, turn: 0 }
   const signedIn = async () => {
     const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
@@ -307,7 +308,7 @@ export function createRunner({
     return {
       runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
-        ? { error: `The ${AGENTS[agent].name} sign-in on the computer with the account has expired. To sign in again, run this on that computer: legan account login ${agent}`, reason: 'account_expired' }
+        ? { error: `The ${AGENTS[agent].name} sign-in on the computer with the account has expired. To sign in again, run this on that computer: ${ANYWHERE} account login ${agent}`, reason: 'account_expired' }
         : null,
     }
   }
@@ -643,7 +644,7 @@ export function createRunner({
       gathering.open = false
       refreshPoll()
     }
-    gathering.asked = accounts.check()
+    const asked = accounts.check()
     let fresh
     try {
       fresh = await probeAgents(commands, home.tasks)
@@ -653,7 +654,7 @@ export function createRunner({
     }
     const known = new Map((agents ?? []).map(a => [a.id, a.models]))
     learned(fresh.map(a => ({ ...a, ...(known.get(a.id) && { models: known.get(a.id) }) })))
-    void Promise.race([gathering.asked, pause(GATHER_MS)]).then(release)
+    void Promise.race([asked, pause(GATHER_MS)]).then(release)
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
     learnModels(fresh).catch(error => log(`Couldn't list the models on this computer: ${error.message}`))
   }
@@ -779,7 +780,6 @@ export function createRunner({
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
-      const fresh = !agents
       const first = probeNow()
       if (agents) probing = first.finally(() => { probing = null })
       else await first
@@ -791,7 +791,7 @@ export function createRunner({
       setInterval(() => { void learnSandbox(); void tidy() }, probeEveryMs).unref()
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
       const lend = () => host.start().catch(error => log(`Couldn't start the proxy: ${error.message}`))
-      const learned = Promise.all([learnSandbox(), watchRepos(), lend(), fresh && gathering.asked])
+      const learned = Promise.all([learnSandbox(), watchRepos(), lend()])
       await Promise.race([learned, pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
       watchForWake()

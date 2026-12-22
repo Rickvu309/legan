@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
+import { ANYWHERE } from '../command.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { CACHED, setup, withEnv } from './harness.mjs'
 
@@ -147,7 +148,7 @@ test('the runner reports an account, its expiry after a refused run, a new sign-
   const run = ctx.backend.queueRun({ prompt: '[refused]' })
   await ctx.backend.until(() => run.status === 'failed', 30000, 'the refused run')
   const failed = [...run.events.values()].at(-1)
-  assert.deepEqual([failed.error, failed.reason], ['Your Claude Code sign-in on “test-computer” has expired. To sign in again, run this on that computer: legan account login claude', 'account_expired'])
+  assert.deepEqual([failed.error, failed.reason], [`Your Claude Code sign-in on “test-computer” has expired. To sign in again, run this on that computer: ${ANYWHERE} account login claude`, 'account_expired'])
   await ctx.backend.until(() => Date.parse(reported(ctx, 'claude')?.expiresAt) <= Date.now(), 30000, 'the expiry')
   const polls = machine(ctx).polls
   await ctx.backend.until(() => machine(ctx).polls > polls + 5, 30000, 'more status checks')
