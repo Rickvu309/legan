@@ -10,6 +10,7 @@ import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { repo } from './repos.mjs'
 import { createRunner } from './runner.mjs'
+import { sandboxLines } from './sandbox.mjs'
 import { createUpdater, installed } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
@@ -185,6 +186,7 @@ async function status(home) {
     }
   }
   for (const line of agentLines(await probeAgents(commands(), home.tasks))) print(line)
+  for (const line of await sandboxLines()) print(line)
   return code
 }
 
