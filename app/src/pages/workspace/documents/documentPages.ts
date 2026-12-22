@@ -1,39 +1,32 @@
 import type { CSSProperties } from 'react'
-import type { Doc } from '../../../../../shared/index.ts'
-import { blockRuns, hasMarks, sliceRuns, toHtml } from './richText.ts'
+import type { Block, Doc } from '../../../../../shared/index.ts'
+import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
+import { GRID_INSET, letterhead } from './letterhead.ts'
+import type { Grid } from './letterhead.ts'
+import { pageLook, pageSetup, px } from './pageLook.ts'
+import type { LookTemplate, PageSetup, TextStyle, TextType } from './pageLook.ts'
+import { blockRuns, hasMarks, sliceRuns, textOf } from './richText.ts'
 import type { Run } from './richText.ts'
 
-export type TextStyle = { size: number; line: number; before: number; after: number; bold?: boolean; indent?: number; right?: number; font?: string; color?: string }
-type TextType = 'title' | 'h1' | 'h' | 'h3' | 'p' | 'li' | 'check' | 'quote' | 'callout' | 'code' | 'cell'
-export type TextContent = { id: string; type: TextType; text?: string; html?: string; mark?: string; runs?: Run[]; by?: string }
+const TEXT_TYPES: ReadonlySet<string> = new Set(['title', 'p', 'quote', 'callout', 'code', 'table'])
+export type TextContent = { id: string; type: TextType; text?: string; html?: string; mark?: string; runs?: Run[]; by?: string; after?: number; rule?: boolean; stays?: boolean }
 export type TableContent = { id: string; type: 'table'; rows: string[][]; text?: string; html?: string; runs?: Run[]; by?: string }
 export type ContentBlock = TextContent | TableContent
-type TablePart = TableContent & { before: number; hasHeader: boolean }
-export type PageBlock = (TextContent & { before: number }) | TablePart
+type RuledTable = TableContent & { widths: number[]; right: boolean[]; total: boolean }
+type TablePart = RuledTable & { before: number; hasHeader: boolean }
+type GridBlock = Grid & { id: string; type: 'grid'; text?: undefined }
+type FileBlock = TextContent | RuledTable | GridBlock
+const CELL_EDGES = 6.5
+const TABLE_RULES = 2
+const CARRIED = 3
+const opens = (size: number, line: number) => (size < 3.5 * line ? size : 2 * line)
+const HEADINGS: ReadonlySet<string> = new Set(['h1', 'h', 'h3'])
+const LISTS: ReadonlySet<string> = new Set(['li', 'check'])
+export type PageBlock = (TextContent & { before: number; rest?: boolean }) | TablePart | (GridBlock & { before: number })
 type Named = { id: string; title: string }
 
-export const paper = { width: 595.28, height: 841.89, margin: 72, font: 'Arial' }
-export const column = paper.width - 2 * paper.margin
-export const px = (pt: number) => pt * 4 / 3
-const height = paper.height - 2 * paper.margin - 1
-const body: TextStyle = { size: 11, line: 16.5, before: 0, after: 8 }
-export const types: Record<TextType, TextStyle> & { table: { before: number; after: number } } = {
-  title: { size: 21, line: 27, bold: true, before: 0, after: 16 },
-  h1: { size: 16, line: 22, bold: true, before: 16, after: 6 },
-  h: { size: 14, line: 19.5, bold: true, before: 14, after: 5 },
-  h3: { size: 12, line: 17, bold: true, before: 12, after: 4 },
-  p: body,
-  li: { ...body, indent: 18, after: 4 },
-  check: { ...body, indent: 18, after: 4 },
-  quote: { ...body, indent: 12 },
-  callout: { ...body, indent: 12, right: 12, before: 4, after: 12 },
-  code: { size: 9, line: 13.5, before: 4, after: 12, indent: 8, right: 8, font: 'Courier New' },
-  cell: { size: 10, line: 15, before: 0, after: 0 },
-  table: { before: 6, after: 10 },
-}
 export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, issues, documents }: { workspace: { name: string }; issues: Named[]; documents: Named[] }) {
   let n = 0
-  const known: Partial<Record<string, object>> = types
   const blocks = [{ id: 'title', type: 'title' as const, text: doc.title }, ...(doc.body || [])].map((b): ContentBlock => {
     n = b.type === 'ol' ? n + 1 : 0
     if (b.type === 'ol') return { ...b, type: 'li', mark: n + '.' }
@@ -41,22 +34,67 @@ export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, i
     if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
     if (b.type === 'h') return { ...b, type: b.level === 1 ? 'h1' : b.level === 3 ? 'h3' : 'h' }
-    return known[b.type] ? b : { ...b, type: 'p' }
+    return TEXT_TYPES.has(b.type) ? b as ContentBlock : { ...b, type: 'p' }
   }).map((b): ContentBlock => {
     const runs = b.html && b.type !== 'code' ? blockRuns(b) : []
     return hasMarks(runs) ? { ...b, runs } : b
   })
-  const short = (s: string, n: number) => Array.from(s).length > n ? Array.from(s).slice(0, n - 1).join('') + '…' : s
-  return { title: doc.title, runningTitle: short(doc.title, 42), workspace: short(workspace.name, 20), blocks }
+  return { title: doc.title, workspace: workspace.name, blocks }
 }
 
-export const typeStyle = (t: TextStyle): CSSProperties => ({
-  font: (t.bold ? 'bold ' : '') + t.size + 'pt/' + t.line + 'pt ' + (t.font ? t.font + ', monospace' : paper.font + ', sans-serif'),
-  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', letterSpacing: 'normal',
+const cleaned = (b: ContentBlock, bullet: string, column: number): FileBlock => {
+  if (b.type === 'table') {
+    const rows = b.rows.map(row => row.map(typeset))
+    return { ...b, rows, right: numericColumns(rows), total: endsInTotal(rows), widths: columnWidths(rows, column * 20).map(twips => twips / 20) }
+  }
+  if (b.type === 'code') return b
+  const runs = b.runs?.map(run => (run.code ? run : { ...run, text: typeset(run.text) }))
+  return { ...b, text: runs ? textOf(runs) : typeset(b.text || ''), ...(runs ? { runs } : {}), ...(b.mark === '•' ? { mark: bullet } : {}) }
+}
+
+const OPENING_RULE = 9
+type Printed = Pick<Doc, 'title' | 'body' | 'fields' | 'guidelines' | 'project'>
+type Names = Parameters<typeof documentContent>[1] & { projects?: readonly { id: string; name: string }[] | undefined }
+
+export function filePages(doc: Printed, state: Names, template: LookTemplate | null | undefined) {
+  const setup = pageSetup(pageLook(template))
+  const untitled = withoutTitle(doc.body || [], doc.title)
+  const { opening, rest } = !template && doc.title ? openingOf(untitled) : { opening: [], rest: untitled }
+  const { look, column } = setup
+  const printed = (body: Block[]) => documentContent({ title: doc.title, body }, state).blocks.slice(1).map(b => cleaned(b, look.bullet, column))
+  const blocks = printed(rest).map((block, i, all): FileBlock => {
+    const after = all[i + 1]
+    if (block.type === 'grid' || block.type === 'table') return block
+    return {
+      ...block,
+      ...(LISTS.has(block.type) && !LISTS.has(after?.type ?? '') ? { after: look.after } : {}),
+      ...(HEADINGS.has(block.type) || leadsInto(rest[i]!, rest[i + 1]) ? { stays: true } : {}),
+    }
+  })
+  if (template) {
+    const letter = letterhead(setup, { template, title: doc.title, fields: doc.fields, guidelines: doc.guidelines })
+    const grid = (at: string) => (block: Grid, i: number): GridBlock => ({ ...block, id: block.cells.flat().find(line => line.id)?.id ?? at + i, type: 'grid' })
+    return { setup, blocks: [...letter.before.map(grid('before')), ...blocks, ...letter.after.map(grid('after'))] }
+  }
+  const project = state.projects?.find(p => p.id === doc.project)?.name.trim() ?? ''
+  const lines = [
+    ...printed(opening) as TextContent[],
+    ...(namesProject(doc.title, opening, project) ? [] : [{ id: 'project', text: typeset(project) }]),
+  ].map((line, i, all): TextContent => ({ ...line, type: 'opening', ...(i === all.length - 1 ? { after: 12, rule: true } : {}) }))
+  const title: TextContent = { id: 'title', type: 'title', text: typeset(doc.title), stays: true }
+  return { setup, blocks: doc.title ? [title, ...lines, ...blocks] : blocks }
+}
+
+export const fontStack = (font: string) => (font === 'Calibri' ? "Calibri, 'Legan Page', sans-serif" : `'${font}', ${/times|serif|cambria|georgia/i.test(font) ? 'serif' : 'sans-serif'}`)
+
+export const typeStyle = (t: TextStyle, font: string): CSSProperties => ({
+  font: (t.italic ? 'italic ' : '') + (t.bold ? 'bold ' : '') + t.size + 'pt/' + t.line + 'pt ' + (t.font ? t.font + ', monospace' : fontStack(font)),
+  textTransform: t.caps ? 'uppercase' : 'none',
+  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', letterSpacing: 'normal', textIndent: (t.first || 0) + 'pt', textAlign: t.align || 'left',
 })
 
-function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: number, lines: number) {
-  Object.assign(probe.style, typeStyle(style), { width: width + 'pt' })
+function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: number, lines: number, font: string) {
+  Object.assign(probe.style, typeStyle(style, font), { width: width + 'pt' })
   const fits = (n: number) => {
     probe.textContent = text.slice(0, n) || ' '
     return probe.offsetHeight <= Math.round(px(lines * style.line))
@@ -84,79 +122,157 @@ function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: nu
   return { head: text.slice(0, lo), tail: text.slice(lo), height: Math.round(probe.offsetHeight / px(style.line)) * style.line }
 }
 
-export function paginate(blocks: ContentBlock[], probe: HTMLElement) {
+type Measured = { text: string; style: TextStyle; width: number }
+
+function heightsOf(probe: HTMLElement, items: Measured[], font: string) {
+  const nodes = items.map(({ text, style, width }) => {
+    const node = document.createElement('div')
+    Object.assign(node.style, typeStyle(style, font), { width: width + 'pt' })
+    node.textContent = text || ' '
+    return node
+  })
+  probe.removeAttribute('style')
+  probe.replaceChildren(...nodes)
+  const heights = nodes.map((node, i) => Math.round(node.offsetHeight / px(items[i]!.style.line)) * items[i]!.style.line)
+  probe.replaceChildren()
+  return heights
+}
+
+export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types, column, height, paper }: PageSetup) {
   const pages: PageBlock[][] = [[]]
-  let page = pages[0]!, left = height, gap = 0
+  let page = pages[0]!, left = height, gap = 0, blank = 0, sizes: number[] = []
+  const above = (before = 0) => (page.length ? blank + Math.max(gap, before) : 0)
   function advance() {
     if (!page.length) return
+    const lead = page.findLastIndex(b => !('stays' in b && b.stays)) + 1
+    const carried = lead > 0 && page.length - lead <= CARRIED ? page.splice(lead) : [], heights = sizes.slice(lead)
     page = []
     pages.push(page)
     left = height
     gap = 0
+    blank = 0
+    sizes = []
+    carried.forEach((b, i) => put(b as TextContent, above(types[(b as TextContent).type].before), heights[i]!))
   }
-  function put(b: TextContent | Omit<TablePart, 'before'>, before: number, size: number) {
+  function put(b: TextContent | GridBlock | Omit<TablePart, 'before'>, before: number, size: number) {
     page.push({ ...b, before })
+    sizes.push(size)
     left -= before + size
-    gap = types[b.type].after
+    blank = b.type === 'table' ? types.p.line : 0
+    gap = 'after' in b && b.after != null ? b.after : types[b.type].after
   }
 
-  function table(b: TableContent) {
-    const width = column / b.rows[0]!.length - 13
+  const widthOf = (style: TextStyle) => column - (style.indent || 0) - (style.right || 0)
+  const cellStyle = (b: RuledTable, r: number) => ({ ...types.cell, bold: r === 0 || (b.total && r === b.rows.length - 1) })
+  const cellWidth = (b: RuledTable, i: number) => Math.max(1, b.widths[i]! - 10)
+  const measured = heightsOf(probe, blocks.flatMap((b): Measured[] => (
+    b.type === 'table' ? b.rows.flatMap((row, r) => row.map((text, i) => ({ text, style: cellStyle(b, r), width: cellWidth(b, i) })))
+      : b.type === 'grid' ? b.cells.flatMap((lines, i) => lines.map(({ text, style }) => ({ text, style, width: b.widths[i]! - (b.widths.length > 1 ? 2 * GRID_INSET : 0) })))
+        : [{ text: b.text || '', style: types[b.type], width: widthOf(types[b.type]) }]
+  )), paper.font).values()
+  const next = () => measured.next().value!
+  const whole = blocks.map(b => (b.type === 'table' ? b.rows.map(row => row.map(next)) : b.type === 'grid' ? b.cells.map(lines => lines.map(next)) : [[next()]]))
+
+  function grid(b: GridBlock, tall: number[][]) {
+    const inside = (i: number) => b.widths[i]! - (b.widths.length > 1 ? 2 * GRID_INSET : 0)
+    let cells = b.cells.map((lines, i) => lines.map((line, j) => ({ ...line, height: tall[i]![j]! })))
+    let lead = b.above ?? 0
+    do {
+      if (page.length && left - above(lead) < Math.max(...cells.map(lines => (lines[0] ? lines[0].style.before + lines[0].style.line : 0)))) advance()
+      const room = left - above(lead)
+      const rest: typeof cells = [], heights: number[] = []
+      const taken = cells.map((lines, i) => {
+        const own: typeof lines = []
+        let used = 0, at = 0
+        for (; at < lines.length; at++) {
+          const line = lines[at]!, { style } = line
+          if (used + style.before + line.height <= room + .01) { own.push(line); used += style.before + line.height + style.after; continue }
+          const fits = Math.floor((room - used - style.before) / style.line)
+          if (fits < 1) break
+          const { head, tail, height: size } = takeLines(probe, line.text, style, inside(i), fits, paper.font)
+          own.push({ ...line, text: head, height: size })
+          used += style.before + size
+          if (tail) {
+            const more = { ...style, before: 0 }
+            rest[i] = [{ ...line, text: tail, style: more, height: takeLines(probe, tail, more, inside(i), 9999, paper.font).height }, ...lines.slice(at + 1)]
+          }
+          break
+        }
+        rest[i] ??= lines.slice(at + (at < lines.length && own.length > at ? 1 : 0))
+        heights[i] = used
+        return own
+      })
+      const more = rest.some(lines => lines.length)
+      put({ ...b, cells: taken, ...(more ? { after: 0 } : {}) }, above(lead), Math.max(...heights))
+      cells = rest
+      lead = 0
+      if (more) advance()
+    } while (cells.some(lines => lines.length))
+  }
+
+  function table(b: RuledTable, tall: number[][]) {
+    const sizes = tall.map(row => Math.max(...row) + CELL_EDGES), last = b.rows.length - 1, together = keepsTogether(b.rows)
+    const needs = (r: number) => (r === 0 ? sizes.slice(0, together ? undefined : 3) : !together && r === last - 1 ? sizes.slice(r) : [sizes[r]!]).reduce((sum, size) => sum + size, 0)
     let repeat: { size: number; cells: string[] } | null = null, group: TablePart | null = null
+    const room = () => left - (group ? 0 : above() + TABLE_RULES + (repeat?.size ?? 0))
     b.rows.forEach((cells, index) => {
       let row = cells
-      const header = index === 0
+      const need = needs(index) <= height ? needs(index) : sizes[index]!
+      if (page.length && need > room()) { advance(); group = null }
       do {
-        let before = group ? 0 : Math.max(gap, types.table.before)
-        const room = () => left - before - (!group && repeat ? repeat.size : 0) - 10
-        const fit = (lines: number) => row.map(c => takeLines(probe, c, { ...types.cell, bold: header }, Math.max(1, width), lines))
-        let parts = room() >= types.cell.line ? fit(Math.floor(room() / types.cell.line)) : null
-        const orphan = header && b.rows.length > 1 && parts && room() - Math.max(...parts.map(p => p.height)) < 25
-        const firstDataRow = group?.hasHeader && group.rows.length === 1
-        if (!parts || (page.length && (orphan || (!firstDataRow && parts.some(p => p.tail))))) {
-          advance()
-          group = null
-          before = 0
-          parts = fit(Math.floor(room() / types.cell.line))
-        }
+        if (page.length && room() < types.cell.line + CELL_EDGES) { advance(); group = null }
+        const lines = Math.max(1, Math.floor((room() - CELL_EDGES) / types.cell.line + .001))
+        const whole = row === cells
+        const parts = row.map((text, i) => (whole && tall[index]![i]! <= lines * types.cell.line + .01 ? { head: text, tail: '', height: tall[index]![i]! }
+          : takeLines(probe, text, cellStyle(b, index), cellWidth(b, i), lines, paper.font)))
         if (!group) {
-          put({ ...b, rows: repeat ? [repeat.cells] : [], hasHeader: header || !!repeat }, before, 1 + (repeat?.size || 0))
+          put({ ...b, rows: repeat ? [repeat.cells] : [], total: false, hasHeader: index === 0 || !!repeat }, above(), TABLE_RULES + (repeat?.size ?? 0))
           group = page.at(-1) as TablePart
         }
-        const size = Math.max(...parts.map(p => p.height)) + 9
+        const size = Math.max(...parts.map(p => p.height)) + CELL_EDGES
         group.rows.push(parts.map(p => p.head))
+        if (b.total && index === last) group.total = true
         left -= size
         row = parts.map(p => p.tail)
-        if (row.some(Boolean)) {
-          advance()
-          group = null
-        }
-        if (header && size < height / 3 && parts.every((p, i) => p.head === cells[i])) repeat = { size, cells }
+        if (row.some(Boolean)) { advance(); group = null }
+        if (index === 0 && whole && size < height / 3 && parts.every(p => !p.tail)) repeat = { size, cells }
       } while (row.some(Boolean))
     })
   }
 
-  for (const b of blocks) {
-    if (b.type === 'table') { table(b); continue }
-    const style = types[b.type]
-    let text = b.text || '', mark = b.mark, runs = b.runs
+  blocks.forEach((b, at) => {
+    if (b.type === 'table') return table(b, whole[at]!)
+    if (b.type === 'grid') return grid(b, whole[at]!)
+    const style = types[b.type], width = widthOf(style), edge = b.rule ? OPENING_RULE : 0, hangs = style.bold ? 0 : style.line - style.size * types.cell.line / types.cell.size, size = whole[at]![0]![0]!
+    const follower = blocks[at + 1]
+    const hanging = types.p.line * (1 - 1 / look.line)
+    const kept = !follower || follower.type === 'table' || follower.type === 'grid' ? 0 : opens(whole[at + 1]![0]![0]!, types[follower.type].line)
+    let text = b.text || '', mark = b.mark, runs = b.runs, rest = false
     do {
-      let before = page.length ? Math.max(gap, style.before) : 0
-      const minimum = style.line + (style.bold ? style.after + 2 * body.line : 0)
-      if (left - before < minimum) { advance(); before = 0 }
-      const width = column - (style.indent || 0) - (style.right || 0)
-      let part = takeLines(probe, text, style, width, Math.floor((left - before) / style.line))
+      const shape = rest && style.first ? { ...style, first: 0 } : style
+      const fit = (lines: number) => (!rest && size <= lines * style.line + .01 ? { head: text, tail: '', height: size } : takeLines(probe, text, shape, width, lines, paper.font))
+      let before = above(style.before)
+      if (left - before + (b.stays ? hanging : hangs) < (b.stays ? size + (b.after ?? style.after) + kept : style.line + edge) && size < height) { advance(); before = above(style.before) }
+      let part = fit(Math.floor((left - before + hangs) / style.line))
       if (part.tail && page.length && (style.bold || part.height === style.line)) {
         advance()
-        before = 0
-        part = takeLines(probe, text, style, width, Math.floor(left / style.line))
+        before = above(style.before)
+        part = fit(Math.floor((left - before + hangs) / style.line))
       }
-      put({ ...b, text: part.head, mark, runs: runs && sliceRuns(runs, 0, part.head.length) }, before, part.height)
+      if (part.tail && !style.bold) {
+        const lines = Math.round(part.height / style.line)
+        if (takeLines(probe, part.tail, { ...style, first: 0 }, width, 2, paper.font).height === style.line) {
+          if (lines === 2 && page.length) { advance(); before = above(style.before) }
+          part = fit(lines === 2 ? Math.floor((left - before + hangs) / style.line) : Math.max(1, lines - 1))
+        }
+      }
+      put({ ...b, text: part.head, mark, runs: runs && sliceRuns(runs, 0, part.head.length), ...(rest ? { rest } : {}), ...(rest || part.tail ? { stays: false } : {}) }, before, part.height + edge)
+      rest = true
       mark = undefined
       text = part.tail
       runs = runs && sliceRuns(runs, part.head.length)
       if (text) advance()
     } while (text)
-  }
+  })
   return pages
 }

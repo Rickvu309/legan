@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { filePages } from './documentPages.ts'
+import type { Block } from '../../../../../shared/index.ts'
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+test('Layout and the Word export read page text with one set of rules', () => {
+  assert.equal(read('./docxText.ts'), read('../../../../../server/src/modules/documents/docxText.ts'), 'copy server/src/modules/documents/docxText.ts over app/src/pages/workspace/documents/docxText.ts')
+})
+
+const state = { workspace: { name: 'W' }, issues: [], documents: [] }
+const pages = (body: Block[], project?: string) => filePages({ title: 'Báo cáo quý I', body, ...(project ? { project } : {}) } as Parameters<typeof filePages>[0], { ...state, projects: [{ id: 'q1', name: 'Tư vấn thuế' }, { id: 'same', name: 'báo cáo quý I' }] }, null).blocks
+const p = (id: string, text: string): Block => ({ id, type: 'p', text })
+
+test('a report opens with its title, who it is for and its project, then the text', () => {
+  const [title, address, project, text] = pages([p('a', 'Kính gửi: Ban Giám đốc'), p('b', 'Doanh thu tăng 18 %.')], 'q1')
+  assert.deepEqual([title, address, project, text].map(b => [b!.type, b!.text]), [['title', 'Báo cáo quý I'], ['opening', 'Kính gửi: Ban Giám đốc'], ['opening', 'Tư vấn thuế'], ['p', 'Doanh thu tăng 18%.']])
+  assert.deepEqual([address, project].map(b => 'rule' in b! && b.rule), [false, true], 'one rule, under the last line')
+})
+
+test('every line of facts under the title joins the opening block', () => {
+  const blocks = pages([p('a', 'Kính gửi: Ban Giám đốc'), p('b', 'Từ: Nhóm tư vấn'), p('c', 'Ngày: 22/12/2026'), p('d', 'Dự án: Tư vấn thuế 2027'), p('e', 'Doanh thu tăng.')], 'q1')
+  assert.deepEqual(blocks.map(b => b.type), ['title', 'opening', 'opening', 'opening', 'opening', 'p'], 'the project is not named twice')
+})
+
+test('a report with no address and no other project name has no opening block', () => {
+  assert.deepEqual(pages([p('b', 'Doanh thu tăng.')]).map(b => b.type), ['title', 'p'])
+  assert.deepEqual(pages([p('b', 'Doanh thu tăng.')], 'same').map(b => b.type), ['title', 'p'])
+})
+
+test('a first heading that repeats the title is printed once', () => {
+  assert.deepEqual(pages([{ id: 'a', type: 'h', text: 'báo cáo quý i ' }, p('b', 'Doanh thu tăng.')]).map(b => b.text), ['Báo cáo quý I', 'Doanh thu tăng.'])
+})
