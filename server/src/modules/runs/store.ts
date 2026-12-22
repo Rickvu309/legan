@@ -1051,11 +1051,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         await settle(tx, row)
       } else if (row.state === 'running') {
         Object.assign(row, { state: 'stopping', stop_requested_at: now })
+        if (row.work) await rules.grants?.end(tx, row.id)
         await show(tx, row, true)
         await wake.notify(tx, accountId)
         logFor(row).info('runs.stop_asked', {})
       } else if (row.state === 'lost' && !row.stop_requested_at) {
         Object.assign(row, { stop_requested_at: now, lost_while: 'stopping' })
+        if (row.work) await rules.grants?.end(tx, row.id)
         await show(tx, row, true)
         logFor(row).info('runs.stop_asked', { lost: true })
       } else if (row.work && row.state === 'waiting_input' && (await latestOf(tx, accountId, row.session_id))?.id === row.id) {

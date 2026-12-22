@@ -351,3 +351,28 @@ test('a disconnect that races a finish ends the build one way: finished with its
   }
   assert.deepEqual(ends, new Set(['done', 'failed']))
 })
+
+test('a stop ends the build’s use of its account at once, also when its computer ignores the stop or has gone silent', async () => {
+  const s = await bench()
+  const open = new Set<string>()
+  s.runs.workGrants({
+    issue: async (_tx, { run }) => {
+      open.add(run)
+      return { proxy: { machine: s.desk.machineId, address: null, grant: 'grant' } }
+    },
+    end: async (_tx, run) => void open.delete(run),
+  })
+  for (const [i, silent] of [false, true].entries()) {
+    const run = await s.start(work(s.laptop.machineId, i + 1))
+    const spec = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+    if (silent) await s.lose()
+    assert.deepEqual([...open], [run.id])
+    await s.runs.stop(s.accountId, run.id)
+    assert.deepEqual([...open], [])
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 2, type: 'text', text: 'Still working.' }])
+    assert.deepEqual([await s.state(run), open.size], ['stopping', 0])
+    await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 3, type: 'stopped' }])
+    assert.equal(await s.state(run), 'stopped')
+  }
+})
