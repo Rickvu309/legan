@@ -25,6 +25,9 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
 | `LOG_LEVEL` | Set by `railway config apply` to `info` | no |
+| `DECK_ENGINE` | Set by `railway config apply` to `off`; `off` or `on`. `on` gives runs that ask for slides the deck tools; turning it off again keeps every deck readable | no |
+| `DECKS_WORKING`, `DECKS_AWAKE` | Defaults 4 and 8. How many deck calls run at once, and how many idle deck processes stay ready. Each process holds about 240 MB | no |
+| `DECK_MEMORY_MB` | Default 700. A deck process that passes it is ended, and the deck stays as it was before that call | no |
 | `PORT` | Set by Railway (default 8787) | no |
 | `RAILWAY_GIT_COMMIT_SHA` | Set by Railway from GitHub build | no |
 | `LEGAN_VERSION` | Set to deployed commit during deploy | no |

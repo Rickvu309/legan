@@ -10,7 +10,7 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(API + path, init)
   if (!res.ok) {
     const body = await res.json().catch(() => null)
-    throw new Error(body?.error || `The local worker answered ${res.status}.`)
+    throw new Error(body?.error || 'Your computer didn’t answer Legan. Check that it’s on, then try again.')
   }
   return res
 }
@@ -30,7 +30,7 @@ const local: Engine = {
       onEvent(event)
     }
     source.onerror = () => {
-      if (source.readyState === EventSource.CLOSED) onEvent({ type: 'failed', error: 'The local worker lost this run. It may have restarted.' })
+      if (source.readyState === EventSource.CLOSED) onEvent({ type: 'failed', error: 'Legan lost contact with your computer, so this work stopped. Check that it’s on, then try again.' })
     }
     return () => source.close()
   },

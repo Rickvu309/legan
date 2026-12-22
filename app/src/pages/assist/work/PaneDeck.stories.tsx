@@ -27,11 +27,11 @@ function deckSession() {
   addServerDocuments()
   update(s => ({
     agentSessions: [{
-      id: 'story-pane-deck', issue: null, document: DECK, documents: [DECK], project: null, title: 'Launch review deck', creator: s.session.me,
+      id: 'story-pane-deck', issue: null, document: DECK, documents: [DECK], project: null, title: 'Land review deck', creator: s.session.me,
       createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: 'story-pane-deck', plan: null, folder: 'work-story-pane-deck',
       runs: [{ id: 'run-pane-deck-1', state: 'done', startedAt: ago(40), endedAt: ago(30), agent: 'claude', model: 'sonnet' }],
       activities: [
-        { id: 'run-pane-deck-1-ask', runId: 'run-pane-deck-1', at: ago(40), type: 'prompt', body: 'Make a short deck for the launch review.' },
+        { id: 'run-pane-deck-1-ask', runId: 'run-pane-deck-1', at: ago(40), type: 'prompt', body: 'Make a short deck for the land review.' },
         { id: 'run-pane-deck-1-end', runId: 'run-pane-deck-1', at: ago(30), type: 'response', body: 'The deck is ready.' },
       ],
     }, ...s.agentSessions],
@@ -458,7 +458,7 @@ function reviewedDeckSession({ retitle = false } = {}) {
       const at = (n: number) => `2026-12-16T09:${10 + n}:00`
       return { ...d, slides: after, versions: [{ n: 3, at: at(3), by: 'legan', note: 'Legan added a slide', slides: after }, { n: 2, at: at(2), by: 'legan', note: 'Saved', slides: d.slides! }, { n: 1, at: at(1), by: 'legan', note: 'Made the deck', slides: d.slides! }] }
     }),
-    documentVersions: [1, 2, 3].map(n => ({ id: `ver_${DECK}_${n}`, document: DECK, kind: 'deck', n, rev: n, at: `2026-12-16T09:${10 + n}:00.000Z`, applied: true, bytes: 1200, restoredFrom: null, title: 'Launch review deck', reason: n === 3 ? 'agent' : 'edit', run: n === 3 ? 'run-pane-deck-1' : null, by: 'legan' } as DocumentVersion)),
+    documentVersions: [1, 2, 3].map(n => ({ id: `ver_${DECK}_${n}`, document: DECK, kind: 'deck', n, rev: n, at: `2026-12-16T09:${10 + n}:00.000Z`, applied: true, bytes: 1200, restoredFrom: null, title: 'Land review deck', reason: n === 3 ? 'agent' : 'edit', run: n === 3 ? 'run-pane-deck-1' : null, by: 'legan' } as DocumentVersion)),
   }))
   requestReview(DECK, 3)
   return to

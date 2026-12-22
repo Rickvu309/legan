@@ -1,13 +1,14 @@
 metadata:
   purpose: Workspace home, initiatives, projects, updates and the document routes.
 layer: feature
-public: [data.ts, index.tsx]
+public: [data.ts, demo.ts, index.tsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/files
   - app/src/lib/remote
+  - app/src/pages/factory
   - app/src/pages/workspace/documents
   - app/src/pages/workspace/kit
   - app/src/shell

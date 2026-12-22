@@ -9,14 +9,3 @@ export function SearchButton() {
     </button>
   )
 }
-
-export function SearchDialog() {
-  return (
-    <dialog className="docs-search-dialog" aria-label="Search the docs" data-search-dialog>
-      <form method="dialog" className="docs-search-form">
-        <p className="docs-search-soon">Search is coming soon.</p>
-        <button type="submit" className="docs-search-close">Close</button>
-      </form>
-    </dialog>
-  )
-}

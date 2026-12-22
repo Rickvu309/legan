@@ -3,7 +3,7 @@ import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../lib/agent/agentSession.ts'
 import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
 import { withQuote } from './quote.ts'
-import { data } from './data.ts'
+import { data } from './demo.ts'
 import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -129,7 +129,7 @@ test('a session started without a title is named by its issue, then its first re
     sessions: [base('on-issue', { title: ' ', issue: 'ADV-1' }), prompt('asked', 'Add a Next steps section\nwith three bullets'), base('bare', { title: '' })],
     issues: [{ id: 'ADV-1', title: 'Tax alert brief', status: 'todo' }],
   })
-  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Tax alert brief', 'Untitled session'])
+  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Tax alert brief', 'Untitled chat'])
   assert.deepEqual(ids(workList({ sessions: [prompt('asked', 'Add a Next steps section')], query: 'next steps' }).loose), ['asked'])
 })
 
@@ -153,6 +153,14 @@ test('a run queued for a known reason says what it waits for, without a spinner;
   assert.deepEqual([by['none']!.status, by['none']!.subtitle, by['none']!.live], ['waiting', 'Waiting for a computer', true])
   assert.deepEqual([by['ready']!.status, by['ready']!.subtitle], ['waiting', 'Waiting for Claude Code to be ready'])
   assert.deepEqual([by['later']!.status, by['later']!.subtitle], ['running', 'Starting…'])
+})
+
+test('a row calls the file being written what the chat calls it, and leaves a finished answer in its own words', () => {
+  const line = (session: AgentSession) => workList({ sessions: [session] }).loose[0]!.subtitle
+  const writing = (file: string) => applyEvent(running('a'), 'a-r', { type: 'step', id: 'w1', tool: 'Write', label: `Writing ${file}` }, NOW)
+  assert.deepEqual([line(writing('report.md')), line(writing('deck.json')), line(writing('notes.md'))], ['Writing the document', 'Writing the deck', 'Writing notes.md'])
+  assert.equal(line(running('a')), 'Working…')
+  assert.equal(line(applyEvent(running('a'), 'a-r', { type: 'done', text: 'I saved it as report.md' }, NOW)), 'I saved it as report.md')
 })
 
 test('a run its computer has not confirmed reads as starting in its row, like a queued one, until the record says it is confirmed', async () => {

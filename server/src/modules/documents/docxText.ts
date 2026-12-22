@@ -12,26 +12,12 @@ export function typeset(text: string): string {
     .replace(CURRENCY_NUMBER, '$1\u00a0')
 }
 
-const VIETNAMESE = /[ăâđêôơưĂÂĐÊÔƠƯàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]/u
-
-export function isVietnamese(text: string): boolean {
-  const words = text.split(/\s+/).filter(w => /\p{L}/u.test(w))
-  return words.filter(w => VIETNAMESE.test(w)).length > words.length * 0.35
-}
-
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-
-export function monthOf(at: Date, vietnamese: boolean): string {
-  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: 'numeric' }).formatToParts(at)
-    .filter(p => p.type === 'year' || p.type === 'month').map(p => Number(p.value))
-  return vietnamese ? `Tháng ${month} năm ${year}` : `${MONTHS[(month ?? 1) - 1]} ${year}`
-}
-
 const UNIT = '%|‰|x|k|m|b|bn|tỷ|triệu|nghìn|lần|ngày|tháng|năm|giờ|đồng|vnd|usd|days|months|years|hours|million|billion'
 const NUMBER = new RegExp(`^[(+\\-−]*(?:[$€£¥]|(?:vnd|usd|eur)\\s)?[+\\-−]?\\d[\\d.,\\s]*(?:(?:${UNIT})\\s*){0,2}\\)?$`, 'iu')
-const NO_VALUE = /^(?:[-–—]|n\/a)?$/iu
+const NO_VALUE = /^(?:\p{Pd}|n\/a)?$/iu
 const MOSTLY = 0.75
-const TOTAL = /^(?:(?:tổng|total|grand total)(?=[\s:]|$)|cộng\s*:?$)/iu
+const TOTAL = /^(?:(?:tổng(?!\s+(?:giám đốc|công ty|cục|thầu|biên tập|thư ký|lãnh sự))|total|grand total)(?=[\s:]|$)|cộng\s*:?$)/iu
+const WHOLE = /^toàn(?=\s)/iu
 
 export function numericColumns(rows: string[][]): boolean[] {
   return (rows[0] ?? []).map((_, c) => {
@@ -40,7 +26,38 @@ export function numericColumns(rows: string[][]): boolean[] {
   })
 }
 
-export const isTotalRow = (row: string[]): boolean => TOTAL.test(row[0]?.trim() ?? '')
+function amountOf(cell: string, decimal: ',' | '.'): number | null {
+  const text = cell.trim()
+  if (!NUMBER.test(text) || text.includes('%')) return null
+  const digits = text.replace(/[^\d.,()\-−]/g, '')
+  const plainDigits = digits.replaceAll(decimal === ',' ? '.' : ',', '').replace(decimal, '.').replace(/[()\-−]/g, '')
+  const amount = Number(plainDigits)
+  if (!plainDigits || Number.isNaN(amount)) return null
+  return /^[(\-−]/.test(digits) ? -amount : amount
+}
+
+function sumsAbove(rows: string[][], columns: number[], decimal: ',' | '.'): boolean {
+  const last = rows.length - 1
+  let summable = 0
+  let matching = 0
+  for (const c of columns) {
+    const amounts = rows.slice(1).map(r => amountOf(r[c] ?? '', decimal))
+    const total = amounts[last - 1]
+    const above = amounts.slice(0, -1)
+    if (total === null || total === undefined || total === 0 || above.some(a => a === null)) continue
+    summable++
+    const sum = above.reduce<number>((a, b) => a + (b ?? 0), 0)
+    if (Math.abs(sum - total) <= Math.abs(total) * 0.002) matching++
+  }
+  return matching > 0 && matching * 2 >= summable && last >= 3
+}
+
+export function endsInTotal(rows: string[][]): boolean {
+  const columns = numericColumns(rows).flatMap((numeric, c) => (numeric ? [c] : []))
+  if (rows.length < 2 || !columns.length) return false
+  const label = rows.at(-1)?.[0]?.trim() ?? ''
+  return TOTAL.test(label) || (WHOLE.test(label) && (sumsAbove(rows, columns, ',') || sumsAbove(rows, columns, '.')))
+}
 
 const CELL_PADDING = 200
 const CHAR_WIDTH = 130
@@ -72,8 +89,43 @@ export function withoutTitle<B extends AnyBlock>(blocks: B[], title: string): B[
   return first?.type === 'h' && plain(first.text ?? '') === plain(title) ? blocks.slice(at + 1) : blocks
 }
 
-export const wordsIn = (blocks: AnyBlock[]): number =>
-  blocks.flatMap(b => (b.rows?.flat() ?? [b.text ?? '']).flatMap(t => t.split(/\s+/))).filter(Boolean).length
+const PROJECT = 'dự án|project'
+const FACTS = new RegExp(`^(?:kính gửi|gửi|từ|người gửi|người nhận|khách hàng|ngày|về|v/v|to|from|for|prepared for|prepared by|attention|client|date|subject|re|${PROJECT})\\s*:`, 'iu')
+const DATE_LINE = /^(?:[^,:]{2,40},\s*)?ngày\s+\d{1,2}\s*(?:\/|tháng)\s*\d{1,2}\s*(?:\/|năm)\s*\d{4}\.?$/iu
+const LONGEST_FACT = 400
 
-export const hasCover = (blocks: AnyBlock[], rule: { fromWords: number; fromHeadings: number }): boolean =>
-  wordsIn(blocks) >= rule.fromWords && blocks.filter(b => b.type === 'h').length >= rule.fromHeadings
+const isFact = (b: AnyBlock): boolean => {
+  const text = b.type === 'p' ? b.text?.trim() ?? '' : ''
+  return text.length <= LONGEST_FACT && (FACTS.test(text) || DATE_LINE.test(text))
+}
+
+export function openingOf<B extends AnyBlock>(blocks: B[]): { opening: B[]; rest: B[] } {
+  const isBlank = (b: B) => b.type === 'p' && !b.text?.trim()
+  const end = blocks.findIndex(b => !isBlank(b) && !isFact(b))
+  const facts = end < 0 ? blocks : blocks.slice(0, end)
+  const last = facts.findLastIndex(isFact)
+  return { opening: facts.slice(0, last + 1).filter(isFact), rest: last < 0 ? blocks : blocks.slice(last + 1) }
+}
+
+const PROJECT_LINE = new RegExp(`^(?:${PROJECT})\\s*:`, 'imu')
+
+export function namesProject(title: string, opening: AnyBlock[], project: string): boolean {
+  const said = opening.map(b => b.text ?? '')
+  return !plain(project) || said.some(text => PROJECT_LINE.test(text)) || [title, ...said].some(text => plain(text).includes(plain(project)))
+}
+
+const KEPT_TABLE_ROWS = 6
+
+export const keepsTogether = (rows: string[][]): boolean => rows.length <= KEPT_TABLE_ROWS
+
+const LED_INTO = new Set(['table', 'li', 'ol', 'check', 'quote', 'code'])
+
+export const leadsInto = (block: AnyBlock, next: AnyBlock | undefined): boolean => block.type === 'p' && !!block.text?.trim() && LED_INTO.has(next?.type ?? '')
+
+export type FormattedTable = { rows: string[][]; cellHtml?: (string | null)[][] | undefined }
+
+export function cellHtmlOf(table: FormattedTable): (row: number, column: number) => string | undefined {
+  const { rows, cellHtml } = table
+  const fits = !!cellHtml && cellHtml.length <= rows.length && cellHtml.every((cells, r) => cells.length <= (rows[r]?.length ?? 0))
+  return (row, column) => (fits ? cellHtml[row]?.[column] ?? undefined : undefined)
+}

@@ -285,3 +285,19 @@ const chipsAt = (width: number, title: string, expected: Parameters<typeof chips
 
 export const NewIssueChipsOneLineAt390 = chipsAt(390, 'New issue at 390px', { whole: [LONG_PERSON] })
 export const NewIssueChipsOneLineAt320 = chipsAt(320, 'New issue at 320px', { someCut: true })
+
+const WORK_ISSUE = 'pages--work-home-issue-tab'
+export const NewIssueInWorkAt390: Story = {
+  ...inFrame(WORK_ISSUE, 390, 'New issue in Work at 390px'),
+  name: 'New issue in Work at 390px, the chips wrap side by side above Create issue',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, WORK_ISSUE, (found: Document) => !!found.querySelector('.ni-chips'))
+    const row = doc.querySelector('.ni-chips')!
+    await waitFor(() => {
+      const chips = [...row.querySelectorAll('.ni-chip')].map(chip => chip.getBoundingClientRect())
+      expect(chips.length).toBeGreaterThan(5)
+      expect(new Set(chips.map(chip => Math.round(chip.top))).size, 'rows of chips').toBeLessThanOrEqual(3)
+      expect(doc.querySelector('.ni-submit')!.getBoundingClientRect().top, 'Create issue sits under the chips').toBeGreaterThanOrEqual(row.getBoundingClientRect().bottom)
+    })
+  },
+}

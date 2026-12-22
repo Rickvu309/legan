@@ -113,7 +113,7 @@ export function HomePage({ team, tab, options, description, details, automations
   const recentHidden = home.recentHidden && latest.length > 0
   const restore = recentHidden ? [{ id: 'show-recent', icon: 'docRow', label: 'Show recently updated', onSelect: () => setHome({ recentHidden: false }) }] : []
   const resources = homeResources({ workspace, team, documents: docs, create, restore })
-  const mark = (size: number) => team ? <Icon name={team.icon} size={size} /> : <WorkspaceAvatar label={workspace.initials} size={size} />
+  const mark = (size: number) => team ? <Icon name={team.icon} size={size} /> : <WorkspaceAvatar label={workspace.initials} color={workspace.color} size={size} />
   const title = <>
     {mark(16)}<Text tone="inherit" truncate title={name}>{name}</Text>
     {options}

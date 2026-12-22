@@ -174,7 +174,53 @@ test('random marked text survives the round trip', () => {
     const want = blocks(blocksToMarkdown(back))
     assert.deepEqual(strip(back), strip(want), JSON.stringify(block))
     assert.equal(back[0] && 'text' in back[0] ? back[0].text : null, text, JSON.stringify(block))
+    const table: Block = { id: 't', type: 'table', rows: [['Đầu', 'mục'], [text, 'x']], cellHtml: [[null, null], [html, null]] }
+    const [again] = blocks(blocksToMarkdown([table]))
+    assert.equal(again?.type === 'table' ? again.rows[1]?.[0] : null, text, JSON.stringify(table))
   }
+})
+
+const FORMATTED: Block = {
+  id: 't', type: 'table',
+  rows: [['Doanh nghiệp', 'Nguồn'], ['Viettel Post', 'Báo cáo và ước tính'], ['Delhivery', 'Không có']],
+  cellHtml: [[null, null], ['<b>Viettel Post</b>', '<a href="https://nguon.vn/a?x=1">Báo cáo</a> và <i>ước tính</i>'], [null, null]],
+}
+const FORMATTED_MD = '| Doanh nghiệp | Nguồn |\n| --- | --- |\n| **Viettel Post** | [Báo cáo](https://nguon.vn/a?x=1) và *ước tính* |\n| Delhivery | Không có |\n'
+
+test('a stored table with links and marks in its cells reaches the agent whole, and comes back whole from an edit elsewhere in the document', () => {
+  assert.equal(blocksToMarkdown([FORMATTED]), FORMATTED_MD)
+  const back = markdownToBlocks(`Mở đầu.\n\n${FORMATTED_MD}\n| Mới |\n| --- |\n| [x](javascript:alert) **y** |\n`, { previous: [FORMATTED] })
+  assert.ok(back.ok)
+  assert.deepEqual(back.value[1], FORMATTED)
+  assert.deepEqual(strip(back.value)[2], { type: 'table', rows: [['Mới'], ['x y']], cellHtml: [[null], ['x <b>y</b>']] })
+})
+
+test('links and marks an agent writes in a table cell are stored with the table', () => {
+  assert.deepEqual(strip(blocks(FORMATTED_MD)), strip([FORMATTED]))
+  assert.equal(blocksToMarkdown(blocks(FORMATTED_MD)), FORMATTED_MD)
+})
+
+const sourceLink = (n: number) => `<a href="https://nguon.vn/${n}">Xem nguồn</a>`
+
+test('a table whose marks no longer fit it is read as plain text, and the document is still accepted', () => {
+  const rows = [['Nguồn'], ['Xem nguồn'], ['Xem nguồn']]
+  const plain = blocksToMarkdown([{ id: 't', type: 'table', rows }])
+  for (const cellHtml of [[[null], [sourceLink(1)], [sourceLink(2)], [sourceLink(3)]], [[null], [sourceLink(1), sourceLink(2)], [sourceLink(3)]]]) {
+    const stored = parseDocumentBody([{ id: 't', type: 'table', rows, cellHtml }])
+    assert.ok(stored.ok)
+    assert.equal(blocksToMarkdown(stored.value), plain)
+  }
+  assert.equal(blocksToMarkdown([{ id: 't', type: 'table', rows, cellHtml: [[null], [sourceLink(1)]] }]), '| Nguồn |\n| --- |\n| [Xem nguồn](https://nguon.vn/1) |\n| Xem nguồn |\n')
+})
+
+const linkTable = (n: number) => `| Nguồn |\n| --- |\n| [Xem](https://nguon.vn/${n}) |\n`
+
+test('a table an agent did not touch keeps its id, and one whose link changed does not pass as unchanged', () => {
+  const previous: DocumentBody = [{ id: 'mine', by: 'me', type: 'table', rows: [['Nguồn'], ['Xem']], cellHtml: [[null], ['<a href="https://nguon.vn/1">Xem</a>']] }]
+  const same = markdownToBlocks(linkTable(1), { previous, by: 'legan' })
+  const changed = markdownToBlocks(linkTable(2), { previous, by: 'legan' })
+  assert.deepEqual([same.ok && same.value[0]?.id, same.ok && same.value[0]?.by], ['mine', 'me'])
+  assert.deepEqual([changed.ok && changed.value[0]?.id, changed.ok && changed.value[0]?.by], ['md1', 'legan'])
 })
 
 test('Markdown the editor cannot hold is flattened, as documented', () => {

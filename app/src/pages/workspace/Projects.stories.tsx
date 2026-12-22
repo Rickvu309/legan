@@ -3,6 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.ts'
 import { update } from '../../lib/store.ts'
+import { navigate } from '../../lib/router.ts'
 import type { ProjectFile } from '../../../../shared/index.ts'
 import { icons } from '../../design-system/index.ts'
 
@@ -38,6 +39,26 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Initiatives: Story = page('/initiatives')
+export const InitiativesDisplayOptions: Story = {
+  ...page('/initiatives'),
+  name: 'Initiatives, display options',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Display options' }))
+    const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await waitFor(() => expect(display.getByRole('button', { name: /^Ordering:/ })).toBeVisible())
+    await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Health' }))
+    await waitFor(() => expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull())
+    const heads = c.getAllByRole('columnheader').length
+    const row = c.getAllByRole('row').find(r => within(r).queryAllByRole('cell').length)!
+    await expect(within(row).getAllByRole('cell').length).toBe(heads)
+    navigate('/projects')
+    await waitFor(() => expect(c.queryByRole('table', { name: 'Initiatives' })).toBeNull())
+    navigate('/initiatives')
+    await c.findByRole('table', { name: 'Initiatives' })
+    await expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull()
+  },
+}
 export const InitiativeDetail: Story = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
 export const Projects: Story = {
   ...page('/projects'), name: 'All projects',
@@ -71,7 +92,7 @@ export const ProjectSections: Story = {
     await expect(sections.length).toBeGreaterThanOrEqual(3)
     for (const section of sections) await expect(section.querySelector(':scope > .ws-psec-head button[aria-expanded]')).not.toBeNull()
     const textBottom = (node: Node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom }
-    const resources = c.getByRole('button', { name: 'Resources' }).closest('section')!
+    const resources = c.getByRole('button', { name: 'Sources' }).closest('section')!
     const description = c.getByRole('button', { name: 'Description' }).closest('section')!
     const afterResources = resources.nextElementSibling!.getBoundingClientRect().top - textBottom([...resources.querySelectorAll('.reslink-title, .ws-res-hint')].at(-1)!)
     const afterDescription = description.nextElementSibling!.getBoundingClientRect().top - textBottom([...description.querySelectorAll('.ws-b')].at(-1)!)
@@ -80,6 +101,12 @@ export const ProjectSections: Story = {
     const list = within(c.getByRole('region', { name: 'Milestones' }))
     await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
     await expect(list.getByText('Research and brief')).toBeVisible()
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--accent-dot)'
+    canvasElement.append(probe)
+    const green = getComputedStyle(probe).color
+    probe.remove()
+    await expect(getComputedStyle(canvasElement.querySelector('.ws-diamond.is-done')!).fill, 'a done milestone reads as green').toBe(green)
     await userEvent.click(milestones)
     await expect(milestones).toHaveAttribute('aria-expanded', 'false')
     await expect(list.queryByText('Research and brief')).toBeNull()
@@ -160,7 +187,7 @@ export const ProjectResourceRows: Story = {
   ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project resource rows',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const resources = (await c.findByRole('button', { name: 'Resources' })).closest('section')!
+    const resources = (await c.findByRole('button', { name: 'Sources' })).closest('section')!
     await within(resources).findByRole('button', { name: /^Budget 2027\.xlsx/ })
     const rows = [...resources.querySelectorAll('.reslink')]
     await expect(rows.length).toBeGreaterThanOrEqual(4)
@@ -188,8 +215,8 @@ export const ProjectUploadTypesAndLimit: Story = {
   ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project upload says the file types and size limit',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const resources = (await c.findByRole('button', { name: 'Resources' })).closest('section')!
-    await userEvent.click(within(resources).getByRole('button', { name: 'Add resource' }))
+    const resources = (await c.findByRole('button', { name: 'Sources' })).closest('section')!
+    await userEvent.click(within(resources).getByRole('button', { name: 'Add source' }))
     const upload = await screen.findByRole('menuitem', { name: /^Upload files…/ })
     await expect(upload).toHaveTextContent('Up to 50 MB')
     await userEvent.keyboard('{Escape}')
@@ -276,7 +303,7 @@ export const ProjectFiles: Story = {
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(d.getByRole('switch', { name: 'Used by Legan' }))
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'true')
-    await expect(d.getByRole('region', { name: 'Text Legan reads' })).toHaveTextContent('Webinar')
+    await expect(d.getByRole('region', { name: 'Text Legan reads' })).toHaveTextContent('Briefing')
     await userEvent.click(d.getByRole('button', { name: 'Done' }))
     await c.findByRole('button', { name: /^Budget 2027\.xlsx 1\.3 MB, used by Legan/ })
   },
@@ -317,6 +344,7 @@ export const ProjectFilePreviewStatus: Story = {
   ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'A file Legan couldn’t read says so in its preview, as on its row',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Show all 8' }))
     for (const [name, note] of [
       ['hỏng.docx', 'Legan couldn’t read the text in this file, so it sees only its name. Open it, save it again as DOCX or PDF, and upload it.'],
       ['legacy.xls', 'Legan can’t read this kind of file, so it sees only its name. Save it as DOCX, XLSX, PPTX or PDF and upload it.'],
@@ -334,6 +362,7 @@ export const ProjectFileStates: Story = {
   ...page('/project/q1-launch', { setup: () => addFileStates() }), name: 'Project file states',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Show all 8' }))
     const broken = await c.findByRole('button', { name: /^hỏng\.docx/ })
     await expect(broken).toHaveAccessibleName(/Couldn’t read the text/)
     await expect(broken).not.toHaveAccessibleName(/used by Legan/)
@@ -400,10 +429,10 @@ export const ProjectDocumentMarksLink: Story = {
   ...page('/project/q1-launch', { setup: addServerDocuments }),
   name: 'Project document marks, Link a document lists documents by kind',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add resource' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add source' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Link a document/ }))
-    await expect(drawing(await screen.findByRole('menuitem', { name: 'Launch email plan' }))).toBe(registered('docRow'))
-    await expect(drawing(screen.getByRole('menuitem', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await expect(drawing(await screen.findByRole('menuitem', { name: 'Land rights memo' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitem', { name: 'Land review deck' }))).toBe(registered('deck'))
   },
 }
 
@@ -430,8 +459,8 @@ export const ProjectDocumentMarksUpdateLink: Story = {
   name: 'Project document marks, linking in an update lists documents by kind',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Link an issue or document' }))
-    await expect(drawing(await screen.findByRole('menuitem', { name: 'Launch email plan' }))).toBe(registered('docRow'))
-    await expect(drawing(screen.getByRole('menuitem', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await expect(drawing(await screen.findByRole('menuitem', { name: 'Land rights memo' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitem', { name: 'Land review deck' }))).toBe(registered('deck'))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await within(canvasElement).findByRole('radio', { name: 'Comment' }))
   },
@@ -443,9 +472,9 @@ export const ProjectDocumentMarksNewProject: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New project' }))
-    await userEvent.click(await dialog.findByRole('button', { name: /^Resources/ }))
-    await expect(drawing(await screen.findByRole('menuitemcheckbox', { name: 'Launch email plan' }))).toBe(registered('docRow'))
-    await expect(drawing(screen.getByRole('menuitemcheckbox', { name: 'Launch review deck' }))).toBe(registered('deck'))
+    await userEvent.click(await dialog.findByRole('button', { name: /^Sources/ }))
+    await expect(drawing(await screen.findByRole('menuitemcheckbox', { name: 'Land rights memo' }))).toBe(registered('docRow'))
+    await expect(drawing(screen.getByRole('menuitemcheckbox', { name: 'Land review deck' }))).toBe(registered('deck'))
   },
 }
 

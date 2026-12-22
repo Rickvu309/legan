@@ -77,7 +77,7 @@ test('a deck’s or report’s working copy and its reference copies are the doc
   const inputs = [
     { fileId: 'w1', path: 'deck.json' },
     { fileId: 'w2', path: 'report.md' },
-    { fileId: 'r1', path: 'reference/Launch email plan.md' },
+    { fileId: 'r1', path: 'reference/Land rights memo.md' },
     { fileId: 'a1', path: 'inputs/Shop hours.pdf', text: 'ok' },
   ]
   assert.deepEqual(sentFiles(inputs, new Map()).map(f => f.name), ['Shop hours.pdf'])
@@ -93,7 +93,7 @@ test('a deck’s or report’s working copy and its reference copies are the doc
 test('the documents a run was handed come from its inputs: the working copy first, then the references', () => {
   const session = { runs: [{ id: 'run-1' }], sources: [] }
   const inputs = [
-    { fileId: 'r1', path: 'reference/Launch email plan.md', document: 'doc-2' },
+    { fileId: 'r1', path: 'reference/Land rights memo.md', document: 'doc-2' },
     { fileId: 'w1', path: 'deck.json', document: 'deck-1' },
     { fileId: 'a1', path: 'inputs/Shop hours.pdf', text: 'ok' },
   ]

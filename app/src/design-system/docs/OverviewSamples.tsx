@@ -6,6 +6,7 @@ import {
   PrefixInput, PriorityIcon, ProgressRing, PropertyRow, RelationChip, ResourceLink, Row,
   SegmentedControl, Select, SelectionBar, SettingsRow, Skeleton, Sparkline, Spinner, SplitButton,
   Stack, StatusIcon, Tabs, Text, Toggle, VirtualList, WorkSessionItem, LABEL_COLORS,
+  Card, Cards, PageOutline, PagerLinks, Step, Steps,
 } from '../index.ts'
 import type { SpaceStep } from '../components/primitives/Stack/Stack.tsx'
 
@@ -130,6 +131,12 @@ const samples: Partial<Record<string, ReactNode>> = {
   EmptyState: <EmptyIllustration name="issues" size={68} />,
   Collapse: <Stack gap={1}><Inline><Icon name="chevronDown" />Details</Inline><Collapse open><Skeleton width={84} /></Collapse></Stack>,
   DocumentCard: <DocumentCard title="Brief" subtitle="Today" className="sample-doc" />,
+  Steps: <Steps><Step title="Connect" /><Step title="Send" /></Steps>,
+  Step: <Steps><Step title="Connect" /><Step title="Send" /></Steps>,
+  Cards: <Cards style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}><Card title="Quickstart" href="#" icon="book" /></Cards>,
+  Card: <Cards style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}><Card title="Quickstart" href="#" icon="book" /></Cards>,
+  PageOutline: <PageOutline items={[{ id: 'install', text: 'Install', depth: 2 }, { id: 'macos', text: 'On macOS', depth: 3 }]} active="install" />,
+  PagerLinks: <PagerLinks style={{ gridTemplateColumns: 'minmax(0, 1fr)' }} previous={{ title: 'Quickstart', href: '#' }} />,
   GroupHead: <GroupHead label="Todo" count={4} glyph={<StatusIcon status="todo" />} />,
   Row: <Row title="Inbox" leading={<Icon name="railInbox" />} />,
   VirtualList: <Sheet gap={1}><VirtualList items={['Brief', 'Budget', 'Survey']} itemKey={title => title} renderItem={title => <Inline key={title}><Icon name="file" size={12} /><Text size="xs">{title}</Text></Inline>} /></Sheet>,

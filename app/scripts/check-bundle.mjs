@@ -4,14 +4,23 @@ import { gzipSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 
 export const BUDGETS = {
-  appEntry: { label: 'App entry script', bytes: 343_000 },
-  appScripts: { label: 'App scripts before the first page', bytes: 640_000 },
+  appEntry: { label: 'App entry script', bytes: 45_000 },
+  appScripts: { label: 'App scripts before the first page', bytes: 607_000 },
   signInScripts: { label: 'Sign-in scripts', bytes: 267_000 },
   signInStyles: { label: 'Sign-in styles', bytes: 35_000 },
   preloadedFonts: { label: 'Preloaded fonts', bytes: 110_000 },
 }
 
-export const DEMO_TITLE = 'Mekong Foods due diligence'
+export const DEMO_MARKS = {
+  'data/demo.ts': 'Mekong Foods due diligence',
+  'data/demoSeed.ts': 'Fees, invoices and client tax filings',
+  'pages/assist/demo.ts': 'Check the 248 active recipients',
+  'pages/issue/demo.ts': 'Check links against the brief',
+  'pages/org/demo.ts': 'Alert work by owner',
+  'pages/reviews/demo.ts': 'Invoice 1042 for Lotus Hotels',
+  'pages/settings/demo.ts': 'Outbound messages that need approval',
+  'pages/workspace/demo.ts': 'Writing project updates',
+}
 
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i'))?.[1]
 const fileOf = href => href.split('/').pop()
@@ -87,9 +96,12 @@ export function unshared({ app, signIn }) {
 }
 
 export function demoRows(dir) {
-  return readdirSync(dir, { recursive: true })
-    .filter(name => /\.(js|html)$/.test(name) && readFileSync(join(dir, name), 'utf8').includes(DEMO_TITLE))
-    .map(name => `${name} holds demo rows from app/src/data/demo.ts, so customers would download them. Only app/src/areas.ts may import that file, and only outside the product build`)
+  const files = readdirSync(dir, { recursive: true }).filter(name => /\.(js|html)$/.test(name))
+  return files.flatMap(name => {
+    const text = readFileSync(join(dir, name), 'utf8')
+    return Object.entries(DEMO_MARKS).filter(([, mark]) => text.includes(mark))
+      .map(([file]) => `${name} holds demo rows from app/src/${file}, so customers would download them. Only app/src/demoRows.ts may import that file, and only app/src/areas.ts loads it, outside the product build`)
+  })
 }
 
 export function report({ sizes, pages }, budgets = BUDGETS) {

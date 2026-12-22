@@ -115,6 +115,8 @@ function earlierPart(messages: readonly PromptMessage[]): string | null {
   ].filter(Boolean).join('\n')
 }
 
+export const PROMPT_BREAK = '\n\n---\n\n'
+
 export function buildPrompt(input: PromptInput): string {
   const { work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
@@ -127,5 +129,5 @@ export function buildPrompt(input: PromptInput): string {
     !input.resuming && earlierPart(input.earlier),
     input.message.trim(),
   ]
-  return [head, '', '---', '', request.filter(Boolean).join('\n\n')].join('\n')
+  return head + PROMPT_BREAK + request.filter(Boolean).join('\n\n')
 }

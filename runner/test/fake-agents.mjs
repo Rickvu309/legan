@@ -32,7 +32,7 @@ if (process.argv.includes('--version')) gate('claude-version')
 if (process.argv[2] === 'auth') gate('claude-sign-in')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
-fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null, streaming: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? null, noMemory: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, tools: { url: process.env.LEGAN_TOOLS_URL ?? null, token: process.env.LEGAN_TOOLS_TOKEN ?? null } }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 'b5a0c2d4-0000-4000-8000-000000000001', model: 'claude-haiku-5-5' })
@@ -94,6 +94,48 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     init(); say('Working.')
     setTimeout(() => { fs.rmSync('scratch.csv'); fs.writeFileSync('answer.md', '# Answer\\n'); result('Wrote answer.md.') }, 2000); return
   }
+  if (prompt.includes('[check]')) {
+    const NOTE = 'The report is ready, but its check did not finish.\\n'
+    const stream = event => out({ type: 'stream_event', event, parent_tool_use_id: null })
+    const write = (id, name, content, index) => {
+      const input = { file_path: process.cwd() + '/' + name, content }
+      stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } })
+      stream({ type: 'content_block_stop', index })
+      out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name: 'Write', input }] } })
+      fs.writeFileSync(name, content)
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+    }
+    fs.writeFileSync('notes.md', 'mine\\n')
+    init(); stream({ type: 'message_start', message: {} })
+    const begin = (id, name, index) => {
+      stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })
+      stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ file_path: process.cwd() + '/' + name, content: 'The re' }).slice(0, -2) } })
+    }
+    if (prompt.includes('[both-at-once]')) {
+      fs.writeFileSync('report.md', '# Dr'); begin('w1', 'report.md', 0); begin('c1', '.legan-check.md', 1)
+      return setTimeout(() => { say('Both open.'); setInterval(() => {}, 1000) }, 300)
+    }
+    write('w1', 'report.md', '# Draft\\n', 0)
+    if (prompt.includes('[note-open]')) {
+      begin('c1', '.legan-check.md', 1)
+      return prompt.includes('[crash]') ? setTimeout(() => process.exit(1), 400) : setInterval(() => {}, 1000)
+    }
+    write('c1', '.legan-check.md', NOTE, 1)
+    setTimeout(() => {
+      fs.writeFileSync('report.md', '# Dra')
+      say('Correcting.')
+      if (prompt.includes('[crash]')) process.exit(1)
+      if (!prompt.includes('[finish]')) return setInterval(() => {}, 1000)
+      fs.writeFileSync('report.md', '# Checked\\n'); result('Here is the report.')
+      if (prompt.includes('[linger]')) setTimeout(() => process.exit(0), 900)
+    }, 400)
+    if (prompt.includes('[linger]')) setInterval(() => {}, 1000)
+    return
+  }
+  if (prompt.includes('[half-report]')) {
+    fs.writeFileSync('report.md', '# Half of a new'); init(); say('Writing.'); setInterval(() => {}, 1000); return
+  }
   if (prompt.includes('[write-and-wait]')) {
     fs.writeFileSync('half.md', '# Half\\n')
     init(); say('Working.'); setInterval(() => {}, 1000); return
@@ -102,11 +144,13 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     const count = prompt.includes('[linger-many]') ? 8 : 1
     for (let i = 1; i <= count; i++) fs.writeFileSync('late-' + i + '.md', '# Late ' + i + '\\n')
     init(); result('Wrote the files.')
-    setTimeout(() => {
+    const lingering = setInterval(() => {
+      if (!fs.existsSync('.release')) return
+      clearInterval(lingering)
       if (prompt.includes('[linger-rewrite]')) fs.writeFileSync('late-1.md', '# Late, final\\n')
       if (prompt.includes('[linger-lock]')) { fs.writeFileSync('late-1.md', '# Late, locked\\n'); fs.chmodSync('late-1.md', 0) }
       fs.writeFileSync('.exited', String(Date.now())); process.exit(0)
-    }, 1500); return
+    }, 10); return
   }
   if (prompt.includes('[ask]')) {
     fs.writeFileSync('draft.md', '# Draft\\n')
@@ -137,7 +181,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--allowedTools', '--model', '--resume']
+const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume']
 
 export function fakeOldClaude(dir) {
   const claude = fakeClaude(dir)
@@ -190,5 +234,5 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 
 export const calls = (dir, agent = 'claude') => {
   const file = join(dir, `${agent}.calls`)
-  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).map(l => JSON.parse(l)) : []
 }

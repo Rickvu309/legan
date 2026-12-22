@@ -59,6 +59,17 @@ export const DocumentShare: Story = {
     await expect(share).toHaveFocus()
   },
 }
+export const PinnedFillStrip: Story = {
+  ...page('/documents'), name: 'Pinned documents share the strip in three columns',
+  play: async ({ canvasElement }) => {
+    const cards = await waitFor(() => { const found = [...canvasElement.querySelectorAll<HTMLElement>('.ws-dgrid .doccard')]; expect(found.length).toBeGreaterThan(1); return found })
+    const grid = cards[0]!.parentElement!, style = getComputedStyle(grid)
+    await expect(style.gridTemplateColumns.split(' '), 'three columns').toHaveLength(3)
+    const inside = grid.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    await expect(cards[0]!.getBoundingClientRect().width, 'a card takes a third of the strip').toBeGreaterThan(inside / 3 - 16)
+  },
+}
+
 export const DocumentHistory: Story = {
   ...page('/document/q1-brief'), name: 'Document history',
   play: async ({ canvasElement }) => {
@@ -1686,13 +1697,13 @@ export const ServerMadeDocuments: Story = {
   ...page('/documents', { setup: addServerDocuments }), name: 'Documents the server made',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('link', { name: 'Launch email plan' })
-    await c.findByRole('link', { name: 'Launch review deck' })
+    await c.findByRole('link', { name: 'Land rights memo' })
+    await c.findByRole('link', { name: 'Land review deck' })
   },
 }
 export const ServerMadeDocument: Story = {
   ...page('/document/doc-run-1', { setup: addServerDocuments }), name: 'A document the server made',
-  play: async ({ canvasElement }) => { await within(canvasElement).findByText('Send the launch email to 248 recipients on Jan 15.') },
+  play: async ({ canvasElement }) => { await within(canvasElement).findByText('Land rent of 248 million VND is due on Jan 15.') },
 }
 export const ServerMadeDeck: Story = {
   ...page('/document/deck-run-1', { setup: addServerDocuments }), name: 'A deck the server made',
@@ -2363,7 +2374,7 @@ const DeckPresentEndShowBase = {
 export const DeckPresentEndShow: Story = { ...DeckPresentEndShowBase, render: (...args: []) => <>{DeckPresentEndShowBase.render(...args)}<Then run={openPresent} /></> }
 
 const LINE_HINT = 'Type / for commands'
-const HINT_ABOVE = 'The launch email goes out to every customer on Jan 15.'
+const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'
 const HINT_BELOW = 'Pricing comes second, after the product news.'
 const hintOn = (el: Element, win = window) => win.getComputedStyle(el, '::before').content === `"${LINE_HINT}"`
 const hinted = (root: ParentNode, win = window) => [...root.querySelectorAll('.ws-editor [data-block]')].filter(el => hintOn(el, win))
@@ -2450,8 +2461,8 @@ export const DocumentEmptyLineHint: Story = {
     await expect(hintOn(code), 'no hint in an empty code block').toBe(false)
     const cell = within(canvasElement).getByRole('textbox', { name: 'Row 2, column 1' })
     cell.focus()
-    await expect(cell).toHaveValue('')
-    await expect((cell as HTMLTextAreaElement).placeholder, 'no hint in an empty table cell').not.toContain(LINE_HINT)
+    await expect(cell).toHaveTextContent('')
+    await expect(cell.dataset['ph'] ?? '', 'no hint in an empty table cell').not.toContain(LINE_HINT)
     await expect(hinted(canvasElement)).toEqual([])
 
     caretAtEnd(lineNow())

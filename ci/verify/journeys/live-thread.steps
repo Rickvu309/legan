@@ -20,3 +20,20 @@ server new agentRuns has "state":"running"
 wait run settled
 see Finished after
 shot settled
+go /workbench
+find textbox Message Legan
+offline
+click textbox Message Legan
+type [stand-in:report] List what runs out first in the kiosk
+press Enter
+see Legan can’t be reached
+online
+reload
+see Not sent
+see List what runs out first in the kiosk
+see-no This chat was deleted or never existed
+shot not-sent-after-reload
+click button Try again
+server new agentSessions has List what runs out first in the kiosk
+wait run settled done
+see-no Not sent

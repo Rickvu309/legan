@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test } from 'node:test'
+import JSZip from 'jszip'
+import { createDeckEngine, type DeckFile } from 'legan-deck-engine'
+
+const PACKAGE = join(dirname(fileURLToPath(import.meta.resolve('legan-deck-engine'))), '../..')
+const look = { font: 'Calibri', screenFont: 'Calibri,sans-serif', colors: { accent1: '#077045' }, boldStyles: ['title'] }
+let reached = 0
+globalThis.fetch = () => {
+  reached++
+  return Promise.reject(new Error('the deck engine reached for the network'))
+}
+const engine = createDeckEngine({ look })
+
+function openDeck() {
+  const held = { deck: engine.start('Quý 1') }
+  const session = engine.session({ id: 'test', deck: held.deck, onChange: async next => { held.deck = next } })
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const response = await session.fetch(new Request('https://legan.app/tools', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    }))
+    return response.text()
+  }
+  const run = async (script: string) => {
+    const id = /deck\\":\s*\\"([\w-]+)/.exec(await call('airdesign_get_app_state', {}))?.[1]
+    const text = await call('airdesign_execute', { deck: id, script })
+    assert.ok(!text.includes('"isError":true'), text)
+    return { id, runId: /runId\\":\s*\\"([\w-]+)/.exec(text)?.[1] }
+  }
+  return { held, call, run }
+}
+
+async function twoSlides(): Promise<DeckFile> {
+  const { held, run } = openDeck()
+  await run('update({ target: "s:4", text: "Doanh thu vượt kế hoạch" })')
+  await run('const s = insert({ kind: "slide" }); insert({ kind: "block", block: "column", parent: s, box: { x: 120, y: 240, w: 1400, h: 600 }, title: "", subtitle: "Tỷ đồng", rows: [["Tháng 1", 131.2], ["Tháng 2", 128.1], ["Tháng 3", 171.9]], focus: "Tháng 3", source: "Sổ bán hàng" })')
+  return held.deck
+}
+
+test('the packaged deck engine draws and exports a deck with no network', async () => {
+  const deck = await twoSlides()
+  assert.deepEqual(engine.outline(deck).length, 2)
+  const { slides } = await engine.paint(deck)
+  assert.match(slides[0]?.html ?? '', /Doanh thu vượt/)
+  assert.match(slides[1]?.html ?? '', />171\.9</)
+  assert.match(slides[1]?.html ?? '', />2<\/span>/, 'the second slide shows its page number')
+  assert.doesNotMatch(slides.map(slide => slide.html).join(''), /airdesign-face/)
+  assert.equal(Buffer.from(await engine.pdf(deck)).subarray(0, 5).toString(), '%PDF-')
+})
+
+test('the agent can look at a slide it made', async () => {
+  const { held, call, run } = openDeck()
+  const { id } = await run('update({ target: "s:4", text: "Doanh thu" })')
+  const seen = await call('airdesign_execute', { deck: id, script: 'screenshot({ target: "s:3" })' })
+  const picture = /"type":"image","data":"([^"]+)"/.exec(seen)?.[1]
+  assert.ok(picture, seen.slice(0, 600))
+  assert.deepEqual([...Buffer.from(picture, 'base64').subarray(0, 3)], [0xff, 0xd8, 0xff])
+  assert.ok(engine.check(held.deck))
+})
+
+test('a chart block is a real PowerPoint chart, with its numbers in a workbook', async () => {
+  const zip = await JSZip.loadAsync(await engine.pptx(await twoSlides()))
+  const chart = await zip.file('ppt/charts/chart1.xml')?.async('string')
+  assert.match(chart ?? '', /<c:barChart>/)
+  const book = await zip.file('ppt/embeddings/chart1.xlsx')?.async('uint8array')
+  assert.ok(book)
+  const sheet = await (await JSZip.loadAsync(book)).file('xl/worksheets/sheet1.xml')?.async('string')
+  assert.match(sheet ?? '', /<v>171\.9<\/v>/)
+})
+
+test('a chart that writes 6,8 stays a real chart, shows 6,8 to every reader, and keeps the text in step with the number', async () => {
+  const { held, run } = openDeck()
+  await run('const s = insert({ kind: "slide" }); const b = insert({ kind: "block", block: "column", parent: s, box: { x: 120, y: 240, w: 1400, h: 600 }, title: "", subtitle: "Tỷ đồng", rows: [["2026", 6.8], ["2027", 7.8]], focus: "2026", source: "" })')
+  const spoken = JSON.parse(JSON.stringify(held.deck).replaceAll('"chars":"6.8"', '"chars":"6,8"').replaceAll('"chars":"7.8"', '"chars":"7,8"')) as DeckFile
+  const zip = await JSZip.loadAsync(await engine.pptx(spoken))
+  const chart = (await zip.file('ppt/charts/chart1.xml')?.async('string')) ?? ''
+  assert.deepEqual([...chart.matchAll(/type="CELLRANGE">.*?<a:t>([^<]*)<\/a:t>/g)].map(m => m[1]), ['6,8', '7,8'])
+  assert.match(chart, /<c15:f>Sheet1!\$C\$2:\$C\$3<\/c15:f>/)
+  const book = await zip.file('ppt/embeddings/chart1.xlsx')?.async('uint8array')
+  const sheet = (await (await JSZip.loadAsync(book ?? new Uint8Array())).file('xl/worksheets/sheet1.xml')?.async('string')) ?? ''
+  assert.match(sheet, /<c r="B2"><v>6\.8<\/v><\/c>/)
+  assert.match(sheet, /<c r="C2" t="str"><f>[^<]*B2[^<]*<\/f><v>6,8<\/v><\/c>/)
+})
+
+test('closing a deck names each bar chart that was drawn by hand, once', async () => {
+  const { held, call, run } = openDeck()
+  const { id, runId } = await run('const s = insert({ kind: "slide" }); [300, 420, 520].forEach((h, i) => insert({ parent: s, kind: "shape", shape: "rect", fill: "accent1", box: { x: 200 + i * 300, y: 900 - h, w: 160, h } }))')
+  assert.deepEqual(await engine.drawnCharts(held.deck), [{ slide: 2, kind: 'column' }])
+  assert.match(await call('airdesign_stop_run', { deck: id, runId }), /slide 2 \(a column chart: use kit\/column\)/)
+  assert.doesNotMatch(await call('airdesign_stop_run', { deck: id, runId }), /drawn by hand/)
+  assert.deepEqual(await engine.drawnCharts(await twoSlides()), [])
+})
+
+test('a font the package does not carry becomes the house font, and is never downloaded', async () => {
+  const { held, run } = openDeck()
+  await run('update({ target: "s:4", text: "Lobster title" })')
+  const named = JSON.parse(JSON.stringify(held.deck).replaceAll('"chars":"Lobster title","spans":[]', '"chars":"Lobster title","spans":[{"end":13,"font":"Lobster"}]').replace(/"fonts":\{[^}]*\}/, '"fonts":{"heading":"Playfair Display","body":"Inter"}')) as DeckFile
+  assert.match(JSON.stringify(named), /"font":"Lobster"/)
+  const slides = await JSZip.loadAsync(await engine.pptx(named))
+  const xml = await slides.file('ppt/slides/slide1.xml')?.async('string')
+  assert.match(xml ?? '', /Lobster title/)
+  assert.deepEqual([...new Set([...(xml ?? '').matchAll(/latin typeface="([^"]+)"/g)].map(m => m[1]))], ['Calibri'])
+  assert.ok((await engine.pdf(named)).byteLength > 1000)
+  assert.doesNotMatch(JSON.stringify(engine.check(named)), /"Lobster"|Playfair|Inter/)
+  assert.equal(reached, 0)
+})
+
+test('the shapes Legan draws itself fill their box and keep their PowerPoint name', async () => {
+  const names = ['triangle', 'diamond', 'homePlate', 'chevron', 'roundRect', 'frame', 'pieWedge', 'star5', 'rightArrow', 'leftArrow', 'upArrow', 'downArrow']
+  const { held, run } = openDeck()
+  await run(`const s = insert({ kind: "slide" }); ${JSON.stringify(names)}.forEach((shape, i) => insert({ parent: s, kind: "shape", shape, fill: "accent1", box: { x: 100 + (i % 6) * 290, y: 200 + Math.floor(i / 6) * 330, w: 240, h: 240 } }))`)
+  const xml = await (await JSZip.loadAsync(await engine.pptx(held.deck))).file('ppt/slides/slide2.xml')?.async('string')
+  for (const name of names) assert.match(xml ?? '', new RegExp(`prst="${name}"`))
+  const html = (await engine.paint(held.deck)).slides[1]?.html ?? ''
+  const paths = [...html.matchAll(/path\(&quot;(M.+?)&quot;\)/g)].map(m => (m[1] ?? '').match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [])
+  assert.equal(paths.length, names.length)
+  for (const [i, numbers] of paths.entries()) assert.ok(Math.max(...numbers) >= 239 && Math.max(...numbers) <= 241, `${names[i]} reaches ${Math.max(...numbers)}`)
+})
+
+test('what is not a deck is refused', () => {
+  const deck = engine.start('x')
+  for (const bad of [null, {}, { format: 'other', fold: deck.fold }, { format: 'airdesign-1', fold: { nodes: 'x' } }]) assert.equal(engine.check(bad), null)
+  assert.ok(engine.check(deck))
+})
+
+test('the package carries its licences and none of the marks its notice excludes', () => {
+  for (const file of ['LICENSE', 'NOTICE', 'licences/packages/fonts/licenses/HarfBuzz.txt', 'fonts/Geist-OFL.txt', 'THIRD-PARTY-NOTICES']) assert.ok(existsSync(join(PACKAGE, file)), file)
+  assert.match(readFileSync(join(PACKAGE, 'LICENSE'), 'utf8'), /MIT License/)
+  const notices = readFileSync(join(PACKAGE, 'THIRD-PARTY-NOTICES'), 'utf8')
+  for (const name of ['react', 'react-dom', 'quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync', 'harfbuzzjs', 'pdfjs-dist']) assert.match(notices, new RegExp(`^${name} \\d`, 'm'), name)
+  const files = readdirSync(PACKAGE, { recursive: true, encoding: 'utf8' })
+  assert.deepEqual(files.filter(file => /logo-set|LiberationSans|\.test\.|sharp/.test(file)), [])
+  for (const pack of ['aws', 'azure', 'gcp', 'k8s', 'tech']) {
+    const chunk = files.find(file => new RegExp(`^dist/server/${pack}-\\w+\\.js$`).test(file))
+    assert.ok(chunk === undefined || readFileSync(join(PACKAGE, chunk)).byteLength < 600, `${pack} icons are in the package`)
+  }
+})

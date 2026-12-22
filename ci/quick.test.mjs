@@ -11,7 +11,7 @@ const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' 
 const packs = Object.fromEntries(tracked.filter(f => /^server\/src\/(.+\/)?pack\.yml$/.test(f)).map(f => [f.slice(0, -'/pack.yml'.length), packDependencies(readFileSync(join(root, f), 'utf8'))]))
 const plan = paths => quickPlan(paths, { files: tracked, packs })
 const step = (result, name) => result.steps.find(s => s.name === name)
-const MODULE_ORDER = ['identity', 'workspace', 'files', 'machines', 'runs', 'documents', 'channels']
+const MODULE_ORDER = ['identity', 'workspace', 'files', 'machines', 'runs', 'documents', 'factory', 'channels']
 
 test('pack dependencies are read from list and inline forms, without the public-folder suffix', () => {
   assert.deepEqual(packDependencies('layer: x\ndependencies:\n  - server/src/platform#runtime\n  - server/src/modules/identity\npublic: [index.ts]\n'), ['server/src/platform', 'server/src/modules/identity'])

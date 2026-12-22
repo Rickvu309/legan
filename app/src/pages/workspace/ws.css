@@ -108,7 +108,6 @@
 .ws-sw-row { display: flex; align-items: center; gap: 18px; height: 66px; padding: 0 21px 0 15px; border-radius: 10px; width: 100%; }
 .ws-sw-row:hover { background: var(--row-highlight); }
 .ws-sw-row.selected { background: var(--selected); }
-.ws-sw-av { width: 32px; height: 32px; border-radius: 8px; background: var(--ink); color: var(--on-fill); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .ws-sw-row .wx-t { flex: 1; min-width: 0; }
 .ws-sw-row b { display: block; font-size: 14px; font-weight: 600; color: var(--heading); line-height: 17px; }
 .ws-sw-row small { display: block; margin-top: 8px; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 16px; }
@@ -117,8 +116,7 @@
 .ws-thead2, .ws-trow { display: grid; align-items: center; }
 .ws-table.wx-ini { container: initiatives / inline-size; }
 .ws-table.wx-ini :is(.ws-thead2, .ws-trow) {
-  grid-template-columns: minmax(0, 1fr) clamp(112px, 12.5cqi, 140px) clamp(72px, 9cqi, 100px)
-    clamp(80px, 9cqi, 100px) clamp(100px, 12.5cqi, 140px) 98px;
+  grid-template-columns: minmax(0, 1fr) var(--ini-cols,);
 }
 .ws-table.wx-ini .wx-nm b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-table.wx-ini .wx-nm .wx-caret { flex: none; }
@@ -534,7 +532,7 @@ button.ws-psec-title:hover { color: var(--heading); }
 .ws-ldot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--status); }
 
 .ws-diamond { display: block; fill: none; stroke: var(--status); }
-.ws-diamond.is-done { fill: var(--accent); stroke: var(--accent); }
+.ws-diamond.is-done { fill: var(--accent-dot); stroke: var(--accent-dot); }
 .ws-mrow { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px; border-radius: var(--r-item); font-size: 13px; }
 .ws-mrow:hover { background: var(--hover-raised); }
 .ws-mrow.wx-adding:hover { background: none; }
@@ -555,7 +553,7 @@ input.ws-mname { font-weight: 400; }
 .wx-sq { display: inline-block; width: 6px; height: 6px; border-radius: 1px; }
 .wx-sq.wx-scope { background: var(--status); }
 .wx-sq.wx-started { background: var(--pending); }
-.wx-sq.wx-done { background: var(--accent); }
+.wx-sq.wx-done { background: var(--accent-dot); }
 .ws-burnup { display: block; overflow: visible; padding: 0 4px; }
 .ws-burnup path, .ws-burnup line { fill: none; stroke-width: 1.4; stroke-linecap: round; }
 .ws-burnup .wx-axis { stroke: var(--status); stroke-width: 1; }
@@ -563,8 +561,8 @@ input.ws-mname { font-weight: 400; }
 .ws-burnup .wx-scope { stroke: var(--status); }
 .ws-burnup .wx-started { stroke: var(--pending); }
 .ws-burnup .wx-started-area { fill: color-mix(in srgb, var(--pending) 10%, transparent); stroke: none; }
-.ws-burnup .wx-done { stroke: var(--accent); }
-.ws-burnup .wx-proj { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 2; }
+.ws-burnup .wx-done { stroke: var(--accent-dot); }
+.ws-burnup .wx-proj { stroke: var(--accent-dot); stroke-width: 1; stroke-dasharray: 2 2; }
 .ws-burnup .wx-proj-area { fill: var(--accent-tint); stroke: none; opacity: .8; }
 .ws-burnup .wx-started-dot { fill: var(--pending); }
 .ws-burnup .wx-done-dot { fill: var(--accent-dot); }

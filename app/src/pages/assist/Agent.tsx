@@ -104,7 +104,7 @@ export function Agent() {
           actions={<Button size="sm" icon="plus" onClick={addComputer}>Add computer</Button>}>
           <ComputerList computers={computers} empty="No computer yet" />
         </SettingsSection>
-        <SettingsSection className="as-section" title="Agents on them" description="Legan works through Claude Code or Codex on your computers.">
+        <SettingsSection className="as-section" title="Ready to work" description="Each computer needs one of these, signed in.">
           <AgentList computers={computers} />
         </SettingsSection>
         <SettingsSection className="as-section" title="Permissions">
@@ -125,7 +125,7 @@ export function Agent() {
           </SettingsCard>
         </SettingsSection>
         {available('integrations') && <div className="as-gmail">
-          <span>Gmail, {gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
+          <span>Gmail, {gmail === 'connected' ? `connected as ${email}` : gmail === 'needs-signin' ? `sign in again as ${email}` : 'Not connected'}</span>
           <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
         </div>}
       </div>

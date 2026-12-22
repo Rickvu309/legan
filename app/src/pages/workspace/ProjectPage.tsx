@@ -4,10 +4,11 @@ import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, I
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { uid, useStore } from '../../lib/store.ts'
-import { available } from '../../lib/available.ts'
+import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { pageLink } from '../../lib/pageLink.ts'
+import { FACTORY_TABS, type FactoryTab } from '../factory/tabs.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
 import { useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
 import { TODAY_SHORT, dayOf, dv, shortDate, toIso } from './kit/dates.ts'
@@ -15,13 +16,13 @@ import { todayISO } from '../../lib/issueFields.ts'
 import { PickButton } from './kit/pick.tsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.tsx'
 import { UpdatesTab } from './Updates.tsx'
-import { ProjectResources } from './ProjectResources.tsx'
+import { ProjectEngagement } from './ProjectEngagement.tsx'
 import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.tsx'
 import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
 
 type Row = ReturnType<typeof useProjects>[number]
-type Tab = 'overview' | 'activity' | 'issues'
+type Tab = 'overview' | 'activity' | 'issues' | FactoryTab['id']
 type Side = 'insights' | 'details'
 type CutRef = ReturnType<typeof useCut<HTMLSpanElement>>[0]
 
@@ -36,8 +37,9 @@ type ProjectPageProps = { params: { id: string }; query: { tab?: string | undefi
 
 export function ProjectPage({ params, query }: ProjectPageProps) {
   const p = useProjects().find(x => x.id === params.id)
+  const factory = useStore(factoryOn)
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
-  const tab = query.tab === 'issues' ? 'issues' : ACTIVITY_TABS.includes(query.tab) ? 'activity' : 'overview'
+  const tab = factory && FACTORY_TABS.some(t => t.id === query.tab) ? query.tab as FactoryTab['id'] : query.tab === 'issues' ? 'issues' : ACTIVITY_TABS.includes(query.tab) ? 'activity' : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <ProjectBody key={p.id} p={p} tab={tab} compose={compose} />
 }
@@ -207,6 +209,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const labels = useStore(s => s.labels)
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
+  const factory = useStore(factoryOn)
   const [side, setSide] = useState<Side | null>(null)
   const shown = agentOpen ? null : side
   const toggleSide = (id: Side) => {
@@ -267,14 +270,16 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       {available('members') && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
     </>
   )
-  const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }]
+  const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }, ...(factory ? FACTORY_TABS : [])]
+  const made = FACTORY_TABS.find(t => t.id === tab)
   const toolbar = (
     <>
       <Tabs tabs={tabs} value={tab} onChange={t => go(t)} />
       <div className="panel-tool-group">
         {tab === 'issues' && issueList.tools}
-        <IconButton icon="insights" kind="secondary" label={shown === 'insights' ? 'Close project insights' : 'Open project insights'} pressed={shown === 'insights'} onClick={() => toggleSide('insights')} />
-        <IconButton icon="details" kind="secondary" label={shown === 'details' ? 'Close project details' : 'Open project details'} pressed={shown === 'details'} onClick={() => toggleSide('details')} />
+        {made && <Button icon="plus" onClick={() => made.action.run(p)}>{made.action.label}</Button>}
+        {!made && <IconButton icon="insights" kind="secondary" label={shown === 'insights' ? 'Close project insights' : 'Open project insights'} pressed={shown === 'insights'} onClick={() => toggleSide('insights')} />}
+        {!made && <IconButton icon="details" kind="secondary" label={shown === 'details' ? 'Close project details' : 'Open project details'} pressed={shown === 'details'} onClick={() => toggleSide('details')} />}
         <AgentButton className="ws-agent" context={{ type: 'project', id: p.id }} />
       </div>
     </>
@@ -341,7 +346,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
     </aside>
   )
 
-  const content = tab === 'activity' ? (
+  const content = made ? <made.Body project={p} /> : tab === 'activity' ? (
     <UpdatesTab key={p.id} kind="project" target={p.id} record={p} compose={compose} />
   ) : tab === 'issues' ? (
     <div className={'ws-pissues-tab' + (issueList.board ? ' wx-board' : '')}>{issueList.strip}{issueList.body}{issueList.overlays}</div>
@@ -352,7 +357,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       <Editable className="ws-psub type-reading" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
       {shown !== 'details' && chips}
 
-      <ProjectResources p={p} who={who} set={set} />
+      <ProjectEngagement p={p} who={who} set={set} />
 
       {latest
         ? <div className="ws-pupdate"><LatestCard u={latest} onOpen={() => go('activity')} /></div>
@@ -387,8 +392,8 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
     <Panel className="ws-detail-panel" data-drawer={agentOpen || undefined} title={title} actions={actionsRight} toolbar={toolbar}>
       <div className={'ws-pdetail' + (shown ? '' : ' wx-full') + ' wx-' + tab}>
         {content}
-        {shown === 'details' && details}
-        {shown === 'insights' && <Insights issues={tab === 'issues' ? issueList.issues : issueList.all} state={issueList.ctx} onClose={() => setSide(null)} />}
+        {!made && shown === 'details' && details}
+        {!made && shown === 'insights' && <Insights issues={tab === 'issues' ? issueList.issues : issueList.all} state={issueList.ctx} onClose={() => setSide(null)} />}
       </div>
     </Panel>
   )

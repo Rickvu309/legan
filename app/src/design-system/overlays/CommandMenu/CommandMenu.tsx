@@ -22,6 +22,7 @@ export interface CommandItem {
   keywords?: string[]
   icon?: string
   iconNode?: ReactNode
+  content?: ReactNode
   shortcut?: ShortcutKeys
   danger?: boolean
   onSelect?: () => void
@@ -54,11 +55,16 @@ export interface CommandMenuProps {
   placeholder?: string
   context?: ReactNode
   emptyText?: ReactNode
+  fallback?: (query: string) => CommandItem & { hint?: string }
   inline?: boolean
   className?: string
+  label?: string
+  filter?: boolean
+  toolbar?: ReactNode
+  onQueryChange?: (query: string) => void
 }
 
-export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', inline = false, className = '' }: CommandMenuProps) {
+export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', fallback, inline = false, className = '', label = 'Command menu', filter = true, toolbar, onQueryChange }: CommandMenuProps) {
   const [stack, setStack] = useState<CommandItem[]>([])
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -75,12 +81,13 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const level = page ? page.children! : items
   const flat = useMemo(() => {
     const t = q.trim().toLowerCase()
-    const list = t ? level.filter(it => matches(it, t)) : level
+    const list = t && filter ? level.filter(it => matches(it, t)) : level
     return groupItems(list).flatMap(g => g.items)
-  }, [level, q])
+  }, [level, q, filter])
   const groups = useMemo(() => groupItems(flat), [flat])
+  const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
 
-  useEffect(() => { setActive(0) }, [q, stack.length])
+  useEffect(() => { setActive(0) }, [q, stack.length, items])
   useEffect(() => {
     const list = listRef.current
     const option = list?.querySelector('[aria-selected=true]')
@@ -114,7 +121,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       setActive(a => (a + step + flat.length) % flat.length)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      run(flat[active])
+      run(flat[active] ?? last)
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -131,7 +138,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   let index = -1
   const panel = (
     <div ref={panelRef} className={'cmdm' + (inline ? ' cmdm-inline' : '') + (className ? ' ' + className : '')}
-      role="dialog" aria-modal={inline ? undefined : 'true'} aria-label="Command menu"
+      role="dialog" aria-modal={inline ? undefined : 'true'} aria-label={label}
       data-instant={(!inline && instant) || undefined}
       onKeyDown={onKey} onMouseDown={e => { if (e.target !== input.current) e.preventDefault() }}>
       {chips.length > 0 && (
@@ -139,10 +146,11 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
           {chips.map((c, i) => <span key={i} className="cmdm-chip">{c}</span>)}
         </div>
       )}
-      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => setQ(e.target.value)}
+      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => { setQ(e.target.value); onQueryChange?.(e.target.value) }}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
-        aria-activedescendant={flat.length ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
+        aria-activedescendant={flat.length || last ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
+      {toolbar}
       <div ref={listRef} id={`${id}-list`} className="cmdm-list" role="listbox" aria-label="Commands">
         {groups.map(g => (
           <div key={g.key || '_'} role="group" aria-label={g.key || undefined} className="cmdm-group">
@@ -156,7 +164,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
                   onMouseDown={e => e.preventDefault()}
                   onClick={() => run(it)}>
                   <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
-                  <span className="cmdm-label">{it.label}</span>
+                  {it.content ?? <span className="cmdm-label">{it.label}</span>}
                   {it.shortcut && <CommandShortcut keys={it.shortcut} />}
                   {(it.children?.length ?? 0) > 0 && !it.shortcut && <Icon name="caretRight" className="cmdm-caret" />}
                 </div>
@@ -164,7 +172,14 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
             })}
           </div>
         ))}
-        {flat.length === 0 && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
+        {last && (
+          <div id={optionId(0)} role="option" aria-selected className="cmdm-item active" onMouseDown={e => e.preventDefault()} onClick={() => run(last)}>
+            <span className="cmdm-icon">{last.icon && <Icon name={last.icon} />}</span>
+            <span>{last.label}</span>
+            {last.hint && <span className="cmdm-label cmdm-hint">{last.hint}</span>}
+          </div>
+        )}
+        {flat.length === 0 && !last && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
       </div>
     </div>
   )

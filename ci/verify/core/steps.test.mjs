@@ -11,6 +11,8 @@ const EXAMPLES = {
   'clock +<n>m|h|d': ['clock +2d', { verb: 'clock', ms: 172_800_000 }],
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
+  'stand-in <tool> <mode>': ['stand-in gh signed_out', { verb: 'stand-in', tool: 'gh', mode: 'signed_out' }],
+  'remote <action> [<branch>]': ['remote occupy legan/wo-1-attempt-1', { verb: 'remote', action: 'occupy', branch: 'legan/wo-1-attempt-1' }],
   'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],
   'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
   'upload <file>[, <file>] [to <label>]': ['upload a.csv, b.csv to Attach files to the description', { verb: 'upload', files: ['a.csv', 'b.csv'], label: 'Attach files to the description' }],
@@ -145,6 +147,8 @@ test('one journey drives the stand-in and a real agent: slots become tags or not
   const lines = ['fill textbox Ask Legan = {stand-in:edit-report} Add a section.', '{real} server new documents has 420', '{stand-in} see Added a section to report.md.', 'see Summary']
   assert.deepEqual(forAgent(lines, false), ['fill textbox Ask Legan = [stand-in:edit-report] Add a section.', 'see Added a section to report.md.', 'see Summary'])
   assert.deepEqual(forAgent(lines, true), ['fill textbox Ask Legan = Add a section.', 'server new documents has 420', 'see Summary'])
+  assert.deepEqual(forAgent(['type {stand-in:work:bad,good} Go'], false), ['type [stand-in:work:bad,good] Go'])
+  assert.deepEqual(forAgent(['type {stand-in:work:bad,good} Go'], true), ['type Go'])
   assert.deepEqual(forAgent(['type {stand-in:ask}{stand-in:report} Go'], false), ['type [stand-in:ask] [stand-in:report] Go'])
 })
 

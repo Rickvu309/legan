@@ -31,11 +31,6 @@ const today = (): string => {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
 }
 
-function linkToProject(id: string, project: string | null | undefined): void {
-  if (!project) return
-  update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, resources: [...new Set([...(p.resources || []), id])] } : p) }))
-}
-
 export function createTemplatedDocument({ template, ...where }: Where & { template: string }): string | null {
   const s = getState()
   const tpl = s.documentTemplates.find(t => t.id === template)
@@ -48,7 +43,6 @@ export function createTemplatedDocument({ template, ...where }: Where & { templa
     id, title: tpl.name, owner: me, pinned: false, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
     ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch(),
   }, true)
-  linkToProject(id, where.project)
   return id
 }
 
@@ -57,13 +51,11 @@ export function createBlankDocument(where: Where): string {
   const id = uid('doc')
   const body: Block[] = [{ id: uid('b'), type: 'p', text: '' }]
   insert('documents', { id, title: 'Untitled', owner: me, pinned: false, ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch() }, true)
-  linkToProject(id, where.project)
   return id
 }
 
 export function createDeckDocument({ template, ...where }: Where & { template?: string }): string {
   const id = createDeck({ template, place: { ...placement(where), ...touch() } })
-  linkToProject(id, where.project)
   return id
 }
 

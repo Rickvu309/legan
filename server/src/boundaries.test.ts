@@ -20,7 +20,9 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   files: ['/files'],
   machines: ['/machines', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
+  decks: ['/decks'],
   documents: ['/documents'],
+  factory: ['/factory'],
   channels: ['/channels'],
 }
 

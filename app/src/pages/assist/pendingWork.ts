@@ -2,8 +2,10 @@ import type { AppState } from '../../lib/store.ts'
 
 type Starts = NonNullable<AppState['pendingWork']>
 type PendingStart = Starts[string]
+export type Start = PendingStart & { unsent?: true }
 type StartKey = 'pendingWork' | 'stoppedWork'
-type StartState = Pick<AppState, StartKey>
+type StartState = Pick<AppState, StartKey> & Partial<Pick<AppState, 'composerDrafts'>>
+type Kept = Record<string, Start>
 
 const withEntry = (map: Starts | undefined, id: string, value: PendingStart | null | undefined): Starts => {
   const next = { ...map }
@@ -12,14 +14,45 @@ const withEntry = (map: Starts | undefined, id: string, value: PendingStart | nu
   return next
 }
 
+const KEPT = 'start:'
+export const startKey = (id: string): string => KEPT + id
+export const keptStart = (input: unknown, at: string): string => JSON.stringify({ input, at })
+
+function keptBefore(saved: string): Start | null {
+  try {
+    const { input, at } = JSON.parse(saved)
+    return typeof input?.requestId === 'string' && typeof input.sessionId === 'string' && typeof at === 'string' ? { input, at, unsent: true } : null
+  } catch {
+    return null
+  }
+}
+
+let keeping: { drafts: Record<string, string> | undefined; saved: [string, string][]; starts: Kept } = { drafts: undefined, saved: [], starts: {} }
+export function keptStarts({ composerDrafts: drafts }: Partial<Pick<AppState, 'composerDrafts'>>): Kept {
+  if (drafts === keeping.drafts) return keeping.starts
+  const saved = Object.entries(drafts ?? {}).filter(([key]) => key.startsWith(KEPT))
+  const same = saved.length === keeping.saved.length && saved.every(([key, text], i) => key === keeping.saved[i]![0] && text === keeping.saved[i]![1])
+  const starts = same ? keeping.starts : Object.fromEntries(saved.flatMap(([key, text]) => { const start = keptBefore(text); return start ? [[key.slice(KEPT.length), start]] : [] }))
+  keeping = { drafts, saved, starts }
+  return starts
+}
+
+const withoutKept = (state: StartState, id: string): Partial<StartState> => {
+  if (!(startKey(id) in (state.composerDrafts ?? {}))) return {}
+  const { [startKey(id)]: _sent, ...composerDrafts } = state.composerDrafts!
+  return { composerDrafts }
+}
+export const forgetKept = (id: string) => (state: StartState): Partial<StartState> => withoutKept(state, id)
+
 export const setStart = (key: StartKey, id: string, fn: (start: PendingStart | undefined) => PendingStart | null | undefined) => (state: StartState): Partial<StartState> => ({ [key]: withEntry(state[key], id, fn(state[key]?.[id])) })
 
-export const pendingOf = (state: StartState, id: string): PendingStart | null => state.pendingWork?.[id] ?? state.stoppedWork?.[id] ?? null
+export const pendingOf = (state: StartState, id: string): Start | null => state.pendingWork?.[id] ?? state.stoppedWork?.[id] ?? keptStarts(state)[id] ?? null
 
-let starting: { pending: Starts | undefined; stopped: Starts | undefined; all: Starts } = { pending: undefined, stopped: undefined, all: {} }
-export function pendingStarts(state: StartState): Starts {
+let starting: { pending: Starts | undefined; stopped: Starts | undefined; kept: Kept; all: Kept } = { pending: undefined, stopped: undefined, kept: {}, all: {} }
+export function pendingStarts(state: StartState): Kept {
   const { pendingWork: pending, stoppedWork: stopped } = state
-  if (pending !== starting.pending || stopped !== starting.stopped) starting = { pending, stopped, all: { ...stopped, ...pending } }
+  const kept = keptStarts(state)
+  if (pending !== starting.pending || stopped !== starting.stopped || kept !== starting.kept) starting = { pending, stopped, kept, all: { ...kept, ...stopped, ...pending } }
   return starting.all
 }
 
@@ -37,4 +70,9 @@ export const stoppedStart = (id: string, at: string) => (state: StartState): Par
 
 export const unstopStart = (id: string, pending: PendingStart | null | undefined) => (state: StartState): Partial<StartState> => ({ pendingWork: withEntry(state.pendingWork, id, pending), stoppedWork: withEntry(state.stoppedWork, id, null) })
 
-export const clearStart = (id: string) => (state: StartState): Partial<StartState> => ({ pendingWork: withEntry(state.pendingWork, id, null), stoppedWork: withEntry(state.stoppedWork, id, null) })
+export const clearStart = (id: string) => (state: StartState): Partial<StartState> => ({ pendingWork: withEntry(state.pendingWork, id, null), stoppedWork: withEntry(state.stoppedWork, id, null), ...withoutKept(state, id) })
+
+export const restartStart = (id: string, at: string) => (state: StartState): Partial<StartState> => {
+  const { stopping: _stopping, stoppedAt: _stoppedAt, ...stopped } = state.stoppedWork?.[id] ?? {}
+  return state.stoppedWork?.[id] ? { pendingWork: withEntry(state.pendingWork, id, { ...stopped, at } as PendingStart), stoppedWork: withEntry(state.stoppedWork, id, null) } : {}
+}

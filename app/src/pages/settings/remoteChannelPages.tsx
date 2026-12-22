@@ -86,7 +86,7 @@ function Unavailable({ label }: { label: string }) {
   return (
     <SettingsSection className="s-section">
       <SettingsCard flush>
-        <SettingsRow label={`${label} is not available`} description={`This Legan server doesn’t have ${label} set up yet. Nothing is wrong with your account.`} />
+        <SettingsRow label={`${label} isn’t available yet`} description={`Legan can’t connect ${label} yet. Nothing is wrong with your account.`} />
       </SettingsCard>
     </SettingsSection>
   )

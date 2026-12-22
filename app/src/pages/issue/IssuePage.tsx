@@ -182,6 +182,15 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const link = pageLink('/issue/' + id)
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
+  const copyLink = () => copyWithToast(link, 'Link copied')
+  const copyId = () => copyWithToast(id, 'ID copied')
+  const onIssue = (run: () => unknown) => () => {
+    const focused = document.activeElement
+    if (!focused || focused === document.body || bodyRef.current?.closest('.iss-page')?.contains(focused)) run()
+  }
+  useHotkey('mod+.', onIssue(copyId))
+  useHotkey('mod+shift+,|mod+<', onIssue(copyLink))
+  useHotkey('mod+backspace', onIssue(() => deleteIssue()))
 
   const attachRef = useRef<HTMLInputElement>(null)
   const descUploads = useUploads({ onReady: f => {
@@ -211,8 +220,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const crumb = (
     <Crumbs
       items={[
-        ...(list ? list.crumbs.map(c => ({ to: c.to ?? list.to, tooltip: c.icon && teamCut ? c.label : '', label: c.icon ? <TeamCrumb icon={c.icon} name={c.label} nameRef={teamName} /> : c.label }))
-          : [{ tooltip: teamCut ? team?.name ?? 'Issues' : '', label: <TeamCrumb icon={team?.icon || 'teamClient'} name={team?.name ?? 'Issues'} nameRef={teamName} />, to: team ? `/team/${team.id}/issues` : '/issues' }]),
+        ...(list ? list.crumbs.map(c => ({ to: c.to ?? list.to, tooltip: c.icon && teamCut ? c.label : '', label: c.icon ? <TeamCrumb icon={c.icon} color={team?.color} name={c.label} nameRef={teamName} /> : c.label }))
+          : [{ tooltip: teamCut ? team?.name ?? 'Issues' : '', label: <TeamCrumb icon={team?.icon || 'teamClient'} color={team?.color} name={team?.name ?? 'Issues'} nameRef={teamName} />, to: team ? `/team/${team.id}/issues` : '/issues' }]),
         { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{id}</span><span className="iss-crumb-title" title={issue.title}>{issue.title}</span></span> },
       ]}
       after={<>
@@ -280,7 +289,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
           { separator: true },
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
-        ]}>{session ? 'Open session' : 'Build'}</SplitButton>
+        ]}>{session ? 'Open chat' : 'Build'}</SplitButton>
       <BuildModel runTarget={runTarget} agent={buildAgent} value={buildModel} onPick={pickBuild} iconOnly={inline && folded >= 2} />
       {!inline && sends}
     </div>
@@ -337,8 +346,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
     )}{headerActions}</>} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
       <div ref={toolsRef} className="iss-tools">
         {inline && build}
-        {folded < 1 && <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />}
-        {folded < 1 && <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />}
+        {folded < 1 && <IconButton icon="link" label="Copy issue URL" keys="Mod Shift ," kind="secondary" onClick={copyLink} />}
+        {folded < 1 && <IconButton icon="copy" label="Copy issue ID" keys="Mod ." kind="secondary" onClick={copyId} />}
         {canUseAgent && canAgentRead(issue) && (
           <Tooltip label={folded >= 3 ? 'Agent' : ''}>
             <AgentButton className={'iss-agent' + (folded >= 3 ? ' is-icon' : '')} onOpen={() => askAgent()} />
@@ -464,14 +473,14 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
           { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
           { id: 'copy', label: 'Copy', icon: 'copy', submenuWidth: 236, submenu: [
-            { id: 'link', label: 'Copy issue URL', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
-            { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copyWithToast(id, 'ID copied') },
+            { id: 'link', label: 'Copy issue URL', icon: 'link', shortcut: '⌘ ⇧ ,', onSelect: copyLink },
+            { id: 'id', label: 'Copy issue ID', icon: 'copy', shortcut: '⌘ .', onSelect: copyId },
             { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
           ] },
           { separator: true },
           { id: 'fav', label: starred ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: toggleStar },
           { separator: true },
-          { id: 'del', label: 'Delete', icon: 'trash', onSelect: deleteIssue },
+          { id: 'del', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', onSelect: deleteIssue },
         ]} />
       )}
     </Panel>
@@ -487,10 +496,10 @@ function LinkChip({ name, icon, onOpen }: { name: string; icon: string; onOpen: 
   )
 }
 
-function TeamCrumb({ icon, name, nameRef }: { icon: string; name: string; nameRef: (el: HTMLElement | null) => void }) {
+function TeamCrumb({ icon, color, name, nameRef }: { icon: string; color: string | undefined; name: string; nameRef: (el: HTMLElement | null) => void }) {
   return (
     <span className="iss-crumb-team">
-      <Icon name={icon} />
+      <Icon name={icon} style={{ color }} />
       <span ref={nameRef} className="iss-crumb-team-name">{name}</span>
     </span>
   )

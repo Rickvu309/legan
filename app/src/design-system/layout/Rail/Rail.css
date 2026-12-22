@@ -6,7 +6,7 @@
 .rail-ws:hover, .rail-ws[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
 .rail-ws > .ico { opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
 .rail-ws:is(:hover, [aria-expanded=true], :focus-visible) > .ico { opacity: 1; transition-duration: var(--speed-highlight-in); }
-.rail-ws .avatar.ws { border-radius: var(--r-item); background: var(--ws-color, var(--ink)); color: var(--on-fill); font-weight: var(--weight-regular); letter-spacing: .02em; }
+.rail-ws .avatar.ws { border-radius: var(--r-item); font-weight: var(--weight-regular); letter-spacing: .02em; }
 .rail-item { flex: none; width: var(--control-lg); height: var(--control-lg); border-radius: var(--r-item); display: flex; align-items: center; justify-content: center; color: var(--muted); margin-bottom: var(--space-1-5); position: relative; transition: transform var(--duration-base) var(--ease-out); }
 .rail-item:hover { background: var(--hover-control); color: var(--heading); }
 .rail-item[aria-current=page] { background: var(--current); color: var(--body); }

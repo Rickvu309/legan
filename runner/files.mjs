@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -14,7 +14,7 @@ export function inside(base, path, platform = process.platform) {
   if (typeof path !== 'string' || !path || isAbsolute(path) || path.includes('\0')) return null
   if (platform === 'win32' && WINDOWS_UNSAFE.test(path)) return null
   const rel = normalize(path)
-  if (rel.startsWith('..') || isAbsolute(rel) || rel === '.') return null
+  if (isAbsolute(rel) || rel.split(sep).some(part => part.startsWith('.'))) return null
   const full = join(base, rel)
   return relative(base, full).startsWith('..') ? null : full
 }
@@ -107,6 +107,20 @@ export async function changedFiles(dir, known = {}, cache = {}) {
   }
   return { changed, skipped, cache: next }
 }
+
+export const CHECK_FILE = '.legan-check.md'
+const DRAFT_FILE = '.legan-draft.md'
+export const REPORT_FILE = 'report.md'
+
+export const forgetCheck = dir => Promise.all([CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
+
+export async function copyDraft(dir) {
+  const full = join(dir, DRAFT_FILE)
+  await copyFile(join(dir, REPORT_FILE), full)
+  return { path: REPORT_FILE, full, sha: await hashFile(full) }
+}
+
+export const checkReply = async dir => (await readFile(join(dir, CHECK_FILE), 'utf8').catch(() => '')).trim().split('\n')[0].slice(0, 1000)
 
 export async function inOrder(items, limit, work, signal) {
   const results = Array.from({ length: items.length })

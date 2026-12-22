@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { alive } from '../home.mjs'
 import { calls } from './fake-agents.mjs'
-import { eventually, setup } from './harness.mjs'
+import { eventually, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -86,7 +86,7 @@ test('service logs to runner.log, reports its version, and after a disconnect st
   const ctx = await setup(t)
   const run = cli(envOf(ctx), ['service'])
   t.after(() => run.child.kill('SIGKILL'))
-  await ctx.backend.until(() => ctx.backend.machines.get(ctx.config.machineId).polls > 0, 10000, 'a poll')
+  await ctx.backend.until(() => ctx.backend.machines.get(ctx.config.machineId).polls > 0, WIDE, 'a poll')
   assert.equal(ctx.backend.machines.get(ctx.config.machineId).version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
   ctx.backend.revoke()
   assert.equal(await run.exited, 0)
@@ -104,7 +104,7 @@ test('service logs to runner.log, reports its version, and after a disconnect st
   const back = cli(envOf(ctx), ['service'])
   t.after(() => back.child.kill('SIGKILL'))
   const config = JSON.parse(readFileSync(join(ctx.home.home, 'runner.json'), 'utf8'))
-  await ctx.backend.until(() => ctx.backend.machines.get(config.machineId).polls > 0, 10000, 'a poll after linking again')
+  await ctx.backend.until(() => ctx.backend.machines.get(config.machineId).polls > 0, WIDE, 'a poll after linking again')
 })
 
 test('forget asks the server to drop this computer', async t => {
@@ -120,7 +120,7 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   const first = cli(envOf(ctx), ['start'])
   t.after(() => first.child.kill('SIGKILL'))
   const run = backend.queueRun({ prompt: '[wait]', folder: 'restart-1' })
-  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), 10000, 'started')
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), WIDE, 'started')
   const { pid } = calls(dir)[0]
   await eventually(() => home.readState().runs[run.id]?.pid === pid, 'the agent pid in the state file')
   const second = cli(envOf(ctx), ['start'])
@@ -139,7 +139,7 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   assert.deepEqual(events.map(e => e.seq), events.map((_, i) => i + 1))
   assert.equal(alive(pid), false, 'the orphaned agent was ended')
   assert.equal(calls(dir).length, 1, 'the run was not started again')
-  assert.match(restarted.output(), /runner_restarted/)
+  await eventually(() => /runner_restarted/.test(restarted.output()), 'the line about the restart')
 })
 
 test('start with a revoked token stops and says so, with exit code 2', async t => {

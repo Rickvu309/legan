@@ -1,18 +1,17 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
-import { useMemo, useState, type ComponentProps, type KeyboardEvent } from 'react'
-import type { ProjectCounts } from '../../../../shared/index.ts'
-import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, openDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { useMemo, useState, type ComponentProps, type CSSProperties, type KeyboardEvent } from 'react'
+import type { ListView, ProjectCounts } from '../../../../shared/index.ts'
+import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, DisplayPopover, IconButton, Popover, openDialog, usePopover, toast, useHotkey } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, insert, update, useStore } from '../../lib/store.ts'
 import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectColor } from './common.tsx'
 import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
+import { keptView } from './kit/listView.ts'
 import { stamped } from '../../lib/when.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof MenuButton>['items']>, unknown[]>[number]
-
-type Sort = NonNullable<ComponentProps<typeof ColumnHeader>['sort']>
 
 type InitiativesProps = { query: { tab?: string | undefined } }
 
@@ -62,6 +61,16 @@ function NewInitiative({ close }: { close: () => void }) {
     </FormDialog>
   )
 }
+const ORDERINGS = [['manual', 'Manual'], ['name', 'Name'], ['health', 'Health'], ['owner', 'Owner'], ['projects', 'Projects'], ['target', 'Target date'], ['progress', 'Progress']].map(([value, label]) => ({ value: value!, label: label! }))
+const COLUMNS = [
+  { id: 'health', label: 'Health', width: 'clamp(112px, 12.5cqi, 140px)' },
+  { id: 'owner', label: 'Owner', width: 'clamp(72px, 9cqi, 100px)' },
+  { id: 'projects', label: 'Projects', width: 'clamp(80px, 9cqi, 100px)' },
+  { id: 'target', label: 'Target date', width: 'clamp(100px, 12.5cqi, 140px)' },
+  { id: 'progress', label: 'Progress', width: '98px' },
+]
+const INITIATIVES_VIEW: ListView = { ordering: 'manual', dir: 'asc', props: Object.fromEntries(COLUMNS.map(c => [c.id, true])) }
+
 export const openNewInitiative = () => openDialog(close => <NewInitiative close={close} />)
 
 export function Initiatives({ query }: InitiativesProps) {
@@ -72,7 +81,13 @@ export function Initiatives({ query }: InitiativesProps) {
   const setTab = (next: string): void => navigate('/initiatives?tab=' + next)
   useHotkey('n i', openNewInitiative)
   const [open, setOpen] = useState<Record<string, boolean>>({ 'q1-growth': true })
-  const [sort, setSort] = useState<Sort>({ key: 'manual', dir: 'asc' })
+  const saved = useStore(s => s.initiativesView)
+  const view = useMemo(() => keptView(saved, INITIATIVES_VIEW, COLUMNS, { ordering: ORDERINGS.map(o => o.value), dir: ['asc', 'desc'] }), [saved])
+  const { ordering, dir, props } = view
+  const setView = (changes: Partial<ListView>) => update({ initiativesView: { ...view, ...changes } })
+  const sort = useMemo(() => ({ key: ordering, dir }), [ordering, dir])
+  const shown = COLUMNS.filter(c => props[c.id])
+  const display = usePopover<HTMLButtonElement>()
   const [fHealth, setFHealth] = useState<string[]>([])
   const [fOwner, setFOwner] = useState<string[]>([])
 
@@ -102,9 +117,6 @@ export function Initiatives({ query }: InitiativesProps) {
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: fOwner.includes(p.id), keepOpen: true, onSelect: () => toggleIn(fOwner, setFOwner, p.id) })),
     ...(filtered ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: clearFilters }] : []),
   ]
-  const orderItems = [['manual', 'Manual'], ['name', 'Name'], ['health', 'Health'], ['owner', 'Owner'], ['projects', 'Projects'], ['target', 'Target date'], ['progress', 'Progress']].map(([id, label]): MenuItem => ({
-    id, label, checked: sort.key === id, keepOpen: true, onSelect: () => setSort(s => ({ key: id!, dir: s.key === id && id !== 'manual' ? (s.dir === 'asc' ? 'desc' : 'asc') : 'asc' })),
-  }))
 
   const create = { label: 'New initiative', onClick: openNewInitiative }
   const tabs = [{ id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }, { id: 'all', label: 'All initiatives' }]
@@ -112,8 +124,16 @@ export function Initiatives({ query }: InitiativesProps) {
   const tools = (
     <>
       <MenuButton icon="filter" label="Filter" items={filterItems} active={filtered} />
-      <MenuButton icon="display" label="Display options" items={[{ header: 'Ordering' }, ...orderItems]} />
+      <IconButton ref={display.ref} icon="display" label="Display options" kind="secondary" pressed={display.open} aria-haspopup="dialog" aria-expanded={display.open} onClick={display.toggle} />
       <AgentButton context={{ type: 'workspace' }} />
+      {display.open && <Popover anchor={display.anchor} onClose={display.close} align="end" width={300} label="Display options">
+        <DisplayPopover inline={false} view={null}
+          ordering={ordering} orderingOptions={ORDERINGS} onOrderingChange={o => setView({ ordering: o, dir: 'asc' })}
+          {...(ordering !== 'manual' && { orderingDirection: dir, onOrderingDirectionChange: (d: typeof dir) => setView({ dir: d }) })}
+          properties={COLUMNS.map(c => ({ id: c.id, label: c.label, visible: !!props[c.id] }))}
+          onToggleProperty={(id, v) => setView({ props: { ...props, [id]: v } })}
+          onReset={saved && (() => update({ initiativesView: undefined }))} />
+      </Popover>}
     </>
   )
 
@@ -127,20 +147,17 @@ export function Initiatives({ query }: InitiativesProps) {
     )
   }
 
+  const onSort: ComponentProps<typeof ColumnHeader>['onSort'] = next => setView({ ordering: next.key, dir: next.dir })
   const cols = (
     <div className="ws-thead2 wx-ini" role="row">
-      <ColumnHeader as="div" columnKey="name" sort={sort} onSort={setSort} className="wx-name">Name</ColumnHeader>
-      <ColumnHeader as="div" columnKey="health" sort={sort} onSort={setSort}>Health</ColumnHeader>
-      <ColumnHeader as="div" columnKey="owner" sort={sort} onSort={setSort}>Owner</ColumnHeader>
-      <ColumnHeader as="div" columnKey="projects" sort={sort} onSort={setSort}>Projects</ColumnHeader>
-      <ColumnHeader as="div" columnKey="target" sort={sort} onSort={setSort}>Target date</ColumnHeader>
-      <ColumnHeader as="div" columnKey="progress" sort={sort} onSort={setSort}>Progress</ColumnHeader>
+      <ColumnHeader as="div" columnKey="name" sort={sort} onSort={onSort} className="wx-name">Name</ColumnHeader>
+      {shown.map(c => <ColumnHeader key={c.id} as="div" columnKey={c.id} sort={sort} onSort={onSort}>{c.label}</ColumnHeader>)}
     </div>
   )
 
   return (
     <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
-      {list.length > 0 && <div className="ws-table wx-ini" role="table" aria-label="Initiatives">
+      {list.length > 0 && <div className="ws-table wx-ini" role="table" aria-label="Initiatives" style={{ '--ini-cols': shown.map(c => c.width).join(' ') } as CSSProperties}>
         {cols}
         {list.map(i => {
           const isOpen = !!open[i.id]
@@ -159,25 +176,25 @@ export function Initiatives({ query }: InitiativesProps) {
                   </button>
                   <Icon name="initiative14" /><b>{i.name}</b>
                 </span>
-                <span role="cell"><HealthBadge health={healthId(i.health)} /></span>
-                <span role="cell" className="wx-ow"><Avatar id={i.owner} size={18} /></span>
-                <span role="cell" className="wx-n">{i.ps.length}<span className="wx-count-label">{i.ps.length === 1 ? ' project' : ' projects'}</span></span>
-                <span role="cell" className={'wx-m' + (i.target ? '' : ' wx-none')}>{i.target || 'No date'}</span>
-                <span role="cell" className="wx-m wx-pr"><ProgressRing value={i.pct} tone="pending" /></span>
+                {props['health'] && <span role="cell"><HealthBadge health={healthId(i.health)} /></span>}
+                {props['owner'] && <span role="cell" className="wx-ow"><Avatar id={i.owner} size={18} /></span>}
+                {props['projects'] && <span role="cell" className="wx-n">{i.ps.length}<span className="wx-count-label">{i.ps.length === 1 ? ' project' : ' projects'}</span></span>}
+                {props['target'] && <span role="cell" className={'wx-m' + (i.target ? '' : ' wx-none')}>{i.target || 'No date'}</span>}
+                {props['progress'] && <span role="cell" className="wx-m wx-pr"><ProgressRing value={i.pct} tone="pending" /></span>}
               </div>
               {isOpen && (
                 <div className="ws-kids">
                   {i.ps.map(p => (
                     <div key={p.id} className="ws-trow wx-kid" tabIndex={0} role="row" onClick={() => navigate('/project/' + p.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/project/' + p.id) }}>
                       <span role="cell" className="wx-nm"><Icon name="project" className="ws-pjicon" color={projectColor(p)} /><b>{p.name}</b></span>
-                      <span role="cell"><HealthBadge health={healthId(p.health)} /></span>
-                      <span role="cell" className="wx-ow"><Avatar id={p.lead ?? undefined} size={18} /></span>
-                      <span role="cell" />
-                      <span role="cell" className="wx-m">{p.target}</span>
-                      <span role="cell" className="wx-m wx-pr"><ProgressRing value={pctOf(p.counts)} tone="pending" /></span>
+                      {props['health'] && <span role="cell"><HealthBadge health={healthId(p.health)} /></span>}
+                      {props['owner'] && <span role="cell" className="wx-ow"><Avatar id={p.lead ?? undefined} size={18} /></span>}
+                      {props['projects'] && <span role="cell" />}
+                      {props['target'] && <span role="cell" className="wx-m">{p.target}</span>}
+                      {props['progress'] && <span role="cell" className="wx-m wx-pr"><ProgressRing value={pctOf(p.counts)} tone="pending" /></span>}
                     </div>
                   ))}
-                  {!i.ps.length && <div className="ws-trow wx-kid wx-none" role="row"><span role="cell" aria-colspan={6} className="wx-nm"><b>No projects yet</b></span></div>}
+                  {!i.ps.length && <div className="ws-trow wx-kid wx-none" role="row"><span role="cell" aria-colspan={shown.length + 1} className="wx-nm"><b>No projects yet</b></span></div>}
                 </div>
               )}
             </div>

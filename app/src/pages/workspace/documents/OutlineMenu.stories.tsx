@@ -305,3 +305,22 @@ export const OutlineRailShowsLevels: Story = {
     await expect(HEADINGS.slice(0, 4).map(inset), 'each level is indented 8px').toEqual([12, 20, 28, 12])
   },
 }
+
+export const OutlineRailRestsOnTextEdits: Story = {
+  name: 'Outline rail, an edit to the text does not measure the headings again',
+  render: page(),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('navigation', { name: 'Document outline' })
+    await settle()
+    let reads = 0
+    for (const heading of canvasElement.querySelectorAll<HTMLElement>('.wx-h[data-block]')) {
+      const measure = heading.getBoundingClientRect.bind(heading)
+      heading.getBoundingClientRect = () => { reads++; return measure() }
+    }
+    const edit = (id: string, text: string) => update(s => ({ documents: s.documents.map(d => (d.id === DOC ? { ...d, body: d.body!.map(b => (b.id === id ? { ...b, text } as Block : b)) } : d)) }))
+    edit(`${DOC}-2`, 'Morning sales held at 415 cups a day.')
+    await waitFor(() => expect(within(canvasElement).getByText('Morning sales held at 415 cups a day.')).toBeVisible())
+    await settle()
+    await expect(reads, 'heading positions read after a text edit').toBe(0)
+  },
+}

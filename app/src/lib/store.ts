@@ -2,13 +2,12 @@ import { useSyncExternalStore } from 'react'
 import type { Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
 import { remoteMode } from './mode.ts'
-import { addBenchInbox, addBenchRecords, benchSize } from './benchData.ts'
 
 type Session = ReturnType<typeof seed>['session']
 
 type FreshInfo = Parameters<typeof fresh>[1]
 
-type WorkspaceEntry = { id: string; name: string; initials: string }
+type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
 
 type Quote = { label: string; text: string }
 
@@ -82,8 +81,6 @@ type PendingReply = { requestId: string; text: string; quote?: Quote | null; at:
 
 type Rerun = { from: string; at: string }
 
-type ProjectsView = Record<string, unknown>
-
 type AreaState = {
   session: Session
   workspaces: WorkspaceEntry[]
@@ -109,7 +106,6 @@ type LaterState = {
   stoppedWork?: Record<string, PendingStart>
   refusedRuns?: Record<string, string>
   rerunning?: Record<string, Rerun | null>
-  projectsView?: ProjectsView | undefined
   remote?: { status: string }
 }
 
@@ -136,13 +132,10 @@ function initial(): AppState {
 
 function build(): AppState {
   const state = seed() as AppState
-  const size = import.meta.env?.MODE === 'bench' ? benchSize(location.search) : 0
-  if (size) Object.assign(state, addBenchRecords(state, size))
   for (const mod of areas) {
     if (!mod.data) continue
     Object.assign(state, typeof mod.data === 'function' ? mod.data(state) : mod.data)
   }
-  if (size) Object.assign(state, addBenchInbox(state, size))
   return state
 }
 
@@ -187,7 +180,7 @@ export function changeWorkspace(targetId: string | null, { discardCurrent = fals
   if (remoteMode()) return
   const { session, workspaces, workspaceSnapshots, ...current } = state
   let list = workspaces.filter(w => !discardCurrent || w.id !== session.workspace)
-    .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials } : w)
+    .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials, ...(current.workspace.color && { color: current.workspace.color }) } : w)
   if (!list.length && discardCurrent) list = [{ id: uid('workspace'), name: 'Personal', initials: 'P' }]
   const target = discardCurrent ? list[0] : list.find(w => w.id === targetId)
   if (!target || target.id === session.workspace) return

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import JSZip from 'jszip'
 import { exportDocx } from './docx.ts'
 import { pageFormat } from './docxLayout.ts'
+import { endsInTotal } from './docxText.ts'
 import { markdownToBlocks } from './markdown.ts'
 import type { DocumentBody } from './model.ts'
 import { assertPackage, count, part, unzip } from './ooxml.testkit.ts'
@@ -183,34 +184,126 @@ const LONG_REPORT: DocumentBody = [
 ]
 const headerFiles = (parts: Awaited<ReturnType<typeof unzip>>) => [...parts.keys()].filter(k => /^word\/header\d*\.xml$/.test(k))
 
-test('a long report opens with a cover that carries no page number, and names itself on every later page', async () => {
+test('a report opens with its title and names itself in the header of every page but the first, which still has its number', async () => {
   const { xml, parts } = await exported('Báo cáo quý 1', LONG_REPORT)
-  assert.equal(count(xml, /<w:sectPr/), 2)
-  assert.deepEqual(styled(xml).slice(0, 3), [['Title', 'Báo cáo quý 1'], [null, 'Tháng 12 năm 2026'], ['Heading1', 'Tóm tắt']])
-  assert.doesNotMatch(/<w:sectPr[\s\S]*?<\/w:sectPr>/.exec(xml)?.[0] ?? '', /(header|footer)Reference/)
-  const [header] = headerFiles(parts)
-  assert.match(part(parts, header ?? ''), /Báo cáo quý 1/)
-  const english = await exported('Q1 review', [{ id: 'h1', type: 'h', text: 'Summary' }, { id: 'p1', type: 'p', text: 'Ms. Ngọc met Mr. Hiếu about the Thảo Điền plot and agreed to sell. '.repeat(70) }, { id: 'h2', type: 'h', text: 'Next' }])
-  assert.deepEqual(styled(english.xml)[1], [null, 'December 2026'])
+  assert.equal(count(xml, /<w:sectPr/), 1)
+  assert.deepEqual(styled(xml).slice(0, 2), [['Title', 'Báo cáo quý 1'], ['Heading1', 'Tóm tắt']])
+  assert.match(xml, /<w:titlePg\/>/)
+  assert.deepEqual(headerFiles(parts).map(f => allText(part(parts, f))).toSorted(), ['', 'Báo cáo quý 1'])
+  const footers = [...parts.keys()].filter(k => /^word\/footer\d*\.xml$/.test(k))
+  assert.equal(footers.length, 2)
+  for (const f of footers) assert.match(part(parts, f), /PAGE/)
 })
 
-test('a short note and every template stay without a cover', async () => {
-  const note = await exported('Ghi chú', [{ id: 'h', type: 'h', text: 'Việc cần làm' }, { id: 'h2', type: 'h', text: 'Hạn' }, { id: 'p', type: 'p', text: 'Gửi trước thứ Sáu.' }])
-  assert.equal(count(note.xml, /<w:sectPr/), 1)
-  assert.deepEqual(headerFiles(note.parts), [])
-  for (const layout of ['cong-van', 'legal-memo', 'consulting-memo', 'dt-custom']) {
-    const { xml } = await templated('Báo cáo quý 1', LONG_REPORT, { layout, format: pageFormat(CONG_VAN_FORMAT), guidelines: [], fields: {} })
-    assert.equal(count(xml, /<w:sectPr/), 1, layout)
+const openingOf = async (title: string, body: DocumentBody, project: string | null) =>
+  styled(part(await unzip((await exportDocx({ title, project, body }, { at: AT })).bytes), 'word/document.xml'))
+
+test('a block under the title says who the report is for and its project, in the document’s own words, and adds nothing the document does not say', async () => {
+  const address = { id: 'a', type: 'p' as const, text: 'Kính gửi: Ban đầu tư, Hồ Phong\nNgày 22/12/2026' }
+  const note: DocumentBody = [{ id: 'p', type: 'p', text: 'Nội dung.' }]
+  assert.deepEqual(await openingOf('Thẩm định', [address, ...note], 'Thương vụ bao bì'), [['Title', 'Thẩm định'], ['Opening', 'Kính gửi: Ban đầu tư, Hồ PhongNgày 22/12/2026'], ['Opening', 'Thương vụ bao bì'], [null, 'Nội dung.']])
+  assert.deepEqual(await openingOf('Thẩm định', note, 'thẩm định'), [['Title', 'Thẩm định'], [null, 'Nội dung.']])
+  assert.deepEqual(await openingOf('Thẩm định', note, null), [['Title', 'Thẩm định'], [null, 'Nội dung.']])
+})
+
+const wordCounts = (texts: string[]) => {
+  const counts = new Map<string, number>()
+  for (const word of texts.join(' ').split(/\s+/).filter(Boolean)) counts.set(word, (counts.get(word) ?? 0) + 1)
+  return counts
+}
+
+const textsOf = (xml: string) => xml.replace(/<w:br\/>/g, '<w:t> </w:t>').split('</w:p>').map(allText)
+
+test('a report keeps every word of the document, each as often as it was written, and only its project is added', async () => {
+  const address = { id: 'a', type: 'p' as const, text: 'Kính gửi: Ban đầu tư, Hồ Phong\nTừ: Nhóm tư vấn\nNgày 22/12/2026', html: '<b>Kính gửi:</b> Ban đầu tư, Hồ Phong\n<b>Từ:</b> Nhóm tư vấn\n<b>Ngày</b> 22/12/2026' }
+  const written: DocumentBody = [{ id: 'e', type: 'p', text: '' }, { id: 't', type: 'h', level: 1, text: 'Báo cáo thẩm định' }, address, ...LONG_REPORT, { id: 'tb', type: 'table', rows: [['Tháng', 'Số'], ['Một', '10'], ['Hai', '20']] }, { id: 'l', type: 'li', text: 'Việc cuối cùng.' }]
+  const parts = await unzip((await exportDocx({ title: 'Báo cáo thẩm định', project: 'Thương vụ', body: written }, { at: AT })).bytes)
+  const xml = part(parts, 'word/document.xml')
+  const source = written.flatMap(b => (b.type === 'table' ? b.rows.flat() : 'text' in b ? [b.text ?? ''] : []))
+  assert.deepEqual(wordCounts(textsOf(xml)), wordCounts(['Thương vụ', ...source]))
+})
+
+const factLines = (...texts: string[]): DocumentBody => texts.map((text, i) => ({ id: `f${i}`, type: 'p', text }))
+
+test('separate lines that say who, when and which project all move up together, once each, and the first sentence of the report does not', async () => {
+  const report: DocumentBody = [{ id: 'h', type: 'h', text: 'Tóm tắt' }, { id: 'p', type: 'p', text: 'Nên ký.' }]
+  const cases: [string, string, DocumentBody][] = [
+    ['Market review', 'Falcon', factLines('Prepared for: Banyan Crest', 'Date: 22 December 2026', '', 'Project: Falcon')],
+    ['Thẩm định sơ bộ', 'Chim Ưng', factLines('Kính gửi: Ban đầu tư', 'Hà Nội, ngày 22 tháng 12 năm 2026', 'Dự án: Chim Ưng')],
+    ['Thẩm định sơ bộ', '', factLines('Kính gửi: Ban đầu tư', 'TP. Hồ Chí Minh, ngày 22 tháng 12 năm 2026', 'Từ: Nhóm tư vấn')],
+    ['Thẩm định sơ bộ', '', factLines('Kính gửi: Ban đầu tư', 'TP.HCM, ngày 22/12/2026')],
+    ['Thẩm định sơ bộ', 'Chim Ưng nội bộ', factLines('Kính gửi: Ban đầu tư', 'Dự án: Chim Ưng', 'Ngày 22/12/2026')],
+  ]
+  for (const [title, project, facts] of cases) {
+    const body = [...facts, ...report]
+    const got = await openingOf(title, body, project)
+    const said = facts.flatMap(b => ('text' in b && b.text ? [b.text] : []))
+    assert.deepEqual(got, [['Title', title], ...said.map(text => ['Opening', text]), ['Heading2', 'Tóm tắt'], [null, 'Nên ký.']])
+  }
+  const sentence = 'Ngày 5 tháng 3 năm 2026, hai bên đã họp và chưa thống nhất giá.'
+  assert.deepEqual(await openingOf('Biên bản', factLines(sentence), null), [['Title', 'Biên bản'], [null, sentence]])
+})
+
+test('a paragraph stays on the page of the table or list it introduces', async () => {
+  const { xml } = await exported('Ghi chú', [{ id: 'a', type: 'p', text: 'Ba việc:' }, { id: 'b', type: 'li', text: 'Một' }, { id: 'c', type: 'p', text: 'Hết.' }, { id: 'd', type: 'p', text: 'Cuối.' }])
+  assert.deepEqual(paragraphs(xml).filter(p => /<w:keepNext\/>/.test(p)).map(textOf), ['Ba việc:'])
+})
+
+test('a last row is a total only when its label says so, and a “Toàn …” row only when its numbers add up too', () => {
+  const head = ['Khu vực', 'Cửa hàng', 'Doanh thu', 'Biên gộp']
+  const regions = [['Quận 1', '7', '52,4', '27,8%'], ['Quận 7', '6', '38,9', '26,1%'], ['Thủ Đức', '9', '1.041,3', '24,2%']]
+  const months = [['Month', 'Orders'], ['Jan', '10'], ['Feb', '20'], ['Mar', '30']]
+  const cases: [string[][], boolean][] = [
+    [[...months, ['Apr', '60']], false],
+    [[head, ...regions, ['Bình Dương', '22', '1.132,6', '25,5%']], false],
+    [[head, ...regions, ['Toàn chuỗi', '22', '1.132,6', '25,5%']], true],
+    [[head, ...regions, ['Toàn cầu', '40', '9.000', '30%']], false],
+    [[['Item', 'Value'], ['Total', '42']], true],
+    [[...months, ['Grand total:', '61']], true],
+    [[head, ...regions, ['Tổng cộng', '', '1.100', '']], true],
+    [[head, ...regions, ['Cộng', '22', '1.132,6', '']], true],
+    [[['Cách tính', 'Giá'], ['Theo thư chào', '315'], ['Cộng thêm đầu tư', '394']], false],
+    [[['Người', 'Chức danh'], ['An', 'Luật sư'], ['Tổng Giám đốc', 'Lê Nam']], false],
+    [[['Vị trí', 'Lương (triệu)'], ['Kế toán', '20'], ['Tổng Giám đốc', '90']], false],
+  ]
+  for (const [rows, total] of cases) assert.equal(endsInTotal(rows), total, rows.at(-1)?.join(' | '))
+})
+
+test('no template takes the house opening block or its running header', async () => {
+  for (const layout of ['legal-memo', 'consulting-memo', 'dt-custom']) {
+    const { xml, parts } = await templated('Báo cáo quý 1', [{ id: 'a', type: 'p', text: 'Kính gửi: Ban đầu tư' }, ...LONG_REPORT], { layout, format: pageFormat(MEMO_FORMAT), guidelines: [], fields: {} })
+    assert.doesNotMatch(xml, /w:val="Opening"/, layout)
+    assert.deepEqual(headerFiles(parts), [], layout)
   }
 })
 
 test('a table right-aligns its number columns and sets the total row bold', async () => {
-  const { xml } = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Tháng', 'Hoàn vốn', 'Ghi chú'], ['1', '7,0 lần', '3 cửa hàng mở'], ['Cộng', '193 tỷ', '']] }])
+  const { xml } = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Tháng', 'Hoàn vốn', 'Ghi chú'], ['1', '7,0 lần', '3 cửa hàng mở'], ['Cộng', '193 tỷ', 'cả chuỗi']] }])
   const cells = [...xml.matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map(m => m[0])
   assert.deepEqual(cells.map(c => /<w:jc w:val="right"\/>/.test(c)), [false, true, false, false, true, false, false, true, false])
   assert.deepEqual(cells.map(c => /<w:b\/>/.test(c)), [true, true, true, false, false, false, true, true, true])
   const step = await exported('Bảng', [{ id: 't', type: 'table', rows: [['Cách tính', 'Giá'], ['Theo thư chào', '315'], ['Cộng thêm đầu tư', '394']] }])
   assert.equal(count(step.xml, /<w:b\/>/), 2)
+})
+
+const sourceLink = (n: number) => `<a href="https://nguon.vn/${n}">Xem nguồn</a>`
+
+const linksByRow = async (table: { rows: string[][]; cellHtml: (string | null)[][] }) => {
+  const { xml, parts } = await exported('Bảng', [{ id: 't', type: 'table', ...table }])
+  const rels = new Map([...part(parts, 'word/_rels/document.xml.rels').matchAll(/<Relationship [^>]*>/g)].map(m => [/Id="([^"]+)"/.exec(m[0])?.[1], /Target="([^"]+)"/.exec(m[0])?.[1]]))
+  return { xml, links: [...xml.matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map(m => rels.get(/<w:hyperlink [^>]*r:id="([^"]+)"/.exec(m[0])?.[1])) }
+}
+
+test('links and bold text inside a table cell reach the Word file, and a link never lands on another cell with the same text', async () => {
+  const rows = [['Doanh nghiệp', 'Nguồn'], ['Viettel Post', 'Xem nguồn'], ['Delhivery', 'Xem nguồn'], ['Shadowfax', 'Xem nguồn']]
+  const cellHtml = [[], ['<b>Viettel</b> Post', sourceLink(1)], [null, sourceLink(2)], [null, sourceLink(3)]]
+  const whole = await linksByRow({ rows, cellHtml })
+  assert.deepEqual(whole.links, [undefined, 'https://nguon.vn/1', 'https://nguon.vn/2', 'https://nguon.vn/3'])
+  assert.match(whole.xml, /<w:b\/>[^/]*<\/w:rPr><w:t [^>]*>Viettel<|<w:b\/><w:bCs\/><\/w:rPr><w:t [^>]*>Viettel</)
+  const shifted = await linksByRow({ rows: rows.toSpliced(1, 1), cellHtml })
+  assert.deepEqual(shifted.links, [undefined, undefined, undefined])
+  const edited = await linksByRow({ rows: rows.with(2, ['Delhivery', 'Chưa có nguồn']), cellHtml })
+  assert.deepEqual(edited.links, [undefined, 'https://nguon.vn/1', undefined, 'https://nguon.vn/3'])
 })
 
 const regionRow = (label: string) => [label, '36', '186,9', '25,5%', '2,6%', '4.786', '37', '14,4%', '47%']
@@ -226,9 +319,9 @@ test('no style or paragraph leaves its line height without a rule, which LibreOf
   assert.deepEqual(spacings.filter(s => !s.includes('w:lineRule="auto"')), [])
 })
 
-test('a short table stays on one page, and a long one may break after any row but its header', async () => {
+test('a small table stays on one page, and a longer one breaks only where two rows stay with its header and two at its end', async () => {
   assert.equal(await keptIn(3), 6)
-  assert.equal(await keptIn(40), 2)
+  assert.equal(await keptIn(40), 6)
 })
 
 test('a wide table keeps every number on one line and fills the page width', async () => {

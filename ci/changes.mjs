@@ -42,9 +42,14 @@ const ROWS = [
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
   {
-    name: 'chart values',
-    match: p => p === 'server/src/modules/documents/chartValues.json' || p === 'app/src/pages/workspace/documents/chartValues.json',
+    name: 'document rules the export shares with the app',
+    match: p => ['chartValues.json', 'docxText.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
     selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+  },
+  {
+    name: 'prompt reads',
+    match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
+    selects: { lanes: ['static', 'server', 'image', 'journeys'], stories: null },
   },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null } },
@@ -89,7 +94,7 @@ const ROWS = [
   },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli-unit', 'cli'], stories: null } },
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: withDocs(appAffected) },
-  { name: 'seed data', match: p => p === 'app/src/data/seed.ts', selects: appAffected },
+  { name: 'seed data', match: p => p.startsWith('app/src/data/') || p === 'app/src/demoRows.ts', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
   {

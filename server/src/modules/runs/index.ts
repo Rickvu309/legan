@@ -25,6 +25,7 @@ import {
   type RunState,
   type RunView,
   type StartInput,
+  type ToolsProvider,
 } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -32,7 +33,7 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
-type LinkOptions = { tx?: Tx; live?: (documentId: string) => Promise<boolean> }
+type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => Promise<boolean> }
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
@@ -45,11 +46,13 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
-  session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
-  linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx; live?: (documentId: string) => Promise<boolean> }): Promise<void>
+  tools(provider: ToolsProvider): void
+  session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
+  linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
@@ -129,8 +132,8 @@ const path = z
   .max(240)
   .refine(value => {
     const parts = value.split('/')
-    return parts.every(p => p.length > 0 && p !== '.' && p !== '..' && !/[\\\p{Cc}]/u.test(p)) && !value.startsWith('/')
-  }, 'A path must stay inside the task folder.')
+    return parts.every(p => p.length > 0 && !p.startsWith('.') && !/[\\\p{Cc}]/u.test(p)) && !value.startsWith('/')
+  }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
 const startBody = z.object({
   requestId,
@@ -191,7 +194,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { provider: PromptRules | null; keeper: boolean } = { provider: null, keeper: false }
+    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; keeper: boolean } = { provider: null, tools: null, keeper: false }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
 
@@ -295,8 +298,8 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const session = async (accountId: AccountId, sessionId: string): Promise<SessionView | null> => {
-      const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId)
+    const session = async (accountId: AccountId, sessionId: string, options: { tx?: Tx } = {}): Promise<SessionView | null> => {
+      const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId, options)
       if (!record?.data || record.deleted) return null
       const data = record.data
       return { id: sessionId, title: text(data['title'])?.trim() ?? '', issueId: text(data['issue']), documentId: text(data['document']), documentIds: documentsOf(data), projectId: text(data['project']) }
@@ -310,9 +313,11 @@ export const runs: Module<RunsHandle> = {
       for (const id of listed) if (id === documentId || !options.live || (await options.live(id))) documents.push(id)
       if (!documents.includes(documentId)) documents.push(documentId)
       const held = record.data['documents']
-      if (record.data['document'] === documentId && Array.isArray(held) && held.join('\n') === documents.join('\n')) return
+      const current = text(record.data['document'])
+      const document = options.behind && current && documents.includes(current) ? current : documentId
+      if (current === document && Array.isArray(held) && held.join('\n') === documents.join('\n')) return
       const key = createHash('sha256').update(`${sessionId}\n${documentId}\n${record.rev}`).digest('hex').slice(0, 40)
-      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document: documentId, documents } }], { ...(options.tx && { tx: options.tx }) })
+      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
     const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
@@ -333,6 +338,7 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       get: (accountId, runId) => store.find(accountId, runId),
+      holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       sweep,
       session,
@@ -345,6 +351,10 @@ export const runs: Module<RunsHandle> = {
       promptRules(provider) {
         if (rules.provider) throw new Error('runs already has a prompt rules provider')
         rules.provider = provider
+      },
+      tools(provider) {
+        if (rules.tools) throw new Error('runs already has a tools provider')
+        rules.tools = provider
       },
     }
 
@@ -428,7 +438,7 @@ export const runs: Module<RunsHandle> = {
             const target = path.safeParse(fields.get('path'))
             const leaseToken = fields.get('leaseToken')
             if (typeof leaseToken !== 'string' || !target.success) throw invalidArtifact()
-            return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null)
+            return store.artifact(machine, runId, leaseToken, target.data, body, fields.get('sha256') ?? null, fields.get('draft') === '1')
           }))
         })
         app.post('/runner/runs/:id/events', async c => {

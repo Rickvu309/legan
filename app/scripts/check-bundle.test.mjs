@@ -1,10 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { demo } from '../src/data/demo.ts'
-import { BUDGETS, DEMO_TITLE, demoRows, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
+import { BUDGETS, DEMO_MARKS, demoRows, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
 
 const routes = { routes: [['/issues', 'issues-list']], packs: { 'issues-list': { scripts: ['issues-list-c.js'], styles: ['issues-list-c.css'] } } }
 
@@ -88,21 +87,25 @@ test('only sizes above their budget fail, each with its label and both numbers',
   assert.deepEqual(overBudget(sizes), [`Sign-in scripts is ${BUDGETS.signInScripts.bytes + 1} bytes, over its budget of ${BUDGETS.signInScripts.bytes}`])
 })
 
-test('the budgets stay about ten percent above what the product build reached, so a regression fails', () => {
-  assert.ok(BUDGETS.appEntry.bytes <= 450_000)
+test('the budgets stay close to what the product build reached, so a regression fails', () => {
+  assert.ok(BUDGETS.appEntry.bytes < 39_400 * 1.15)
+  assert.ok(BUDGETS.appScripts.bytes < 597_800 * 1.02)
   assert.ok(BUDGETS.signInStyles.bytes < 146_000 * 0.4)
   assert.ok(BUDGETS.preloadedFonts.bytes < 352_240 / 2)
 })
 
-test('a product file that holds a demo row is refused, and the title it looks for is a real demo project', () => {
-  const none = { issues: [], labels: [], labelMeta: {}, projects: [], documents: [] }
-  assert.ok(demo.data(none).projects.some(project => project.name === DEMO_TITLE))
+test('every file of demo rows has a phrase the check looks for, and a product file that holds one is refused', () => {
+  const src = join(import.meta.dirname, '../src')
+  assert.deepEqual(globSync(['data/demo*.ts', 'pages/*/demo.ts'], { cwd: src }).sort(), Object.keys(DEMO_MARKS).sort())
   const dir = build({ 'index-a.js': 10 })
   try {
     assert.deepEqual(demoRows(dir), [])
-    writeFileSync(join(dir, 'demo-z.js'), `const rows = [{ name: '${DEMO_TITLE}' }]`)
-    assert.equal(demoRows(dir).length, 1)
-    assert.match(demoRows(dir)[0], /^demo-z\.js holds demo rows/)
+    for (const [file, mark] of Object.entries(DEMO_MARKS)) {
+      assert.ok(readFileSync(join(src, file), 'utf8').includes(mark), file)
+      writeFileSync(join(dir, 'demo-z.js'), `const rows = [{ name: '${mark}' }]`)
+      assert.equal(demoRows(dir).length, 1)
+      assert.ok(demoRows(dir)[0].startsWith(`demo-z.js holds demo rows from app/src/${file}`))
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

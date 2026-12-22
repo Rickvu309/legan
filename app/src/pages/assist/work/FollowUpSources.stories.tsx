@@ -39,11 +39,11 @@ const followSession = ({ waiting = false } = {}) => () => {
   update(s => ({
     computer: { ...demoComputer(), ...s.computer, status: 'online' },
     agentSessions: [{
-      id: ID, issue: null, document: null, documents: [], project: null, title: 'Launch timing', creator: s.session.me,
+      id: ID, issue: null, document: null, documents: [], project: null, title: 'Alert timing', creator: s.session.me,
       createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: ID, plan: null, folder: 'work-' + ID,
       runs: [{ id: ID + '-r1', state: waiting ? 'waiting_input' : 'done', startedAt: ago(40), ...(!waiting && { endedAt: ago(30) }), agent: 'claude', model: 'sonnet' }],
       activities: [
-        { id: ID + '-ask', runId: ID + '-r1', at: ago(40), type: 'prompt', body: 'When should the launch email go out?' },
+        { id: ID + '-ask', runId: ID + '-r1', at: ago(40), type: 'prompt', body: 'When should the alert email go out?' },
         waiting
           ? { id: ID + '-q', runId: ID + '-r1', at: ago(30), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19?' }
           : { id: ID + '-end', runId: ID + '-r1', at: ago(30), type: 'response', body: 'Send it on Jan 15 at 9:00.' },
@@ -75,11 +75,11 @@ const followStory = (name: string, path: string, play: Story['play'], setup: () 
 async function addBoth(scope: ReturnType<typeof within>) {
   await userEvent.click(scope.getByRole('button', { name: 'Add to chat' }))
   const menu = await screen.findByRole('menu')
-  await userEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /Launch email plan/ }))
+  await userEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /Land rights memo/ }))
   await userEvent.keyboard('{Escape}')
   await userEvent.upload(scope.getByLabelText('Upload files'), new File(['Jan 15'], 'Send dates.csv', { type: 'text/csv' }))
   await waitFor(() => expect(scope.getByText('Send dates.csv')).toBeVisible())
-  await waitFor(() => expect(scope.getByText('Launch email plan')).toBeVisible())
+  await waitFor(() => expect(scope.getByText('Land rights memo')).toBeVisible())
 }
 
 const sentWithBoth = async () => {
@@ -159,7 +159,7 @@ function AddedStill({ scope, children }: { scope: string; children: ReactNode })
     let stops: (() => void)[] = []
     stops.push(whenFound(() => inScope<HTMLElement>('[aria-label="Add to chat"]:not([disabled])'), button => {
       button.click()
-      stops.push(whenFound(() => [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find(i => i.textContent!.includes('Launch email plan')), item => {
+      stops.push(whenFound(() => [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find(i => i.textContent!.includes('Land rights memo')), item => {
         item.click()
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
         const input = inScope<HTMLInputElement>('input[aria-label="Upload files"]')!
@@ -196,23 +196,23 @@ export const FollowUpSourcesDeckMark = followStory('Follow-up sources, a deck we
   const pill = within(box.closest('.as-session') ?? canvasElement)
   await userEvent.click(pill.getByRole('button', { name: 'Add to chat' }))
   const menu = within(await screen.findByRole('menu'))
-  const deck = menu.getByRole('menuitemcheckbox', { name: /Launch review deck/ })
+  const deck = menu.getByRole('menuitemcheckbox', { name: /Land review deck/ })
   await expect(drawing(deck)).toBe(registered('deck'))
-  const report = menu.getByRole('menuitemcheckbox', { name: /Launch email plan/ })
+  const report = menu.getByRole('menuitemcheckbox', { name: /Land rights memo/ })
   await expect(drawing(report)).toBe(registered('docRow'))
   await userEvent.click(deck)
   await userEvent.click(report)
   await userEvent.keyboard('{Escape}')
-  const chip = (await pill.findByText('Launch review deck')).closest('.reslink')
+  const chip = (await pill.findByText('Land review deck')).closest('.reslink')
   await expect(drawing(chip)).toBe(registered('deck'))
-  await expect(drawing((await pill.findByText('Launch email plan')).closest('.reslink'))).toBe(registered('docRow'))
+  await expect(drawing((await pill.findByText('Land rights memo')).closest('.reslink'))).toBe(registered('docRow'))
 }, () => { followSession()(); return '/workbench/' + ID })
 
 export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a session lists a report and a deck by kind', '/workbench', async ({ canvasElement }) => {
-  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Session details' }))
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Chat details' }))
   const sources = within(await screen.findByRole('region', { name: 'Sources' }))
-  await expect(drawing((await sources.findByText('Launch email plan')).closest('.reslink'))).toBe(registered('docRow'))
-  await expect(drawing(sources.getByText('Launch review deck').closest('.reslink'))).toBe(registered('deck'))
+  await expect(drawing((await sources.findByText('Land rights memo')).closest('.reslink'))).toBe(registered('docRow'))
+  await expect(drawing(sources.getByText('Land review deck').closest('.reslink'))).toBe(registered('deck'))
 }, () => {
   followSession()()
   update(s => ({ agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, sources: [DOC, 'deck-run-1'] } : x) }))

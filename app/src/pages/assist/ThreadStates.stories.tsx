@@ -37,7 +37,7 @@ const answered = () => chatWith([
   {
     id: 'story-a1', role: 'agent', worked: 754, text: ANSWER,
     cites: [{ kind: 'issue', id: 'ADV-1', label: 'ADV-1', to: '/issue/ADV-1' }],
-    steps: Array.from({ length: 200 }, (_, i) => ({ id: 'step-' + i, tool: i % 2 ? 'Read' : 'Grep', title: `Read recipients-${i + 1}.csv`, detail: 'rows 1 to 248 of the launch list, with every column the import keeps', status: i === 3 ? 'error' : 'done' })),
+    steps: Array.from({ length: 200 }, (_, i) => ({ id: 'step-' + i, tool: i % 2 ? 'Read' : 'Grep', title: `Read recipients-${i + 1}.csv`, detail: 'rows 1 to 248 of the client list, with every column the import keeps', status: i === 3 ? 'error' : 'done' })),
   },
 ])
 
@@ -144,7 +144,7 @@ export const DemoSendSettled: Story = {
 const WORST = [
   '## Bản tóm tắt cho đợt ra mắt quý 1',
   '',
-  'Steps, with **bold**, `inline code` and a relative [notes](notes/theme.md).',
+  'Steps, with **bold**, `inline code` and a relative [notes](notes/sources.md).',
   '',
   '- [x] Draft the email',
   '- [ ] Legal review',

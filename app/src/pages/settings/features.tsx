@@ -41,12 +41,12 @@ export const FEATURES: Record<FeatureId, Feature> = {
     ],
   },
   work: {
-    title: 'Work', sub: 'Where Legan runs tasks and prepares drafts for you.',
+    title: 'Work', sub: 'Where Legan works on tasks and prepares drafts for you.',
     open: { label: 'Open Work', to: '/workbench' },
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable Work', help: 'Show Work in the sidebar for every member.', type: 'toggle', value: true },
-        { key: 'retention', local: true, label: 'Keep finished runs', help: 'Older runs are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
+        { key: 'retention', local: true, label: 'Keep finished chats', help: 'Older chats are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
       ] },
     ],
   },
@@ -93,6 +93,15 @@ export const FEATURES: Record<FeatureId, Feature> = {
         { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Only me' },
         { key: 'history', label: 'Version history', help: 'Keep every revision of a document.', type: 'toggle', value: true },
         { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', type: 'toggle', value: true },
+      ] },
+    ],
+  },
+  factory: {
+    title: 'Software factory', sub: 'Turn requirements into blueprints, work orders and pull requests, built on your own computers.',
+    open: { label: 'Open projects', to: '/projects' },
+    sections: [
+      { rows: [
+        { key: 'enabled', label: 'Enable the software factory', help: 'Show Requirements, Blueprints and Work orders on every project.', type: 'toggle', value: false },
       ] },
     ],
   },

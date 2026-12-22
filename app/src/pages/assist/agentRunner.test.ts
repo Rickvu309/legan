@@ -49,5 +49,5 @@ test('a stop the computer takes leaves the end to its events', async () => {
 })
 
 test('the failure line is the one the plan names', () => {
-  assert.equal(STOP_FAILED, 'Legan couldn’t stop this run. Try again.')
+  assert.equal(STOP_FAILED, 'Legan couldn’t stop. Try again.')
 })

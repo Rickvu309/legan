@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatform } from '../../../platform/testing/index.ts'
+import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
@@ -120,7 +121,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, channels, probe], {
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, channels, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
     ...(options.database ? { database: options.database } : {}),
     channels: {
@@ -143,7 +144,7 @@ export type Runner = {
   machineId: MachineId
   claim(running?: string[]): Promise<RunSpec[]>
   events(run: RunSpec, events: unknown[]): Promise<Response>
-  upload(run: RunSpec, path: string, content: string): Promise<string>
+  upload(run: RunSpec, path: string, content: string, draft?: boolean): Promise<string>
   finish(run: RunSpec, text: string, files?: Array<{ path: string; content: string }>): Promise<void>
   ask(run: RunSpec, question: string): Promise<void>
   fail(run: RunSpec, error: string): Promise<void>
@@ -157,10 +158,11 @@ export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
   const json = { ...auth, 'content-type': 'application/json' }
   const events = async (run: RunSpec, list: unknown[]): Promise<Response> =>
     s.app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: json, body: JSON.stringify({ leaseToken: run.leaseToken, events: list }) })
-  const upload = async (run: RunSpec, path: string, content: string) => {
+  const upload = async (run: RunSpec, path: string, content: string, draft = false) => {
     const form = new FormData()
     form.set('leaseToken', run.leaseToken)
     form.set('path', path)
+    if (draft) form.set('draft', '1')
     form.set('file', new Blob([content]), path)
     const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: auth, body: form })
     return ((await res.json()) as { fileId: string }).fileId

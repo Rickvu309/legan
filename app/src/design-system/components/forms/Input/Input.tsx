@@ -30,10 +30,44 @@ export const Input = forwardRef(function Input({
     aria-invalid={ariaInvalid ?? (invalid || undefined)} {...props} />
 })
 
-function fitContent(field: HTMLTextAreaElement) {
-  field.style.height = 'auto'
-  const border = field.offsetHeight - field.clientHeight
-  field.style.height = field.scrollHeight + border + 'px'
+const widths = new Map<HTMLTextAreaElement, number>()
+const fittedAhead = new Set<HTMLTextAreaElement>()
+let observer: ResizeObserver | null = null
+
+function fit(fields: HTMLTextAreaElement[]) {
+  for (const field of fields) field.style.height = 'auto'
+  const heights = fields.map(field => field.scrollHeight + field.offsetHeight - field.clientHeight)
+  fields.forEach((field, i) => { field.style.height = heights[i] + 'px' })
+}
+
+function fitWithNewFields(field: HTMLTextAreaElement) {
+  if (fittedAhead.delete(field)) return
+  if (field.style.height) return fit([field])
+  const others = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-autosize]')].filter(other => other !== field && !other.style.height)
+  fit([field, ...others])
+  if (!others.length) return
+  for (const other of others) fittedAhead.add(other)
+  queueMicrotask(() => fittedAhead.clear())
+}
+
+function fitResized(entries: ResizeObserverEntry[]) {
+  const fields = entries.map(entry => entry.target as HTMLTextAreaElement).filter(field => widths.has(field) && field.clientWidth !== widths.get(field))
+  for (const field of fields) widths.set(field, field.clientWidth)
+  if (fields.length) fit(fields)
+}
+
+const fitEvery = () => fit([...widths.keys()])
+
+function keepFitted(field: HTMLTextAreaElement) {
+  if (!widths.size) document.fonts.addEventListener('loadingdone', fitEvery)
+  widths.set(field, field.clientWidth)
+  observer ??= new ResizeObserver(fitResized)
+  observer.observe(field)
+  return () => {
+    widths.delete(field)
+    observer!.unobserve(field)
+    if (!widths.size) document.fonts.removeEventListener('loadingdone', fitEvery)
+  }
 }
 
 export const Textarea = forwardRef(function Textarea({
@@ -45,28 +79,20 @@ export const Textarea = forwardRef(function Textarea({
   useLayoutEffect(() => {
     if (!autoSize) return
     const field = control.current!
-    const height = field.style.height
-    const fit = () => fitContent(field)
-    let width = field.clientWidth
-    const observer = new ResizeObserver(() => {
-      if (field.clientWidth === width) return
-      width = field.clientWidth
-      fit()
-    })
-    observer.observe(field)
-    if (uncontrolled) field.addEventListener('input', fit)
-    document.fonts.addEventListener('loadingdone', fit)
+    const height = fittedAhead.has(field) ? '' : field.style.height
+    const release = keepFitted(field)
+    const refit = () => fit([field])
+    if (uncontrolled) field.addEventListener('input', refit)
     return () => {
+      release()
+      field.removeEventListener('input', refit)
       field.style.height = height
-      observer.disconnect()
-      field.removeEventListener('input', fit)
-      document.fonts.removeEventListener('loadingdone', fit)
     }
   }, [autoSize, uncontrolled])
   useLayoutEffect(() => {
-    if (autoSize) fitContent(control.current!)
+    if (autoSize) fitWithNewFields(control.current!)
   }, [autoSize, props.value, props.rows, props.placeholder])
   const classes = [bare ? 'textarea-bare' : 'textarea', bordered && 'bordered', className]
-  return <textarea ref={control} className={classes.filter(Boolean).join(' ')}
+  return <textarea ref={control} data-autosize={autoSize ? '' : undefined} className={classes.filter(Boolean).join(' ')}
     aria-invalid={ariaInvalid ?? (invalid || undefined)} {...props} />
 })

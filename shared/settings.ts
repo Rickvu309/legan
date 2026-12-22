@@ -97,6 +97,8 @@ export type DocumentsFeature = {
   export?: boolean
 }
 
+export type FactoryFeature = { enabled?: boolean }
+
 export type FeatureSettings = {
   'project-updates'?: ProjectUpdatesFeature
   'project-statuses'?: ProjectStatusesFeature
@@ -105,6 +107,7 @@ export type FeatureSettings = {
   reviews?: ReviewsFeature
   initiatives?: InitiativesFeature
   documents?: DocumentsFeature
+  factory?: FactoryFeature
 }
 
 export type Settings = {
