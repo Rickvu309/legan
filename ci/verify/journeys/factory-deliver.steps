@@ -1,0 +1,192 @@
+sign-in
+feature factory on
+note 3.0: one computer has the repository, and another has the sign-in
+go /settings/agents/computer
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+repository add
+server computers has github.com/acme/stock-room
+go /settings/agents/computer
+drawn
+click button Add computer
+find dialog Add computer
+connect-second-computer
+see Claude Code is ready
+click button Done
+second-computer proxy-on
+click link ~Second computer
+drawn
+click button Connect Claude Code
+find button ~Actions for the Claude Code account
+server agentAccounts has "state":"ready"
+shot a-second-computer
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Requirements
+click button New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Add a criterion = Items at or below their threshold are listed
+press Enter
+fill textbox Add a criterion = Items above their threshold are not listed
+click button Create requirement
+find-no dialog New requirement
+click link ~Show what to reorder
+url /requirement/REQ-1
+drawn
+click button New blueprint
+fill textbox Blueprint title = Low stock list in the stock module
+fill textbox Description = Add lowStock(items) to src/stock.mjs.
+click button Create blueprint
+find-no dialog New blueprint
+click link ~Low stock list in the stock module
+url /blueprint/BP-1
+drawn
+click button Approve
+see Approved revision 1
+note 3.1: the build uses the account on the other computer, and the checks run where the repository is
+click button New work order
+fill textbox Work order title = Add the low stock list
+fill textbox Description = {stand-in:work:good} Add lowStock(items) to src/stock.mjs and a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+click link ~Add the low stock list
+url /work-order/WO-1
+drawn
+click button Mark ready
+find button Build
+shot b-ready
+go /work-order/WO-1
+drawn
+click button Build
+wait run settled done
+see Ready for review
+agents-ran 0 here, 1 there
+find-no button Show log of node checks/low-stock.mjs
+see 2 files changed
+shot b-built
+click link Review attempt 1
+drawn
+in radiogroup Verdict on criterion 1: click radio Met
+in radiogroup Verdict on criterion 2: click radio Met
+click button ~Accept
+url /work-order/WO-1
+find button Deliver
+note 3.10: a delivery that fails says what to do, and the work stays accepted
+pull-requests 0
+stand-in gh signed_out
+click button Deliver
+see GitHub’s command line is signed out on Verify computer
+find button Copy gh auth login
+server workOrders has "stage":"delivery_failed"
+pull-requests 0
+shot c-delivery-failed
+note 3.11: GitHub opens the pull request but the answer is lost, and delivering again finds it
+stand-in gh lost-answer
+click button Deliver again
+wait run settled
+stand-in gh ready
+reload
+drawn
+note 3.9: one pull request, which names what it was built from
+server workOrders has "stage":"delivered"
+see Delivered
+pull-requests 1 with REQ-1
+pull-requests 1 with BP-1
+pull-requests 1 with WO-1
+find link Open pull request
+in list Built from: find link REQ-1 revision 1
+in list Built from: find link BP-1 revision 1
+click button What it says
+find region Pull request text
+shot c-delivered
+note 3.6: an account that can't be used says which one, on which computer, and what to do
+go /blueprint/BP-1
+drawn
+click button New work order
+fill textbox Work order title = Count the units per shelf
+fill textbox Description = {stand-in:work:stall,stall,good} Add lowStock(items) to src/stock.mjs and a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+go /work-order/WO-2
+drawn
+click button Mark ready
+find button Build
+second-computer proxy-off
+see proxy
+find button ~legan proxy on
+shot d-proxy-off
+second-computer proxy-on
+see Starts attempt 1 on Verify computer.
+stand-in claude expired there
+click button Build
+wait run settled failed
+see expired
+find button ~legan account login claude
+shot d-expired
+agents-ran 0 here, 1 there
+second-computer sign-in
+note 3.7: disconnecting the account while it builds ends the build and the agent
+see Starts attempt 2.
+click button Build again
+see Building on Verify computer.
+agents-ran 0 here, 2 there
+shot d-building
+go /settings/agents/computer
+drawn
+click link ~Second computer
+drawn
+click button ~Actions for the Claude Code account
+click menuitem Disconnect account
+click button Disconnect account
+wait run settled failed
+go /work-order/WO-2
+drawn
+see Build failed
+shot d-disconnected
+go /settings/agents/computer
+drawn
+click link ~Second computer
+drawn
+click button Connect Claude Code
+find button ~Actions for the Claude Code account
+note 3.5: the computer is lost while it builds, and nothing moves to another one
+go /work-order/WO-2
+drawn
+click button Build again
+agents-ran 0 here, 3 there
+stop-computer
+wait run settled lost
+see Lost contact with Verify computer
+shot d-lost
+start-computer
+wait run settled failed
+note 3.4: the next attempt works, and the failed ones stay
+find button Build again
+click button Build again
+wait run settled done
+see Ready for review
+find button Show attempt 1
+find button Show attempt 2
+find button Show attempt 3
+agents-ran 0 here, 4 there
+shot d-recovered
+note 3.8: another person sees none of it
+sign-in
+feature factory on
+go /work-order/WO-2
+see Work order not found
+go /projects
+see-no Stock room

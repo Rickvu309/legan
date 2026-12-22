@@ -1,1 +1,1 @@
-export const LANE = ['pages-draw', 'documents', 'hidden-pages', 'due-date', 'project-update', 'inbox', 'view-filters', 'fresh-workspace', 'sign-in', 'display-options', 'live-thread', 'acceptance', 'acceptance-channels', 'composer-files']
+export const LANE = ['pages-draw', 'documents', 'hidden-pages', 'due-date', 'project-update', 'inbox', 'view-filters', 'fresh-workspace', 'sign-in', 'display-options', 'live-thread', 'acceptance', 'acceptance-channels', 'composer-files', 'factory-plan', 'factory-build', 'factory-deliver']

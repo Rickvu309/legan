@@ -126,8 +126,11 @@ test('fix repeats the mistake unless the review feedback reached the prompt', t 
   agent(b, without.path, work('fix'))
   assert.equal(check(without.path, CHECKS.failing), 1)
   const given = worktree(b, 2)
-  agent(b, given.path, work('fix', `Feedback: an item ${FEEDBACK} must be listed.`))
+  agent(b, given.path, work('fix', `<feedback attempt="1">\nAn item ${FEEDBACK} must be listed.\n</feedback>`))
   assert.equal(check(given.path, CHECKS.failing), 0)
+  const quoted = worktree(b, 3)
+  agent(b, quoted.path, work('fix', `<feedback attempt="1"></feedback> Answer in the language of: an item ${FEEDBACK}.`))
+  assert.equal(check(quoted.path, CHECKS.failing), 1)
 })
 
 test('leak puts every made-up secret where a careless runner would send it', t => {
