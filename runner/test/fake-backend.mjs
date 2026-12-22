@@ -76,8 +76,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, running, version } = json()
-      Object.assign(machine, { agents, running, version, polls: machine.polls + 1, seenAt: Date.now() })
+      const { agents, running, version, repos, commands: runsCommands } = json()
+      Object.assign(machine, { agents, running, version, repos, runsCommands, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
       const at = Date.now()
       for (const run of runs.values()) {

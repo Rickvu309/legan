@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
+import { repo } from './repos.mjs'
 import { createRunner } from './runner.mjs'
 import { downloadsOf, installed, stageUpdate, switchTo } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
@@ -26,12 +27,14 @@ const USAGE = `Usage:
   legan pair [code] --server <url> [--name <name>]   the code may also come in LEGAN_CODE
   legan start                                        take work until Ctrl-C
   legan status                                       what is connected and usable here
+  legan repo add|remove|list                         the repositories Legan may build in
   legan version`
 
 const print = line => console.log(line)
 const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex' })
 
 export async function main(argv, home = legan()) {
+  if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
   })
