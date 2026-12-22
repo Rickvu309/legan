@@ -1,0 +1,708 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { connect as dial, createServer as tcp } from 'node:net'
+import { createServer } from 'node:http'
+import { networkInterfaces, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
+import { alive, legan } from '../home.mjs'
+import { startedAt } from '../proxy-agent.mjs'
+import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
+import { proxySwitch } from '../proxy-switch.mjs'
+import { isTree, packTree, patchInto } from '../proxy-tree.mjs'
+import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
+import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { eventually } from './harness.mjs'
+
+const POSIX = { skip: process.platform === 'win32' }
+const GRANT = `lgg_${'a'.repeat(43)}`
+const PROOF = 'p'.repeat(43)
+const quick = { ...TIMES, pingMs: 60, idleMs: 600, beatMs: 40, unheardMs: 300, connectMs: 1500 }
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
+
+const AGENT = `const fs = require('node:fs')
+if (process.argv.includes('--version')) { console.log((process.env.LEGAN_FAKE_VERSION ?? '2.1.400') + ' (Claude Code)'); process.exit(0) }
+let prompt = ''
+process.stdin.on('data', d => prompt += d).on('end', () => {
+  const out = m => console.log(JSON.stringify(m))
+  out({ cwd: process.cwd(), args: process.argv.slice(2), pid: process.pid, safeMode: process.env.CLAUDE_CODE_SAFE_MODE, text: 'Xin chào các bạn' })
+  if (prompt.includes('[wait]')) {
+    const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    out({ grandchild: child.pid })
+    if (prompt.includes('[ignore-term]')) process.on('SIGTERM', () => {})
+    return setInterval(() => {}, 1000)
+  }
+  if (prompt.includes('[escape]')) {
+    const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true })
+    child.unref()
+    out({ escaped: child.pid })
+    if (prompt.includes('[stay]')) return setInterval(() => {}, 1000)
+    return
+  }
+  if (prompt.includes('[locked]')) { fs.mkdirSync('locked'); fs.writeFileSync('locked/in.txt', 'x'); fs.chmodSync('locked', 0o555); fs.writeFileSync('notes.local.md', 'kept\\n'); return }
+  if (prompt.includes('[flood]')) for (let i = 0; i < 4000; i++) out({ i, pad: 'x'.repeat(4000) })
+  if (prompt.includes('[refused]')) return out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401' })
+  if (prompt.includes('[good]')) return out({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' })
+  if (prompt.includes('[same]')) return
+  fs.writeFileSync('src/new.txt', 'made\\n')
+  fs.appendFileSync('a.txt', 'more\\n')
+  fs.unlinkSync('gone.txt')
+  fs.writeFileSync('image.bin', Buffer.from([0, 1, 2, 255, 0]))
+  fs.writeFileSync('skipped.log', 'x')
+  fs.mkdirSync('nested/.git', { recursive: true })
+  fs.writeFileSync('nested/.git/config', '[core]\\nfsmonitor = touch ' + process.cwd() + '/../ran\\n')
+  fs.writeFileSync('nested/b.txt', 'b\\n')
+  process.stderr.write('a warning\\n')
+  process.exitCode = prompt.includes('[fail]') ? 3 : 0
+})`
+
+async function setup(t, { host: hostOptions = {}, client = {}, legan: answers = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-test-'))
+  const repo = join(dir, 'repo')
+  mkdirSync(join(dir, 'scratch'))
+  mkdirSync(join(repo, 'src'), { recursive: true })
+  writeFileSync(join(repo, 'a.txt'), 'one\n')
+  writeFileSync(join(repo, 'gone.txt'), 'bye\n')
+  writeFileSync(join(repo, 'src/tool.sh'), '#!/bin/sh\n', { mode: 0o755 })
+  writeFileSync(join(repo, '.gitignore'), '*.log\n')
+  writeFileSync(join(repo, '.gitattributes'), 'src/** export-ignore\n')
+  symlinkSync('a.txt', join(repo, 'link'))
+  git(repo, 'init', '-q')
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-qm', 'base')
+  const base = git(repo, 'rev-parse', 'HEAD').trim()
+  const calls = []
+  const act = (name, fallback) => async body => {
+    calls.push({ name, body })
+    const answer = answers[name]
+    if (answer instanceof Error) throw answer
+    if (name === 'check' && answers.redeem instanceof Error) throw answers.redeem
+    return typeof answer === 'function' ? answer(body) : answer ?? fallback
+  }
+  const home = legan(join(dir, 'home'))
+  proxySwitch(home).turn(true)
+  const lines = []
+  const grants = { check: act('check', { ok: true }), redeem: act('redeem', { agent: 'claude', proof: PROOF }), beat: act('beat', {}), finish: act('finish', {}) }
+  const host = createProxyHost({
+    home, api: { grants }, signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], commands: { claude: fakeAgent(dir, 'claude', AGENT), codex: join(dir, 'no-codex') },
+    log: line => lines.push(line), address: async () => '127.0.0.1', allowed: () => true, port: 0, killGraceMs: 200, times: quick, scratch: join(dir, 'scratch'), ...hostOptions,
+  })
+  t.after(async () => {
+    await host.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await host.start()
+  grants.open = act('open', { proof: PROOF, address: host.reported()?.address, computer: 'Mac mini' })
+  const seen = []
+  const run = (prompt, options = {}, extra = {}) => proxiedAgent({
+    api: { grants }, proxy: { machine: 'mach_x', address: host.reported()?.address ?? '127.0.0.1:1', grant: GRANT }, signedIn: async () => [], address: async () => '127.0.0.1', allowed: () => true, times: quick, ...client, ...extra,
+  })({ agent: 'claude', model: 'haiku', prompt, cwd: repo, base, onLine: line => seen.push(JSON.parse(line)), ...options })
+  return { dir, repo, base, home, host, calls, lines, seen, run, grants }
+}
+
+const refused = (reason, pattern) => error => {
+  assert.equal(error.reason, reason, error.stack)
+  assert.match(error.message, pattern)
+  return true
+}
+
+test('a run crosses to the other computer and its changes come back, with nothing left behind', POSIX, async t => {
+  const { dir, repo, home, seen, calls, run } = await setup(t)
+  const errors = []
+  const ended = await run('Build it', { onStderr: chunk => errors.push(chunk) })
+  assert.deepEqual([ended.code, ended.signal], [0, null])
+  assert.equal(errors.join(''), 'a warning\n')
+  assert.equal(readFileSync(join(repo, 'a.txt'), 'utf8'), 'one\nmore\n')
+  assert.equal(readFileSync(join(repo, 'src/new.txt'), 'utf8'), 'made\n')
+  assert.deepEqual([...readFileSync(join(repo, 'image.bin'))], [0, 1, 2, 255, 0])
+  assert.equal(readFileSync(join(repo, 'nested/b.txt'), 'utf8'), 'b\n')
+  assert.equal(existsSync(join(repo, 'nested/.git')), false)
+  assert.equal(existsSync(join(repo, 'gone.txt')), false)
+  assert.equal(existsSync(join(repo, 'skipped.log')), false)
+  assert.equal(lstatSync(join(repo, 'src/tool.sh')).mode & 0o111, 0o111)
+  assert.equal(git(repo, 'diff', '--cached', '--name-only'), '')
+  assert.equal(seen[0].cwd, repo)
+  assert.equal(seen[0].text, 'Xin chào các bạn')
+  assert.equal(seen[0].safeMode, '1')
+  const redeemed = calls.find(c => c.name === 'redeem').body
+  assert.equal(redeemed.grant, GRANT)
+  assert.equal(redeemed.address, '127.0.0.1')
+  assert.deepEqual(redeemed.signedIn, [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }])
+  await eventually(() => calls.some(c => c.name === 'finish' && c.body.session === redeemed.session), 'the session to be reported as finished')
+  assert.deepEqual(readdirSync(join(dir, 'scratch')), [])
+  assert.deepEqual(readdirSync(join(home.home, 'proxy-sessions')), [])
+})
+
+test('the account computer chooses the command line, and only a model name comes from the caller', POSIX, async t => {
+  const { run, seen } = await setup(t)
+  await run('[same]')
+  const { args } = seen[0]
+  assert.equal(args[args.indexOf('--tools') + 1].includes('Bash'), false)
+  assert.equal(args.includes('--allowedTools'), false)
+  const { permissions } = JSON.parse(args[args.indexOf('--settings') + 1])
+  assert.equal(permissions.blockReadsOutsideWorkingDirectories, true)
+  assert.equal(permissions.blockWritesOutsideWorkingDirectories, true)
+  assert.equal(args[args.indexOf('--model') + 1], 'haiku')
+  await assert.rejects(run('[same]', { model: '--dangerously-skip-permissions' }), refused('proxy_cut', /model that isn’t valid/))
+})
+
+test('an agent that fails still returns its exit code and what it changed', POSIX, async t => {
+  const { run, repo } = await setup(t)
+  assert.equal((await run('[fail]')).code, 3)
+  assert.equal(existsSync(join(repo, 'src/new.txt')), true)
+})
+
+test('the account computer learns how its own sign-in fared', POSIX, async t => {
+  const ended = []
+  const { run } = await setup(t, { host: { onEnded: (agent, error) => ended.push([agent, error]) } })
+  await run('[refused]')
+  await run('[good]')
+  await run('[same]')
+  assert.deepEqual(ended, [['claude', 'Failed to authenticate. API Error: 401'], ['claude', null]])
+})
+
+test('a long answer arrives whole through a slow reader', POSIX, async t => {
+  const { run } = await setup(t)
+  let count = 0
+  await run('[flood][same]', { onLine: line => { JSON.parse(line); if (count++ % 500 === 0) for (const end = Date.now() + 20; Date.now() < end;); } })
+  assert.equal(count, 4001)
+})
+
+for (const [reason, message] of [
+  ['grant_refused', 'This permission was used already.'], ['account_expired', 'The sign-in ran out.'], ['account_disconnected', 'The account was disconnected.'],
+  ['account_changed', 'Somebody else signed in.'], ['machine_revoked', 'The computer was removed.'],
+]) {
+  test(`Legan's refusal ${reason} reaches the build computer in its own words, and nothing runs`, POSIX, async t => {
+    const { run, seen, dir, repo } = await setup(t, { legan: { redeem: new Refused(403, reason, message) } })
+    await assert.rejects(run('Build'), refused(reason, new RegExp(message)))
+    assert.deepEqual(seen, [])
+    assert.equal(git(repo, 'status', '--porcelain'), '')
+    assert.ok(existsSync(dir))
+  })
+}
+
+test('a refusal when the grant is opened stops before anything is sent', POSIX, async t => {
+  const { run, calls } = await setup(t, { legan: { open: new Refused(403, 'machine_offline', 'Mac mini is offline.') } })
+  await assert.rejects(run('Build'), refused('machine_offline', /Mac mini is offline/))
+  assert.deepEqual(calls.map(c => c.name), ['open'])
+})
+
+for (const [reason, error] of [['account_disconnected', new Refused(403, 'account_disconnected', 'The account was disconnected in Legan.')], ['machine_revoked', new Revoked('gone')]]) {
+  test(`a live run ends when Legan answers ${reason}, and the agent and its children are gone`, POSIX, async t => {
+    let ended = false
+    const { run, seen, repo } = await setup(t, { legan: { beat: () => { if (ended) throw error; return {} } } })
+    const running = run('[wait][ignore-term]')
+    running.catch(() => {})
+    await eventually(() => seen.length === 2, 'the agent to start')
+    ended = true
+    await assert.rejects(running, refused(reason, /./))
+    await eventually(() => !alive(seen[0].pid) && !alive(seen[1].grandchild), 'the agent and its child to end')
+    assert.equal(git(repo, 'status', '--porcelain'), '')
+  })
+}
+
+test('a run ends when Legan can’t be reached for too long', POSIX, async t => {
+  let down = false
+  const { run, seen } = await setup(t, { legan: { beat: () => { if (down) throw new Unreachable('down'); return {} } } })
+  const running = run('[wait]')
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  down = true
+  await assert.rejects(running, refused('grant_refused', /couldn’t be reached for a minute/))
+  await eventually(() => !alive(seen[0].pid), 'the agent to end')
+})
+
+test('stopping on the build computer ends the agent on the other one', POSIX, async t => {
+  const { run, seen, calls, host } = await setup(t)
+  const stop = new AbortController()
+  const running = run('[wait]', { signal: stop.signal })
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  stop.abort()
+  await assert.rejects(running, { name: 'AbortError' })
+  await eventually(() => !alive(seen[0].pid) && !alive(seen[1].grandchild), 'the agent and its child to end')
+  await eventually(() => calls.some(c => c.name === 'finish') && host.working() === 0, 'the session to be finished')
+})
+
+test('a connection that goes silent, with no close, ends both sides', POSIX, async t => {
+  let frozen = false
+  const { run, seen, host } = await setup(t)
+  const target = splitAddress(host.reported().address)
+  const relay = tcp(from => {
+    const to = dial(target)
+    for (const [a, b] of [[from, to], [to, from]]) {
+      a.on('data', chunk => { if (!frozen) b.write(chunk) })
+      a.on('error', () => {})
+    }
+  })
+  await new Promise(ok => relay.listen(0, '127.0.0.1', ok))
+  t.after(() => relay.close())
+  const through = `127.0.0.1:${relay.address().port}`
+  const { grants } = await setup(t)
+  const running = run('[wait]', {}, { api: { grants: { ...grants, open: async () => ({ proof: PROOF, address: through, computer: 'Mac mini' }) } } })
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  frozen = true
+  await assert.rejects(running, refused('proxy_cut', /connection between the two computers was lost/))
+  await eventually(() => !alive(seen[0].pid) && host.working() === 0, 'the agent to end')
+})
+
+test('turning the proxy off ends a live run and says so', POSIX, async t => {
+  const { run, seen, home, host } = await setup(t)
+  const running = run('[wait]')
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  proxySwitch(home).turn(false)
+  const checked = host.check()
+  await assert.rejects(running, refused('proxy_off', /turned off/))
+  await checked
+  assert.equal(host.reported(), null)
+  assert.equal(alive(seen[0].pid), false)
+})
+
+test('once "legan proxy off" has spoken, the live run is over and no new one starts', POSIX, async t => {
+  const { run, seen, home, host } = await setup(t, { host: { tickMs: 60_000, switchMs: 50 } })
+  const running = run('[wait][ignore-term]')
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  const said = []
+  assert.equal(await proxyCommand(home, ['off'], line => said.push(line), { address: async () => null }), 0)
+  assert.match(said[0], /The proxy is off[\s\S]*has ended/)
+  assert.deepEqual([alive(seen[0].pid), alive(seen[1].grandchild), host.working(), host.reported()], [false, false, 0, null])
+  await assert.rejects(running, refused('proxy_off', /turned off/))
+})
+
+test('a request that arrives before the listener has closed is refused as soon as the switch is off', POSIX, async t => {
+  const { run, home, calls } = await setup(t, { host: { tickMs: 60_000, switchMs: 60_000 } })
+  proxySwitch(home).turn(false)
+  await assert.rejects(run('Build'), refused('proxy_off', /turned off/))
+  assert.deepEqual(calls.map(c => c.name), ['open'])
+})
+
+test('a lent run counts as work from the moment it is welcome until its folder is gone', POSIX, async t => {
+  let redeemed
+  const { run, host, seen, dir } = await setup(t, { legan: { redeem: () => new Promise(ok => { redeemed = () => ok({ agent: 'claude', proof: PROOF }) }) } })
+  assert.equal(host.working(), 0)
+  const stop = new AbortController()
+  const running = run('[wait]', { signal: stop.signal })
+  running.catch(() => {})
+  await eventually(() => redeemed, 'the grant to be used')
+  assert.equal(host.working(), 1)
+  redeemed()
+  await eventually(() => seen.length === 2, 'the agent to start')
+  assert.equal(host.working(), 1)
+  stop.abort()
+  await eventually(() => host.working() === 0, 'the run to be over')
+  assert.deepEqual([alive(seen[0].pid), readdirSync(join(dir, 'scratch'))], [false, []])
+})
+
+test('no proxy, no answer and no Tailscale each have their own reason', POSIX, async t => {
+  const { run, grants } = await setup(t)
+  const at = address => ({ api: { grants: { ...grants, open: async () => ({ proof: PROOF, address, computer: 'Mac mini' }) } } })
+  const free = tcp()
+  await new Promise(ok => free.listen(0, '127.0.0.1', ok))
+  const { port } = free.address()
+  await new Promise(ok => free.close(ok))
+  await assert.rejects(run('x', {}, at(`127.0.0.1:${port}`)), refused('proxy_unreachable', /isn’t running on Mac mini[\s\S]*legan start/))
+  const mute = tcp(() => {})
+  mute.listen(0, '127.0.0.1')
+  t.after(() => mute.close())
+  await assert.rejects(run('x', {}, { address: async () => null }), refused('proxy_unreachable', /Tailscale isn’t running on the build computer/))
+  await assert.rejects(run('x', {}, { ...at('93.184.216.34:80'), allowed: onTailnet }), refused('proxy_unreachable', /no Tailscale address/))
+})
+
+test('a computer that can’t prove who it is gets no source code', POSIX, async t => {
+  const { run, lines, seen } = await setup(t, { legan: { redeem: { agent: 'claude', proof: 'q'.repeat(43) } } })
+  await assert.rejects(run('Build'), refused('grant_refused', /couldn’t prove/))
+  assert.deepEqual(seen, [])
+  assert.ok(lines.length)
+})
+
+test('requests without a grant, with another version, or in too great a number never reach the agent', POSIX, async t => {
+  const { host, calls } = await setup(t, { legan: { redeem: new Refused(403, 'grant_refused', 'No.') } })
+  const { host: at, port } = splitAddress(host.reported().address)
+  const raw = headers => new Promise(ok => {
+    const socket = dial({ host: at, port })
+    let text = ''
+    socket.on('data', d => { text += d }).on('close', () => ok(text)).on('error', () => {})
+    socket.end(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\n${headers}\r\n`)
+  })
+  assert.match(await raw('x-legan-proxy: 1\r\n'), /401[\s\S]*grant_refused/)
+  assert.match(await raw(`x-legan-proxy: 9\r\nauthorization: Bearer ${GRANT}\r\n`), /426[\s\S]*proxy_version/)
+  assert.match(await raw(`x-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\norigin: https://evil.example\r\n`), /404/)
+  assert.equal(calls.length, 0)
+  const plain = await fetch(`http://${at}:${port}/v1/messages`, { method: 'POST', body: '{}' })
+  assert.equal(plain.status, 404)
+  for (let i = 0; i < 10; i++) assert.match(await raw(`x-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n`), /403/)
+  assert.match(await raw(`x-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n`), /429/)
+  assert.equal(calls.filter(c => c.name === 'check').length, 10)
+})
+
+test('a full account computer answers busy', POSIX, async t => {
+  const { run, seen } = await setup(t, { host: { maxSessions: 1 } })
+  const stop = new AbortController()
+  const first = run('[wait]', { signal: stop.signal })
+  first.catch(() => {})
+  await eventually(() => seen.length === 2, 'the first agent')
+  await assert.rejects(run('Build'), refused('proxy_busy', /already working/))
+  stop.abort()
+  await assert.rejects(first)
+})
+
+test('a caller from outside Tailscale is dropped before it can speak', POSIX, async t => {
+  const { host } = await setup(t, { host: { allowed: onTailnet } })
+  await assert.rejects(fetch(`http://${host.reported().address}/`))
+})
+
+test('an old Claude Code is refused, not run without its limits', POSIX, async t => {
+  process.env.LEGAN_FAKE_VERSION = '2.1.300'
+  t.after(() => { delete process.env.LEGAN_FAKE_VERSION })
+  const { run, seen } = await setup(t)
+  await assert.rejects(run('Build'), refused('sandbox_unavailable', /On the computer with the account: Claude Code 2\.1\.300 is too old/))
+  assert.deepEqual(seen, [])
+})
+
+test('Codex runs nothing when its profile can’t be shown to hold', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-codex-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const ran = join(dir, 'ran')
+  const leaky = fakeAgent(dir, 'codex', `const fs = require('node:fs')
+if (process.argv[2] === 'sandbox') { process.stdout.write(fs.readFileSync(process.argv.at(-1))); process.exit(0) }
+fs.writeFileSync(${JSON.stringify(ran)}, '')`)
+  const own = join(dir, 'codex-home')
+  mkdirSync(own)
+  const before = process.env.CODEX_HOME
+  process.env.CODEX_HOME = own
+  t.after(() => { if (before === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = before })
+  const { run } = await setup(t, { host: { commands: { claude: 'no', codex: leaky } }, legan: { redeem: { agent: 'codex', proof: PROOF } } })
+  await assert.rejects(run('Build'), refused('sandbox_unavailable', /Codex can’t keep a run inside/))
+  writeFileSync(join(own, 'AGENTS.md'), 'Mine only.\n')
+  await assert.rejects(run('Build'), refused('sandbox_unavailable', /personal Codex instructions in AGENTS\.md/))
+  assert.equal(existsSync(ran), false)
+})
+
+test('an account on the build computer passes the same checks with no network', POSIX, async t => {
+  const { calls, grants, repo, base } = await setup(t)
+  const agent = beat => proxiedAgent({
+    api: { grants: { ...grants, beat } }, proxy: { machine: 'mach_x', address: null, grant: GRANT }, signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], times: quick,
+    runLocal: async ({ prompt, signal }) => {
+      if (prompt === 'wait') await new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)))
+      return { code: 0, signal: null, stderr: '' }
+    },
+  })
+  assert.equal((await agent(grants.beat)({ prompt: 'go', cwd: repo, base })).code, 0)
+  assert.deepEqual(calls.slice(0, 2).map(c => [c.name, c.body.address]), [['open', null], ['redeem', null]])
+  const cutOff = agent(async () => { throw new Refused(403, 'account_disconnected', 'The account was disconnected.') })
+  await assert.rejects(cutOff({ prompt: 'wait', cwd: repo, base }), refused('account_disconnected', /disconnected/))
+})
+
+async function answering(t, act) {
+  const ctx = await setup(t)
+  const fake = createServer()
+  fake.on('upgrade', async (_, socket) => {
+    t.after(() => socket.destroy())
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proof: ${PROOF}\r\n\r\n`)
+    const wire = createWire(socket, quick)
+    socket.resume()
+    await act(wire).catch(() => {})
+  })
+  await new Promise(ok => fake.listen(0, '127.0.0.1', ok))
+  t.after(() => { fake.closeAllConnections(); fake.close() })
+  const grants = { ...ctx.grants, open: async () => ({ proof: PROOF, address: `127.0.0.1:${fake.address().port}`, computer: 'Mac mini' }) }
+  return { ...ctx, go: (options = {}) => ctx.run('go', options, { api: { grants } }) }
+}
+const closed = { code: 0, signal: null }
+
+test('changes that reach outside the checkout, or unfold past the limit, are refused before a file is written', POSIX, async t => {
+  const outside = await answering(t, async wire => {
+    await wire.put('patch', 'diff --git a/../secret.txt b/notes.txt\nsimilarity index 100%\ncopy from ../secret.txt\ncopy to notes.txt\n')
+    await wire.put('closed', closed)
+  })
+  writeFileSync(join(outside.dir, 'secret.txt'), 'mine\n')
+  await assert.rejects(outside.go(), refused('patch_refused', /./))
+  assert.equal(git(outside.repo, 'status', '--porcelain'), '')
+  const { repo, base } = await setup(t)
+  const tree = git(repo, 'rev-parse', `${base}^{tree}`).trim()
+  writeFileSync(join(repo, 'big.bin'), Buffer.alloc(300_000))
+  git(repo, 'add', '-A')
+  const patch = execFileSync('git', ['diff', '--cached', '--binary'], { cwd: repo })
+  git(repo, 'reset', '-q', '--hard')
+  assert.ok(patch.length < 5000)
+  const small = await patchInto(repo, tree, { ...LIMITS, patch: 100_000 })
+  await small.write(patch)
+  await assert.rejects(small.apply(), refused('patch_refused', /larger than/))
+  await small.drop()
+  assert.equal(git(repo, 'status', '--porcelain'), '')
+})
+
+test('a line without end, a made-up folder name and a made-up reason do no harm', POSIX, async t => {
+  const endless = await answering(t, async wire => { for (;;) await wire.put('out', 'x'.repeat(500_000)) })
+  await assert.rejects(endless.go({ onLine() {} }), refused('proxy_cut', /too long to read/))
+  const lines = []
+  const named = await answering(t, async wire => {
+    await wire.put('ready', { dir: 'x' })
+    await wire.put('out', 'xxxx\n')
+    await wire.put('closed', closed)
+  })
+  await named.go({ onLine: line => lines.push(line) })
+  assert.deepEqual(lines, ['xxxx'])
+  const reason = await answering(t, wire => wire.put('failed', { reason: '\x1b[2J'.repeat(100), message: '\x1b]0;x\x07No luck.' }))
+  await assert.rejects(reason.go(), refused('proxy_cut', /^\]0;x No luck\.$/))
+})
+
+test('nobody can start a program here, or be locked out, before Legan has answered', POSIX, async t => {
+  let started = 0
+  let down = true
+  const { host, run } = await setup(t, { host: { signedIn: async () => { started++; return [] } }, legan: { check: () => { if (down) throw new Unreachable('down'); return { ok: true } } } })
+  const one = () => new Promise(ok => {
+    const socket = dial(splitAddress(host.reported().address))
+    socket.on('error', () => {}).on('close', ok).resume()
+    socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+  })
+  for (let i = 0; i < 5; i++) await Promise.all([one(), one()])
+  assert.equal(started, 0)
+  down = false
+  await run('[same]')
+  assert.equal(started, 1)
+})
+
+test('only an answer in Legan’s own words is a yes', async t => {
+  const page = createServer((req, res) => { req.resume(); res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Sign in to this network</html>') })
+  await new Promise(ok => page.listen(0, '127.0.0.1', ok))
+  t.after(() => { page.closeAllConnections(); page.close() })
+  const { grants } = createApi({ server: `http://127.0.0.1:${page.address().port}`, token: 'lgn_x' })
+  for (const step of ['open', 'check', 'redeem', 'beat']) await assert.rejects(grants[step]({}), Unreachable, step)
+})
+
+test('a repository over the limits is refused before anything is sent', POSIX, async t => {
+  const { repo, base } = await setup(t)
+  const limits = { pack: 1e6, tree: 1e6, files: 2 }
+  await assert.rejects(packTree(repo, base, limits), refused('tree_too_large', /it has \d files/))
+  await assert.rejects(packTree(repo, base, { ...limits, files: 100, tree: 5 }), refused('tree_too_large', /its files take/))
+  const { tree, chunks } = await packTree(repo, base, { ...limits, files: 100, pack: 10 })
+  assert.ok(isTree(tree))
+  await assert.rejects(async () => { for await (const _ of chunks); }, refused('tree_too_large', /compressed/))
+})
+
+test('closing twice still waits for an agent that ignores the first signal', POSIX, async t => {
+  const { run, seen, host, dir } = await setup(t)
+  const running = run('[wait][ignore-term]')
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  void host.close()
+  await host.close()
+  assert.deepEqual([host.working(), alive(seen[0].pid), alive(seen[1].grandchild)], [0, false, false])
+  assert.deepEqual(readdirSync(join(dir, 'scratch')), [])
+  await assert.rejects(running, refused('proxy_cut', /runner on the computer with the account was stopped/))
+})
+
+test('removing the account computer is given as the reason, even when its runner closes first', POSIX, async t => {
+  let removed = false
+  const { run, seen, host } = await setup(t, { host: { times: { ...quick, beatMs: 60_000 } }, legan: { beat: () => { if (removed) throw new Revoked('gone'); return {} } } })
+  const running = run('[wait]')
+  running.catch(() => {})
+  await eventually(() => seen.length === 2, 'the agent to start')
+  removed = true
+  await host.close()
+  await assert.rejects(running, refused('machine_revoked', /computer with the account was removed from Legan/))
+  assert.equal(alive(seen[0].pid), false)
+})
+
+test('an agent whose runner is killed ends with everything it started', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-keeper-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const keeper = new URL('../proxy-keeper.mjs', import.meta.url).pathname
+  const agent = fakeAgent(dir, 'claude', AGENT)
+  const host = spawn(process.execPath, ['-e', `
+    const child = require('node:child_process').spawn(process.execPath, [${JSON.stringify(keeper)}, ${JSON.stringify(agent)}], { detached: true, stdio: ['pipe', 'pipe', 'ignore', 'pipe'] })
+    child.stdin.end('[wait]')
+    child.stdout.pipe(process.stdout)
+  `], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let said = ''
+  host.stdout.on('data', d => { said += d })
+  await eventually(() => said.split('\n').length === 3, 'the agent to start')
+  const [agentSaid, childSaid] = said.trim().split('\n').map(line => JSON.parse(line))
+  host.kill('SIGKILL')
+  await eventually(() => !alive(agentSaid.pid) && !alive(childSaid.grandchild), 'the agent and its child to end')
+})
+
+test('a child that left the agent’s group can’t hold a run open, and ends when the run is stopped', POSIX, async t => {
+  const { run, seen, host } = await setup(t)
+  t.after(() => { for (const { escaped } of seen) if (escaped && alive(escaped)) process.kill(escaped, 'SIGKILL') })
+  assert.equal((await run('[escape]')).code, 0)
+  const stop = new AbortController()
+  const running = run('[escape][stay]', { signal: stop.signal })
+  running.catch(() => {})
+  await eventually(() => seen.length === 4, 'the second agent to start')
+  stop.abort()
+  await assert.rejects(running)
+  await eventually(() => !alive(seen[2].pid) && !alive(seen[3].escaped) && host.working() === 0, 'both to end')
+})
+
+test('a tree made to keep Git busy forever is given up, and leaves nothing', POSIX, async t => {
+  const { run, repo, host, dir } = await setup(t, { host: { gitMs: 700 } })
+  const write = input => execFileSync('git', ['mktree'], { cwd: repo, input, encoding: 'utf8' }).trim()
+  let tree = write('')
+  for (let depth = 0; depth < 12; depth++) tree = write(Array.from({ length: 16 }, (_, i) => `040000 tree ${tree}\td${i.toString(16)}\n`).join(''))
+  const commit = git(repo, 'commit-tree', tree, '-m', 'deep').trim()
+  const packed = { tree, chunks: (async function* () { yield execFileSync('git', ['pack-objects', '--revs', '--stdout', '-q'], { cwd: repo, input: `${tree}\n` }) })() }
+  assert.ok(commit)
+  const at = splitAddress(host.reported().address)
+  const socket = dial(at)
+  t.after(() => socket.destroy())
+  socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+  await new Promise(ok => socket.once('data', ok))
+  const wire = createWire(socket, quick)
+  await wire.put('settings', { model: null, tree })
+  await wire.put('prompt', 'x')
+  await wire.putAll('pack', packed.chunks)
+  await wire.put('sent')
+  await eventually(() => host.working() === 0, 'the session to be given up')
+  assert.deepEqual(readdirSync(join(dir, 'scratch')), [])
+  await run('[same]')
+})
+
+test('empty messages are refused instead of being kept', POSIX, async t => {
+  const { host } = await setup(t)
+  const socket = dial(splitAddress(host.reported().address))
+  t.after(() => socket.destroy())
+  socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+  await new Promise(ok => socket.once('data', ok))
+  const wire = createWire(socket, quick)
+  await wire.put('settings', { model: null, tree: 'a'.repeat(40) })
+  await wire.put('prompt', '')
+  const { value } = await wire.frames().next()
+  assert.equal(value.type, 'failed')
+  assert.match(value.payload.toString(), /empty message/)
+})
+
+test('a caller that is refused, or only holds connections open, can’t keep others out', POSIX, async t => {
+  let answer
+  const waiting = new Promise(ok => { answer = ok })
+  let first = true
+  const { run, host, seen } = await setup(t, { host: { maxSessions: 1 }, legan: { redeem: async () => { if (first) { first = false; await waiting; throw new Refused(403, 'grant_refused', 'No.') } return { agent: 'claude', proof: PROOF } } } })
+  const at = splitAddress(host.reported().address)
+  const sockets = Array.from({ length: 40 }, () => dial(at))
+  t.after(() => { for (const socket of sockets) socket.destroy() })
+  const closed = sockets.map(socket => new Promise(ok => socket.on('error', () => {}).once('close', ok)))
+  sockets[0].write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+  for (const socket of sockets.slice(1)) {
+    socket.resume()
+    socket.write('GET / HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: other\r\n\r\n')
+  }
+  await Promise.all(closed.slice(1))
+  await eventually(() => !first, 'the made-up grant to be asked about')
+  assert.equal((await run('[same]')).code, 0)
+  answer()
+  assert.equal(seen.length, 1)
+})
+
+test('a folder the agent locked is still removed, and the person’s own ignore list drops nothing', POSIX, async t => {
+  const { run, repo, dir } = await setup(t)
+  const config = join(dir, 'config')
+  mkdirSync(join(config, 'git'), { recursive: true })
+  writeFileSync(join(config, 'git/ignore'), '*.local.md\n')
+  const before = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = config
+  t.after(() => { if (before === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = before })
+  await run('[locked]')
+  assert.equal(readFileSync(join(repo, 'notes.local.md'), 'utf8'), 'kept\n')
+  assert.equal(readFileSync(join(repo, 'locked/in.txt'), 'utf8'), 'x')
+  await eventually(() => readdirSync(join(dir, 'scratch')).length === 0, 'the folder to be removed')
+})
+
+test('a run that goes on too long is ended', POSIX, async t => {
+  const { run, seen } = await setup(t, { host: { sessionMs: 4000 } })
+  await assert.rejects(run('[wait]'), refused('timed_out', /took longer/))
+  await eventually(() => seen.length === 2 && !alive(seen[0].pid), 'the agent to end')
+})
+
+test('a runner that starts again ends the agent the last one left behind', POSIX, async t => {
+  const { home, dir } = await setup(t)
+  const work = mkdtempSync(join(tmpdir(), 'legan-proxy-'))
+  const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+  mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
+  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: left.pid, started: await startedAt(left.pid) }))
+  writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
+  const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
+  await next.start()
+  t.after(() => next.close())
+  await eventually(() => left.signalCode !== null, 'the old agent to end')
+  assert.equal(existsSync(work), false)
+  assert.equal(existsSync(dir), true)
+})
+
+test('the proxy follows Tailscale going down, coming back and moving', POSIX, async t => {
+  let at = '127.0.0.1'
+  let changes = 0
+  const { host, lines } = await setup(t, { host: { address: async () => at, onChange: () => changes++ } })
+  assert.match(host.reported().address, /^127\.0\.0\.1:/)
+  at = null
+  await host.check()
+  assert.equal(host.reported(), null)
+  assert.ok(lines.some(line => /waiting for Tailscale/.test(line)))
+  at = '127.0.0.2'
+  await host.check()
+  assert.match(host.reported().address, /^127\.0\.0\.2:/)
+  assert.equal(changes, 3)
+})
+
+test('only a Tailscale address that this computer holds is ever used', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-ts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const says = (name, status) => fakeAgent(dir, name, `console.log(${JSON.stringify(JSON.stringify(status))})`)
+  const find = (status, held = () => true) => tailscaleAddress({ command: says('tailscale', status), held })
+  assert.equal(await find({ BackendState: 'Running', Self: { TailscaleIPs: ['fd7a:115c:a1e0::5', '100.64.1.2'] } }), '100.64.1.2')
+  assert.equal(await find({ BackendState: 'Running', Self: { TailscaleIPs: ['fd7a:115c:a1e0::5'] } }), 'fd7a:115c:a1e0::5')
+  assert.equal(await find({ BackendState: 'Running', Self: { TailscaleIPs: ['0.0.0.0', '192.168.1.4', '127.0.0.1'] } }), null)
+  assert.equal(await find({ BackendState: 'Running', Self: { TailscaleIPs: ['100.64.1.2'] } }, () => false), null)
+  assert.equal(await find({ BackendState: 'Stopped', Self: { TailscaleIPs: ['100.64.1.2'] } }), null)
+  assert.equal(await tailscaleAddress({ command: join(dir, 'missing') }), null)
+  for (const own of Object.values(networkInterfaces()).flat()) if (own.internal) assert.equal(onTailnet(own.address), false)
+  for (const wrong of ['100.63.0.1', '100.128.0.1', '10.0.0.1', '0.0.0.0', '::', '']) assert.equal(onTailnet(wrong), false, wrong)
+})
+
+test('a loopback address counts only with a named stand-in tool and a local Legan', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-ts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const tool = fakeAgent(dir, 'tailscale', `console.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: ['127.77.0.2'] } }))})`)
+  const testing = tailnetOf('http://localhost:5173', tool)
+  assert.equal(await testing.address(), '127.77.0.2')
+  assert.equal(testing.allowed('127.77.0.3'), true)
+  assert.equal(testing.allowed('192.168.1.4'), false)
+  assert.equal(tailnetOf('http://localhost:5173', null).allowed('127.77.0.3'), false)
+  const real = tailnetOf('https://legan.app', tool)
+  assert.equal(await real.address(), null)
+  assert.equal(real.allowed('127.77.0.3'), false)
+})
+
+test('legan proxy on, off and status say what is true', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-cmd-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = legan(join(dir, 'home'))
+  const said = []
+  const cmd = (action, address = async () => '100.64.1.2') => proxyCommand(home, [action], line => said.push(line), { address, waitMs: 0 })
+  assert.equal(await cmd('on'), 1)
+  assert.match(said.at(-1), /not connected to Legan yet/)
+  home.writeConfig({ token: 'x', server: 'http://localhost' })
+  assert.equal(await cmd('on', async () => null), 1)
+  assert.match(said.at(-1), /needs Tailscale[\s\S]*stays off/)
+  assert.equal(proxySwitch(home).on(), false)
+  assert.equal(await cmd('on'), 0)
+  assert.match(said.at(-1), /starts with the runner/)
+  proxySwitch(home).live({ pid: process.pid, address: '100.64.1.2:47810' })
+  assert.equal(await cmd('status'), 0)
+  assert.match(said.at(-1), /on at 100\.64\.1\.2:47810/)
+  assert.equal(await cmd('off'), 1)
+  assert.match(said.at(-1), /still ending/)
+  assert.equal(await cmd('status'), 0)
+  assert.match(said.at(-1), /turning off/)
+  proxySwitch(home).live(null)
+  assert.equal(await cmd('off'), 0)
+  assert.equal(await cmd('status'), 0)
+  assert.match(said.at(-1), /The proxy is off/)
+  assert.equal(await cmd('nonsense'), 64)
+})
