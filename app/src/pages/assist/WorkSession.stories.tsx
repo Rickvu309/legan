@@ -2453,6 +2453,22 @@ const keptStory = (name: string, why: string | undefined, play: Play, same = fal
 
 const keptLine = (card: HTMLElement) => [...card.querySelector<HTMLElement>('.ses-doc-line')!.children].map(part => part.textContent)
 
+export const SessionCardUnchecked: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = docSession()
+    update(s => ({ documentVersions: s.documentVersions!.map((v): DocumentVersion => v.id === 'ver_doc-run-1_2' ? { ...v, unchecked: true } : v) }))
+    return to
+  } }),
+  name: 'Session card says the check of a report did not finish',
+  beforeEach: () => { forgetSplit(); localStorage.removeItem('legan.reviewed.doc-run-1') },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = await c.findByRole('article', { name: /^Land rights memo.*Version 2/ })
+    await expect(keptLine(card).slice(-2)).toEqual(['Version 2', 'Check not finished'])
+    await expect(c.queryByRole('button', { name: 'Compare with the current text' })).toBeNull()
+  },
+}
+
 export const SessionCardNotAppliedWhy = keptStory('Session card says why a version was not applied', KEPT_WHY, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const card = await c.findByRole('article', { name: /^Land rights memo.*Kept as version 2/ })
