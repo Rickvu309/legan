@@ -16,3 +16,18 @@ reload
 drawn
 server issues has "dueDate":"{today}"
 shot due-today
+fill textbox Title = Due today check
+press Mod+Backspace
+type soon
+value textbox Title = Due today soon
+fill textbox Description = Keep these words
+press Mod+Backspace
+type notes
+value textbox Description = Keep these notes
+fill textbox Leave a comment… = Ask about lunch
+press Mod+Backspace
+type dinner
+value textbox Leave a comment… = Ask about dinner
+url /issue/
+see-no Undo
+server issues has Due today soon

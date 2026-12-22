@@ -8,7 +8,6 @@ import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { getState, patch } from '../../../lib/store.ts'
 import { WsDialog } from '../kit/WsDialog.tsx'
 import { missingFields } from './documentBlocks.ts'
-import { documentContent } from './documentPages.ts'
 import { templateOf } from './documentWork.ts'
 import { fileTitle, saveFile } from './saveFile.ts'
 
@@ -89,7 +88,10 @@ export async function exportTemplated(docId: string, { onFill, force = false }: 
   const missing = missingFields(doc ?? {}, template)
   const run = async () => {
     try {
-      if (available('localDocuments')) return await (await import('./documentWord.ts')).saveWord(documentContent(getState().documents.find(d => d.id === docId)!, getState()))
+      if (available('localDocuments')) {
+        const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
+        return await saveWord(documentContent(getState().documents.find(d => d.id === docId)!, getState()))
+      }
       await flushDocument(docId)
       await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
       const file = await api().documents.export(docId)

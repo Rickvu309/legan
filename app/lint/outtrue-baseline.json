@@ -53,7 +53,7 @@
     "src/pages/workspace/common.tsx": 1,
     "src/pages/workspace/Detail.tsx": 3,
     "src/pages/workspace/documents/Documents.tsx": 1,
-    "src/pages/workspace/documents/DocViews.tsx": 3,
+    "src/pages/workspace/documents/DocViews.tsx": 2,
     "src/pages/workspace/documents/Editor.tsx": 5,
     "src/pages/workspace/home/Section.tsx": 1,
     "src/pages/workspace/Initiatives.tsx": 1,

@@ -8,8 +8,9 @@ import { actions } from '../../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { DocPage, DocumentSurface } from './index.ts'
 import { withVersion } from './deckSlides.ts'
-import { addDeck } from './storySetups.ts'
+import { addCongVan, addDeck } from './storySetups.ts'
 import { requestReview } from './runReview.ts'
+import { HOUSE_LOOK, TEMPLATE_FORMATS } from './pageFormats.ts'
 import type { AgentSession, Block, SessionRun, DocRevision, DocumentVersion, Slide, SlideTable } from '../../../../../shared/index.ts'
 
 type TextBlock = Extract<Block, { text: string }>
@@ -216,6 +217,204 @@ export const Layout: Story = {
     await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toBeVisible())
     await expect(c.queryByRole('group', { name: 'Page controls' })).toBeNull()
+  },
+}
+
+const pageBox = (page: HTMLElement) => {
+  const style = page.ownerDocument.defaultView!.getComputedStyle(page)
+  return { font: style.fontFamily, left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight) }
+}
+const mmPx = (mm: number) => mm * 96 / 25.4
+
+const VN_REPORT = 'vn-report'
+const VN_PARAGRAPH = 'Thị trường cà phê đóng chai tại TP. Hồ Chí Minh tăng khoảng 18% so với cùng kỳ năm trước. Nhu cầu tập trung ở nhóm nhân viên văn phòng từ 22 đến 35 tuổi, mua tại cửa hàng tiện lợi trong khung giờ 7:00 đến 9:30 sáng. Chúng tôi khuyến nghị khách hàng vào kênh cửa hàng tiện lợi trước, với hai dòng sản phẩm chủ lực.'
+function addReport(id: string, sections: number, address?: string) {
+  addFieldNotes(id)
+  const body: Block[] = [
+    ...(address ? [{ id: 'to', type: 'p', text: address } as Block] : []),
+    ...Array.from({ length: sections }, (_, i): Block[] => [{ id: `s${i}`, type: 'h', level: 1, text: `${i + 1}. Bối cảnh và khuyến nghị` }, { id: `p${i}`, type: 'p', text: VN_PARAGRAPH }]).flat(),
+    { id: 't', type: 'table', text: '', rows: [['Khoản mục', 'Quý II', 'Quý III'], ['Doanh thu (triệu đồng)', '4.200', '11.800'], ['Tổng cộng', '1.300', '4.100']] } as Block,
+  ]
+  update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, title: 'Báo cáo thẩm định thị trường cà phê đóng chai', body } : d)) }))
+}
+
+export const LayoutMatchesExport: Story = {
+  name: 'Layout shows the page the Word export makes',
+  render: () => <Start setup={() => { addReport(VN_REPORT, 2); addCongVan() }}><Surface id={VN_REPORT} view="layout" /><Surface id="cong-van-gia-han" view="layout" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getAllByRole('region', { name: /^Page 1 of/ })).toHaveLength(2))
+    const [house, letter] = c.getAllByRole('region', { name: /^Page 1 of/ }) as [HTMLElement, HTMLElement]
+    await expect(house, 'no running header the file does not have').not.toHaveTextContent(getState().workspace.name)
+    await expect(within(house).getByLabelText('Page number 1')).toHaveTextContent(/^1$/)
+    await expect(pageBox(house).font.replaceAll('"', '').startsWith(HOUSE_LOOK.font), pageBox(house).font).toBe(true)
+    await expect(Math.round(pageBox(house).left)).toBe(Math.round(mmPx(HOUSE_LOOK.margins.left)))
+    const total = within(house).getByRole('cell', { name: '1.300' })
+    await expect(getComputedStyle(total).textAlign, 'numbers line up on the right').toBe('right')
+    await expect(getComputedStyle(total).fontWeight, 'the total row is bold').toBe('700')
+    const format = TEMPLATE_FORMATS['cong-van']
+    await expect(pageBox(letter).font.replaceAll('"', '').startsWith(format.font), pageBox(letter).font).toBe(true)
+    await expect(Math.round(pageBox(letter).left)).toBe(Math.round(mmPx(format.margins.left)))
+    await expect(Math.round(pageBox(letter).right)).toBe(Math.round(mmPx(format.margins.right)))
+    await expect(within(letter).getByText('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'), 'the letterhead is on the page').toBeVisible()
+    await expect(within(letter).queryByLabelText('Page number 1')).toBeNull()
+  },
+}
+
+export const LayoutFirstPage: Story = {
+  name: 'Layout, a report opens with who it is for and its text on the first page',
+  render: () => <OnPage id="vn-long" setup={() => addReport('vn-long', 14, 'Kính gửi: Ban Giám đốc Công ty Cà phê Sông Hồng')} query={{ view: 'layout' }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const first = await c.findByRole('region', { name: /^Page 1 of/ })
+    const title = within(first).getByRole('heading', { name: 'Báo cáo thẩm định thị trường cà phê đóng chai' })
+    const address = within(first).getByText('Kính gửi: Ban Giám đốc Công ty Cà phê Sông Hồng')
+    const text = within(first).getAllByText(VN_PARAGRAPH)[0]!
+    await expect(address.getBoundingClientRect().top, 'the address sits under the title').toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom)
+    await expect(text.getBoundingClientRect().top, 'the text starts on the same page').toBeGreaterThan(address.getBoundingClientRect().bottom)
+    await expect(getComputedStyle(address.closest('[data-block]')!).borderBottomStyle, 'a rule closes the opening block').toBe('solid')
+    await expect(within(first).getByLabelText('Page number 1')).toHaveTextContent(/^1$/)
+    const second = c.getByRole('region', { name: /^Page 2 of/ })
+    await expect(within(second).getByText('Báo cáo thẩm định thị trường cà phê đóng chai'), 'the title runs along the top').toBeInTheDocument()
+    await expect(within(second).queryByText(/^Kính gửi/)).toBeNull()
+  },
+}
+
+const onSheets = (root: HTMLElement) => root.querySelectorAll<HTMLElement>('.dl-page')
+const expectInsideSheets = async (root: HTMLElement) => {
+  for (const [n, sheet] of [...onSheets(root)].entries()) {
+    const scale = sheet.getBoundingClientRect().width / sheet.offsetWidth
+    const floor = sheet.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(sheet).paddingBottom) - 6) * scale
+    for (const block of sheet.querySelectorAll('[data-block]')) await expect(block.getBoundingClientRect().bottom, `page ${n + 1} holds its text`).toBeLessThanOrEqual(floor)
+  }
+}
+const patchDoc = (id: string, changes: object) => update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
+const LONG_HEADER = Array(120).fill('Điều khoản áp dụng cho toàn bộ kỳ báo cáo và các phụ lục kèm theo.').join(' ')
+
+export const LayoutLongTableHeader: Story = {
+  name: 'Layout, a table header longer than a page is drawn once and every row stays on a sheet',
+  render: () => <OnPage id="long-header" query={{ view: 'layout' }} setup={() => {
+    addFieldNotes('long-header')
+    patchDoc('long-header', { body: [{ id: 'big', type: 'table', text: '', rows: [['Mục', LONG_HEADER], ...Array.from({ length: 60 }, (_, i) => [`Mục ${i + 1}`, `Nội dung ${i + 1}`])] }] })
+  }} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+    await expectInsideSheets(canvasElement)
+    const text = [...onSheets(canvasElement)].flatMap(sheet => [...sheet.querySelectorAll('.dl-table tr')].map(row => row.lastElementChild!.textContent))
+    await expect(text.filter(cell => /^Nội dung \d+$/.test(cell)), 'all 60 rows').toHaveLength(60)
+    await expect(text.filter(cell => cell.startsWith('Điều khoản')).join('').length, 'the header is not repeated').toBeLessThanOrEqual(LONG_HEADER.length)
+  },
+}
+
+export const LayoutManyRecipients: Story = {
+  name: 'Layout, a công văn to 80 offices shows every one',
+  render: () => <OnPage id="cong-van-gia-han" query={{ view: 'layout' }} setup={() => {
+    addCongVan()
+    const letter = getState().documents.find(d => d.id === 'cong-van-gia-han')!
+    patchDoc(letter.id, { fields: { ...letter.fields, recipient: Array.from({ length: 80 }, (_, i) => `Chi cục Thuế khu vực số ${i + 1}`).join('\n') } })
+  }} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+    await expectInsideSheets(canvasElement)
+    const shown = [...canvasElement.querySelectorAll('.dl-grid p')].map(p => p.textContent).filter(line => /Chi cục Thuế khu vực số \d+/.test(line))
+    await expect(shown).toHaveLength(80)
+  },
+}
+
+async function printing(canvasElement: HTMLElement, fonts: Promise<unknown>, during: (print: ReturnType<typeof fn>) => Promise<void>) {
+  const print = fn(), was = window.print
+  Object.defineProperty(document.fonts, 'ready', { configurable: true, get: () => fonts })
+  window.print = print
+  try {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Print or save as PDF/ }))
+    await during(print)
+  } finally {
+    window.print = was
+    delete (document.fonts as { ready?: unknown }).ready
+  }
+}
+
+export const PrintWaitsForFonts: Story = {
+  name: 'Layout, printing waits for the page font',
+  render: () => <OnPage id="print-fonts" setup={() => addFieldNotes('print-fonts')} />,
+  play: async ({ canvasElement }) => {
+    let arrive = () => {}
+    await printing(canvasElement, new Promise<void>(done => { arrive = done }), async print => {
+      await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+      await new Promise(done => setTimeout(done, 400))
+      await expect(print, 'the font is still on its way').not.toHaveBeenCalled()
+      arrive()
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    })
+  },
+}
+
+export const PrintGivesUpOnFonts: Story = {
+  name: 'Layout, printing goes ahead when the page font never arrives',
+  render: () => <OnPage id="print-no-fonts" setup={() => addFieldNotes('print-no-fonts')} />,
+  play: async ({ canvasElement }) => {
+    await printing(canvasElement, new Promise(() => {}), async print => {
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(1), { timeout: 8000 })
+    })
+  },
+}
+
+const SOURCES: Block = { id: 'sources', type: 'table', text: '', rows: [['Hãng', 'Tăng trưởng', 'Nguồn'], ['Sao Mai', '18%', 'Xem nguồn'], ['Bến Lức', '12%', 'Xem nguồn']],
+  cellHtml: [[null, null, null], ['<b>Sao Mai</b>', null, '<a href="https://example.com/1">Xem nguồn</a>'], [null, null, '<a href="https://example.com/2">Xem nguồn</a>']] } as Block
+const addSources = (id: string) => () => { addFieldNotes(id); patchDoc(id, { body: [SOURCES] }) }
+const linksIn = (root: ParentNode) => [...root.querySelectorAll('a[href^="https://example.com"]')].map(a => a.getAttribute('href'))
+
+export const TableCellsKeepLinks: Story = {
+  name: 'A table keeps its links and bold text through an edit, a new row and a new column',
+  render: () => <OnPage id="cell-links" setup={addSources('cell-links')} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const cell = (row: number, column: number) => c.getByRole('textbox', { name: `Row ${row}, column ${column}` })
+    await waitFor(() => expect(cell(2, 1).querySelector('b')).toHaveTextContent('Sao Mai'))
+    await expect(linksIn(canvasElement)).toEqual(['https://example.com/1', 'https://example.com/2'])
+    await userEvent.type(cell(3, 1), ' 2')
+    await userEvent.click(c.getByRole('button', { name: 'Add row' }))
+    await userEvent.click(c.getByRole('button', { name: 'Add column' }))
+    await waitFor(() => {
+      const table = getState().documents.find(d => d.id === 'cell-links')!.body![0] as { rows: string[][]; cellHtml?: (string | null)[][] }
+      expect(table.rows[2]![0]).toContain('2')
+      expect(table.cellHtml!.map(row => row.length), 'both grids grew together').toEqual(table.rows.map(row => row.length))
+    }, { timeout: 4000 })
+    await expect(linksIn(canvasElement), 'both links are still there').toEqual(['https://example.com/1', 'https://example.com/2'])
+    await expect(cell(2, 1).querySelector('b')).toHaveTextContent('Sao Mai')
+  },
+}
+
+export const TableCellsPasteFromSheet: Story = {
+  name: 'Cells pasted from a spreadsheet fill the table from the cursor, and undo brings the old ones back',
+  render: () => <OnPage id="cell-paste" setup={addSources('cell-paste')} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const grid = () => [...canvasElement.querySelectorAll('.ed-table tr')].map(row => [...row.querySelectorAll('.ed-cell')].map(cell => cell.textContent))
+    const cell = await c.findByRole('textbox', { name: 'Row 3, column 2' })
+    await userEvent.click(cell)
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', '<table><tbody><tr><td>21%</td><td><a href="https://example.com/3">Báo cáo</a></td></tr><tr><td>9%</td><td></td></tr></tbody></table>')
+    clipboardData.setData('text/plain', '21%\tBáo cáo\n9%\t')
+    cell.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    await waitFor(() => expect(grid()).toEqual([['Hãng', 'Tăng trưởng', 'Nguồn'], ['Sao Mai', '18%', 'Xem nguồn'], ['Bến Lức', '21%', 'Báo cáo'], ['', '9%', '']]))
+    await expect(linksIn(canvasElement)).toEqual(['https://example.com/1', 'https://example.com/3'])
+    await expect(c.getByRole('textbox', { name: 'Row 4, column 3' })).toHaveFocus()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(grid()).toHaveLength(3))
+    await expect(linksIn(canvasElement)).toEqual(['https://example.com/1', 'https://example.com/2'])
+  },
+}
+
+export const LayoutTableLinks: Story = {
+  name: 'Layout, a table shows the links and bold text of its cells',
+  render: () => <OnPage id="cell-layout" setup={addSources('cell-layout')} query={{ view: 'layout' }} />,
+  play: async ({ canvasElement }) => {
+    const page = await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+    await expect(linksIn(page)).toEqual(['https://example.com/1', 'https://example.com/2'])
+    await expect(page.querySelector('td b')).toHaveTextContent('Sao Mai')
   },
 }
 
@@ -494,6 +693,51 @@ export const LongTitleFillsColumn: Story = {
   },
 }
 
+const charactersPerLine = (block: HTMLElement) => {
+  const text = block.firstChild as Text, range = document.createRange(), lines: number[] = []
+  let top: number | undefined
+  for (let i = 0; i < text.length; i++) {
+    range.setStart(text, i)
+    range.setEnd(text, i + 1)
+    const at = range.getClientRects()[0]?.top
+    if (at === undefined) continue
+    if (top === undefined || Math.abs(at - top) > 8) lines.push(0)
+    lines[lines.length - 1]! += 1
+    top = at
+  }
+  return lines.slice(0, -1)
+}
+
+export const ReadingMeasure: Story = {
+  name: 'Reading, lines hold 60 to 80 characters and a wide table runs past them',
+  render: () => <OnPage id="reading-measure" setup={() => {
+    addReport('reading-measure', 2)
+    update(s => ({ documents: s.documents.map(d => (d.id === 'reading-measure' ? { ...d, project: 'q1-launch', body: [...d.body!, { id: 'wide', type: 'table', text: '', rows: [['Quận', 'Điểm bán', 'Doanh thu', 'Ghi chú'], ['Quận 1', '100', '1.200', 'Đạt kế hoạch']] } as Block, { id: 'after-wide', type: 'p', text: VN_PARAGRAPH.slice(0, 80) } as Block] } : d)) }))
+  }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const text = (await c.findAllByText(VN_PARAGRAPH))[0]!
+    const lines = charactersPerLine(text)
+    await expect(Math.max(...lines), 'the longest line').toBeLessThanOrEqual(80)
+    await expect(lines.reduce((sum, n) => sum + n, 0) / lines.length, 'the average line').toBeGreaterThanOrEqual(60)
+    const table = canvasElement.querySelector<HTMLElement>('[data-block="wide"]')!.getBoundingClientRect(), column = text.getBoundingClientRect()
+    await expect(table.width, 'a four-column table is wider than the text').toBeGreaterThan(column.width + 100)
+    await expect(Math.abs((table.left + table.right) - (column.left + column.right)), 'and stays centred on it').toBeLessThanOrEqual(2)
+    const cell = (row: number, column: number) => getComputedStyle(within(canvasElement.querySelector<HTMLElement>('[data-block="wide"]')!).getByRole('textbox', { name: `Row ${row}, column ${column}` })).textAlign
+    await expect([cell(1, 1), cell(1, 3), cell(2, 3), cell(2, 4)], 'figures and their heading line up on the right, words on the left').toEqual(['start', 'right', 'right', 'start'])
+    const after = canvasElement.querySelector('[data-block="after-wide"]')!.getBoundingClientRect(), tools = canvasElement.querySelector('[data-block="wide"] .ed-table-tools')!
+    await expect(after.top - tools.getBoundingClientRect().bottom, 'the table tools leave the next paragraph some room').toBeGreaterThanOrEqual(8)
+    await expect(getComputedStyle(tools).opacity, 'and hide until the table is in use').toBe('0')
+    const byline = canvasElement.querySelector<HTMLElement>('.ws-doc-by')!
+    const project = getState().projects.find(p => p.id === 'q1-launch')!.name
+    await expect(within(byline).getByRole('link', { name: project })).toBeVisible()
+    await expect(within(byline).getByText(/^Updated/)).toBeVisible()
+    await expect(within(byline).getByRole('link', { name: 'Open history of Version 1' })).toBeVisible()
+    const rail = canvasElement.querySelector('.dr-trigger span')!.getBoundingClientRect()
+    await expect(rail.right, 'the outline stays clear of the widest block').toBeLessThan(table.left)
+  },
+}
+
 export const ChangesRestored: Story = {
   name: 'Changes after a run, previous version restored',
   beforeEach: forget('notes-restored'),
@@ -592,12 +836,14 @@ function addSlide3Deck(id: string) {
   }))
 }
 const LONG_LAST = 'Price the small cup and test it on Tuesdays and Thursdays only, from the third week of January.'
-function addLongRunNotes(id: string) {
+function addLongRunNotes(id: string, { everyLine = false } = {}) {
   const me = getState().session.me
   let n = 0
   const block = (type: 'h' | 'p', text: string): TextBlock => ({ id: 'long-' + ++n, type, text })
   const before = [1, 2, 3].flatMap(round => NOTES.flatMap(([heading, ...lines]) => [block('h', `${heading}, week ${round}`), ...lines.map(line => block('p', line))]))
-  const after = [...before.slice(0, -1), { ...before.at(-1)!, text: LONG_LAST }]
+  const after = everyLine
+    ? before.map(b => (b.type === 'p' ? { ...b, text: b.text + ' Checked again.' } : b))
+    : [...before.slice(0, -1), { ...before.at(-1)!, text: LONG_LAST }]
   update(s => ({
     documents: [{
       id, title: 'Riverside kiosk field notes', owner: me, pinned: false, body: after, team: 'mkt', visibility: 'Advisory',
@@ -749,6 +995,31 @@ export const ReviewNextToLastDeckAt320: Story = {
   beforeEach: forget('deck-next-320'),
   render: () => <OnPage id="deck-next-320" setup={() => { addRunDeck('deck-next-320'); requestReview('deck-next-320', 3) }} />,
   play: ({ canvasElement }) => atWidth(canvasElement, 320, () => nextToLastClearOfBar(canvasElement, 'on the page at 320px')),
+}
+
+export const ReviewNextClearOfFade: Story = {
+  name: 'Review Next shows every change of a long report above the fade',
+  beforeEach: forget('notes-next-fade'),
+  render: () => <OnPage id="notes-next-fade" setup={() => { addLongRunNotes('notes-next-fade', { everyLine: true }); requestReview('notes-next-fade', 2) }} />,
+  play: async ({ canvasElement }) => {
+    const bar = await stepBar(within(canvasElement))
+    const box = bar.closest('.ds-body, .panel-body')!
+    await waitFor(() => expect(bar).toHaveTextContent(/1 of \d+/))
+    const fade = parseFloat(getComputedStyle(box).getPropertyValue('--scroll-fade-end'))
+    await expect(fade, 'the report ends in a fade').toBeGreaterThan(0)
+    const changed = [...canvasElement.querySelectorAll('.ws-reviewing [data-changed]')]
+    const next = within(bar).getByRole('button', { name: 'Next change' })
+    let checked = 0
+    for (let n = 2; n <= changed.length; n++) {
+      await userEvent.click(next)
+      await waitFor(() => expect(bar).toHaveTextContent(`${n} of ${changed.length}`))
+      await scrollSettled(box)
+      if (box.scrollTop >= box.scrollHeight - box.clientHeight - 1) break
+      await expect(changed[n - 1]!.getBoundingClientRect().bottom, `change ${n} ends above the fade`).toBeLessThanOrEqual(box.getBoundingClientRect().bottom - fade + 0.5)
+      checked++
+    }
+    await expect(checked, 'changes stepped to before the end of the report').toBeGreaterThan(3)
+  },
 }
 
 export const ReviewNextToLastReportAt320: Story = {
@@ -1505,7 +1776,7 @@ const roomOf = (field: Element) => {
   const css = getComputedStyle(field)
   return field.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
 }
-const columnWidths = (table: Element) => [...table.querySelector('tr')!.querySelectorAll('textarea')].map(field => field.getBoundingClientRect().width)
+const columnWidths = (table: Element) => [...table.querySelector('tr')!.querySelectorAll('.ed-cell')].map(field => field.getBoundingClientRect().width)
 
 const addReportTable = (rows = REPORT_ROWS) => () => {
   addFieldNotes(REPORT_TABLE)
@@ -1528,17 +1799,17 @@ async function reportTableFits(canvasElement: HTMLElement, { rows = REPORT_ROWS,
   const cells = [...table.querySelectorAll('td')]
   await expect(cells).toHaveLength(rows.length * rows[0]!.length)
   for (const cell of cells) {
-    const field = cell.querySelector('textarea')!.getBoundingClientRect()
+    const field = cell.querySelector('.ed-cell')!.getBoundingClientRect()
     const box = cell.getBoundingClientRect()
-    await expect(field.right, `"${cell.querySelector('textarea')!.value}" stays inside its cell (${Math.round(box.right)}; table ${Math.round(table.getBoundingClientRect().width)} in a ${table.parentElement!.clientWidth} box, cell ${Math.round(box.width)}, field ${Math.round(field.width)})`).toBeLessThanOrEqual(box.right + 0.5)
-    await expect(field.left, `"${cell.querySelector('textarea')!.value}" starts inside its cell`).toBeGreaterThanOrEqual(box.left - 0.5)
+    await expect(field.right, `"${cell.querySelector('.ed-cell')!.textContent}" stays inside its cell (${Math.round(box.right)}; table ${Math.round(table.getBoundingClientRect().width)} in a ${table.parentElement!.clientWidth} box, cell ${Math.round(box.width)}, field ${Math.round(field.width)})`).toBeLessThanOrEqual(box.right + 0.5)
+    await expect(field.left, `"${cell.querySelector('.ed-cell')!.textContent}" starts inside its cell`).toBeGreaterThanOrEqual(box.left - 0.5)
   }
   for (const cell of cells) {
-    const field = cell.querySelector('textarea')!
-    await expect(field.scrollWidth, `"${field.value}" is not cut sideways`).toBeLessThanOrEqual(field.clientWidth)
-    await expect(field.scrollHeight, `"${field.value}" is not cut below`).toBeLessThanOrEqual(field.clientHeight + 1)
-    const words = field.value.split(' ').filter(w => !breaks.includes(w))
-    if (words.length) await expect(roomOf(field), `"${field.value}" wraps only between words`).toBeGreaterThanOrEqual(Math.max(...words.map(w => inkOf(field, w))) - 0.5)
+    const field = cell.querySelector('.ed-cell')!
+    await expect(field.scrollWidth, `"${field.textContent}" is not cut sideways`).toBeLessThanOrEqual(field.clientWidth)
+    await expect(field.scrollHeight, `"${field.textContent}" is not cut below`).toBeLessThanOrEqual(field.clientHeight + 1)
+    const words = field.textContent.split(' ').filter(w => !breaks.includes(w))
+    if (words.length) await expect(roomOf(field), `"${field.textContent}" wraps only between words`).toBeGreaterThanOrEqual(Math.max(...words.map(w => inkOf(field, w))) - 0.5)
   }
   const scroll = table.parentElement!
   let panel: Element | null = null
@@ -1551,7 +1822,7 @@ async function reportTableFits(canvasElement: HTMLElement, { rows = REPORT_ROWS,
   scroll.scrollLeft = scroll.scrollWidth
   await settle()
   try {
-    await expect(cells[rows[0]!.length - 1]!.querySelector('textarea')!.getBoundingClientRect().right, 'the last column can be scrolled into view').toBeLessThanOrEqual(scroll.getBoundingClientRect().right + 0.5)
+    await expect(cells[rows[0]!.length - 1]!.querySelector('.ed-cell')!.getBoundingClientRect().right, 'the last column can be scrolled into view').toBeLessThanOrEqual(scroll.getBoundingClientRect().right + 0.5)
   } finally {
     scroll.scrollLeft = 0
   }
@@ -1593,7 +1864,7 @@ async function typingKeepsWidths(canvasElement: HTMLElement, typed: string, valu
   await userEvent.click(field)
   await userEvent.keyboard('{End}' + typed)
   await settle()
-  await expect(field).toHaveValue(value)
+  await expect(field).toHaveTextContent(value)
   const after = columnWidths(table)
   for (const [i, width] of after.entries()) await expect(Math.abs(width - before[i]!), `column ${i + 1} keeps its width while typing (${Math.round(before[i]!)} to ${Math.round(width)})`).toBeLessThanOrEqual(slack)
 }
@@ -2369,7 +2640,7 @@ export const ReportTableFitsNoCue: Story = {
 const fadeOf = (box: Element) => getComputedStyle(box).maskImage
 
 async function tabOnto(box: Element) {
-  const tabbable = [...box.ownerDocument.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+  const tabbable = [...box.ownerDocument.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])')]
     .filter(el => el.getClientRects().length && !el.closest('[inert]'))
   tabbable[tabbable.indexOf(box as HTMLElement) - 1]!.focus()
   for (let i = 0; i < 4 && document.activeElement !== box; i++) await userEvent.tab()

@@ -1,7 +1,7 @@
 metadata:
-  purpose: The dialog, pick button, list helpers and demo calendar dates that workspace pages and documents share.
+  purpose: The dialog, pick button, list helpers and demo calendar dates that workspace pages, views and documents share.
 layer: feature
-public: [WsDialog.tsx, dates.ts, lists.ts, pick.tsx]
+public: [WsDialog.tsx, dates.ts, listView.ts, lists.ts, pick.tsx]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib

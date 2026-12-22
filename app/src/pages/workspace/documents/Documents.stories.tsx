@@ -59,6 +59,17 @@ export const DocumentShare: Story = {
     await expect(share).toHaveFocus()
   },
 }
+export const PinnedFillStrip: Story = {
+  ...page('/documents'), name: 'Pinned documents share the strip in three columns',
+  play: async ({ canvasElement }) => {
+    const cards = await waitFor(() => { const found = [...canvasElement.querySelectorAll<HTMLElement>('.ws-dgrid .doccard')]; expect(found.length).toBeGreaterThan(1); return found })
+    const grid = cards[0]!.parentElement!, style = getComputedStyle(grid)
+    await expect(style.gridTemplateColumns.split(' '), 'three columns').toHaveLength(3)
+    const inside = grid.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    await expect(cards[0]!.getBoundingClientRect().width, 'a card takes a third of the strip').toBeGreaterThan(inside / 3 - 16)
+  },
+}
+
 export const DocumentHistory: Story = {
   ...page('/document/q1-brief'), name: 'Document history',
   play: async ({ canvasElement }) => {
@@ -2450,8 +2461,8 @@ export const DocumentEmptyLineHint: Story = {
     await expect(hintOn(code), 'no hint in an empty code block').toBe(false)
     const cell = within(canvasElement).getByRole('textbox', { name: 'Row 2, column 1' })
     cell.focus()
-    await expect(cell).toHaveValue('')
-    await expect((cell as HTMLTextAreaElement).placeholder, 'no hint in an empty table cell').not.toContain(LINE_HINT)
+    await expect(cell).toHaveTextContent('')
+    await expect(cell.dataset['ph'] ?? '', 'no hint in an empty table cell').not.toContain(LINE_HINT)
     await expect(hinted(canvasElement)).toEqual([])
 
     caretAtEnd(lineNow())

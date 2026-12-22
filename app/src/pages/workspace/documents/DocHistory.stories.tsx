@@ -776,7 +776,7 @@ export const ReadsLikeTheDocument: Story = {
   play: async () => {
     const d = within(await dialog())
     const size = (name: string) => getComputedStyle(d.getByRole('heading', { name })).fontSize
-    await expect(['I. Bối cảnh thị trường', '1. Quy mô và tốc độ tăng trưởng', 'Nguồn số liệu'].map(size), 'three heading levels, three sizes').toEqual(['22px', '19px', '17px'])
+    await expect(['I. Bối cảnh thị trường', '1. Quy mô và tốc độ tăng trưởng', 'Nguồn số liệu'].map(size), 'three heading levels, three sizes').toEqual(['25px', '21px', '18px'])
     const first = d.getByText(/tăng khoảng 18%/).closest('p')!.getBoundingClientRect()
     const second = d.getByText(/Nhu cầu tập trung/).closest('p')!.getBoundingClientRect()
     await expect(Math.round(second.top - first.bottom), 'paragraphs are 16px apart, as in Reading').toBeGreaterThanOrEqual(16)

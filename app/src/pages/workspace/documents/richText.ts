@@ -8,7 +8,8 @@ type Attrs = Record<string, string>
 type TagToken = { text?: undefined; tag: string; close: boolean; attrs: Attrs; selfClosing: boolean }
 type Token = TagToken | { text: string }
 type Kind = { type: 'code' } | Pick<HeadingBlock, 'type' | 'level'> | Pick<CheckBlock, 'type' | 'done'> | { type: (BulletBlock | NumberedBlock | QuoteBlock | CalloutBlock | ParagraphBlock)['type'] }
-export type PastedBlock = { type: 'code'; text: string } | { type: 'table'; rows: string[][] } | (Exclude<Kind, { type: 'code' }> & { runs: Run[] })
+export type Table = { rows: string[][]; cellHtml?: (string | null)[][] }
+export type PastedBlock = { type: 'code'; text: string } | ({ type: 'table' } & Table) | (Exclude<Kind, { type: 'code' }> & { runs: Run[] })
 
 export const ZWSP = '​'
 const ORDER: MarkKey[] = ['href', 'code', 'b', 'i', 'u', 's']
@@ -138,6 +139,10 @@ export function toHtml(runs: Run[]) {
   return out
 }
 
+export function tableOf(cells: Run[][][]): Table {
+  const rows = cells.map(row => row.map(textOf))
+  return cells.some(row => row.some(hasMarks)) ? { rows, cellHtml: cells.map(row => row.map(runs => (hasMarks(runs) ? toHtml(runs) : null))) } : { rows }
+}
 export const sanitizeHtml = (html: string | null | undefined) => toHtml(parseInline(html))
 export const htmlToText = (html: string | null | undefined) => textOf(parseInline(html))
 
@@ -244,6 +249,7 @@ export function inlineMarkdown(md: string): Run[] {
   return out
 }
 
+const pastedTable = (cells: Run[][][], width: number): PastedBlock => ({ type: 'table', ...tableOf(cells.map(row => Array.from({ length: width }, (_, i) => row[i] ?? []))) })
 const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
 export function markdownToBlocks(text: string) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n')
@@ -257,11 +263,11 @@ export function markdownToBlocks(text: string) {
       continue
     }
     if (/^\s*\|.*\|\s*$/.test(line)) {
-      const rows: string[][] = []
-      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i]!)) rows.push(tableCells(lines[i]!))
+      const rows: Run[][][] = []
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i]!)) rows.push(tableCells(lines[i]!).map(inlineMarkdown))
       i--
       const width = Math.max(...rows.map(r => r.length))
-      out.push({ type: 'table', rows: rows.map(r => [...r, ...Array<string>(width - r.length).fill('')]) })
+      out.push(pastedTable(rows, width))
       continue
     }
     if (!line.trim()) continue
@@ -279,10 +285,22 @@ export const hasMarkdown = (text: string) => /[*_~`#>|[]|^\s*([-+]|\d+[.)])\s/.t
 
 const truthy = (v: string | undefined) => v != null && v !== 'false' && v !== '0'
 type Frame = { tag: string; attrs: Attrs; marks: Marks; check?: boolean }
+const WIDEST = 50, TALLEST = 1000
+const span = (value: string | undefined, most: number) => Math.min(Math.max(Number.parseInt(value ?? '', 10) || 1, 1), most)
+function fillHeld({ rows, until }: { rows: Run[][][]; until: number[] }) {
+  const row = rows.at(-1)
+  while (row && (until[row.length] ?? 0) >= rows.length) row.push([])
+}
+function classStyles(html: string) {
+  const styles = new Map<string, string>()
+  for (const [, css] of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) for (const [, name, rules] of css!.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/g)) styles.set(name!, rules!)
+  return (names: string | undefined) => (names ?? '').split(/\s+/).map(name => styles.get(name) ?? '').join(';')
+}
 export function htmlToBlocks(html: string) {
   const out: PastedBlock[] = [], stack: Frame[] = []
-  let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: string[][] } | null = null, cell: number | null = null
+  let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: Run[][][]; until: number[] } | null = null, cell: number | null = null
   const within = (test: (f: Frame) => boolean) => stack.findLast(test)
+  const classed = classStyles(html)
   const kind = (): Kind => {
     if (within(f => f.tag === 'pre')) return { type: 'code' }
     const h = within(f => /^h[1-6]$/.test(f.tag))
@@ -309,7 +327,14 @@ export function htmlToBlocks(html: string) {
     cur = null
   }
   const push = (text: string) => {
-    if (table) { if (cell != null) table.rows.at(-1)![cell] += text; return }
+    if (table) {
+      if (cell == null) return
+      const runs = table.rows.at(-1)![cell]!, marks: Marks = {}
+      for (const f of stack) Object.assign(marks, f.marks)
+      const flat = text.replace(/\s+/g, ' ')
+      pushRun(runs, !runs.length || textOf(runs).endsWith(' ') ? flat.replace(/^ /, '') : flat, marks)
+      return
+    }
     const k = kind()
     if (k.type !== 'code') text = text.replace(/[\t\n\r ]+/g, ' ')
     if (!cur) { if (k.type !== 'code' && !text.trim()) return; cur = { ...k, runs: [] } }
@@ -328,17 +353,35 @@ export function htmlToBlocks(html: string) {
       if (li) li.check = 'checked' in t.attrs
       continue
     }
-    if (t.tag === 'table' && !table && !t.close) { flush(); table = { rows: [] }; stack.push({ tag: 'table', attrs: t.attrs, marks: {} }); continue }
+    if (t.tag === 'table' && !table && !t.close) { flush(); table = { rows: [], until: [] }; stack.push({ tag: 'table', attrs: t.attrs, marks: {} }); continue }
     if (table) {
-      if (t.tag === 'tr' && !t.close) { table.rows.push([]); cell = null }
-      else if ((t.tag === 'td' || t.tag === 'th') && !t.close) { if (!table.rows.length) table.rows.push([]); table.rows.at(-1)!.push(''); cell = table.rows.at(-1)!.length - 1 }
+      const frame = { tag: t.tag, attrs: t.attrs, marks: t.close ? {} : tagMarks({ ...t, attrs: { ...t.attrs, style: [classed(t.attrs['class']), t.attrs['style']].join(';') } }) }
+      if (t.tag === 'tr' && !t.close) {
+        stack.length = stack.findLastIndex(f => f.tag === 'table') + 1
+        stack.push(frame)
+        fillHeld(table)
+        table.rows.push([])
+        cell = null
+      } else if ((t.tag === 'td' || t.tag === 'th') && !t.close) {
+        stack.length = stack.findLastIndex(f => f.tag === 'tr' || f.tag === 'table') + 1
+        stack.push(frame)
+        if (!table.rows.length) table.rows.push([])
+        const row = table.rows.at(-1)!, at = table.rows.length
+        while ((table.until[row.length] ?? 0) >= at) row.push([])
+        cell = row.length
+        for (let i = span(t.attrs['colspan'], WIDEST); i > 0; i--) { table.until[row.length] = at + span(t.attrs['rowspan'], TALLEST) - 1; row.push([]) }
+      }
       else if (t.tag === 'table' && t.close) {
-        const rows = table.rows.map(r => r.map(c => c.replace(/\s+/g, ' ').trim())).filter(r => r.length)
+        fillHeld(table)
+        const rows = table.rows.filter(r => r.length).map(r => r.map(runs => sliceRuns(runs, 0, textOf(runs).trimEnd().length)))
         const width = Math.max(0, ...rows.map(r => r.length))
-        if (width) out.push({ type: 'table', rows: rows.map(r => [...r, ...Array<string>(width - r.length).fill('')]) })
+        if (width) out.push(pastedTable(rows, width))
         table = cell = null
         stack.length = Math.max(0, stack.findLastIndex(f => f.tag === 'table'))
-      }
+      } else if (t.close) {
+        const at = stack.findLastIndex(f => f.tag === t.tag)
+        if (at > stack.findLastIndex(f => f.tag === 'table')) stack.length = at
+      } else if (!VOID.has(t.tag) && !t.selfClosing) stack.push(frame)
       continue
     }
     if (t.close) {

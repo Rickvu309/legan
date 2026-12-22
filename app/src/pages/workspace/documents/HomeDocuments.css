@@ -1,1 +1,2 @@
 .doccard.pinned-card { height: auto; min-height: 140px; }
+.pinned-card .doccard-preview { font-size: var(--text-xs); line-height: 17px; }

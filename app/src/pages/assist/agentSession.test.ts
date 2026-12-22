@@ -7,7 +7,7 @@ import type { transport as liveTransport } from '../../lib/agent/agentTransport.
 import type { AppState } from '../../lib/store.ts'
 import { createRunner } from './agentRunner.ts'
 import { MARK, workList } from './workList.ts'
-import { clearStart, pendingOf, pendingStarts, stopStart, stoppedStart } from './pendingWork.ts'
+import { clearStart, forgetKept, keptStart, pendingOf, pendingStarts, startKey, stopStart, stoppedStart } from './pendingWork.ts'
 
 type StartArgs = Parameters<typeof liveTransport.start>[0]
 type OnEvent = Parameters<typeof liveTransport.subscribe>[1]
@@ -17,7 +17,7 @@ const REQUEST = 'ADV-24: Viết bản ghi nhớ\n\nLưu vào memo.md'
 const memo = () => createSession({ id: 'ses-1', issue: 'ADV-24', title: 'Viết bản ghi nhớ', now: NOW })
 type AgentEvent = Parameters<typeof applyEvent>[2]
 type Deps = Parameters<typeof createRunner>[0]
-type Starts = Pick<AppState, 'pendingWork' | 'stoppedWork'>
+type Starts = Pick<AppState, 'pendingWork' | 'stoppedWork'> & Partial<Pick<AppState, 'composerDrafts'>>
 
 const fold = <S extends Parameters<typeof applyEvent>[0]>(session: S, runId: string, events: AgentEvent[]): S => events.reduce((s, e) => applyEvent(s, runId, e, NOW), session)
 const types = (session: Pick<AgentSession, 'activities'>) => session.activities.map(a => a.type)
@@ -379,4 +379,34 @@ test('Stop on a pending start says Stopping, then Stopped once the server agrees
   apply(clearStart('ses-1'))
   assert.deepEqual([state.pendingWork, state.stoppedWork], [{}, {}])
   assert.equal(pendingOf(state, 'ses-1'), null)
+})
+
+test('a start kept on the device comes back as not sent after a reload, under the request it was sent with, and goes once it is sent or cleared', () => {
+  const input = { requestId: 'req-1', sessionId: 'ses-1', title: 'Weekly stock report', message: 'Write it' }
+  const drafts = { work: 'half a thought', [startKey('ses-1')]: keptStart(input, NOW) }
+  const waiting: Starts = { pendingWork: { 'ses-1': { input, at: NOW } }, stoppedWork: {}, composerDrafts: drafts }
+  const row = (state: Starts) => workList({ pending: pendingStarts(state) }).loose.map(i => [i.id, i.title, i.status, i.subtitle])
+  assert.deepEqual(row(waiting), [['ses-1', 'Weekly stock report', 'running', 'Sending…']])
+
+  const reloaded: Starts = { composerDrafts: { ...drafts } }
+  assert.deepEqual(pendingOf(reloaded, 'ses-1'), { input, at: NOW, unsent: true })
+  assert.deepEqual(row(reloaded), [['ses-1', 'Weekly stock report', 'failed', 'Not sent']])
+
+  for (const done of [forgetKept('ses-1'), clearStart('ses-1')]) {
+    const after = { ...reloaded, ...done(reloaded) }
+    assert.deepEqual([pendingOf(after, 'ses-1'), after.composerDrafts], [null, { work: 'half a thought' }])
+  }
+})
+
+test('typing in a composer never changes the kept starts, so the Work list has nothing to draw again', () => {
+  const kept = { [startKey('ses-1')]: keptStart({ requestId: 'req-1', sessionId: 'ses-1', message: 'Write it' }, NOW) }
+  const state = (work: string): Starts => ({ composerDrafts: { ...kept, work } })
+  const before = pendingStarts(state('a'))
+  assert.equal(pendingStarts(state('ab')), before)
+  assert.equal(pendingOf(state('abc'), 'ses-1'), before['ses-1'])
+  assert.notEqual(pendingStarts({ composerDrafts: { work: 'abc' } }), before)
+})
+
+test('a kept start that cannot be read is left out', () => {
+  for (const saved of ['', 'not json', '{}', JSON.stringify({ input: { message: 'x' }, at: NOW })]) assert.equal(pendingOf({ composerDrafts: { [startKey('ses-1')]: saved } }, 'ses-1'), null)
 })

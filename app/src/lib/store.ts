@@ -82,8 +82,6 @@ type PendingReply = { requestId: string; text: string; quote?: Quote | null; at:
 
 type Rerun = { from: string; at: string }
 
-type ProjectsView = Record<string, unknown>
-
 type AreaState = {
   session: Session
   workspaces: WorkspaceEntry[]
@@ -109,7 +107,6 @@ type LaterState = {
   stoppedWork?: Record<string, PendingStart>
   refusedRuns?: Record<string, string>
   rerunning?: Record<string, Rerun | null>
-  projectsView?: ProjectsView | undefined
   remote?: { status: string }
 }
 

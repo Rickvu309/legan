@@ -180,7 +180,8 @@ export function bringIntoView(target: Element, bar: Element | null = null) {
   const view = box.getBoundingClientRect()
   const r = target.getBoundingClientRect()
   const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || ROOM
-  const floor = (bar ? bar.getBoundingClientRect().top : view.bottom) - ROOM
+  const fade = parseFloat(getComputedStyle(box).getPropertyValue('--scroll-fade-end')) || 0
+  const floor = Math.min((bar ? bar.getBoundingClientRect().top : view.bottom) - ROOM, view.bottom - fade)
   const shift = r.top < view.top + margin || r.bottom > floor ? r.top - view.top - margin : 0
   if (shift) box.scrollBy({ top: shift, behavior: reduced() ? 'instant' : 'smooth' })
 }
@@ -232,7 +233,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     const ranges = steps.flatMap(step => {
       if (step.kind === 'removed') return []
       const el = root.querySelector(selector(false, step.id))
-      if (!el?.textContent) return []
+      if (!el?.textContent || el.querySelector('table')) return []
       if (step.kind === 'added') return [wholeRange(el)]
       const { block, parts } = (step as ChangedBlockStep).entry
       return el.textContent === blockText(block) ? insertedRanges(el, parts) : []
