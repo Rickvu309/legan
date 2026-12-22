@@ -1,0 +1,70 @@
+---
+title: Import existing work
+description: Turn a CSV file of tasks into Legan issues, match its columns, and fix the rows Legan skips.
+icon: upload
+---
+
+If you already track work in a spreadsheet, you can bring it into Legan as issues. Export the sheet as a CSV file, match its columns to issue fields, and Legan creates one issue per row. Imported issues stay private until you share them or link them to work.
+
+## Prepare the file
+
+The first row of the file must hold column names. Each row after it becomes one issue. Legan reads these fields:
+
+| Issue field | What to put in the column | How Legan matches it |
+| --- | --- | --- |
+| **Title** | The task. Required. | Used as written. |
+| **Description** | Notes or details. | Used as written. |
+| **Owner** | Who is responsible. | A person's email or name in the workspace. |
+| **Team** | Where the issue goes. | A team's identifier or name. |
+| **Due date** | When it is due. | Written as `YYYY-MM-DD`, for example `2027-01-31`. |
+| **Priority** | How urgent it is. | `Urgent`, `High`, `Medium`, `Low` or `No priority`. |
+
+A file without a **Team** column puts every issue in your first team.
+
+```csv
+Title,Owner,Team,Due date,Priority
+Draft engagement letter,you@example.com,Clients,2027-01-15,High
+Review lease terms,you@example.com,Clients,2027-01-22,Medium
+```
+
+## Import the file
+
+<Steps>
+<Step title="Open Import">
+In **Settings**, open **Import** under **Administration**. Next to **CSV file**, choose **Choose file** and pick your file.
+</Step>
+<Step title="Match the columns">
+On **Map columns**, each row shows a **CSV column**, its **First value** and the **Issue field** it fills. Legan guesses the field from the column name. Change any guess, or pick **Skip column** to leave a column out.
+</Step>
+<Step title="Check the summary">
+The box under the table says how many issues Legan will import and how many rows it will skip. Map exactly one column to **Title**, and each field to one column at most.
+</Step>
+<Step title="Start the import">
+Choose **Start import**. The **Import** page shows the progress. **Cancel import** stops it. When it finishes, Legan shows **Import complete**.
+</Step>
+</Steps>
+
+## Fix skipped rows
+
+Legan skips a row it can't turn into an issue, and says why:
+
+| Reason | How to fix it |
+| --- | --- |
+| **Missing title** | Fill in the title cell. |
+| **Unknown team** | Use a team identifier or name from **Settings**, then **Teams**. |
+| **Use YYYY-MM-DD for the due date** | Rewrite the date, for example `2027-01-31`. |
+| **Unknown priority** | Use one of the priority values above. |
+| **Missing owner** or **Unknown owner** | Fill in a person's email or name, or pick an owner after the import. |
+
+Choose **View results** to see the import and each skipped row. From there:
+
+- **Download skipped rows** saves them as `skipped-rows.csv`. Fix them and import that file.
+- **Import corrected rows** imports the rows that only lack an owner. Pick the **Owner for these rows** and confirm.
+- **View issues** opens the issues you imported.
+
+## See also
+
+<Cards>
+<Card title="Members and teams" href="/admin/people" icon="people">Create the teams your issues go into.</Card>
+<Card title="Workspace" href="/admin/workspace" icon="settings">Name your workspace and set its address.</Card>
+</Cards>
