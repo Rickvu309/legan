@@ -30,7 +30,7 @@ async function built() {
     const written: WorkAttempt = {
       id: `att-${n}`, order: order.id, project: order.project, n, run: `run-${n}`, session: `wo-${order.id}`, state: 'done', title, outOfScope, criteria, pins, repository,
       target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },
-      checks: [], feedback, evidence: evidenceOf(), summary: 'Done', error: null, reason: null, review: null, startedAt: AT, endedAt: AT, ...extra,
+      checks: [], feedback, builtOn: null, evidence: evidenceOf(), summary: 'Done', error: null, reason: null, review: null, startedAt: AT, endedAt: AT, ...extra,
     }
     await t.orders.record(tx, an.accountId, { attempt: written })
     return written
