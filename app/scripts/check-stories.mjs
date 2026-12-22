@@ -177,13 +177,16 @@ async function checkNarrowPreview(id, inventory) {
       const bounds = bar.getBoundingClientRect()
       const controls = bar.querySelectorAll('button, a[href], input, [role=tab]')
       for (const control of controls) {
-        const strip = control.closest('[role=tablist]')
-        const shown = strip && bar.contains(strip) && ['auto', 'scroll'].includes(getComputedStyle(strip).overflowX) ? strip : control
-        const rect = shown.getBoundingClientRect()
+        const rect = control.getBoundingClientRect()
         if (!rect.width || !rect.height) continue
+        const strip = control.closest('[role=tablist]')
+        const scrolls = strip && bar.contains(strip) && ['auto', 'scroll'].includes(getComputedStyle(strip).overflowX)
+        const edges = scrolls ? strip.getBoundingClientRect() : rect
         const name = control.ariaLabel || control.textContent || control.className
-        if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) return 'Clipped control: ' + name
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        if (edges.left < bounds.left - 1 || edges.right > bounds.right + 1) return 'Clipped control: ' + name
+        const middle = rect.left + rect.width / 2
+        if (middle < edges.left || middle > edges.right) continue
+        const hit = document.elementFromPoint(middle, rect.top + rect.height / 2)
         if (hit && (bar.contains(hit) || (bar.matches('.ap-head') && hit.closest('.side-toggle'))) && !control.contains(hit) && hit.closest('button, a[href], input, [role=tab]')) {
           return 'Covered control: ' + name
         }
