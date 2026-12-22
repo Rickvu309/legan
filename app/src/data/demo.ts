@@ -1,4 +1,5 @@
 import type { Doc, Issue, Label, LabelMeta, Project, ProjectFile, Slide, Synced } from '../../../shared/index.ts'
+import { data as seeded } from './demoSeed.ts'
 
 type Rows = Pick<Synced, 'issues' | 'labels' | 'labelMeta' | 'projects' | 'documents'>
 
@@ -100,4 +101,4 @@ function data(state: Rows): Rows {
 
 const fresh = (state: Rows): Pick<Rows, 'labels'> => ({ labels: state.labels.filter(l => !LABELS.some(extra => extra.id === l.id)) })
 
-export const demo = { data, fresh }
+export const demo = { seeded: { data: seeded }, added: { data, fresh } }

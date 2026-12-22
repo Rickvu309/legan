@@ -4,7 +4,7 @@ import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDia
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { canAssign } from '../assist/access.ts'
 import { useStore } from '../../lib/store.ts'
-import { CONTACTS } from './data.ts'
+import { CONTACTS } from './contacts.ts'
 import * as M from './model.ts'
 import { body as bodyOf, recipientStats, groupOf, personName } from './model.ts'
 
