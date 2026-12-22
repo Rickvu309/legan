@@ -84,7 +84,7 @@ export const Queued: Story = {
     await expect(one.getByText('Waiting for a computer')).toBeVisible()
     await expect(one.getByText(/“Studio Mac” is offline/)).toBeVisible()
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Stop' }))
-    await expect(await one.findByText('You stopped this build before it started, so nothing was written.')).toBeVisible()
+    await waitFor(() => expect(one.getByText('You stopped this build before it started, so nothing was written.')).toBeVisible())
   },
 }
 export const QueuedOnAPhone: Story = phone('queued')
@@ -95,9 +95,9 @@ export const Running: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByRole('timer', { name: 'Time worked' })).toHaveTextContent(/^6:1\d$/)
     await expect(one.getByText(/Studio Mac, Claude Code on Workstation/)).toBeVisible()
-    await expect(await one.findByText(/Ran npm test/)).toBeVisible()
+    await waitFor(() => expect(one.getByText(/Ran npm test/)).toBeVisible())
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Stop' }))
-    await expect(await one.findByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible()
+    await waitFor(() => expect(one.getByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible())
     await expect(one.queryByText('Building')).toBeNull()
     await expect(one.queryByRole('button', { name: 'Continue' })).toBeNull()
   },
@@ -108,7 +108,7 @@ export const Question: Story = {
   ...scene({ stage: 'needs_input', attempts: [attempt(1, 'waiting_input')], steps: { 'run-1': { end: asked } } }),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(await one.findByText(asked)).toBeVisible()
+    await waitFor(() => expect(one.getByText(asked)).toBeVisible())
     await userEvent.click(one.getByRole('button', { name: 'Reply to this question' }))
     await expect(one.getByRole('textbox', { name: 'Your answer' })).toHaveFocus()
     await userEvent.tab()
@@ -122,7 +122,7 @@ export const Question: Story = {
     await expect(box).toHaveValue('Use the Vietnamese one')
     standIn.reachable = true
     await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
-    await expect(await one.findByText('Waiting for a computer')).toBeVisible()
+    await waitFor(() => expect(one.getByText('Waiting for a computer')).toBeVisible())
     await waitFor(() => expect(one.getByText('Use the Vietnamese one')).toBeVisible())
     await expect(one.queryByRole('textbox', { name: 'Your answer' })).toBeNull()
     await expect(attempts()).toHaveLength(1)
@@ -136,7 +136,7 @@ export const Finished: Story = {
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('Ready for review')).toBeVisible()
-    await expect(await one.findByText(/Worked for 14/)).toBeVisible()
+    await waitFor(() => expect(one.getByText(/Worked for 14/)).toBeVisible())
     await expect(one.getByText('3 files changed')).toBeVisible()
     await expect(one.getByText('Passed, 48 seconds')).toBeVisible()
     await userEvent.click(one.getByRole('button', { name: 'See what it was given' }))
@@ -146,7 +146,7 @@ export const Finished: Story = {
     await userEvent.keyboard('{Escape}')
     await expect(one.queryByText('Built from an earlier text.')).toBeNull()
     patch('workOrders', ORDER, { outOfScope: 'Refunds.' })
-    await expect(await one.findByText('Built from an earlier text.')).toBeVisible()
+    await waitFor(() => expect(one.getByText('Built from an earlier text.')).toBeVisible())
   },
 }
 export const FinishedOnAPhone: Story = phone('finished')
@@ -217,7 +217,7 @@ export const Lost: Story = {
     patch('agentSessions', `wo-${ORDER}`, session => ({ activities: session.activities.filter(one => one.type !== 'error'), runs: session.runs.map(run => ({ ...run, state: 'running' })) }))
     patch('workAttempts', `${ORDER}:1`, { state: 'running' })
     patch('workOrders', ORDER, { stage: 'running' })
-    await expect(await one.findByText('Building')).toBeVisible()
+    await waitFor(() => expect(one.getByText('Building')).toBeVisible())
     await expect(one.queryByText('Lost contact with Studio Mac')).toBeNull()
     await expect((await side(canvasElement)).getByRole('button', { name: 'Stop' })).toBeVisible()
   },
@@ -227,11 +227,11 @@ export const ChangesRequested: Story = {
   ...scene({ stage: 'changes_requested', attempts: [first()], reviews: [review(1, 'changes_requested')] }),
   play: async ({ canvasElement }) => {
     const next = await side(canvasElement)
-    await expect(await next.findByRole('button', { name: 'Build attempt 2' })).toBeVisible()
+    await waitFor(() => expect(next.getByRole('button', { name: 'Build attempt 2' })).toBeVisible())
     await expect(within(canvasElement).getByText('The agent gets your note and the criterion you marked not met.')).toBeVisible()
     const one = await card(canvasElement, 1)
     await userEvent.click(one.getByRole('button', { name: 'Show log of Lint' }))
-    await expect(await one.findByText(/is never used/)).toBeVisible()
+    await waitFor(() => expect(one.getByText(/is never used/)).toBeVisible())
   },
 }
 
