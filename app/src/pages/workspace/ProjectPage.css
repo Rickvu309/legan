@@ -1,3 +1,7 @@
+.panel-tools > .tabs.ws-ptabs { --scroll-fade-bg: var(--panel); flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: calc(100% + 2 * var(--space-1)); margin: calc(-1 * var(--space-1)); padding: var(--space-1); overflow-x: auto; scrollbar-width: none; }
+.ws-ptabs > .tab { flex: none; }
+.ws-ptabs.scroll-fade-x::before { left: calc(-1 * var(--space-1)); margin-right: calc(-1 * (var(--space-4) + var(--space-1-5))); }
+.ws-ptabs.scroll-fade-x::after { right: calc(-1 * var(--space-1)); margin-left: calc(-1 * (var(--space-4) + var(--space-1-5))); }
 .ws-pmain .ws-pdesc2 { min-height: 1lh; margin-bottom: calc(-1 * 14px); }
 .ws-psec-count { font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ws-psec-more { margin-inline-start: auto; }

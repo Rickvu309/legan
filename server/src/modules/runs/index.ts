@@ -25,6 +25,7 @@ import {
   type RunState,
   type RunView,
   type StartInput,
+  type SlidesReady,
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
@@ -55,6 +56,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  slidesReady(listener: SlidesReady): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
@@ -198,7 +200,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; keeper: boolean; grants: WorkGrants | null } = { provider: null, tools: null, keeper: false, grants: null }
+    const rules: { provider: PromptRules | null; tools: ToolsProvider | null; slidesReady: SlidesReady | null; keeper: boolean; grants: WorkGrants | null } = { provider: null, tools: null, slidesReady: null, keeper: false, grants: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -376,6 +378,10 @@ export const runs: Module<RunsHandle> = {
       tools(provider) {
         if (rules.tools) throw new Error('runs already has a tools provider')
         rules.tools = provider
+      },
+      slidesReady(listener) {
+        if (rules.slidesReady) throw new Error('runs already has a slides listener')
+        rules.slidesReady = listener
       },
     }
 

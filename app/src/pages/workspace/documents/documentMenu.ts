@@ -8,6 +8,7 @@ import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { fileTitle, saveFile } from './saveFile.ts'
 import { isDeck } from './deckModel.ts'
 import { keptHere } from './anySlide.ts'
+import { settleOpenEdits } from './openEdits.ts'
 import { templateOf } from './documentWork.ts'
 import { exportTemplated } from './TemplateDoc.tsx'
 import { docUrl } from './DocumentActions.tsx'
@@ -38,6 +39,7 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
       const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
       return await saveWord(documentContent(doc, state))
     }
+    await settleOpenEdits(id)
     await flushDocument(id)
     await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
     const file = await api().documents.export(id, undefined, format && '?format=' + format)

@@ -1,8 +1,8 @@
-import type { ReactNode, Ref } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { Button, EmptyState, Icon, Skeleton } from '../../../design-system/index.ts'
 import { DeckFrame, slideName } from './DeckDoc.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
-import type { Painting } from './paintedDeck.ts'
+import { slideServer, type Painting } from './paintedDeck.ts'
 import './PaintedDeckBody.css'
 
 const HELD = [0, 1, 2, 3]
@@ -56,8 +56,20 @@ export function PaintedReading({ painting }: { painting: Exclude<Painting, { sta
   )
 }
 
+type EditorCode = typeof import('./SlideEditor.tsx')
+let editorCode: EditorCode | null = null
+
+function useEditorCode(wanted: boolean) {
+  const [code, setCode] = useState(editorCode)
+  useEffect(() => {
+    if (wanted && !code) import('./SlideEditor.tsx').then(m => { editorCode = m; setCode(m) }, () => {})
+  }, [wanted, code])
+  return wanted ? code?.SlideEditor : undefined
+}
+
 type Props = {
   painting: Painting
+  editing?: string | undefined
   selected: string | null
   onSelect: (id: string) => void
   onAsk?: ((slideId: string) => void) | undefined
@@ -66,7 +78,9 @@ type Props = {
   growing?: boolean
 }
 
-export function PaintedDeckBody({ painting, selected, onSelect, onAsk, head, railRef, growing }: Props) {
+export function PaintedDeckBody({ painting, editing, selected, onSelect, onAsk, head, railRef, growing }: Props) {
+  const SlideEditor = useEditorCode(!!editing && painting.status === 'ready' && painting.deck.slides.some(s => s.texts || s.charts))
+  const [below, setBelow] = useState<HTMLDivElement | null>(null)
   if (painting.status === 'loading') return <Held head={head} />
   const slides = painting.deck?.slides ?? []
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
@@ -85,8 +99,12 @@ export function PaintedDeckBody({ painting, selected, onSelect, onAsk, head, rai
   return (
     <DeckFrame slides={slides} index={index} selected={selected} onSelect={onSelect} onAsk={onAsk} asking="secondary" head={head} railRef={railRef} growing={growing}>
       <div className="dk-canvas-wrap">
-        <div className="dk-canvas"><PaintedSlideView slide={slide} label={slideName(slide, index)} /></div>
+        <div className="dk-canvas">
+          <PaintedSlideView slide={slide} label={slideName(slide, index)} />
+          {SlideEditor && editing && <SlideEditor id={editing} server={slideServer} slides={slides} slide={slide} below={below} onDeck={painting.show} onSelect={onSelect} />}
+        </div>
       </div>
+      <div ref={setBelow} className="pd-below" />
       <div className="dk-notes" role="note" aria-label={`Slide ${index + 1} speaker notes`}>
         <NotesLabel />
         <p className="pd-notes">{slide.notes.trim() || 'No notes for this slide.'}</p>

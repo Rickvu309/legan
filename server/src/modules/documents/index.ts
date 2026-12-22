@@ -12,6 +12,7 @@ import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { writeReport } from './convert.ts'
 import type { DocumentBody } from './model.ts'
+import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
 
@@ -72,6 +73,8 @@ export const documents: Module<DocumentsHandle> = {
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const store = createStore(platform, records)
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine)
+    const editSlides = createSlideEdits(platform.db, store, engine)
+    const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
@@ -107,7 +110,14 @@ export const documents: Module<DocumentsHandle> = {
           const doc = await store.read(accountId, documentParam(c))
           if (!doc || !('design' in doc.content)) throw notFound()
           c.header('cache-control', 'no-store')
-          return c.json({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
+          return c.json(await slidesOf(accountId, { ...doc, content: doc.content }))
+        })
+        app.post('/documents/:id/slides/edit', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const id = documentParam(c)
+          if (Number(c.req.header('content-length') ?? 0) > MAX_SAVE_BODY) throw new HttpError(413, 'too_large', 'This change is too large for a slide.')
+          const { status, doc } = await editSlides(accountId, id, slideEditBody.parse(await c.req.json()))
+          return c.json({ status, deck: await slidesOf(accountId, doc) })
         })
         app.get('/documents/:id/versions/:n/slides', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -115,7 +125,8 @@ export const documents: Module<DocumentsHandle> = {
           const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
           if (!version?.design) throw notFound()
           c.header('cache-control', 'no-store')
-          return c.json({ rev: version.n, ...(await engine.paint(`version:${accountId}:${id}:${version.n}:${version.at}`, version.design)) })
+          const painted = await engine.paint(`version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
+          return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {
           const accountId = await accounts.requireAccount(c)

@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { newer } from '../update.mjs'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
@@ -126,8 +127,23 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     write('c1', deck ? '.legan-check-deck.md' : '.legan-check.md', NOTE, 1)
     if (editing) setTimeout(() => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'd1', content: 'ok' }] } }), 900)
+    if (prompt.includes('[then-report]')) setTimeout(() => { write('w2', 'report.md', '# Draft\\n', 2); write('c2', '.legan-check.md', NOTE, 3); say('Checking report.') }, 300)
+    if (prompt.includes('[mid-edit]')) setTimeout(() => {
+      out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id: 'w2', name: 'Write', input: { file_path: process.cwd() + '/report.md', content: '' } }] } })
+      fs.writeFileSync('report.md', '# Cor')
+      write('c2', '.legan-check-deck.md', NOTE, 2)
+      setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'w2', content: 'ok' }] } }) }, 900)
+    }, 300)
+    if (prompt.includes('[two-edits]')) setTimeout(() => {
+      const open = id => out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: process.cwd() + '/report.md', content: '' } }] } })
+      const shut = id => out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+      open('w2'); write('c2', '.legan-check-deck.md', NOTE, 2)
+      setTimeout(() => open('w3'), 300); setTimeout(() => shut('w2'), 500)
+      setTimeout(() => { shut('w3'); say('Edits done.') }, 700)
+      if (prompt.includes('[then-crash]')) setTimeout(() => process.exit(1), 1500)
+    }, 300)
     if (prompt.includes('[then-deck]')) setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); write('c2', '.legan-check-deck.md', 'The slides are ready, but their check did not finish.\\n', 2); say('Checking slides.') }, 300)
-    if (prompt.includes('[then-deck]') || editing) return setInterval(() => {}, 1000)
+    if (/\\[(then-deck|then-report|mid-edit|two-edits)\\]/.test(prompt) || editing) return setInterval(() => {}, 1000)
     const copied = () => { if (deck) return true; try { return fs.readFileSync('.legan-draft.md', 'utf8') === '# Draft\\n' } catch { return false } }
     const checked = () => {
       if (!copied() || (prompt.includes('[hold]') && !fs.existsSync('.go'))) return setTimeout(checked, 20)
@@ -190,12 +206,13 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `)
 }
 
-const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume']
+const OLD_OPTIONS = ['--output-format', '--verbose', '--include-partial-messages', '--permission-mode', '--tools', '--strict-mcp-config', '--setting-sources', '--allowedTools', '--model', '--resume', '--settings', '--mcp-config']
 
-export function fakeOldClaude(dir) {
+export function fakeOldClaude(dir, version = '2.1.168') {
+  const options = [...OLD_OPTIONS, ...(newer('2.0.60', version) ? [] : ['--disable-slash-commands'])]
   const claude = fakeClaude(dir)
-  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('2.1.168 (Claude Code)'); process.exit(0) }
-const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(OLD_OPTIONS)}.includes(a))
+  return fakeAgent(dir, 'old-claude', `if (process.argv.includes('--version')) { console.log('${version} (Claude Code)'); process.exit(0) }
+const unknown = process.argv.slice(2).find(a => a.startsWith('--') && !${JSON.stringify(options)}.includes(a))
 if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1) }
 require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)

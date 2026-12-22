@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Issue, Milestone, Project } from '../../../../shared/index.ts'
 import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, Tooltip, useCut, useHotkey } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
@@ -274,7 +274,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const made = FACTORY_TABS.find(t => t.id === tab)
   const toolbar = (
     <>
-      <Tabs tabs={tabs} value={tab} onChange={t => go(t)} />
+      <Tabs className="ws-ptabs scroll-fade-x" tabs={tabs} value={tab} onChange={t => go(t)} />
       <div className="panel-tool-group">
         {tab === 'issues' && issueList.tools}
         {made && <Button icon="plus" onClick={() => made.action.run(p)}>{made.action.label}</Button>}
@@ -284,6 +284,10 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       </div>
     </>
   )
+
+  useEffect(() => {
+    document.querySelector('.ws-ptabs > [aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [tab])
 
   const plusItems = [
     ...(!p.start ? [{ id: 'start', label: 'Start date', icon: 'calendar', onSelect: () => setDatePick('start') }] : []),

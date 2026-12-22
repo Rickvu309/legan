@@ -1,5 +1,6 @@
 import { afterEach } from 'node:test'
 import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
+import type { Module } from '../../../platform/index.ts'
 import { testApp } from '../../../platform/testing/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
@@ -17,8 +18,8 @@ afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 export const BODY = [{ id: 'b1', type: 'p', text: 'Nhắc khách hàng trước hạn nộp hồ sơ.' }]
 export const CRITERIA = [{ id: 'c1', text: 'A client gets one reminder three days before the deadline.' }]
 
-export async function setup() {
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory])
+export async function setup(module: Module<object> = factory) {
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, module])
   closers.push(() => platform.close())
   const call = async <T>(who: TestSignIn, method: string, path: string, body?: unknown) => {
     const res = await app.request(`/api${path}`, { method, headers: who.headers, ...(body !== undefined && { body: JSON.stringify(body) }) })

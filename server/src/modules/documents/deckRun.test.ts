@@ -13,7 +13,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { documents } from './index.ts'
+import { documents, type DocumentsHandle } from './index.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
@@ -27,12 +27,12 @@ const toolsOf = (spec: RunSpec): Tools => {
 }
 
 async function setup(engine: { on?: boolean } = {}) {
-  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle } | undefined
+  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
-      h = { records: use(workspace), machines: use(machines), runs: use(runs) }
+      h = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents) }
       return {}
     },
   }
@@ -258,18 +258,81 @@ const upload = async (spec: RunSpec, path: string, text: string, draft = true): 
 
 const note = (spec: RunSpec) => upload(spec, 'legan-check-deck.md', 'The deck is ready, but its check did not finish.\n')
 
-test('a report and slides made in one new chat are both kept, also when the run is stopped while the slides are checked', async () => {
-  for (const state of ['done', 'stopped', 'half'] as const) {
+const deckIdOf = async (tools: Tools) => /"deck":\s*"([^"]+)"/.exec(await s.call(tools, 'airdesign_get_app_state'))?.[1]
+const divider = 'const d = insert({ kind: "slide" }); insert({ parent: d, kind: "text", textStyle: "title", text: "Phần hai", box: { x: 120, y: 400, w: 1600, h: 80 } })'
+const documentsIn = async (sessionId: string) => (await s.records.get(s.browser.accountId, 'agentSessions', sessionId))?.data?.['documents']
+
+test('a report and slides made in one new chat are both kept, and on Stop the slides only if the agent said they are complete', async () => {
+  for (const state of ['done', 'complete', 'half'] as const) {
     const sessionId = `ses-both-${state}`
     const run = await s.start('Write the report and make slides', { sessionId })
     const spec = await s.claim()
     await s.title(toolsOf(spec), `Slides ${state}`)
-    if (state === 'half') await s.call(toolsOf(spec), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1], script: 'const p = insert({ kind: "slide" }); insert({ parent: p, kind: "text", textStyle: "title", text: "Only planned", box: { x: 120, y: 80, w: 1600, h: 80 } })' })
+    await s.call(toolsOf(spec), 'airdesign_execute', { deck: await deckIdOf(toolsOf(spec)), script: divider })
     const fileId = await upload(spec, 'report.md', `# Report ${state}\n\nText.\n`, state !== 'done')
+    if (state === 'complete') await note(spec)
     await s.report(spec, state === 'done' ? { type: 'done', text: 'Both are ready.', files: [fileId] } : { type: 'stopped' })
-    const session = (await s.records.get(s.browser.accountId, 'agentSessions', sessionId))?.data
-    assert.deepEqual(session?.['documents'], state === 'half' ? [`doc-${run.id}`] : [`doc-${run.id}`, `deck-${run.id}`], state)
+    assert.deepEqual(await documentsIn(sessionId), state === 'half' ? [`doc-${run.id}`] : [`doc-${run.id}`, `deck-${run.id}`], state)
   }
+})
+
+test('a work item’s answer waits for both the report and the slides, then names both', async () => {
+  await s.records.mutate(s.browser.accountId, 'browser', [{ mutationId: 'issue-both', collection: 'issues', id: 'ISS-9', op: 'put', baseRev: 0, data: { title: 'Q1', status: 'todo', priority: 'none', team: 'studio', creator: 'me', created: '2026-01-01', assignee: null, labels: [] } }])
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-both-item', issueId: 'ISS-9' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Slides of the item')
+  const fileId = await upload(spec, 'report.md', '# Report\n\nText.\n', false)
+  const res = await s.app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { authorization: s.runnerAuth, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'done', text: 'Both are ready.', files: [fileId] }] }) })
+  assert.equal(res.status, 200)
+  assert.equal(await s.documents.agentOutcome(s.browser.accountId, run.id), null)
+  await s.platform.outbox.drain()
+  const answer = await s.documents.agentOutcome(s.browser.accountId, run.id)
+  assert.deepEqual(answer?.results.map(({ document, applied, file }) => [document, applied, file]), [[`doc-${run.id}`, true, 'report.md'], [`deck-${run.id}`, true, 'deck.json']])
+})
+
+test('a computer lost while it checks the slides leaves both the report and the slides, and its own later result updates them', async () => {
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-lost-both' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Before the loss')
+  await upload(spec, 'report.md', '# Report\n\nDraft.\n')
+  await note(spec)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  await s.platform.outbox.drain()
+  assert.deepEqual(await documentsIn('ses-lost-both'), [`doc-${run.id}`, `deck-${run.id}`])
+
+  const fileId = await upload(spec, 'report.md', '# Report\n\nCorrected.\n', false)
+  await s.report(spec, { type: 'done', text: 'Both are ready.', files: [fileId] })
+  assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'done')
+  assert.deepEqual(await documentsIn('ses-lost-both'), [`doc-${run.id}`, `deck-${run.id}`])
+  assert.match(JSON.stringify((await s.records.get(s.browser.accountId, 'documents', `doc-${run.id}`))?.data?.['body']), /Corrected/)
+  for (const id of [`doc-${run.id}`, `deck-${run.id}`]) {
+    const { versions } = (await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { unchecked: boolean; reason: string }[] }
+    assert.deepEqual([versions[0]?.unchecked, versions[0]?.reason], [false, 'agent'], id)
+  }
+  assert.ok(!s.platform.logs.some(entry => entry['event'] === 'outbox.handler_failed' && entry['outboxKey'] === run.id))
+})
+
+test('a computer with an older runner gets the report’s check but nothing about checking slides, because it gets no deck tools', async () => {
+  const form = new FormData()
+  form.set('file', new Blob(['Revenue 12']), 'numbers.md')
+  const { 'content-type': _json, ...headers } = s.browser.headers as Record<string, string>
+  const file = (await (await s.app.request('/api/files', { method: 'POST', headers, body: form })).json()) as { id: string }
+  await s.start('Make slides', { sessionId: 'ses-older', files: [{ fileId: file.id }] })
+  const older = await s.claim({ version: '0.2.17' })
+  assert.equal(older.tools, undefined)
+  assert.match(older.prompt, /\.legan-check\.md/)
+  assert.doesNotMatch(older.prompt, /legan-check-deck/)
+  await ended(older)
+})
+
+test('the private note of the slides’ check is not in what the app reads about the run', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-private-note' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Checked')
+  await note(spec)
+  assert.doesNotMatch(await (await s.get(`/api/runs/${run.id}`)).text(), /legan-check/)
+  await ended(spec)
 })
 
 test('a deck stopped, failed or lost during its check is kept, marked as not checked, and shows no private note', async () => {
@@ -462,7 +525,7 @@ test('a change that reaches its save while a Stop is being stored waits for it, 
   await ended(spec)
 })
 
-test('turning the engine off closes the tokens that are already out', async () => {
+test('turning the engine off stops the tools of a run in progress and tells the agent to finish without them', async () => {
   await s.start('Make slides', { sessionId: 'ses-switch' })
   const spec = await s.claim()
   const { token } = toolsOf(spec)
@@ -470,11 +533,34 @@ test('turning the engine off closes the tokens that are already out', async () =
   const engine = s.platform.config.decks as { on: boolean }
   engine.on = false
   try {
+    const answer = await s.send(token, 'airdesign_get_app_state', {})
+    const { result } = (await answer.json()) as { result: { isError: boolean; content: { text: string }[] } }
+    assert.deepEqual([answer.status, result.isError], [200, true])
+    assert.match(result.content[0]?.text ?? '', /switched off.*deck\.json/s)
+    assert.equal((await s.send(`deck_${'x'.repeat(43)}`, 'airdesign_get_app_state', {})).status, 401)
+    await ended(spec)
     assert.equal((await s.send(token, 'airdesign_get_app_state', {})).status, 401)
   } finally {
     engine.on = true
   }
-  await ended(spec)
+})
+
+test('a deck finished as deck.json after the engine was turned off is the one that is kept, not the half-built one', async () => {
+  const run = await s.start('Make slides', { sessionId: 'ses-off-midway' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Half built')
+  const engine = s.platform.config.decks as { on: boolean }
+  engine.on = false
+  try {
+    const fileId = await upload(spec, 'deck.json', JSON.stringify({ slides: [{ layout: 'title', title: 'Finished', body: 'All of it.' }] }), false)
+    await s.report(spec, { type: 'done', text: 'The slides are ready.', files: [fileId] })
+  } finally {
+    engine.on = true
+  }
+  const { data } = (await s.records.get(s.browser.accountId, 'documents', `deck-${run.id}`)) ?? {}
+  assert.deepEqual([data?.['title'], data?.['design'], (data?.['slides'] as { title: string }[] | undefined)?.map(slide => slide.title)], ['Finished', undefined, ['Finished']])
+  await s.start('Make the slides again', { sessionId: 'ses-off-midway-2' })
+  await ended(await s.claim())
 })
 
 test('a request over the limit is refused while it is still coming in', async () => {
@@ -504,4 +590,105 @@ test('the agent can look at a slide through the server', async () => {
   assert.match(seen, /"type":"image"/)
   assert.deepEqual(missed(), [])
   await ended(spec)
+})
+
+type Shown = { rev: number; slides: { title: string; texts?: { node: string; text: string; title?: boolean; over?: boolean }[]; charts?: { node: string; categories: string[]; series: { name: string; values: (number | null)[] }[] }[]; html: string }[] }
+let edits = 0
+const edit = async (id: string, change: Record<string, unknown>, requestId = `edit-${++edits}`) => {
+  const res = await s.app.request(`/api/documents/${id}/slides/edit`, { method: 'POST', headers: s.browser.headers, body: JSON.stringify({ requestId, edit: change }) })
+  return { status: res.status, body: (await res.json()) as { status: string; deck: Shown; error?: { code: string; message: string } } }
+}
+const slidesOf = async (id: string) => (await (await s.get(`/api/documents/${id}/slides`)).json()) as Shown
+const madeDeck = async (sessionId: string, script: string) => {
+  const run = await s.start('Make slides', { sessionId })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Doanh thu quý 1')
+  const deck = /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1]
+  assert.match(await s.call(toolsOf(spec), 'airdesign_execute', { deck, script }), /\\?"ok\\?":\s*true/)
+  await s.report(spec, { type: 'done', text: 'Ready.', files: [] })
+  return `deck-${run.id}`
+}
+const BODY = 'const p = insert({ kind: "slide" }); insert({ parent: p, kind: "text", textStyle: "title", text: "Kế hoạch", box: { x: 120, y: 80, w: 1600, h: 80 } }); insert({ parent: p, kind: "text", text: "Mở **ba** cửa hàng", box: { x: 120, y: 300, w: 800, h: 60 } }); insert({ parent: p, kind: "text", text: "Giữ giá", box: { x: 120, y: 500, w: 800, h: 60 } })'
+
+test('a person’s change to a text is saved as their version, keeps the bold, undoes, and is what Legan’s next change starts from', async () => {
+  const id = await madeDeck('ses-edit', BODY)
+  const text = (await slidesOf(id)).slides[1]?.texts?.find(each => each.text.startsWith('Mở'))
+  assert.ok(text)
+  const saved = await edit(id, { kind: 'text', node: text.node, was: text.text, text: 'Mở ba cửa hàng mới' }, 'same-request')
+  assert.deepEqual([saved.status, saved.body.status], [200, 'saved'])
+  assert.match(saved.body.deck.slides[1]?.html ?? '', /font-weight:700[^>]*>ba</)
+  assert.equal((await edit(id, { kind: 'text', node: text.node, was: text.text, text: 'Mở ba cửa hàng mới' }, 'same-request')).body.status, 'saved')
+  const { versions } = (await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { by: string | null; reason: string; run: string | null }[] }
+  assert.deepEqual(versions.map(v => [v.reason, v.by === s.browser.accountId]), [['saved', true], ['agent', false]])
+
+  await s.start('Đổi trang bìa', { sessionId: 'ses-edit', documentId: id })
+  const spec = await s.claim()
+  assert.match(await s.call(toolsOf(spec), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(spec), 'airdesign_get_app_state'))?.[1], script: 'get({ find: "cửa hàng" })' }), /cửa hàng mới/)
+  await ended(spec)
+
+  const undone = await edit(id, { kind: 'text', node: text.node, was: 'Mở ba cửa hàng mới', text: text.text })
+  assert.equal(undone.body.deck.slides[1]?.texts?.find(each => each.node === text.node)?.text, text.text)
+})
+
+test('two people changing different texts at the same moment both keep their change, and the same text is never overwritten', async () => {
+  const id = await madeDeck('ses-edit-two', BODY)
+  const texts = (await slidesOf(id)).slides[1]?.texts ?? []
+  const [title, open, price] = [texts.find(t => t.title), texts.find(t => t.text.startsWith('Mở')), texts.find(t => t.text === 'Giữ giá')]
+  assert.ok(title && open && price)
+  const both = await Promise.all([edit(id, { kind: 'text', node: open.node, was: open.text, text: 'Mở bốn cửa hàng' }), edit(id, { kind: 'text', node: price.node, was: price.text, text: 'Giảm giá' })])
+  assert.deepEqual(both.map(each => each.body.status), ['saved', 'saved'])
+  const late = await edit(id, { kind: 'text', node: price.node, was: price.text, text: 'Tăng giá' })
+  assert.deepEqual([late.status, late.body.status], [200, 'changed'])
+  assert.deepEqual((late.body.deck.slides[1]?.texts ?? []).map(t => t.text), ['Kế hoạch', 'Mở bốn cửa hàng', 'Giảm giá'])
+  const long = await edit(id, { kind: 'text', node: title.node, was: title.text, text: 'Kế hoạch mở cửa hàng '.repeat(12) })
+  assert.equal(long.body.deck.slides[1]?.texts?.find(t => t.node === title.node)?.over, true)
+  assert.equal((await edit(id, { kind: 'text', node: title.node, was: long.body.deck.slides[1]?.texts?.find(t => t.node === title.node)?.text, text: 'x'.repeat(6000) })).status, 422)
+  assert.equal((await edit('deck-none', { kind: 'text', node: 'x', was: 'a', text: 'b' })).status, 404)
+})
+
+test('a chart’s numbers change with its bars and labels, and its labels can’t be typed over', async () => {
+  const id = await madeDeck('ses-edit-chart', 'const p = insert({ kind: "slide" }); insert({ parent: p, kind: "text", textStyle: "title", text: "Tăng đều", box: { x: 120, y: 80, w: 1600, h: 80 } }); insert({ parent: p, kind: "block", block: "column", rows: [["2025", 158.5], ["2026", 176.4]], title: "", subtitle: "Doanh thu, tỷ đồng", box: { x: 120, y: 220, w: 1000, h: 640 } })')
+  const slide = (await slidesOf(id)).slides[1]
+  const chart = slide?.charts?.[0]
+  assert.ok(slide && chart)
+  assert.deepEqual([chart.categories, chart.series[0]?.values], [['2025', '2026'], [158.5, 176.4]])
+  assert.ok(!slide.texts?.some(text => /158|176/.test(text.text)))
+  const label = /data-node="([^"]+)"(?:(?!data-node).)*158[.,]5/s.exec(slide.html)?.[1]
+  assert.equal((await edit(id, { kind: 'text', node: label, was: '158.5', text: '999' })).status, 422)
+  const redrawn = await edit(id, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: [{ ...chart.series[0], values: [158.5, 181] }] })
+  assert.deepEqual(redrawn.body.deck.slides[1]?.charts?.[0]?.series[0]?.values, [158.5, 181])
+  assert.match(redrawn.body.deck.slides[1]?.html ?? '', />181/)
+  assert.doesNotMatch(redrawn.body.deck.slides[1]?.html ?? '', /176/)
+  assert.equal((await edit(id, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: chart.series })).body.status, 'changed')
+})
+
+const chartDeck = (sessionId: string, props: string) => madeDeck(sessionId, `const p = insert({ kind: "slide" }); insert({ parent: p, kind: "text", textStyle: "title", text: "Tăng đều", box: { x: 120, y: 80, w: 1600, h: 80 } }); insert({ parent: p, kind: "block", block: "column", ${props}, box: { x: 120, y: 220, w: 1000, h: 640 } })`)
+
+test('a number typed for one category is never saved under another, when the categories changed meanwhile', async () => {
+  const id = await chartDeck('ses-edit-categories', 'rows: [["Quý 1", 10], ["Quý 2", 20]], title: "", subtitle: "Doanh thu"')
+  const before = (await slidesOf(id)).slides[1]
+  const [chart, label] = [before?.charts?.[0], before?.texts?.find(t => t.text === 'Quý 1')]
+  assert.ok(chart && label)
+  assert.equal((await edit(id, { kind: 'text', node: label.node, was: 'Quý 1', text: 'Quý 3' })).body.status, 'saved')
+  const late = await edit(id, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: [{ ...chart.series[0], values: [15, 20] }] })
+  assert.deepEqual([late.body.status, late.body.deck.slides[1]?.charts?.[0]?.series[0]?.values], ['changed', [10, 20]])
+})
+
+test('words that stand in more than one place in a chart can’t be changed from one label', async () => {
+  const id = await chartDeck('ses-edit-twice', 'rows: [["Tổng", 30], ["Quý 2", 20]], title: "Tổng", subtitle: ""')
+  const slide = (await slidesOf(id)).slides[1]
+  assert.deepEqual(slide?.texts?.filter(t => t.text === 'Tổng' || t.text === 'Quý 2').map(t => t.text), ['Quý 2'])
+  const label = [...(slide?.html ?? '').matchAll(/data-node="([^"]+)"(?:(?!data-node).)*?>Tổng</gs)].at(-1)?.[1]
+  const refused = await edit(id, { kind: 'text', node: label, was: 'Tổng', text: 'Cộng' })
+  assert.deepEqual([refused.status, /more than one place/.test(refused.body.error?.message ?? '')], [422, true])
+})
+
+test('a title that was emptied can be filled again', async () => {
+  const id = await madeDeck('ses-edit-empty', BODY)
+  const title = (await slidesOf(id)).slides[1]?.texts?.find(t => t.title)
+  assert.ok(title)
+  const emptied = await edit(id, { kind: 'text', node: title.node, was: title.text, text: '' })
+  assert.deepEqual(emptied.body.deck.slides[1]?.texts?.find(t => t.node === title.node), { node: title.node, text: '', title: true })
+  const filled = await edit(id, { kind: 'text', node: title.node, was: '', text: 'Kế hoạch mới' })
+  assert.equal(filled.body.deck.slides[1]?.texts?.find(t => t.node === title.node)?.text, 'Kế hoạch mới')
 })

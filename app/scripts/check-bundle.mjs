@@ -15,6 +15,7 @@ export const DEMO_MARKS = {
   'data/demo.ts': 'Mekong Foods due diligence',
   'data/demoSeed.ts': 'Fees, invoices and client tax filings',
   'pages/assist/demo.ts': 'Check the 248 active recipients',
+  'pages/factory/demo.ts': 'Send reminders from an hourly job',
   'pages/issue/demo.ts': 'Check links against the brief',
   'pages/org/demo.ts': 'Alert work by owner',
   'pages/reviews/demo.ts': 'Invoice 1042 for Lotus Hotels',

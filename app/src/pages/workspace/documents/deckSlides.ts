@@ -119,9 +119,11 @@ type Worded = Pick<Slide, 'title'> & Partial<Pick<Slide, 'body' | 'source' | 'ch
 const slideText = (s: Worded) => [s.title, s.body, s.source, s.chart?.label, ...(s.columns ?? []).flatMap(c => [c.heading, c.text]), ...(s.table ? [...s.table.columns, ...s.table.rows.flat()] : [])]
 const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0
 
-export function numberLocale(slide: Worded) {
+export const numberLocale = (slide: Worded) => localeOf(slideText(slide))
+
+export function localeOf(texts: readonly (string | undefined)[]) {
   let dot = 0, comma = 0
-  for (const text of slideText(slide)) {
+  for (const text of texts) {
     if (!text) continue
     dot += count(text, /\d\.\d{1,2}(?!\d)/g) + count(text, /\d,\d{3}(?!\d)/g)
     comma += count(text, /\d,\d{1,2}(?!\d)/g) + count(text, /\d\.\d{3}(?!\d)/g)

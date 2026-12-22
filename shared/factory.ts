@@ -91,6 +91,7 @@ export type WorkOrder = FactoryRecord & {
   attempts: number
   latestAttempt: string | null
   acceptedAttempt: string | null
+  latestDelivery: string | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -314,6 +315,7 @@ export type AgentAccount = {
   method: string
   plan: string | null
   label: string
+  person?: string | null
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null
