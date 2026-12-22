@@ -4,87 +4,18 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { after, test } from 'node:test'
-import { newId, type AccountId, type FileId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
-import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
-import { files, type FilesHandle } from '../files/index.ts'
+import { test } from 'node:test'
+import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
-import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { machines, setPollHold, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { runs, type PromptRulesRun, type RunsHandle, type RunView } from './index.ts'
-import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from './store.ts'
+import { SETTLED_TOPICS } from './store.ts'
+import { CLAUDE, claimedRun, closers, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
-const closers: Array<() => Promise<void>> = []
-after(() => Promise.all(closers.map(close => close())))
-
-const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
-
-async function setup(options: TestPlatformOptions = {}) {
-  await Promise.all(closers.splice(0).map(close => close()))
-  const settled: OutboxMessage[] = []
-  const waiting: RunWaiting[] = []
-  let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
-  const probe: Module = {
-    name: 'probe',
-    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
-    start(platform, use) {
-      handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
-      for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void settled.push(message))
-      for (const topic of WAITING_TOPICS) platform.outbox.on<RunWaiting>(topic, async message => void waiting.push(message.payload))
-      return {}
-    },
-  }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], options)
-  closers.push(() => platform.close())
-  if (!handles) throw new Error('runs did not start')
-  const h = handles
-  setPollHold(platform, 0)
-  const request = (method: string, path: string, init: { token?: string; body?: unknown; headers?: Record<string, string> } = {}) =>
-    app.request(path, {
-      method,
-      headers: {
-        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
-        ...init.headers,
-      },
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-    })
-  const pair = async (accountId: AccountId, name = 'Quan laptop') => {
-    const { code } = await h.machines.createPairingCode(accountId)
-    const res = await request('POST', '/api/runner/pair', { body: { code, name, os: 'Ubuntu 24.04' } })
-    assert.equal(res.status, 200)
-    return (await res.json()) as { token: string; machineId: MachineId }
-  }
-  const poll = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE]): Promise<RunnerCommand[]> => {
-    const res = await request('POST', '/api/runner/poll', { token, body: { agents, running } })
-    assert.equal(res.status, 200)
-    return ((await res.json()) as { commands: RunnerCommand[] }).commands
-  }
-  const claim = async (token: string, running: string[] = []): Promise<RunSpec[]> =>
-    (await poll(token, running)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  const report = (token: string, runId: string, leaseToken: string, events: unknown[]) =>
-    request('POST', `/api/runner/runs/${runId}/events`, { token, body: { leaseToken, events } })
-  const record = async (accountId: AccountId, collection: string, id: string) =>
-    (await h.records.snapshot(accountId)).records.find(r => r.collection === collection && r.id === id)?.data ?? null
-  const changes = async (accountId: AccountId) => {
-    const page = await h.records.changesSince(accountId, 0)
-    return page.resync ? [] : page.changes
-  }
-  const outbox = async () => {
-    await platform.outbox.drain()
-    return settled
-  }
-  const start = (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
-    h.runs.start(accountId, { sessionId: `ses-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra })
-  return { app, platform, ...h, request, pair, poll, claim, report, record, changes, outbox, start, waiting }
-}
-
-type Setup = Awaited<ReturnType<typeof setup>>
-
-const newAccount = (): AccountId => newId('acct')
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
-
-const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
 
 test('a run that cannot start carries why as a cause the channels can read, and the starter learns it from the run it gets back', async () => {
   const s = await setup()
@@ -135,15 +66,6 @@ test('a run queued while a computer looked online says it started waiting once t
   const [spec] = await s.claim(token)
   assert.equal(spec?.id, run.id)
 })
-
-async function claimedRun(s: Setup) {
-  const accountId = newAccount()
-  const { token, machineId } = await s.pair(accountId)
-  const run = await s.start(accountId)
-  const [spec] = await s.claim(token)
-  if (!spec) throw new Error('nothing claimed')
-  return { accountId, token, machineId, run, spec }
-}
 
 test('a run tells its computer which live pieces this server takes, and the server takes each of them', async () => {
   const s = await setup()
@@ -2460,47 +2382,4 @@ test('a paused computer finishes what it runs, takes nothing new even on a poll 
   await new Promise(resolve => setTimeout(resolve, 50))
   await s.machines.setPaused(accountId, machineId, false)
   assert.deepEqual((await next).map(r => r.id), [waiting.id, anywhere.id])
-})
-
-test('a work order run aimed at a computer ends with the reason when that computer is paused or removed, and never moves', async () => {
-  const s = await setup()
-  const accountId = newAccount()
-  const desk = await s.pair(accountId, 'Desk')
-  const laptop = await s.pair(accountId, 'Laptop')
-  await s.poll(desk.token)
-  const aim = (sessionId: string) => s.start(accountId, { sessionId, machineId: laptop.machineId })
-  const queued = await aim('wo-1')
-  assert.equal(queued.queuedCause, 'chosen_offline')
-  await s.machines.setPaused(accountId, laptop.machineId, true)
-  const paused = await s.runs.get(accountId, queued.id)
-  assert.deepEqual([paused?.state, paused?.reason], ['failed', 'machine_paused'])
-  await assert.rejects(aim('wo-2'), { code: 'machine_paused' })
-  assert.equal((await s.start(accountId, { sessionId: 'wo-1', requestId: 'same', machineId: desk.machineId })).state, 'queued')
-
-  await s.machines.setPaused(accountId, laptop.machineId, false)
-  const lost = await aim('wo-3')
-  const [spec] = await s.claim(laptop.token)
-  await s.report(laptop.token, lost.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started' }])
-  s.platform.clock.advance(61_000)
-  await s.runs.sweep()
-  assert.equal((await s.runs.get(accountId, lost.id))?.state, 'lost')
-  await s.report(laptop.token, lost.id, spec?.leaseToken ?? '', [{ seq: 2, type: 'text', text: 'x' }])
-  assert.equal((await s.runs.get(accountId, lost.id))?.state, 'running')
-  const { list } = s.machines
-  const before = await list(accountId)
-  s.machines.list = async () => before
-  await s.machines.setPaused(accountId, laptop.machineId, true)
-  const raced = await aim('wo-2')
-  s.machines.list = list
-  for (let i = 0; i < 5; i++) await s.runs.sweep()
-  assert.equal((await s.runs.get(accountId, raced.id))?.reason, 'machine_paused')
-  await s.machines.setPaused(accountId, laptop.machineId, false)
-  const waiting = await aim('wo-4')
-  await s.machines.revoke(accountId, laptop.machineId)
-  for (const id of [lost.id, waiting.id]) {
-    const run = await s.runs.get(accountId, id)
-    assert.deepEqual([run?.state, run?.reason, run?.requestedMachineId], ['failed', 'machine_revoked', laptop.machineId])
-  }
-  await assert.rejects(aim('wo-5'), { code: 'machine_revoked' })
-  assert.deepEqual((await s.claim(desk.token)).map(r => r.sessionId), ['wo-1'])
 })
