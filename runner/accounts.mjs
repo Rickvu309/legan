@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { AGENTS, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { launch, resolveCommand } from './launch.mjs'
+import { ANYWHERE, leganHere, usage } from './command.mjs'
 
 const READ_MS = 10_000
 const OUT = { state: 'out' }
@@ -36,7 +37,7 @@ function refusal(agent, method, computer) {
   const here = computer ? `“${computer}”` : 'this computer'
   const error = method && !METHODS[method].person
     ? `${name} on ${here} was refused: its key or token no longer works. Replace it on that computer, then try again.`
-    : `Your ${name} sign-in on ${here} has expired. To sign in again, run this on that computer: legan account login ${agent}`
+    : `Your ${name} sign-in on ${here} has expired. To sign in again, run this on that computer: ${ANYWHERE} account login ${agent}`
   return { error, reason: 'account_expired' }
 }
 
@@ -261,7 +262,7 @@ export async function account(home, [action, agent, ...options], { commands, pri
   if (action === 'list' && !agent) return list(home, commands, print)
   if (action === 'login' && known) return login(home, agent, options, commands, print)
   if (action === 'disconnect' && known && !options.length) return disconnect(home, agent, print)
-  print(USAGE)
+  print(usage(USAGE))
   return 64
 }
 
@@ -285,8 +286,8 @@ async function list(home, commands, print) {
     const { seen, account } = await look(home, agent, commands[agent])
     const row = connected?.find(a => a.agent === agent)
     if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
-    else if (!account) print(`${name}: not signed in. To sign in, run: legan account login ${agent}`)
-    else if (expired(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: legan account login ${agent}`)
+    else if (!account) print(`${name}: not signed in. To sign in, run: ${leganHere()} account login ${agent}`)
+    else if (expired(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
     else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)
   }
   return 0

@@ -128,7 +128,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
     async checkRemote() {
       const named = [await runGit(['config', '--get-all', `remote.${remote}.url`]), await runGit(['config', '--get-all', `remote.${remote}.pushurl`])]
       const urls = named.flatMap(({ stdout }) => stdout.split('\n').filter(Boolean))
-      if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}. Add the repository again with "legan repo add".`)
+      if (!urls.length) throw new Failed('repo_missing', `The folder for ${name} on this computer has no git remote named ${remote}.`)
       if (urls.some(url => repositoryKey(url) !== `github.com/${name}`.toLowerCase())) throw new Failed('repo_missing', `The folder for ${name} on this computer now points at another repository, so nothing was pushed. Point ${remote} back at ${name}, then try again.`)
     },
     async checkCommit(head) {
@@ -138,7 +138,7 @@ function connect({ repo, name, commands, signal, timeoutMs }) {
     },
     async defaultBranch() {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
-      if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer and add the repository again with "legan repo add".`)
+      if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer, then add the repository again.`)
       if (!seen.defaultBranchRef?.name) throw new Failed('pull_request_refused', `${name} has no branch on GitHub yet, so there is nothing to open a pull request against.`)
       return seen.defaultBranchRef.name
     },
@@ -176,7 +176,7 @@ const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pu
 async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
-  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer. Run "legan repo add" in its folder, then try again.`)
+  if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
   const github = connect({ repo, name, commands, signal, timeoutMs })
 
   if (work.pullRequest) {
