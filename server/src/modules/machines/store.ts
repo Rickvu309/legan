@@ -47,6 +47,7 @@ export type Store = {
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
@@ -193,6 +194,14 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {
       const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null and paused_at is null for share', [machineId])
       return rowCount === 1
+    },
+
+    async hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]> {
+      const { rows } = await tx.query<ListedRow>(
+        `select ${COLUMNS} from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for share`,
+        [accountId, ids],
+      )
+      return rows.map(toComputer)
     },
 
     async revokedAmong(machineIds: MachineId[]): Promise<MachineId[]> {

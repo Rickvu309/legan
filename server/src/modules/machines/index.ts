@@ -1,8 +1,10 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { AgentAccount, TargetAnswer, TargetAsk, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
+import { targetFor, workTargets } from './availability.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
@@ -49,6 +51,7 @@ export type MachinesHandle = {
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   onChange(handler: ChangeHandler): void
   sweep(): Promise<number>
 }
@@ -73,6 +76,8 @@ function bearer(c: Context<Env>): string | null {
 
 const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This computer is not linked to Legan, or it was removed. Pair it again with a new code.')
 
+const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
+
 const PARTS: ReadonlyArray<(context: PartContext) => Part> = []
 
 export const machines: Module<MachinesHandle> = {
@@ -82,6 +87,7 @@ export const machines: Module<MachinesHandle> = {
     const accounts = use(identity)
     const records = use(workspace)
     records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const context: PartContext = {
@@ -192,11 +198,24 @@ export const machines: Module<MachinesHandle> = {
       sweep: () => mirror.sweep(),
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
+      async target(tx, accountId, ask) {
+        const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
+        const machine = found?.data?.machine
+        const computers = await store.hold(tx, accountId, machine ? [ask.machine, machine] : [ask.machine])
+        const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
+        return targetFor(ask, computers, now ? accountOf(now) : null)
+      },
       onChange: changed => void changeHandlers.push(changed),
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => c.json({ computers: await store.list(await accounts.requireAccount(c)) }))
+        app.get('/machines/targets', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const repository = c.req.query('repository')?.slice(0, 200) || null
+          const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
+          return c.json(workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository) satisfies WorkTargets)
+        })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const machineId = parseId('mach', c.req.param('id'))

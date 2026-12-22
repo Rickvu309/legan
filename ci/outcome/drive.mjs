@@ -39,7 +39,7 @@ export function commitOf(code) {
   return spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: code, encoding: 'utf8' }).stdout.trim() || 'unknown'
 }
 
-export async function startStack({ code, agent = 'claude', claude = null, codex = null, say = () => {} }) {
+export async function startStack({ code, agent = 'claude', engine = 'old', claude = null, codex = null, say = () => {} }) {
   const root = resolve(code)
   if (!existsSync(join(root, 'server/node_modules'))) throw new Error(`${root}/server has no node_modules; run: (cd ${root}/server && bun install --frozen-lockfile)`)
   const work = mkdtempSync(join(tmpdir(), 'legan-outcome-'))
@@ -54,7 +54,7 @@ export async function startStack({ code, agent = 'claude', claude = null, codex 
     const telegram = await startTelegram()
     cleanup.push(() => telegram.stop())
     const origin = 'http://localhost:8788'
-    const server = serverProcess({ root, work, databaseUrl: pg.url, port: await freePort(), origin, telegramUrl: telegram.url })
+    const server = serverProcess({ root, work, databaseUrl: pg.url, port: await freePort(), origin, telegramUrl: telegram.url, env: { DECK_ENGINE: engine === 'new' ? 'on' : 'off' } })
     cleanup.push(() => server.stop())
     await server.start()
     say(`server from ${root} at ${server.url}`)
@@ -115,6 +115,8 @@ function purse(ledger, budgetFile, artefacts) {
   }
 }
 
+export const engineOf = deck => (deck.design ? 'new' : 'old')
+
 async function saveExport(b, docId, path) {
   const res = await b.fetch(b.api.documents.exportUrl(docId))
   const bytes = new Uint8Array(await res.arrayBuffer())
@@ -123,7 +125,7 @@ async function saveExport(b, docId, path) {
   return path
 }
 
-export async function runTask(stack, task, { outDir, model, agent, timeoutMs, ledger = null, before = 0, say = () => {} }) {
+export async function runTask(stack, task, { outDir, model, agent, engine = 'old', timeoutMs, ledger = null, before = 0, say = () => {} }) {
   const { b, machineId } = stack
   const dir = join(outDir, task.id)
   mkdirSync(dir, { recursive: true })
@@ -175,6 +177,8 @@ export async function runTask(stack, task, { outDir, model, agent, timeoutMs, le
       const isDeck = doc.data.kind === 'deck'
       entry.docKind = isDeck ? 'deck' : 'report'
       if (entry.docKind !== step.kind) throw new Error(`asked for a ${step.kind}, Legan made a ${entry.docKind}`)
+      if (isDeck) entry.engine = engineOf(doc.data)
+      if (isDeck && entry.engine !== engine) throw new Error(`asked for a deck from the ${engine} deck engine, but the ${entry.engine} one made it, so it is not scored`)
       const base = `${i + 1}-${step.kind}`
       writeFileSync(join(dir, `${base}.document.json`), JSON.stringify(doc.data, null, 2))
       entry.file = await saveExport(b, docId, join(dir, `${base}.${isDeck ? 'pptx' : 'docx'}`))

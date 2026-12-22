@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -148,5 +149,10 @@ place(join(checkout, 'NOTICE'), 'NOTICE')
 writeFileSync(join(stage, 'THIRD-PARTY-NOTICES'), `The built files in dist/ hold code from these packages. Each keeps its own licence.\n\n${notices}`)
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify({ name: 'legan-deck-engine', version: `0.0.0-${commit.slice(0, 12)}`, private: true, type: 'module', license: 'MIT', repository, exports: { '.': { types: './dist/server/index.d.ts', import: './dist/server/index.js' } }, dependencies: { '@napi-rs/canvas': '1.2.1' } }, null, 2)}\n`)
 
+const built = join(here, '../vendor/legan-deck-engine.tgz')
 mkdirSync(join(here, '../vendor'), { recursive: true })
-execFileSync('tar', ['--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '--transform=s,^\\.,package,', '--use-compress-program=gzip -n9', '-cf', join(here, '../vendor/legan-deck-engine.tgz'), '-C', stage, '.'])
+execFileSync('tar', ['--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '--transform=s,^\\.,package,', '--use-compress-program=gzip -n9', '-cf', built, '-C', stage, '.'])
+
+const lock = join(here, '../bun.lock')
+const hash = createHash('sha512').update(readFileSync(built)).digest('base64')
+writeFileSync(lock, readFileSync(lock, 'utf8').replace(/("legan-deck-engine@.*"sha512-)[^"]+/, `$1${hash}`))
