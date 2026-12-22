@@ -1653,3 +1653,81 @@ test('a following page for a run of another account is refused at once and never
   const controller = new AbortController()
   assert.equal(await s.runs.events(stranger.accountId, run.id, 1, controller.signal), null)
 })
+
+function countEventReads(platform: Setup['platform']) {
+  const read = { rows: 0 }
+  const tx = platform.db.tx.bind(platform.db)
+  platform.db.tx = fn => tx(inner => fn({
+    ...inner,
+    query: async (sql, params) => {
+      const result = await inner.query<never>(sql, params)
+      if (/^\s*select seq, type, data/.test(sql)) read.rows += result.rows.length
+      return result
+    },
+  }))
+  return read
+}
+
+const written = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ seq: from + i, type: 'textDelta', id: 'reply', text: `đoạn ${from + i} ` }))
+const sweepAll = async (s: Setup) => {
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+}
+
+test('finishing a long run reads only the events that came since it was last shown', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  for (let seq = 2; seq < 302; seq += 100) assert.equal((await s.report(token, spec.id, spec.leaseToken, written(seq, 100))).status, 200)
+  const text = written(2, 300).map(e => e.text).join('')
+  const read = countEventReads(s.platform)
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, [{ seq: 302, type: 'text', id: 'reply', text }, { seq: 303, type: 'done', text, files: [] }])).status, 200)
+  assert.equal(read.rows, 2)
+  const activities = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'] as Array<{ type: string; body: string }>
+  assert.deepEqual(activities.map(a => [a.type, a.body]), [['prompt', 'Tóm tắt hợp đồng'], ['response', text]])
+})
+
+test('a settled run keeps one event for each streamed reply, and still answers with the full text to a reader who starts over or was half way', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
+  await s.report(token, spec.id, spec.leaseToken, written(2, 150))
+  await sweepAll(s)
+  assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.length, 151, 'a live run is left alone')
+  const text = written(2, 150).map(e => e.text).join('')
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 152, type: 'text', id: 'reply', text }, { seq: 153, type: 'done', text: 'Xong.', files: [] }])
+  const before = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities']
+  await sweepAll(s)
+  const page = await s.runs.events(accountId, spec.id, 0)
+  assert.deepEqual(page?.events.map(e => [e.seq, e.type]), [[1, 'started'], [2, 'textDelta'], [152, 'text'], [153, 'done']])
+  assert.deepEqual([page?.lastSeq, page?.more, page?.live], [153, false, false])
+  const rest = await s.runs.events(accountId, spec.id, 80)
+  assert.deepEqual(rest?.events.map(e => [e.seq, e['text']]), [[152, text], [153, 'Xong.']])
+  assert.deepEqual((await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'], before)
+  const changes = (await s.changes(accountId)).length
+  await sweepAll(s)
+  assert.equal((await s.changes(accountId)).length, changes)
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, written(100, 3))).status, 200, 'a batch the runner sends again is still taken')
+  assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.length, 4)
+})
+
+test('a run reported to two servers in turn, with a refused end in between, ends with every step and the whole reply', async () => {
+  const s = await setup()
+  const { accountId, token, run, spec } = await claimedRun(s)
+  const other = await testApp([identity, workspace, files, machines, runs], { database: s.platform.database })
+  closers.push(() => other.platform.close())
+  const send = async (app: Setup['app'], events: unknown[]) =>
+    (await app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events }) })).status
+  assert.equal(await send(s.app, [{ seq: 1, type: 'started' }, { seq: 2, type: 'step', id: 'a', tool: 'Read', label: 'Reading', detail: 'a.md' }]), 200)
+  assert.equal(await send(other.app, written(3, 5)), 200)
+  assert.equal(await send(s.app, written(8, 5)), 200)
+  assert.equal(await send(other.app, [{ seq: 13, type: 'stepDone', id: 'a', ok: true }]), 200)
+  assert.equal(await send(s.app, [{ seq: 14, type: 'done', text: 'Xong.', files: ['file_missing'] }]), 422)
+  assert.equal(await send(s.app, [{ seq: 14, type: 'done', text: 'Xong.', files: [] }]), 200)
+  const activities = (await s.record(accountId, 'agentSessions', run.sessionId))?.['activities'] as Array<{ type: string; body?: string; action?: { state: string } }>
+  assert.deepEqual(activities.map(a => [a.type, a.body ?? a.action?.state]), [
+    ['prompt', 'Tóm tắt hợp đồng'],
+    ['action', 'done'],
+    ['thought', written(3, 10).map(e => e.text).join('')],
+    ['response', 'Xong.'],
+  ])
+})

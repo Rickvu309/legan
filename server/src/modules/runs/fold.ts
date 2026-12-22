@@ -26,10 +26,17 @@ function planOf(value: unknown): PlanItem[] | null {
   return value.flatMap(item => (item && typeof item === 'object' ? [{ text: str((item as PlanItem).text), state: str((item as PlanItem).state) || 'pending' }] : []))
 }
 
-function linesOf(text: string): string {
-  const n = text.trimEnd() ? text.trimEnd().split('\n').length : 0
-  return n === 1 ? '1 line' : `${n} lines`
+type Lines = { full: number; blank: number }
+
+const breaksIn = (text: string) => text.split('\n').length - 1
+
+function addLines(lines: Lines, text: string): Lines {
+  const solid = text.trimEnd()
+  if (!solid) return { full: lines.full, blank: lines.blank + breaksIn(text) }
+  return { full: (lines.full || 1) + lines.blank + breaksIn(solid), blank: breaksIn(text.slice(solid.length)) }
 }
+
+const linesText = ({ full }: Lines) => (full === 1 ? '1 line' : `${full} lines`)
 
 export const STOPPED_BODY = 'Stopped before finishing.'
 export const LOST_BODY = 'Legan stopped hearing from this computer. It may have done part of the work.'
@@ -46,25 +53,37 @@ export function inLeganWords<T extends { type: string } & Record<string, unknown
 
 export type LostContact = { at: string; computer: string | null }
 
-export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[], lost: LostContact | null = null): Folded {
-  const activities: Activity[] = []
-  const indexById = new Map<string, number>()
-  const written = new Map<string, string>()
-  let plan: PlanItem[] | null | undefined
-  let ended = false
+export type RunFold = {
+  runId: string
+  seq: number
+  at: string | null
+  activities: Activity[]
+  indexById: Map<string, number>
+  written: Map<string, Lines>
+  plan: PlanItem[] | null | undefined
+  ended: boolean
+}
+
+export const startFold = (runId: string): RunFold => ({ runId, seq: 0, at: null, activities: [], indexById: new Map(), written: new Map(), plan: undefined, ended: false })
+
+function close(activities: Activity[], to: 'done' | 'failed') {
+  for (let i = 0; i < activities.length; i++) {
+    const a = activities[i]
+    if (a?.action?.state === 'active') activities[i] = { ...a, action: { ...a.action, state: to } }
+  }
+}
+
+export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
+  const { runId, activities, indexById, written } = fold
   const push = (item: Activity) => {
     indexById.set(item.id, activities.length)
     activities.push(item)
   }
-  const close = (to: 'done' | 'failed') => {
-    for (let i = 0; i < activities.length; i++) {
-      const a = activities[i]
-      if (a?.action?.state === 'active') activities[i] = { ...a, action: { ...a.action, state: to } }
-    }
-  }
   const end = { id: `${runId}-end`, runId }
   for (const event of events) {
     const { data, at } = event
+    fold.seq = event.seq
+    fold.at = at
     if (event.type === 'step') {
       const id = `${runId}:${str(data['id'])}`
       if (!indexById.has(id)) {
@@ -95,13 +114,14 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
       const id = `${runId}:${str(data['id'])}`
       const idx = indexById.get(id)
       const writing = idx === undefined ? undefined : activities[idx]
-      written.set(id, (written.get(id) ?? '') + str(data['text']))
-      if (idx !== undefined && writing?.action?.state === 'active') activities[idx] = { ...writing, action: { ...writing.action, detail: linesOf(written.get(id) ?? '') } }
+      const lines = addLines(written.get(id) ?? { full: 0, blank: 0 }, str(data['text']))
+      written.set(id, lines)
+      if (idx !== undefined && writing?.action?.state === 'active') activities[idx] = { ...writing, action: { ...writing.action, detail: linesText(lines) } }
     } else if (event.type === 'plan') {
-      plan = planOf(data['items'])
+      fold.plan = planOf(data['items'])
     } else if (event.type === 'done') {
-      ended = true
-      close('done')
+      fold.ended = true
+      close(activities, 'done')
       const body = str(data['text']).trim() ? str(data['text']) : 'Done.'
       const last = activities.at(-1)
       if (last?.type === 'thought' && last.body?.trim() === body.trim()) {
@@ -110,30 +130,41 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
         push({ ...end, at, type: 'response', body })
       }
     } else if (event.type === 'question') {
-      ended = true
-      close('done')
+      fold.ended = true
+      close(activities, 'done')
       push({ ...end, at, type: 'elicitation', body: str(data['text']) })
     } else if (event.type === 'failed') {
-      ended = true
-      close('failed')
+      fold.ended = true
+      close(activities, 'failed')
       const reason = str(data['reason'])
       push({ ...end, at, type: 'error', body: str(data['error']) || 'The run failed.', ...(reason && { reason }) })
     } else if (event.type === 'stopped') {
-      ended = true
-      close('failed')
+      fold.ended = true
+      close(activities, 'failed')
       push({ ...end, at, type: 'response', signal: 'stop', body: STOPPED_BODY })
     }
   }
-  if (!ended && state === 'stopped') {
-    close('failed')
-    push({ ...end, at: endedAt ?? events.at(-1)?.at ?? '', type: 'response', signal: 'stop', body: STOPPED_BODY })
+}
+
+export function shownFold(fold: RunFold, state: string, endedAt: string | null, lost: LostContact | null = null): Folded {
+  const activities = [...fold.activities]
+  const end = { id: `${fold.runId}-end`, runId: fold.runId }
+  if (!fold.ended && state === 'stopped') {
+    close(activities, 'failed')
+    activities.push({ ...end, at: endedAt ?? fold.at ?? '', type: 'response', signal: 'stop', body: STOPPED_BODY })
   }
-  if (!ended && state === 'lost' && lost) {
-    close('failed')
+  if (!fold.ended && state === 'lost' && lost) {
+    close(activities, 'failed')
     const title = `Lost contact with ${lost.computer ? `“${lost.computer}”` : 'the computer'}`
-    push({ ...end, at: lost.at, type: 'error', signal: 'lost', ...(lost.computer && { computer: lost.computer }), title, body: LOST_BODY })
+    activities.push({ ...end, at: lost.at, type: 'error', signal: 'lost', ...(lost.computer && { computer: lost.computer }), title, body: LOST_BODY })
   }
-  return { activities, plan }
+  return { activities, plan: fold.plan }
+}
+
+export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[], lost: LostContact | null = null): Folded {
+  const fold = startFold(runId)
+  foldMore(fold, events)
+  return shownFold(fold, state, endedAt, lost)
 }
 
 export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[]): Activity[] {
