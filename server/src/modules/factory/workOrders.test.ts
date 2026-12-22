@@ -141,17 +141,26 @@ test('a late result from an older attempt is saved and leaves the order alone', 
   assert.equal((await t.saved('workAttempts', 'att-1'))?.['state'], 'done')
 })
 
-test('cancel waits for a build to stop, and reopen brings back the stage the facts give', async () => {
+test('cancel keeps the order canceled whatever the build still reports, and reopen brings back the stage the facts give', async () => {
   const t = await ready()
   await t.act(t.an, t.id, 'ready')
   const attempt = attemptOf(await t.start(), { state: 'running' })
   await t.record({ attempt })
-  assert.equal((await t.act(t.an, t.id, 'cancel')).body.error?.code, 'work_order_building')
-  await t.record({ attempt: { ...attempt, state: 'done' } })
   assert.equal((await t.act(t.an, t.id, 'cancel')).body.workOrder.stage, 'canceled')
+  assert.equal((await t.record({ attempt: { ...attempt, state: 'done' } })).stage, 'canceled')
   await assert.rejects(t.start(), { code: 'work_order_canceled' })
   assert.equal((await t.act(t.an, t.id, 'ready')).body.error?.code, 'work_order_canceled')
   assert.equal((await t.act(t.an, t.id, 'reopen')).body.workOrder.stage, 'review')
+})
+
+test('cancel stops the run that is building the order, also when it is asked again', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const { run } = (await t.call<{ run: { id: string } }>(t.an, 'POST', '/runs', { requestId: 'run-1', sessionId: 'wo-1', agent: 'claude', message: 'Build it.' })).body
+  await t.record({ attempt: attemptOf(await t.start(), { run: run.id }) })
+  assert.equal((await t.act(t.an, t.id, 'cancel', { requestId: 'same' })).status, 200)
+  assert.equal((await t.act(t.an, t.id, 'cancel', { requestId: 'same' })).status, 200)
+  assert.equal((await t.call<{ run: { state: string } }>(t.an, 'GET', `/runs/${run.id}`)).body.run.state, 'stopped')
 })
 
 test('two starts at once give one attempt', async () => {
