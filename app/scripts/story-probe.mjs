@@ -72,3 +72,24 @@ export async function waitForPreview(evaluate, { id, type }, { timeout = 10000, 
   }
   return { error: reason }
 }
+
+async function readFrames(settleSource, timeout) {
+  const deadline = Date.now() + timeout
+  for (const frame of document.querySelectorAll('iframe[src]')) {
+    const url = new URL(frame.src)
+    const id = url.origin === location.origin && url.pathname.endsWith('/iframe.html') && url.searchParams.get('id')
+    if (!id) continue
+    const last = name => frame.contentWindow?.__STORYBOOK_ADDONS_CHANNEL__?.last(name)?.[0]
+    while (last('storyRendered') !== id && last('docsRendered') !== id) {
+      const failed = last('storyThrewException') || last('playFunctionThrewException') || last('storyErrored')
+      if (failed) return 'The story inside the frame, ' + id + ', failed: ' + (failed.message || failed.title || failed)
+      if (Date.now() > deadline) return 'The story inside the frame, ' + id + ', did not render within ' + timeout / 1000 + ' s'
+      await new Promise(ok => setTimeout(ok, 25))
+    }
+    const unsettled = await frame.contentWindow.eval('(' + settleSource + ')()')
+    if (unsettled) return 'The story inside the frame, ' + id + ': ' + unsettled
+  }
+  return ''
+}
+
+export const waitForFrames = (evaluate, settle, { timeout = 20000 } = {}) => evaluate(`(${readFrames})(${JSON.stringify(String(settle))}, ${timeout})`)
