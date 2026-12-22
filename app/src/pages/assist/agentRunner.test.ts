@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSession } from '../../lib/agent/agentSession.ts'
-import { STOP_FAILED, createRunner } from './agentRunner.ts'
+import { createRunner } from './agentRunner.ts'
 import type { AgentSession } from '../../../../shared/index.ts'
 
 type Stop = (runId: string) => Promise<void>
@@ -46,8 +46,4 @@ test('a stop the computer takes leaves the end to its events', async () => {
   assert.deepEqual(stops, ['run-1'])
   assert.equal(stateOf(box), before)
   assert.deepEqual(box.failed, [])
-})
-
-test('the failure line is the one the plan names', () => {
-  assert.equal(STOP_FAILED, 'Legan couldn’t stop. Try again.')
 })

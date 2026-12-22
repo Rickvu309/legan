@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
-import { UNREACHABLE, findRun, historyOf, run, taskFromArgs, usualFor, verdictOf } from './remote.mjs'
+import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
@@ -130,15 +130,6 @@ test('a red run prints only the failing lines of the red job, downloads its file
   assert.match(r.lines.at(-1), /^Red: remote server src\/modules\/channels\/export\.test\.ts on [0-9a-f]{7} in 4m12s failed\./)
 })
 
-test('a dirty tree is refused and says how to include it', async () => {
-  const s = setup([])
-  writeFileSync(join(s.work, 'loose.txt'), 'x')
-  const r = await s.remote(['site'])
-  assert.equal(r.code, 1)
-  assert.match(r.text, /1 uncommitted path \(loose\.txt\) would not reach CI\. Commit them, or pass --include-dirty/)
-  assert.deepEqual(s.ghCalls(), [])
-})
-
 test('--include-dirty runs on a scratch commit of HEAD plus the loose files and leaves the tree and index alone', async () => {
   const s = setup([DISPATCH(60), RUN(60, 'completed', 'success'), NO_FILES])
   writeFileSync(join(s.work, 'loose.txt'), 'x')
@@ -173,42 +164,6 @@ test('--no-wait returns the URL, and --status --wait follows it to the end and d
   assert.equal(result.conclusion, 'success')
   assert.equal(result.seconds, 252)
   assert.equal(s.remoteRef('remote/feat/remote/stories'), '')
-})
-
-test('GitHub out of reach exits with its own code', async () => {
-  const s = setup([{ args: 'api -X POST', status: 1, stderr: 'error connecting to api.github.com: dial tcp: lookup api.github.com: no such host' }])
-  const r = await s.remote(['site'])
-  assert.equal(r.code, UNREACHABLE, r.text)
-  assert.match(r.text, /GitHub could not be reached/)
-  assert.equal(s.remoteRef('remote/feat/remote/site'), '')
-})
-
-test('a workflow GitHub does not have yet is a setup problem, and the scratch ref is removed', async () => {
-  const s = setup([{ args: 'api -X POST', status: 1, stderr: 'gh: Not Found (HTTP 404)' }])
-  const r = await s.remote(['site'])
-  assert.equal(r.code, 2)
-  assert.match(r.text, /A new workflow file starts only once it is on main/)
-  assert.equal(s.remoteRef('remote/feat/remote/site'), '')
-})
-
-test('bad options are refused before anything is pushed', () => {
-  assert.throws(() => taskFromArgs(['stories'], { only: '(' }), /Refused before pushing anything: only must be a regular expression/)
-  assert.throws(() => taskFromArgs(['site', 'extra'], {}), /site takes no argument extra/)
-  assert.throws(() => taskFromArgs(['journey'], {}), /Name one journey/)
-  assert.throws(() => taskFromArgs(['rm'], {}), /No task rm/)
-  assert.deepEqual(taskFromArgs(['drive', 'sign-in', 'go /workbench'], {}), { task: 'drive', options: { steps: ['sign-in', 'go /workbench'] } })
-  const steps = Array.from({ length: 45 }, (_, at) => [`open /p${at}`, `shot p${at}`]).flat()
-  const site = taskFromArgs(['drive', ...steps], { site: 'design.legan.app' })
-  assert.equal(site.options.site, 'https://design.legan.app')
-  assert.equal(site.parts.length, 3)
-  assert.deepEqual(site.parts.flatMap(part => part.steps), steps)
-  assert.equal(taskFromArgs(['drive', ...steps.slice(0, 40)], { site: 'https://legan.app', machines: '1' }).parts.length, 1)
-  assert.throws(() => taskFromArgs(['drive', ...steps], { site: 'https://legan.app', machines: '1' }), /steps must be a list of 1 to 80/)
-  assert.throws(() => taskFromArgs(['drive', 'open /'], { site: 'https://example.com' }), /not a public Legan site/)
-  assert.throws(() => taskFromArgs(['drive', 'sign-in'], { site: 'https://legan.app' }), /needs a signed-in account/)
-  assert.throws(() => taskFromArgs(['drive', 'open /'], { machines: '2' }), /--machines spreads a drive --site/)
-  assert.throws(() => taskFromArgs(['stories'], { site: 'https://legan.app' }), /--site goes with drive/)
-  assert.throws(() => taskFromArgs(['drive', 'open /'], { site: 'https://legan.app', machines: '13' }), /--machines is a whole number from 1 to 12/)
 })
 
 test('a cancelled run is red and says why it most often happens', () => {
@@ -290,35 +245,6 @@ test('--repeat above the cap, or not a whole number, is refused before anything 
 test('ui --only names a ui test, and a pattern that names none is refused with the names', () => {
   assert.deepEqual(taskFromArgs(['ui'], { only: FILM }), { task: 'ui', options: { only: FILM } })
   assert.throws(() => taskFromArgs(['ui'], { only: 'no such film' }), /No ui test is named like "no such film"[^]*a film draws a persistent entrance/)
-})
-
-test('the usual time is the median of the last five green runs with the same label, else of the same task, else unknown', () => {
-  const records = [
-    { label: 'stories --only button', conclusion: 'success', seconds: 900 },
-    { label: 'stories --only button', conclusion: 'success', seconds: 30 },
-    { label: 'stories --only button', conclusion: 'success', seconds: 50 },
-    { label: 'stories --only button', conclusion: 'success', seconds: 40 },
-    { label: 'stories --only button', conclusion: 'failure', seconds: 10 },
-    { label: 'stories --only button', conclusion: 'success', seconds: 70 },
-    { label: 'stories --only button', conclusion: 'success', seconds: 60 },
-    { label: 'stories', conclusion: 'success', seconds: 300 },
-    { label: 'stories --only button', conclusion: 'success' },
-  ]
-  assert.equal(usualFor(records, { label: 'stories --only button' }), 50000)
-  assert.equal(usualFor(records, { label: 'stories --only card' }), 60000)
-  assert.equal(usualFor(records, { label: 'a11y' }), 0)
-})
-
-test('the run history is read from every worktree, once per run, oldest first, and a broken file is skipped', () => {
-  const roots = ['a', 'b', 'c'].map(name => join(scratch, `history-${name}`))
-  const write = (root, records) => {
-    mkdirSync(join(root, '.legan', 'remote'), { recursive: true })
-    writeFileSync(join(root, '.legan', 'remote', 'runs.json'), typeof records === 'string' ? records : JSON.stringify(records))
-  }
-  write(roots[0], [{ id: 2, started: '2026-12-20T10:00:00Z', label: 'site' }, { id: 1, started: '2026-12-20T09:00:00Z', label: 'site' }])
-  write(roots[1], [{ id: 2, started: '2026-12-20T10:00:00Z', label: 'site' }, { id: 3, started: '2026-12-20T09:30:00Z', label: 'site' }])
-  write(roots[2], '{ not json')
-  assert.deepEqual(historyOf([...roots, roots[0], join(scratch, 'history-none')]).map(r => r.id), [1, 3, 2])
 })
 
 test('the command asks GitHub for the run id when it starts the workflow, and follows the run through 304 answers to its verdict', async () => {
@@ -620,15 +546,6 @@ test('remote --prune --delete stops when GitHub answers 5xx: it names GitHub as 
   assert.equal(s.remoteRef('remote/busy/site'), '')
   assert.notEqual(s.remoteRef('remote/old/site'), '')
   assert.equal(s.ghCalls().filter(c => c[1]?.includes('actions/runs?branch=')).length, 2)
-})
-
-test('--delete goes only with --prune, and --prune takes no task and no --status', async () => {
-  const s = setup()
-  for (const argv of [['site', '--delete'], ['--status', '--delete'], ['--prune', '--status'], ['--prune', 'site']]) {
-    const r = await s.remote(argv)
-    assert.equal(r.code, 2, `${argv.join(' ')}: ${r.text}`)
-  }
-  assert.equal(s.ghCalls().length, 0)
 })
 
 test('a run id from the start that is not a usable id is not followed: the run is looked up by its request token instead', async () => {

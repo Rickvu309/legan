@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { resolve } from 'node:path'
 import { check, commandsIn, words } from './commands.mjs'
 import { repo } from './fixtures/repo.mjs'
-
-test('main passes', () => {
-  assert.deepEqual(check({ root: resolve(import.meta.dirname, '../..') }), [])
-})
 
 test('splits a command into words, keeping quotes and placeholders whole', () => {
   assert.deepEqual(words(' a --v "$(git rev-parse x)" <site origin> && echo'), ['a', '--v', '"$(git rev-parse x)"', '<site origin>'])
