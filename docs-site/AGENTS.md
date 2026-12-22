@@ -20,7 +20,7 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
 - `src/tree/tree.mjs` reads `content/` into the page tree (tabs, groups, order, previous and next)
 - `src/render.tsx` renders one page to a full HTML document
 - `src/page/` the page shell (header, tabs, sidebar, outline, pager) and its client code
-- `src/mdx/` the MDX components, their client code and the heading outline plugin
+- `src/mdx/` the MDX components, their client code and styles, Shiki highlighting (`rehype-code.mjs`), the heading outline plugin and the Markdown form (`markdown.mjs`)
 - `src/search/` the search button and dialog
 - `src/styles/` the stylesheet: design system parts, then the docs styles
 - `src/client/` the client islands entry and the theme script that runs before paint
@@ -47,17 +47,107 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
 
 ## MDX components
 
-They live in `src/mdx/components.tsx`. Props are exact.
+They live in `src/mdx/` (`components.tsx`, their client code in `client.ts`, styles in `mdx.css`). Props are exact; the build warns on a wrong tone, a Tab missing from `items`, or a missing screenshot. Nothing else is allowed: no raw HTML, no other images, no imports, no `{/* */}` comments. `bun run dev` serves every component at http://localhost:4400/__kit (source `test/fixtures/kitchen-sink.mdx`); check a new page against it.
 
-- `<Callout tone="neutral|accent|pending|error" title="Optional title">Text</Callout>`. Use `neutral` for a note, `accent` for a tip, `pending` for a caution, `error` for "this will lose data". At most two per page.
-- `<Steps>` containing `<Step title="Connect your computer">Body in Markdown</Step>` items. Numbered automatically.
-- `<Cards>` containing `<Card title="Quickstart" href="/get-started/quickstart" icon="book">One line.</Card>` items. Two columns on desktop.
-- `<Kbd>⌘</Kbd>` for keys. Write shortcuts as `<Kbd>⌘</Kbd> <Kbd>K</Kbd>`.
-- `<Tabs items={["macOS", "Windows", "Linux"]}>` containing `<Tab value="macOS">...</Tab>` items.
-- `<Accordion title="Question">Answer</Accordion>`.
-- `<Screenshot story="pages--settings-members" alt="The Members settings page" />`. `story` is the real Storybook story id: the meta `id` if the story file sets one (most page stories set `id: 'pages'`), otherwise the meta `title` in kebab case; then `--`; then the export name in kebab case (`id: 'pages'` + `export const SettingsMembers` -> `pages--settings-members`). Verify the story file and export exist by grepping. Images live in `public/shots/<story-id>-light.webp` and `-dark.webp`. A missing image renders nothing and warns at build time.
-- Fenced code blocks with a language (` ```bash `), GFM tables, bold for UI names, inline code for things people type.
-- Nothing else: no raw HTML, no other images, no imports.
+### Callout
+
+Use at most two per page. `neutral` is a note, `accent` a tip, `pending` a caution, `error` is for "this will lose data". The title is optional; leave it out when the sentence says it all.
+
+```mdx
+<Callout tone="pending" title="Your computer must stay on">
+Runs work on your computer. If it sleeps, the run waits until it wakes.
+</Callout>
+```
+
+### Steps
+
+Use for any task with two or more actions. Each `<Step>` has a short imperative title and a Markdown body; numbers are added for you. Put a blank line after the opening tag when the body has more than one paragraph or a code block.
+
+```mdx
+<Steps>
+<Step title="Open Settings">
+Open **Settings**, then **Computers**.
+</Step>
+<Step title="Copy the install command">
+Select **Copy** next to the command and run it in a terminal.
+</Step>
+</Steps>
+```
+
+### Cards
+
+Use for "See also" and for the main areas on an index page: 2 to 4 cards, one line each. `icon` is a name from `node cli/legan-ds.js icons`. Links to other sites open in a new tab.
+
+```mdx
+<Cards>
+<Card title="Quickstart" href="/get-started/quickstart" icon="book">Send your first request and get a document back.</Card>
+<Card title="Connect your computer" href="/get-started/connect-your-computer" icon="link">Install the runner and pair it.</Card>
+</Cards>
+```
+
+### Kbd
+
+One `<Kbd>` per key, separated by a space. Write keys as printed on a Mac keyboard (`⌘`, `⌥`, `⇧`, `Enter`, `Esc`); they print as written.
+
+```mdx
+Press <Kbd>⌘</Kbd> <Kbd>K</Kbd> to search.
+```
+
+### Tabs
+
+Use only when the same step differs by platform or channel. Every `items` entry needs a `<Tab value>` with the same text. The reader's choice carries to every tab group with that value, on this page and the next.
+
+```mdx
+<Tabs items={["macOS", "Windows", "Linux"]}>
+<Tab value="macOS">Open **Terminal**.</Tab>
+<Tab value="Windows">Open **PowerShell**.</Tab>
+<Tab value="Linux">Open a terminal.</Tab>
+</Tabs>
+```
+
+### Accordion
+
+Use for questions a reader may skip, such as troubleshooting and FAQs. The title is the question; the body answers it in one to three sentences. Accordions start closed, so never put a required step inside one.
+
+```mdx
+<Accordion title="What happens when my computer is off?">
+Requests wait until the computer is back online.
+</Accordion>
+```
+
+### Screenshot
+
+`story` is the real Storybook story id: the meta `id` if the story file sets one (most page stories set `id: 'pages'`), otherwise the meta `title` in kebab case; then `--`; then the export name in kebab case (`id: 'pages'` + `export const SettingsMembers` -> `pages--settings-members`). Verify the story file and export exist by grepping. Images live in `public/shots/<story-id>-light.webp` and `-dark.webp` and follow the reader's theme. A missing image renders nothing and warns at build time. `alt` says what the screen shows, not "screenshot of".
+
+```mdx
+<Screenshot story="pages--settings-members" alt="The Members settings page with two people" />
+```
+
+### Code blocks
+
+Always name the language. Shiki highlights at build time; the block gets a language label and a **Copy** button. Add a file name with `title="..."` and highlight lines with `{2,4-5}`. Languages: bash, sh, shell, zsh, powershell, bat, json, jsonc, js, jsx, ts, tsx, yaml, toml, ini, md, html, css, diff, python, sql, http, xml, text.
+
+````mdx
+```bash
+curl -fsSL https://legan.app/install.sh | sh
+```
+
+```ts title="config.ts" {2}
+export const config = {
+  machine: 'studio-mac',
+}
+```
+````
+
+### Tables, links and inline code
+
+- GFM tables for comparing options. Keep cells short; wide tables scroll sideways on phones.
+- Internal links are absolute paths: `[Connect your computer](/get-started/connect-your-computer)`. Links to other sites open in a new tab with an arrow icon.
+- Inline code for what people type or see verbatim: a command, a file name, an address. Bold for UI names.
+
+### Markdown form
+
+`src/mdx/markdown.mjs` exports `mdxToMarkdown(source, { origin })`, which turns a page into plain Markdown for `.md` pages and `llms-full.txt`. Callout becomes a blockquote led by its title or tone, Steps a numbered list, Cards a link list, Tabs and Accordion bold labels with their bodies, Kbd its text, Screenshot an image (with `origin`) or nothing. `componentToMarkdown` holds one converter per component. A new component needs an entry there and a test in `test/markdown.test.mjs`.
 
 ## Writing guide
 
@@ -65,6 +155,37 @@ They live in `src/mdx/components.tsx`. Props are exact.
 - Lead with what the reader can do, not with what the feature is called.
 - Name UI exactly as it appears, in **bold**: Open **Settings**, then **Computers**.
 - Each page: frontmatter title and one-line description, one short intro paragraph, then `##` sections. Task pages use `<Steps>`. End with a `## See also` section of `<Cards>` (2 to 4 cards) when there are related pages.
+- Callouts: use one only when the reader would lose time or data without it. Never stack two in a row; if a callout grows past three sentences, make it a section.
+- File names and slugs: lowercase words joined by `-`, named after what the reader does (`connect-your-computer`) or the UI name (`labels-and-lists`). Add the slug to the folder's `meta.json`.
+- Page template:
+
+  ````mdx
+  ---
+  title: Connect your computer
+  description: Install the runner and pair your computer with your workspace.
+  ---
+
+  Legan runs your work on your own computer. Connect it once and every request can use it.
+
+  ## Getting started
+
+  <Steps>
+  <Step title="Open Settings">Open **Settings**, then **Computers**.</Step>
+  <Step title="Run the install command">Copy the command and run it in a terminal.</Step>
+  </Steps>
+
+  ## What the runner does
+
+  Details, tables and at most two callouts go here.
+
+  ## See also
+
+  <Cards>
+  <Card title="What runs where" href="/your-computer/what-runs-where" icon="info">Which parts run on your computer.</Card>
+  <Card title="Troubleshooting" href="/your-computer/troubleshooting" icon="alert">Fix a computer that shows as offline.</Card>
+  </Cards>
+  ````
+
 - One task per tutorial. Tutorials start with what you need and end with what you have now.
 - No marketing words (powerful, seamless, effortless, revolutionary), no exclamation marks, no emoji, no "simply" or "just".
 - Prefer a table when comparing parts or options, like 8090's Work Orders page.

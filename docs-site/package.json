@@ -23,6 +23,7 @@
     "remark-mdx-frontmatter": "6.0.0",
     "remark-parse": "11.0.0",
     "remark-stringify": "11.0.0",
+    "shiki": "4.8.1",
     "unified": "11.0.5",
     "wawoff2": "2.0.1",
     "yaml": "2.9.1"
