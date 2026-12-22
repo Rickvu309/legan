@@ -233,7 +233,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     const ranges = steps.flatMap(step => {
       if (step.kind === 'removed') return []
       const el = root.querySelector(selector(false, step.id))
-      if (!el?.textContent) return []
+      if (!el?.textContent || el.querySelector('table')) return []
       if (step.kind === 'added') return [wholeRange(el)]
       const { block, parts } = (step as ChangedBlockStep).entry
       return el.textContent === blockText(block) ? insertedRanges(el, parts) : []

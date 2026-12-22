@@ -2461,8 +2461,8 @@ export const DocumentEmptyLineHint: Story = {
     await expect(hintOn(code), 'no hint in an empty code block').toBe(false)
     const cell = within(canvasElement).getByRole('textbox', { name: 'Row 2, column 1' })
     cell.focus()
-    await expect(cell).toHaveValue('')
-    await expect((cell as HTMLTextAreaElement).placeholder, 'no hint in an empty table cell').not.toContain(LINE_HINT)
+    await expect(cell).toHaveTextContent('')
+    await expect(cell.dataset['ph'] ?? '', 'no hint in an empty table cell').not.toContain(LINE_HINT)
     await expect(hinted(canvasElement)).toEqual([])
 
     caretAtEnd(lineNow())
