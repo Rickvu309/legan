@@ -1,11 +1,8 @@
-import type { AgentAccount, Computer, FeatureSettings, MachineRepository } from '../../../../shared/index.ts'
+import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
-import { available } from '../../lib/available.ts'
 
 export const COMPUTERS_PATH = '/settings/agents/computer'
 export const computerPath = (id: string): string => `/settings/computer/${encodeURIComponent(id)}`
-
-export const buildsOn = (state: { settings: { features?: FeatureSettings } }): boolean => available('localSettings') || state.settings.features?.factory?.enabled === true
 
 export const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
 

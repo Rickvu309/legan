@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import type { AgentId, Computer, MachineRepository } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
+import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api } from '../../lib/remote/index.ts'
@@ -10,7 +11,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, SettingsCard, Se
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './channels.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { AGENT_PROBLEM, COMPUTERS_PATH, buildsOn, givenName, isWindows, problemOf, problemsFirst, repositoryName } from './computerFacts.ts'
+import { AGENT_PROBLEM, COMPUTERS_PATH, givenName, isWindows, problemOf, problemsFirst, repositoryName } from './computerFacts.ts'
 import { failureOf } from './remoteChannels.ts'
 
 const NONE: Computer[] = []
@@ -283,5 +284,5 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
 }
 
 export function OneComputer({ id }: { id: string }) {
-  return <ComputerPage id={id} builds={useStore(buildsOn)} />
+  return <ComputerPage id={id} builds={useStore(factoryOn)} />
 }

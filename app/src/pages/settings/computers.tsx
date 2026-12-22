@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { AgentId, Computer as ComputerRecord, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
+import { factoryOn } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
 import { Go, Page } from './kit.tsx'
 import { AGENTS, AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, setComputer, setModel, workTarget } from '../../lib/agent/computer.ts'
@@ -8,7 +9,7 @@ import { useDates } from './channels.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
-import { buildsOn, computerLine, computerMark, computerPath } from './computerFacts.ts'
+import { computerLine, computerMark, computerPath } from './computerFacts.ts'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
 
@@ -69,7 +70,7 @@ function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
 export function Computers() {
   const list = useStore(s => s.computers) ?? NONE
   const computer = useStore(s => s.computer)
-  const builds = useStore(buildsOn)
+  const builds = useStore(factoryOn)
   const chosen = chosenComputer(computer, list)
   return (
     <Page title="Computers" docs="connectComputer" sub="Legan does your work on these computers, with Claude Code or Codex." actions={<Button icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>

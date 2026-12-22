@@ -40,7 +40,7 @@ const account = (id: string, machine: string): AgentAccount => ({ id, machine, a
 const shows = (changes: Partial<Computer>, others: Computer[] = [], path = PATH) => page(path, { setup: () => update({ computers: [{ ...STUDIO, ...changes }, ...others] }) })
 const region = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 const rowOf = (c: ReturnType<typeof within>, label: string) => c.getByText(label).closest('.setlist-row') as HTMLElement
-const greenMarks = (root: Element) => [...root.querySelectorAll('.pc-state')].filter(state => /^(Ready|Online|Reachable|Connected)$/.test(state.textContent))
+const greenMarks = (root: Element) => [...root.querySelectorAll('.pc-state')].filter(state => /^(Ready|Online|Shared|Connected)$/.test(state.textContent))
 const noAddress = (root: HTMLElement) => expect(root.textContent).not.toContain('100.64')
 
 async function withApi<K extends 'setPaused' | 'remove'>(name: K, stub: ReturnType<typeof api>['machines'][K], run: () => Promise<void>) {

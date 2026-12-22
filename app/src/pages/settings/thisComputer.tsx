@@ -2,10 +2,10 @@ import { useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
+import { factoryOn } from '../../lib/available.ts'
 import {
   SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Spinner, Badge, toast,
 } from '../../design-system/index.ts'
-import { buildsOn } from './computerFacts.ts'
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
   AGENTS, AGENT_IDS, AGENT_STATE, agentOf, agentIssue, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
@@ -207,7 +207,7 @@ function Checking() {
 
 export function Computer() {
   const c = useStore(s => s.computer)
-  const builds = useStore(buildsOn)
+  const builds = useStore(factoryOn)
   useLocalComputer()
   const kind = useEngineKind()
   const local = kind === 'local' && c.local

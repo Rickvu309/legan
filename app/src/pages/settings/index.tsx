@@ -8,7 +8,7 @@ import { HelpMenu } from '../../shell/HelpMenu.tsx'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { available, hiddenPath } from '../../lib/available.ts'
+import { available, hiddenPath, factoryOn } from '../../lib/available.ts'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
 import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.tsx'
@@ -18,7 +18,7 @@ import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
 import { ComputerSettings } from './computers.tsx'
 import { OneComputer } from './oneComputer.tsx'
-import { COMPUTERS_PATH, buildsOn } from './computerFacts.ts'
+import { COMPUTERS_PATH } from './computerFacts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Email, Telegram } from './channelPages.tsx'
@@ -184,7 +184,7 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
 function SettingsSidebar({ section, id }: { section: string | undefined; id: string | undefined }) {
   const teams = useStore(s => s.teams)
   const synced = useStore(s => computersOf(s).synced)
-  const builds = useStore(buildsOn)
+  const builds = useStore(factoryOn)
   const [q, setQ] = useState('')
   const nav = useRef<HTMLElement>(null)
   const help = usePopover<HTMLButtonElement>()
