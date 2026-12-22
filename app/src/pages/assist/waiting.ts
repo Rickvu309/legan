@@ -1,8 +1,8 @@
-import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
+import { AGENT_NAME, latestRun } from '../../lib/agent/agentSession.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
-import type { AgentId, AgentRun } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, SessionRun } from '../../../../shared/index.ts'
 
-type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason'>>
+type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed'>>
 
 type ListState = Parameters<typeof computersOf>[0]
 
@@ -38,8 +38,14 @@ export function checkingOn(run: { id: string; state?: string; requestedMachine?:
   return computers && computers.length > 0 && !computers.some(c => c.status === 'online') ? computers.length === 1 ? computers[0]!.name : 'its computer' : null
 }
 
-const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason })
-const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason
+export function withConfirmation<S extends { runs: readonly SessionRun[] }>(session: S, agentRuns: readonly RunRecord[] | null | undefined): S {
+  const run = latestRun(session)
+  if (run?.state !== 'running' || !agentRuns?.find(r => r.id === run.id)?.unconfirmed) return session
+  return { ...session, runs: [...session.runs.slice(0, -1), { ...run, unconfirmed: true }] }
+}
+
+const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, unconfirmed }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(unconfirmed && { unconfirmed }) })
+const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.unconfirmed === b.unconfirmed
 
 let known: { from: readonly RunRecord[] | undefined; facts: readonly RunRecord[] } = { from: undefined, facts: [] }
 

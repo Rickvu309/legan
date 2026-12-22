@@ -12,7 +12,7 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
-import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf } from './waiting.ts'
+import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.ts'
@@ -29,7 +29,7 @@ import './session.css'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { ActivityFile, AgentSession, PlanItem, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
-type Run = SessionRun & { sending?: true; requestedMachine?: string }
+type Run = SessionRun & { sending?: true; unconfirmed?: true; requestedMachine?: string }
 
 type Activity = SessionActivity & { retry?: (() => unknown) | undefined }
 
@@ -74,7 +74,7 @@ export function useWaiting(session: Pick<Session, 'runs'>) {
 
 export function SessionBadge({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
-  const session = withRerun(stored, rerun)
+  const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
   const waiting = useWaiting(session)
   return waiting
     ? <Badge tone="pending" className="ses-badge">{STATE_LABEL.waiting}</Badge>
@@ -136,7 +136,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   onOpenDocument?: (id: string) => void
   onReply?: ((a: LooseShown) => void) | null
 }) {
-  const session = useLiveSession(stored)
+  const followed = useLiveSession(stored)
+  const facts = useStore(runFacts)
+  const session = useMemo(() => withConfirmation(followed, facts), [followed, facts])
   const reply = usePendingReply(session)
   const segments: Seg[] = withReply(thread(session), reply)
   const made = useRunDocuments(session)
@@ -145,6 +147,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const waiting = useWaiting(session)
   const computer = useRunComputer(last)
   const checking = useCheckingOn(last)
+  const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
   const savingStatus = useSavingStatus(last, made)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
@@ -208,7 +211,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
-              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} checking={run === last ? checking : null} after={after} />
+              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
@@ -368,8 +371,9 @@ const REPLY_STATUS: Partial<Record<string, string>> = { sending: 'Sending…', s
 
 function useRunComputer(run: Run | undefined) {
   return useStore(s => {
-    if (run?.state !== 'queued') return null
-    const id = s.agentRuns?.find(r => r.id === run.id)?.requestedMachine ?? run.requestedMachine
+    if (run?.state !== 'queued' && !run?.unconfirmed) return null
+    const record = s.agentRuns?.find(r => r.id === run.id)
+    const id = (run.state === 'queued' ? null : record?.machine) ?? record?.requestedMachine ?? run.requestedMachine
     return id ? computersOf(s).list.find(c => c.id === id)?.name ?? null : null
   })
 }
@@ -380,11 +384,34 @@ export function useCheckingOn(run: Run | null | undefined) {
   return checkingOn(run, agentRuns, computers)
 }
 
+type RunSaid = { session: string; run: Run | undefined; waiting: Waiting | null; computer: string | null; checking: string | null }
+
+const CONFIRM_WITHIN_MS = 1000
+
+function useRunSaid(now: RunSaid): RunSaid {
+  const { run } = now
+  const unconfirmed = run?.state === 'running' && run.unconfirmed ? run.id : null
+  const [late, setLate] = useState(unconfirmed)
+  const said = useRef(now)
+  useEffect(() => {
+    if (!unconfirmed) return
+    const timer = setTimeout(() => setLate(unconfirmed), CONFIRM_WITHIN_MS)
+    return () => {
+      clearTimeout(timer)
+      setLate(null)
+    }
+  }, [unconfirmed])
+  const early = unconfirmed !== null && late !== unconfirmed
+  useEffect(() => { if (!early) said.current = now })
+  if (!early || said.current.session !== now.session) return now
+  return isLive(said.current.run) ? said.current : { ...now, run: { ...run!, sending: true }, waiting: null, computer: null, checking: null }
+}
+
 function runLine(run: Run, now: Shown['action'], computer: string | null, checking: string | null): Line {
   if (run.sending) return { text: 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
   if (checking) return { text: waitingForComputer(checking) }
-  if (run.state === 'queued') return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
+  if (run.state === 'queued' || run.unconfirmed) return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
   return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
 
@@ -770,7 +797,7 @@ export function SessionCard({ session, time }: { session: Session; time: string 
 
 export function SessionState({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
-  const session = withRerun(stored, rerun)
+  const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
   const state = sessionState(session)
   const waiting = useWaiting(session)
   const checking = useCheckingOn(latestRun(session))

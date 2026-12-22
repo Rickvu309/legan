@@ -155,6 +155,14 @@ test('a run queued for a known reason says what it waits for, without a spinner;
   assert.deepEqual([by['later']!.status, by['later']!.subtitle], ['running', 'Starting…'])
 })
 
+test('a run its computer has not confirmed reads as starting in its row, like a queued one, until the record says it is confirmed', async () => {
+  const { itemFor } = await import('./workList.ts')
+  const row = (unconfirmed?: true) => workList({ sessions: [running('a')], agentRuns: [{ id: 'a-r', ...(unconfirmed && { unconfirmed }) }] }).loose[0]!
+  assert.deepEqual([row(true).status, row(true).statusLabel, row(true).subtitle], ['running', null, 'Starting…'])
+  assert.deepEqual([row().status, row().statusLabel, row().subtitle], ['running', 'Working', 'Working…'])
+  assert.equal(itemFor({ agentSessions: [running('a')], runs: [], issues: [], agentRuns: [{ id: 'a-r', unconfirmed: true }] }, 'a')!.subtitle, 'Starting…')
+})
+
 test('Activity order moves a row for a prompt, an answer, a question or an end, never for a step or a thought', () => {
   const step = (s: AgentSession, minutes: number, type: SessionActivity['type']) => addActivity(s, { id: s.id + type + minutes, runId: s.id + '-r', at: at(minutes), type, body: 'x', action: { tool: 'Read', label: '', detail: '', state: 'active' } })
   const older = running('older', { createdAt: at(-30) })

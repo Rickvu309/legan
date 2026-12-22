@@ -46,6 +46,15 @@ test('a run moves from waiting to running to done, as actions, thoughts and a re
   assert.equal(responseOf(session, 'r1')!.body, 'Đã lưu memo.md.')
 })
 
+test('a run its computer has not confirmed still reads as starting, in the thread state and the Work row, until it is confirmed', () => {
+  const claimed = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }])
+  const unconfirmed = { ...claimed, runs: claimed.runs.map(r => ({ ...r, unconfirmed: true as const })) }
+  assert.deepEqual([sessionState(unconfirmed), statusLine(unconfirmed)], ['pending', 'Starting…'])
+  assert.deepEqual([sessionState(claimed), statusLine(claimed)], ['active', 'Working…'])
+  const stopping = { ...unconfirmed, runs: unconfirmed.runs.map(r => ({ ...r, state: 'stopping' as const })) }
+  assert.equal(sessionState(stopping), 'stopping')
+})
+
 test('a reply grows as it is typed and the file being written shows its text and line count until the step ends', () => {
   let session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
     { type: 'started', sessionId: 's-1' },
