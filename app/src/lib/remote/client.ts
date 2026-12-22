@@ -74,7 +74,7 @@ export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
-export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean }
+export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number } }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean }
 
@@ -433,7 +433,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     else if (!rebuild && change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
     remember(m.mutationId)
-    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
+    addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
   }
 
@@ -681,7 +681,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
-    if (entry.again) return keeper!.settle(entry, outcome)
+    if (entry.again) return keeper!.settle(entry, outcome, result.status === 'duplicate' && checked)
     if (entry.rebuild && outcome.status === 'conflict' && outcome.record && !outcome.record.deleted && entry.tries < REBUILDS) {
       setServer(outcome.record)
       markDirty(entry.key)

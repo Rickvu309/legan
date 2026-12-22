@@ -47,7 +47,7 @@ function makeServer() {
   const put = (collection: string, data: Row) => mutate([{ mutationId: `seed-${collection}-${data.id}`, op: 'put', collection, id: data.id, data }])
   const theirs = (collection: string, id: string, data: Data) => mutate([{ mutationId: `theirs-${++seq}`, op: 'patch', collection, id, data }])
   const get = (collection: string, id: string) => rows.get(`${collection}/${id}`)?.data
-  const snapshot = () => ({ seq, records: [...rows].map(([k, row]) => ({ collection: k.split('/')[0]!, id: k.split('/').slice(1).join('/'), data: copy(row.data), rev: row.rev, deleted: row.deleted })) })
+  const snapshot = () => ({ seq, records: [...rows].filter(([, row]) => !row.deleted).map(([k, row]) => ({ collection: k.split('/')[0]!, id: k.split('/').slice(1).join('/'), data: copy(row.data), rev: row.rev, deleted: row.deleted })) })
   return { rows, log, mutate, put, theirs, get, snapshot }
 }
 
@@ -114,9 +114,10 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
     const results = server.mutate(mutations)
     return { status: 200, ok: true, json: async () => ({ results }) }
   }
+  const heard: ((event: { data: string }) => void)[] = []
   class Stream {
     onerror = null
-    addEventListener(type: string, fn: (event: { data: string }) => void) { if (type === 'ready') queueMicrotask(() => { if (!page.dead) fn({ data: '{}' }) }) }
+    addEventListener(type: string, fn: (event: { data: string }) => void) { if (type === 'change') heard.push(fn); if (type === 'ready') queueMicrotask(() => { if (!page.dead) fn({ data: '{}' }) }) }
     close() {}
   }
   let state: State = base()
@@ -147,12 +148,17 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   await turn()
   const change = (key: 'issues' | 'projects' | 'documents', id: string, data: Data) => store.update({ [key]: state[key].map(x => (x.id === id ? { ...x, ...data } : x)) })
   const add = (key: 'issues' | 'projects' | 'documents' | 'auditLog', row: Row) => store.update({ [key]: [row, ...state[key]] })
+  const drop = (key: 'issues' | 'projects' | 'documents', id: string) => store.update({ [key]: state[key].filter(x => x.id !== id) })
   const say = (issue: string, text: string) => store.update({ activity: { ...state.activity, [issue]: [...(state.activity[issue] ?? []), { id: `act-${text}`, text }] } })
+  const hear = (collection: string, id: string) => {
+    const row = server.rows.get(`${collection}/${id}`)!
+    for (const fn of heard) fn({ data: JSON.stringify({ seq: 1e6, mutationId: `heard-${++clock}`, collection, id, ...row }) })
+  }
   const tick = () => { for (const fn of Array.from(timers)) { timers.delete(fn); fn() } }
   const crash = () => { page.dead = true; browser.gone(page) }
   const close = () => { keeper?.save(); crash() }
   const find = (key: 'issues' | 'projects' | 'documents', id: string) => state[key].find(x => x.id === id)
-  return { client, keep, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: string) => keeper!.answer(id, use, record), store, net, late, posts, change, add, say, tick, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
+  return { client, keep, hear, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: string) => keeper!.answer(id, use, record), store, net, late, posts, change, add, drop, say, tick, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
 }
 
 type Page = Awaited<ReturnType<typeof openPage>>
@@ -454,6 +460,90 @@ test('a change answered at once is never written, waiting changes share one writ
   const next = await openPage(server, browser)
   await turn()
   assert.equal(next.questions().length, 0)
+})
+
+test('an edit made before the keeping code has loaded still asks when a newer value came in first', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { restore: false })
+  first.net.fates.push('cut')
+  first.change('issues', 'ISS-1', { title: 'Mine' })
+  first.add('issues', { id: 'ISS-2', title: 'Made', status: 'backlog' })
+  await turn()
+  server.theirs('issues', 'ISS-1', { title: 'Theirs' })
+  first.hear('issues', 'ISS-1')
+  await turn()
+  await first.keep()
+  first.close()
+  const next = await openPage(server, browser)
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], server.get('issues', 'ISS-2')?.['title'], next.questions().map(q => [q.kind, q.mine['title'], q.theirs?.['title']])], ['Theirs', 'Made', [['changed', 'Mine', 'Theirs']]])
+})
+
+test('an item deleted elsewhere after its change had landed stays gone, also after another reload', async () => {
+  for (const made of [false, true]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser)
+    first.net.fates.push('landed')
+    const id = made ? 'ISS-2' : 'ISS-1'
+    if (made) first.add('issues', { id, title: 'Made', status: 'backlog' })
+    else first.change('issues', id, { title: 'Mine' })
+    await turn()
+    first.close()
+    server.mutate([{ mutationId: 'del', op: 'delete', collection: 'issues', id }])
+    const next = await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual([made, next.find('issues', id), next.questions()], [made, undefined, []])
+    next.close()
+    const again = await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual([made, again.find('issues', id), !!server.rows.get(`issues/${id}`)!.deleted], [made, undefined, true])
+  }
+})
+
+test('an item made or changed and then deleted while both waited does not come back, and one made again after a delete does', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { fates: ['cut'] })
+  first.add('issues', { id: 'ISS-2', title: 'Made', status: 'backlog' })
+  first.say('ISS-2', 'created')
+  first.add('auditLog', { id: 'au-2', event: 'Made', issue: 'ISS-2' })
+  first.change('issues', 'ISS-1', { title: 'Mine' })
+  first.drop('issues', 'ISS-2')
+  first.drop('issues', 'ISS-1')
+  first.add('issues', { id: 'ISS-3', title: 'First', status: 'backlog' })
+  first.drop('issues', 'ISS-3')
+  first.add('issues', { id: 'ISS-3', title: 'Again', status: 'backlog' })
+  await turn()
+  first.close()
+  const next = await openPage(server, browser)
+  await turn(30)
+  assert.deepEqual([server.get('issues', 'ISS-2'), next.find('issues', 'ISS-2'), saidOn(server, 'ISS-2'), server.get('auditLog', 'au-2'), server.get('issues', 'ISS-1')?.['title'], server.get('issues', 'ISS-3')?.['title']], [undefined, undefined, [], undefined, 'Old title', 'Again'])
+})
+
+test('after a reload, what is done to a waiting new item whose number was taken never reaches the item that has the number', async () => {
+  for (const deleted of [false, true]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser, { fates: ['cut'] })
+    first.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+    await turn()
+    first.close()
+    await browser.cache.write(server.snapshot())
+    const next = await openPage(server, browser, { restore: false, snapshot: 'never' })
+    server.put('issues', { id: 'ISS-2', title: 'Someone else’s', status: 'backlog', priority: 'low' })
+    await next.keep()
+    for (let i = 0; i < 20 && !next.find('issues', 'ISS-2'); i++) await Promise.resolve()
+    next.change('issues', 'ISS-2', { priority: 'high' })
+    if (deleted) next.drop('issues', 'ISS-2')
+    await turn(30)
+    assert.deepEqual([deleted, server.get('issues', 'ISS-2')?.['title'], server.get('issues', 'ISS-2')?.['priority'], server.rows.get('issues/ISS-2')!.deleted, next.questions().map(q => q.kind)], [deleted, 'Someone else’s', 'low', false, deleted ? [] : ['taken']])
+    if (deleted) continue
+    next.answer(next.questions()[0]!.id, true, 'ISS-4')
+    await turn(30)
+    assert.deepEqual([server.get('issues', 'ISS-4')?.['title'], server.get('issues', 'ISS-4')?.['priority']], ['Mine', 'high'])
+  }
 })
 
 test('typing for a long time after a reload with a kept change collects nothing more, and never a document’s text', async () => {
