@@ -10,13 +10,14 @@ const args = process.argv.slice(2)
 logCall(home, 'gh', args)
 const { mode } = readTool(home, 'gh')
 
+const KNOWN = new Set(['repo view', 'pr create', 'pr view', 'pr list'])
+
 const quit = (code, line) => {
   if (line) console.error(line)
   process.exit(code)
 }
 const git = (cwd, ...rest) => spawnSync('git', rest, { cwd, encoding: 'utf8' })
 
-if (mode === 'missing') quit(127, 'gh: not found')
 if (args[0] === '--version' || args[0] === 'version') {
   console.log('gh version 2.45.0 (2025-07-18)')
   process.exit(0)
@@ -27,7 +28,8 @@ if (topic === 'auth' && action === 'status') {
   console.log('github.com\n  ✓ Logged in to github.com account stock-room-owner (keyring)\n  - Active account: true\n  - Git operations protocol: ssh')
   process.exit(0)
 }
-if (topic !== 'pr' || !['create', 'view', 'list'].includes(action)) quit(1, `stand-in gh: no "${args.join(' ')}"; it knows --version, auth status, pr create, pr view and pr list`)
+if (topic === 'auth' && action === 'git-credential') process.exit(0)
+if (!KNOWN.has(`${topic} ${action}`)) quit(1, `stand-in gh: no "${args.join(' ')}"; it knows --version, auth status, ${[...KNOWN].join(', ')}`)
 if (mode === 'signed_out') quit(4, 'To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.')
 if (mode === 'offline') quit(1, 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
 
@@ -45,10 +47,16 @@ try {
   quit(1, `stand-in gh: ${error.message}`)
 }
 
-const named = (values.repo ?? git(process.cwd(), 'config', '--get', 'remote.origin.url').stdout.trim()).replace(/\.git$/, '').replace(/^.*github\.com[:/]/, '')
+const named = ((topic === 'repo' ? positionals[0] : values.repo) ?? git(process.cwd(), 'config', '--get', 'remote.origin.url').stdout.trim()).replace(/\.git$/, '').replace(/^.*github\.com[:/]/, '')
 if (!named) quit(1, 'no git remotes found')
 const remote = join(remotes, `${named}.git`)
 if (git(home, 'ls-remote', remote).status !== 0) quit(1, `GraphQL: Could not resolve to a Repository with the name '${named}'. (repository)`)
+if (topic === 'repo') {
+  const branch = git(remote, 'symbolic-ref', '--short', 'HEAD').stdout.trim()
+  const facts = { nameWithOwner: named, defaultBranchRef: { name: branch }, isPrivate: true, url: `https://github.com/${named}` }
+  console.log(values.json ? JSON.stringify(Object.fromEntries(values.json.split(',').map(field => [field, facts[field] ?? null]))) : named)
+  process.exit(0)
+}
 const tip = branch => git(remote, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).stdout.trim()
 const pulls = () => (readTool(home, 'gh').pulls ?? []).filter(pull => pull.repository === named)
 const shown = pull => ({ ...pull, headRefOid: tip(pull.headRefName) || pull.headRefOid })
@@ -89,6 +97,7 @@ if (open) quit(1, `a pull request for branch "${head}" into branch "${base}" alr
 const all = readTool(home, 'gh').pulls ?? []
 const number = 41 + all.length
 const url = `https://github.com/${named}/pull/${number}`
-writeTool(home, 'gh', { pulls: [...all, { repository: named, number, url, title: values.title, body, headRefName: head, headRefOid: tip(head), baseRefName: base, state: 'OPEN', isDraft: Boolean(values.draft), createdAt: new Date().toISOString() }] })
+writeTool(home, 'gh', { pulls: [...all, { repository: named, number, url, title: values.title, body, headRefName: head, headRefOid: tip(head), baseRefName: base, state: 'OPEN', isCrossRepository: false, isDraft: Boolean(values.draft), createdAt: new Date().toISOString() }] })
+git(remote, 'update-ref', `refs/pull/${number}/head`, tip(head))
 if (mode === 'lost-answer') quit(1, 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout')
 console.log(url)

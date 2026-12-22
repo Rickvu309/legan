@@ -12,7 +12,6 @@ const quit = (code, line) => {
 
 const node = (host, ip, online) => ({ HostName: host, DNSName: `${host}.stand-in.ts.net.`, OS: 'linux', TailscaleIPs: [ip], Online: online })
 const [command, ...rest] = args
-if (mode === 'missing') quit(127, 'tailscale: not found')
 if (command === 'version') console.log('1.104.6')
 else if (command === 'ip') {
   if (mode === 'stopped') quit(1, 'Tailscale is stopped.')

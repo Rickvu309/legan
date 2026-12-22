@@ -6,7 +6,7 @@ import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { targetFor, workTargets } from './availability.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
-import { LATEST_RUNNER_VERSION } from './install.ts'
+import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import type { ChangeHandler, MachineChange, MachineRef, Part, PartContext } from './parts.ts'
 import { pollBody } from './poll.ts'
@@ -174,13 +174,15 @@ export const machines: Module<MachinesHandle> = {
           if (!set.size) held.delete(machineId)
         }
       }
+      const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
+      const answerOf = (commands: RunnerCommand[]) => ({ commands, ...hint })
       const waiting = wait()
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))
-      if (soon) return c.json({ commands: soon.value })
+      if (soon) return c.json(answerOf(soon.value))
       const answer = waiting.then(
-        commands => ({ commands: revoked.signal.aborted ? [] : commands }),
+        commands => answerOf(revoked.signal.aborted ? [] : commands),
         error => {
           c.get('log').error('machines.poll_failed', { machineId, error })
           throw error

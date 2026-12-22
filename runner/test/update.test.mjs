@@ -6,10 +6,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { buildInstall } from '../install/build.mjs'
 import { legan } from '../home.mjs'
-import { installed, newer, stageUpdate, switchTo } from '../update.mjs'
+import { createUpdater, installed, newer, stageUpdate, switchTo } from '../update.mjs'
+import { calls } from './fake-agents.mjs'
+import { eventually, setup } from './harness.mjs'
 
-async function serve(t, dist, tamper) {
+async function serve(t, dist, tamper, asked = []) {
   const server = createServer((req, res) => {
+    asked.push(req.url)
     try {
       let bytes = readFileSync(join(dist, decodeURIComponent(new URL(req.url, 'http://x').pathname)))
       if (tamper && req.url.endsWith('/cli.mjs')) bytes = Buffer.concat([bytes, Buffer.from('\n')])
@@ -69,4 +72,166 @@ test('a runner run from a checkout, not installed, never updates itself', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-update-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   assert.equal(installed(legan(dir)), false)
+})
+
+const DAY = 24 * 60 * 60 * 1000
+
+async function hinted(t, { site = '9.0.0', newest, version = '0.0.1', ...options } = {}) {
+  const ctx = await setup(t, { backend: { holdMs: 20, newest } })
+  const { home, dir, config } = ctx
+  mkdirSync(join(home.home, 'runner/0.0.1'), { recursive: true })
+  symlinkSync(join(home.home, 'runner/0.0.1'), join(home.home, 'runner/current'), 'junction')
+  const publish = version => buildInstall(join(dir, 'dist'), { version })
+  publish(site)
+  const asked = []
+  const origin = await serve(t, join(dir, 'dist'), false, asked)
+  writeFileSync(join(home.home, 'downloads'), origin)
+  const time = { now: 1_000_000 }
+  const delays = []
+  const lines = []
+  const updater = createUpdater({
+    home, config, version, log: line => lines.push(line), firstMs: DAY, everyMs: DAY, idleMs: 20, clock: () => time.now,
+    later: (run, ms) => { delays.push(ms); setImmediate(run) }, ...options,
+  })
+  const polls = () => ctx.backend.machines.get(config.machineId).polls
+  return {
+    ...ctx, updater, publish, time, delays, lines, polls,
+    current: () => realpathSync(join(home.home, 'runner/current')).split(/[\\/]/).at(-1),
+    checks: () => asked.filter(url => url === '/runner/manifest.json').length,
+    morePolls: async count => { const from = polls(); await eventually(() => polls() >= from + count, 'more polls') },
+    begin() {
+      const started = ctx.start({ onNewest: updater.hear })
+      updater.watch(started.runner)
+      return started
+    },
+  }
+}
+
+test('a runner that hears of a newer version from its poll gets it without waiting for its own timer', async t => {
+  const { begin, updater, current, backend } = await hinted(t)
+  const { ended } = begin()
+  await backend.until(() => backend.log.filter(l => l.route === 'POST /api/runner/poll').length > 5, undefined, 'polls from a server without the hint')
+  assert.equal(current(), '0.0.1')
+  assert.equal(updater.switched(), false)
+  backend.behave({ newest: '9.0.0' })
+  await eventually(updater.switched, 'the switch')
+  assert.equal(await ended, 'closed')
+  assert.equal(updater.switched(), true)
+  assert.equal(current(), '9.0.0')
+})
+
+test('a version the site does not serve yet, or no longer serves, costs one check per few minutes and never a switch', async t => {
+  const { begin, checks, morePolls, current, publish, updater, time, delays, lines } = await hinted(t, { newest: '9.0.0', site: '0.0.1' })
+  const { ended } = begin()
+  await eventually(() => checks() === 1, 'the first check')
+  await morePolls(20)
+  assert.equal(checks(), 1)
+  publish('0.0.0')
+  time.now += 3 * 60 * 1000 - 1
+  await morePolls(20)
+  assert.equal(checks(), 1)
+  assert.equal(delays.length, 1)
+  time.now += 1
+  await eventually(() => checks() === 2, 'the check after a few minutes')
+  await morePolls(20)
+  assert.equal(checks(), 2)
+  assert.equal(current(), '0.0.1')
+  assert.deepEqual(lines, [])
+  publish('9.0.0')
+  time.now += 8 * 60 * 60 * 1000
+  await eventually(updater.switched, 'the switch')
+  assert.equal(await ended, 'closed')
+  assert.equal(current(), '9.0.0')
+})
+
+test('after a rollback a runner stays on the version it has, whatever the server and the site name', async t => {
+  const { begin, checks, morePolls, current, updater, delays } = await hinted(t, { newest: '0.0.1', site: '0.0.1', version: '9.0.0' })
+  begin()
+  await morePolls(20)
+  for (const named of ['9.0.0', '8.9.9', 'latest', '9.0', '../9.0.1', '', null, 10, ['9.0.1'], {}]) updater.hear(named)
+  await morePolls(5)
+  assert.deepEqual(delays, [])
+  assert.equal(checks(), 0)
+  updater.hear('9.0.1')
+  await eventually(() => checks() === 1, 'the check of a site that serves an older version')
+  await morePolls(5)
+  assert.equal(current(), '0.0.1')
+  assert.equal(updater.switched(), false)
+})
+
+test('computers that hear of a version together check at different moments within two minutes, each once', async t => {
+  const { home, config } = await hinted(t)
+  const delays = []
+  for (let i = 0; i < 200; i++) {
+    const { hear } = createUpdater({ home, config, version: '0.0.1', log: () => {}, later: (_run, ms) => delays.push(ms) })
+    for (let poll = 0; poll < 5; poll++) hear('9.0.0')
+  }
+  assert.equal(delays.length, 200)
+  assert.ok(delays.every(ms => ms >= 0 && ms <= 2 * 60 * 1000))
+  for (const [from, to] of [[0, 40_000], [40_000, 80_000], [80_000, 120_000]]) {
+    const count = delays.filter(ms => ms >= from && ms < to).length
+    assert.ok(count > 20, `${count} of 200 checks between ${from} and ${to} ms`)
+  }
+})
+
+test('a check its own timer made during the random delay counts, so the delayed one is left out', async t => {
+  const waiting = []
+  const { updater, checks, time } = await hinted(t, { site: '0.0.1', firstMs: 0, later: run => waiting.push(run) })
+  updater.hear('9.0.0')
+  assert.equal(waiting.length, 1)
+  updater.watch({ runs: new Map() })
+  await eventually(() => checks() === 1, 'the check its timer made')
+  waiting.pop()()
+  updater.hear('9.0.0')
+  assert.equal(waiting.length, 0)
+  time.now -= DAY
+  await eventually(() => { updater.hear('9.0.0'); return waiting.length === 1 }, 'a hint to count after the clock was set back')
+  assert.equal(checks(), 1)
+})
+
+test('a version that needs a newer runtime is reported once and its hint asks for no more checks', async t => {
+  const { dir, updater, checks, morePolls, begin, time, lines } = await hinted(t, { newest: '9.0.0' })
+  const file = join(dir, 'dist/runner/manifest.json')
+  const manifest = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ ...manifest, node: { ...manifest.node, version: '1.2.3' } }))
+  begin()
+  await eventually(() => lines.length === 1, 'the line about the runtime')
+  assert.match(lines[0], /9\.0\.0 is out and needs a newer runtime/)
+  time.now += DAY
+  await morePolls(20)
+  assert.equal(checks(), 1)
+  assert.equal(updater.switched(), false)
+  updater.hear('9.0.1')
+  await eventually(() => checks() === 2, 'the check for the version after it')
+})
+
+test('work holds a downloaded update back, also work given out after the download, and nothing is lost or started twice', async t => {
+  const { begin, backend, updater, morePolls, current, lines, dir, start } = await hinted(t)
+  const { ended, runner } = begin()
+  const first = backend.queueRun({ prompt: '[wait]', folder: 'held-1' })
+  await backend.until(() => backend.events(first.id).some(e => e.type === 'started'), undefined, 'the first run to start')
+  updater.hear('9.0.0')
+  await eventually(() => lines.some(l => l.includes('waits for')), 'the update to wait')
+  const second = backend.queueRun({ prompt: '[wait]', folder: 'held-2' })
+  await backend.until(() => backend.events(second.id).some(e => e.type === 'started'), undefined, 'the second run to start')
+  backend.askStop(first.id)
+  await backend.settled(first.id)
+  await eventually(() => lines.at(-1).includes(`waits for ${second.id} (running)`), 'the update to wait for the second run')
+  await morePolls(20)
+  assert.equal(current(), '0.0.1')
+  assert.equal(runner.runs.size, 1)
+  const { promise, resolve } = Promise.withResolvers()
+  backend.answers.hold = promise
+  const third = backend.queueRun({ prompt: 'write a note', folder: 'held-3' })
+  await backend.until(() => third.status === 'running', undefined, 'the third run to be given out')
+  runner.runs.get(second.id).child.kill('SIGKILL')
+  await eventually(updater.switched, 'the switch')
+  assert.equal(await ended, 'closed')
+  assert.equal(current(), '9.0.0')
+  backend.answers.hold = null
+  resolve()
+  start()
+  await backend.settled(third.id)
+  assert.deepEqual([first, second, third].map(run => run.status), ['stopped', 'failed', 'done'])
+  assert.deepEqual(calls(dir).map(call => call.cwd.split(/[\\/]/).at(-1)), ['held-1', 'held-2', 'held-3'])
 })
