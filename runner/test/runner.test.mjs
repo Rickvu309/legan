@@ -174,6 +174,33 @@ test('stopping a run ends everything the agent started, so no process is left be
   await eventually(() => !alive(grandchild), 'the grandchild to end')
 })
 
+test('a stopped Claude Code reports what it spent, and a result it prints on its way out neither ends the run as done nor sends its files', { skip: process.platform === 'win32' }, async t => {
+  const { backend, start } = await setup(t)
+  start()
+  for (const [prompt, spent] of [['[interrupt] write', { costUsd: 0.02 }], ['[interrupt-done] write', { costUsd: 0.001, finished: true }]]) {
+    const run = backend.queueRun({ prompt, folder: `late-${spent.costUsd}` })
+    await backend.until(() => backend.events(run.id).some(e => e.type === 'text'), 10000, 'the first words')
+    backend.askStop(run.id)
+    await backend.settled(run.id)
+    const { seq, ...end } = backend.events(run.id).at(-1)
+    assert.ok(seq > 1)
+    assert.deepEqual(end, { type: 'stopped', ...spent })
+    assert.deepEqual([run.status, run.uploads], ['stopped', []])
+  }
+})
+
+test('a stop while Claude Code closes after its question ends the run as stopped, with its cost', { skip: process.platform === 'win32' }, async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[ask-linger]', folder: 'ask-stop' })
+  await eventually(() => existsSync(join(home.tasks, 'ask-stop', '.asked')), 'the question')
+  await started(backend, run.id)
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  const { seq: _seq, ...end } = backend.events(run.id).at(-1)
+  assert.deepEqual(end, { type: 'stopped', costUsd: 0.001, finished: true })
+})
+
 test('{ stop: true } from an event post stops the run too', async t => {
   const { backend, start, dir } = await setup(t)
   start()
@@ -193,6 +220,7 @@ test('a question ends the run, and the answer resumes the same agent session', a
   const events = backend.events(asking.id)
   assert.deepEqual(types(events), ['started', 'text', 'question'])
   assert.equal(events.at(-1).text, 'Which year should the summary cover?')
+  assert.deepEqual([events.at(-1).costUsd, events.at(-1).finished], [0.001, true])
   assert.equal(asking.status, 'waiting_input')
   assert.deepEqual(asking.uploads, [])
   const answer = backend.queueRun({ prompt: '2026, thanks', folder: 'q1', resumeSessionId: events[0].sessionId })

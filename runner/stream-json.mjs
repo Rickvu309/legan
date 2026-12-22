@@ -120,7 +120,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
         return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms }]
       }
       const error = (typeof message.result === 'string' && message.result) || message.errors?.join('\n') || `Claude Code ended with ${message.subtype}.`
-      return [...stranded, { type: 'failed', error: clean(error) }]
+      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }) }]
     }
     return []
   }

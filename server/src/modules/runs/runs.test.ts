@@ -796,6 +796,77 @@ test('each run of a session stores its own cost, though Claude Code reports the 
   assert.equal(await cost(doneFor(0.3), 'b5a0c2d4-0000-4000-8000-000000000099'), 0.3)
 })
 
+test('a question, a failure and a stop store what they spent, and only a run whose agent had finished counts toward the next one’s total', async () => {
+  const s = await withNotes()
+  const cost = async (end: Record<string, unknown>) => {
+    const spec = await s.send({ message: 'Go on' })
+    await s.end(spec, [{ type: 'text', text: 'Working.' }, end])
+    return (await s.runs.get(s.accountId, spec.id as RunId))?.costUsd
+  }
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.1 }), 0.1)
+  assert.equal(await cost({ type: 'question', text: 'Which?', costUsd: 0.15, finished: true }), 0.05)
+  assert.equal(await cost({ type: 'stopped', costUsd: 0.17 }), 0.02)
+  assert.equal(await cost({ type: 'failed', error: 'x', costUsd: 0.16 }), 0.01)
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.18 }), 0.03)
+  assert.equal(await cost({ type: 'stopped', costUsd: 0.2, finished: true }), 0.02)
+  assert.equal(await cost({ type: 'stopped' }), null)
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.25 }), 0.05)
+})
+
+test('every file a prompt names reaches the run, also when no agent of the conversation had started before', async () => {
+  for (const before of ['failed', 'stopped'] as const) {
+    const s = await withNotes()
+    const desk = await s.pair(s.accountId, 'Desk')
+    const data = await s.files.put(s.accountId, { name: 'data.csv', body: new TextEncoder().encode('a,b'), source: 'upload', idempotencyKey: 'data' })
+    const first = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Read it', inputs: [{ fileId: data.id, path: 'inputs/data.csv' }] })
+    if (before === 'stopped') await s.runs.stop(s.accountId, first.id)
+    else await s.report(s.token, first.id, (await s.taken()).leaseToken, [{ seq: 1, type: 'failed', error: 'no network' }])
+    await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Try again', machineId: desk.machineId })
+    const [next] = await s.claim(desk.token)
+    assert.match(next?.prompt ?? '', /in this folder too: inputs\/data\.csv\./, before)
+    assert.deepEqual(next?.inputs.map(f => f.path), ['inputs/data.csv'], before)
+  }
+})
+
+test('a run that went back to the queue unreported counts neither as work on the computer that took it nor toward a cost', async () => {
+  const s = await withNotes()
+  const desk = await s.pair(s.accountId, 'Desk')
+  const data = await s.files.put(s.accountId, { name: 'data.csv', body: new TextEncoder().encode('a,b'), source: 'upload', idempotencyKey: 'data' })
+  const requeue = async (id: string) => {
+    s.platform.clock.advance(61_000)
+    await s.runs.sweep()
+    assert.equal((await s.runs.get(s.accountId, id as RunId))?.state, 'queued')
+  }
+  await s.end(await s.send({ message: 'Read it', inputs: [{ fileId: data.id, path: 'inputs/data.csv' }] }), [{ type: 'done', text: 'ok', costUsd: 0.1 }])
+
+  const silent = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Go on', machineId: desk.machineId })
+  assert.deepEqual((await s.claim(desk.token))[0]?.inputs.map(f => f.path), ['inputs/data.csv'])
+  await requeue(silent.id)
+  await s.runs.stop(s.accountId, silent.id)
+  const next = await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Go on', machineId: desk.machineId })
+  const [moved] = await s.claim(desk.token)
+  assert.equal(moved?.id, next.id)
+  assert.deepEqual(moved?.inputs.map(f => f.path), ['inputs/data.csv'])
+  await requeue(next.id)
+  await s.runs.stop(s.accountId, next.id)
+
+  const back = await s.send({ message: 'Go on' })
+  assert.deepEqual([back.resumeSessionId, back.inputs], [AGENT_SESSION, []])
+  await requeue(back.id)
+  const again = await s.taken()
+  assert.deepEqual([again.id, again.resumeSessionId, again.inputs], [back.id, AGENT_SESSION, []])
+  await s.end(again, [{ type: 'done', text: 'ok', costUsd: 0.13 }])
+  assert.equal((await s.runs.get(s.accountId, again.id as RunId))?.costUsd, 0.03)
+})
+
+test('a run that finished without naming its agent session still counts as work on that computer, so no older file is sent over it', async () => {
+  const s = await withNotes()
+  const data = await s.files.put(s.accountId, { name: 'data.csv', body: new TextEncoder().encode('a,b'), source: 'upload', idempotencyKey: 'data' })
+  const first = await s.send({ message: 'Read it', inputs: [{ fileId: data.id, path: 'inputs/data.csv' }] })
+  await s.report(s.token, first.id, first.leaseToken, [{ seq: 1, type: 'done', text: 'ok' }])
+  assert.deepEqual((await s.send({ message: 'Go on' })).inputs, [])
+})
+
 test('a follow-up taken by a computer that does not hold the agent session starts a fresh one with the conversation so far, whether or not that computer was chosen', async () => {
   for (const chosen of [true, false]) {
     const s = await withNotes()
