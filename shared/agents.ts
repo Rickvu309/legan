@@ -89,6 +89,7 @@ export type ActivityAction = {
   label: string
   detail: string
   state: 'active' | 'done' | 'failed'
+  folded?: { tools: Record<string, number>; failed: number }
 }
 
 export type SessionActivity = {
