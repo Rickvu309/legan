@@ -91,6 +91,7 @@ const readyOf = (order: WorkOrder): Ready => {
   if (!name.success) throw new HttpError(422, 'title_required', `Give ${key} a title of up to 300 characters first.`)
   const text = body.safeParse(order.body ?? [])
   if (!text.success) throw unreadable(key, 'invalid_body')
+  if (!text.data.some(block => 'text' in block && typeof block.text === 'string' && block.text.trim())) throw new HttpError(422, 'body_required', `Write what ${key} should build first.`)
   const excluded = longText.safeParse(order.outOfScope ?? '')
   if (!excluded.success) throw unreadable(key, 'invalid_out_of_scope')
   const listed = criteria.safeParse(order.criteria ?? [])
