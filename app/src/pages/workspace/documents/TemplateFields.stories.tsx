@@ -89,7 +89,7 @@ const addMemo = () => {
   const me = getState().session.me
   update(s => ({ documents: [{
     id: memo.id, title: memo.title, owner: me, pinned: false, template: memo.template, fields: memo.fields, guidelines: memo.guidelines, body: memo.blocks as Block[],
-    project: 'q1-launch', team: 'mkt', visibility: 'Marketing', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body: memo.blocks as Block[] }],
+    project: 'q1-launch', team: 'mkt', visibility: 'Advisory', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body: memo.blocks as Block[] }],
     updated: 'Jan 15', group: 'week', touched: Date.now(),
   }, ...s.documents] }))
 }

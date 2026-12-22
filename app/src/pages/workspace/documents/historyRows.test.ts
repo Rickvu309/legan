@@ -5,7 +5,7 @@ import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, loc
 
 type Row = { n: number; author: string | null; reason: string; restoredFrom: number | null; applied: boolean; kept?: boolean; time?: string }
 
-const people: Record<string, string> = { ln: 'Lan Nguyen' }
+const people: Record<string, string> = { ln: 'Lan Nguyễn' }
 const ctx = { me: 'mv', nameOf: (id: string) => people[id] }
 const v = (n: number, over: Partial<Row> = {}): Row => ({ n, author: 'mv', reason: 'edit', restoredFrom: null, applied: true, ...over })
 
@@ -18,7 +18,7 @@ test('my own edits read You, Legan reads Legan, others read their name, a gone p
   assert.equal(authorName('mv', 'mv', ctx.nameOf), 'You')
   assert.equal(historyRow(v(3, { reason: 'conflict' }), ctx).who, 'You')
   assert.equal(authorName('legan', 'mv', ctx.nameOf), 'Legan')
-  assert.equal(authorName('ln', 'mv', ctx.nameOf), 'Lan Nguyen')
+  assert.equal(authorName('ln', 'mv', ctx.nameOf), 'Lan Nguyễn')
   assert.equal(authorName('gone', 'mv', ctx.nameOf), 'Former member')
   assert.equal(authorName(null, 'mv', ctx.nameOf), '')
 })
@@ -100,7 +100,7 @@ test('the autosaves since the last chosen version fold into one row, the newest,
 
 test('an autosave row reads Autosaved, never as a numbered save by you, and names someone else who typed it', () => {
   assert.deepEqual(historyRow(v(7, { reason: 'saved', kept: false }), ctx), { n: 7, title: 'Autosaved', who: '', note: '' })
-  assert.equal(historyRow(v(7, { reason: 'saved', kept: false, author: 'ln' }), ctx).who, 'Lan Nguyen')
+  assert.equal(historyRow(v(7, { reason: 'saved', kept: false, author: 'ln' }), ctx).who, 'Lan Nguyễn')
   assert.deepEqual(historyRow(v(5, { reason: 'saved', kept: true }), ctx), { n: 5, title: 'Version 5', who: 'You', note: '' })
   assert.equal(versionName(v(7, { reason: 'saved', kept: false })), 'the autosave')
   assert.equal(versionName(v(5, { reason: 'saved' })), 'version 5')

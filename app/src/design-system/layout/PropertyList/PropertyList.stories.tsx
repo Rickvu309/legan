@@ -74,7 +74,7 @@ function Inspector({ row, setDate }: InspectorProps) {
   const [status, setStatus] = useState('todo')
   const [priority, setPriority] = useState('none')
   const [assignee, assign] = useState<string | null>('mv')
-  const [project, move] = useState('Q1 launch')
+  const [project, move] = useState('Tax alert')
   const [selected, setSelected] = useState<string[]>([])
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const date = usePopover()
@@ -111,7 +111,7 @@ function Inspector({ row, setDate }: InspectorProps) {
       </PropertySection>
       <PropertySection title="Project">
         <Choice icon="project" label="Project" value={project} onChange={move}
-          options={['Q1 launch', 'Q1 webinar'].map(label => ({ id: label, label }))}>{project}</Choice>
+          options={['Tax alert', 'Client tax briefing'].map(label => ({ id: label, label }))}>{project}</Choice>
       </PropertySection>
     </PropertyList>
   )
@@ -150,8 +150,8 @@ export const Interactive: Story = {
     await expect(c.getByRole('button', { name: /Priority: High/ })).toBeVisible()
     await choose(/Assignee: Tuấn/, 'Unassigned')
     await expect(c.getByRole('button', { name: /Assignee: Unassigned/ })).toBeVisible()
-    await choose(/Project: Q1 launch/, 'Q1 webinar')
-    await expect(c.getByRole('button', { name: /Project: Q1 webinar/ })).toBeVisible()
+    await choose(/Project: Tax alert/, 'Client tax briefing')
+    await expect(c.getByRole('button', { name: /Project: Client tax briefing/ })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /Labels: Add label/ }))
     const email = await screen.findByRole('menuitemcheckbox', { name: 'Email' })
     await userEvent.click(email)
@@ -201,7 +201,7 @@ function MenuRow() {
     <PropertyList>
       <PropertySection title="Project">
         <Choice icon="project" label="Project" value={project} onChange={move}
-          options={[LONG_PROJECT, 'Q1 launch'].map(label => ({ id: label, label }))}>{project}</Choice>
+          options={[LONG_PROJECT, 'Tax alert'].map(label => ({ id: label, label }))}>{project}</Choice>
       </PropertySection>
     </PropertyList>
   )

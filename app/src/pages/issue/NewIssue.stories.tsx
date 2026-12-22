@@ -72,13 +72,13 @@ export const NewIssueMoreActions: Story = {
     const sub = dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })
     await waitFor(() => expect(sub).toHaveFocus())
     await userEvent.keyboard('Book speakers{Control>}{Alt>}l{/Alt}{/Control}')
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Q1 launch brief' }))
-    await expect(dialog.getByRole('button', { name: 'Remove Q1 launch brief' })).toBeVisible()
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Tax alert brief' }))
+    await expect(dialog.getByRole('button', { name: 'Remove Tax alert brief' })).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
     const created = await screen.findByText(/^[A-Z]+-\d+ created$/)
     const id = created.textContent.split(' ')[0]
     const issues = getState().issues
-    await expect(issues.find(i => i.id === id)!.links).toEqual(['Q1 launch brief'])
+    await expect(issues.find(i => i.id === id)!.links).toEqual(['Tax alert brief'])
     await expect(issues.filter(i => i.parent === id).map(i => i.title)).toEqual(['Book speakers'])
   },
 }
@@ -91,7 +91,7 @@ export const NewIssueTemplates: Story = {
     await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
     const search = await screen.findByRole('textbox', { name: 'Apply template…' })
     await waitFor(() => expect(search).toHaveFocus())
-    await expect(screen.getByText('Marketing', { selector: '.menu-label' })).toBeVisible()
+    await expect(screen.getByText('Advisory', { selector: '.menu-label' })).toBeVisible()
     await userEvent.keyboard('client{Enter}')
     await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Client request')
     await expect(dialog.getByRole('button', { name: 'CL' })).toBeVisible()
@@ -103,8 +103,8 @@ export const NewIssueTeamMenu: Story = {
   name: 'New issue, team menu',
   play: async ({ canvasElement }) => {
     const dialog = await compose(canvasElement)
-    await userEvent.click(dialog.getByRole('button', { name: 'MKT' }))
-    await expect(await screen.findByRole('menuitemradio', { name: 'Marketing MKT' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(dialog.getByRole('button', { name: 'ADV' }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'Advisory ADV' })).toHaveAttribute('aria-checked', 'true')
     await expect(screen.queryByRole('textbox', { name: /team/i })).toBeNull()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Finance FIN' }))
     await expect(dialog.getByRole('button', { name: 'FIN' })).toBeVisible()

@@ -22,9 +22,9 @@ const SECTIONS: [string, string, [string, string][]][] = [
 
 const PAGES = [
   ['Issues', 'My issues: assigned, created, subscribed', '?in#/issues'],
-  ['Marketing issues', 'Team list with groups, tree and bulk select', '?in#/team/mkt/issues'],
-  ['Marketing board', 'Drag between columns', '?in#/team/mkt/issues?view=board'],
-  ['Issue', 'Properties, sub-issues, activity', '?in#/issue/MKT-1'],
+  ['Advisory issues', 'Team list with groups, tree and bulk select', '?in#/team/mkt/issues'],
+  ['Advisory board', 'Drag between columns', '?in#/team/mkt/issues?view=board'],
+  ['Issue', 'Properties, sub-issues, activity', '?in#/issue/ADV-1'],
   ['Documents', 'Pinned cards and recent table', '?in#/documents'],
   ['Projects', 'Health, lead, progress', '?in#/projects'],
   ['Inbox', 'Notifications with j and k', '?in#/inbox'],
@@ -78,19 +78,19 @@ function NameDialog({ close, title, save }: { close: () => void; title: string; 
   )
 }
 
-const CONTRACTS = Array.from({ length: 1000 }, (_, i) => ({ id: 'MKT-' + (i + 1), title: 'Review contract ' + (i + 1) }))
+const CONTRACTS = Array.from({ length: 1000 }, (_, i) => ({ id: 'ADV-' + (i + 1), title: 'Review contract ' + (i + 1) }))
 const contractKey = (c: { id: string; title: string }) => c.id
 
 function ListDemo() {
   const [open, setOpen] = useState(true)
   const [rows, setRows] = useState([
-    { id: 'MKT-1', status: 'in-review', title: 'Draft the Q1 launch email', depth: 0 },
-    { id: 'MKT-92', status: 'in-progress', title: 'Confirm the 248 recipients', depth: 1 },
-    { id: 'MKT-93', status: 'todo', title: 'Get final approval', depth: 1 },
+    { id: 'ADV-1', status: 'in-review', title: 'Draft the client tax alert', depth: 0 },
+    { id: 'ADV-92', status: 'in-progress', title: 'Confirm the 248 recipients', depth: 1 },
+    { id: 'ADV-93', status: 'todo', title: 'Get final approval', depth: 1 },
   ])
   const [selected, setSelected] = useState<string[]>([])
   const add = () => openDialog(close => <NameDialog close={close} title="Add sub-issue" save={title => {
-    setRows(old => [...old, { id: 'MKT-' + (91 + old.length), status: 'todo', title, depth: 1 }])
+    setRows(old => [...old, { id: 'ADV-' + (91 + old.length), status: 'todo', title, depth: 1 }])
     setOpen(true)
   }} />)
   return (
@@ -234,7 +234,7 @@ export function Styleguide() {
                 <Text tone="heading" size="lg" weight="semibold">Heading text</Text>
                 <Text>Primary body copy at 13px with optical line height.</Text>
                 <Text tone="muted">Muted metadata and secondary helper copy.</Text>
-                <Inline gap={3}><Text tone="caption" size="xs">Caption 12px</Text><Text mono>MKT-92</Text><Text tone="accent" weight="medium">Legan Green</Text></Inline>
+                <Inline gap={3}><Text tone="caption" size="xs">Caption 12px</Text><Text mono>ADV-92</Text><Text tone="accent" weight="medium">Legan Green</Text></Inline>
               </Stack></Card>
               <Card title="Stack, Inline, Divider and Spinner"><Stack gap={3}>
                 <Inline gap={2}><Badge tone="accent">Atom</Badge><Divider orientation="vertical" style={{ height: 14 }} /><Text tone="muted">Spacing scale</Text><Divider orientation="vertical" style={{ height: 14 }} /><Spinner size={14} label="Syncing" /><Text tone="caption" size="xs">Syncing…</Text></Inline>
@@ -270,7 +270,7 @@ export function Styleguide() {
           <Section id="fields" title="Fields, select and composer">
             <div className="sg-grid">
               <Card title="Inputs, Field and prefix fields"><Stack gap={3}>
-                <Field label="Issue title" description="Keep it short and actionable" required><Input placeholder="Draft Q1 launch email" /></Field>
+                <Field label="Issue title" description="Keep it short and actionable" required><Input placeholder="Draft the client tax alert" /></Field>
                 <PrefixInput aria-label="Workspace URL" prefix="legan.app/" defaultValue="kestrelco" />
                 <PrefixInput aria-label="Filter by name" icon="search" placeholder="Filter by name…" clearable />
                 <Field label="Work email" error="Enter a valid email address"><Input invalid defaultValue="lan@" /></Field>
@@ -291,7 +291,7 @@ export function Styleguide() {
             <div className="sg-grid">
               <Card title="Tabs"><Tabs tabs={[{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active', count: 4 }, { id: 'backlog', label: 'Backlog' }]} value={tab} onChange={setTab} /></Card>
               <Card title="Segmented control"><SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={docView} onChange={setDocView} /></Card>
-              <Card title="Chips, badges and relations"><div className="sg-row"><LabelChip id="email" /><LabelChip id="audience" /><Chip icon="draftDoc">Draft</Chip><Badge tone="accent">Admin</Badge><Badge>2</Badge><Badge dot /><RelationChip type="parent" issueId="MKT-1" title="Q1 launch" progress={{ done: 1, total: 3 }} /></div></Card>
+              <Card title="Chips, badges and relations"><div className="sg-row"><LabelChip id="email" /><LabelChip id="audience" /><Chip icon="draftDoc">Draft</Chip><Badge tone="accent">Admin</Badge><Badge>2</Badge><Badge dot /><RelationChip type="parent" issueId="ADV-1" title="Tax alert" progress={{ done: 1, total: 3 }} /></div></Card>
               <Card title="Keys"><div className="sg-row"><Kbd>⌘</Kbd><Kbd>K</Kbd><Kbd>G</Kbd><Kbd>I</Kbd><Kbd kind="plain">Esc</Kbd></div></Card>
             </div>
           </Section>
@@ -314,7 +314,7 @@ export function Styleguide() {
           <Section id="code" title="Code, mentions and links">
             <div className="sg-grid">
               <Card title="Mentions and resource links"><div className="sg-stack">
-                <div className="sg-row"><MentionChip kind="person" label="Lan Nguyen" avatarId="ln" /><MentionChip kind="issue" label="MKT-1" /><MentionChip kind="project" label="Q1 launch" /><InlineCode>--accent</InlineCode></div>
+                <div className="sg-row"><MentionChip kind="person" label="Lan Nguyễn" avatarId="ln" /><MentionChip kind="issue" label="ADV-1" /><MentionChip kind="project" label="Tax alert" /><InlineCode>--accent</InlineCode></div>
                 <div className="sg-row"><ResourceLink title="PR #3545" subtitle="Merged" icon="railReviews" tone="review" /><ResourceLink title="Launch brief" subtitle="Document" icon="documents" /></div>
               </div></Card>
               <Card title="Code block"><CodeBlock language="jsx" code={'import { Button, CommandMenu } from \'../../design-system\''} /></Card>
@@ -328,7 +328,7 @@ export function Styleguide() {
                 <ContextMenu items={[{ id: 'save', label: 'Save view', icon: 'views', onSelect: saveView }, { id: 'new', label: 'New issue', icon: 'plus', onSelect: create }]}>
                   <Button kind="secondary" onClick={saveView}>Right-click for actions</Button>
                 </ContextMenu>
-                <HoverCard content={<Stack gap={1}><Inline gap={2}><StatusIcon status="in-review" /><Text mono>MKT-1</Text></Inline><Text weight="medium">Draft the Q1 launch email</Text><Text tone="caption" size="xs">Assigned to Lan Nguyen</Text></Stack>}>
+                <HoverCard content={<Stack gap={1}><Inline gap={2}><StatusIcon status="in-review" /><Text mono>ADV-1</Text></Inline><Text weight="medium">Draft the client tax alert</Text><Text tone="caption" size="xs">Assigned to Lan Nguyễn</Text></Stack>}>
                   <Button kind="ghost">Hover for peek</Button>
                 </HoverCard>
               </div></Card>
@@ -345,7 +345,7 @@ export function Styleguide() {
                 {savedView && <Text>Saved {savedView}</Text>}
                 <Button onClick={() => setCmdOpen(true)} kbd="⌘ K">Command menu</Button>
                 <Button onClick={() => setShortcutsOpen(true)} kbd="?">Shortcuts</Button>
-                <Button onClick={() => toast('MKT-1 selected', { action: 'View', onAction: () => go('lists') })}>Show toast</Button>
+                <Button onClick={() => toast('ADV-1 selected', { action: 'View', onAction: () => go('lists') })}>Show toast</Button>
                 <Tooltip label="Tooltips wait 1s" keys="?"><Button onClick={() => setShortcutsOpen(true)}>Hover for shortcut</Button></Tooltip>
               </div>
               <Button kind="ghost" onClick={() => go('lists')}>Select a row to try bulk actions</Button>
@@ -362,13 +362,13 @@ export function Styleguide() {
               <Card title="Property list"><PropertyList><PropertySection title="Properties"><PropertyRow icon={<StatusIcon status="todo" />} label="Status" placeholder="Todo" /><PropertyRow icon={<PriorityIcon priority="high" />} label="Priority" placeholder="High" /></PropertySection></PropertyList></Card>
               <Card title="Settings card"><SettingsSection><SettingsCard><SettingsRow label="Workspace name" description="Shown across teams" control="Kestrel Co" /><SettingsRow label="Announcements" locked /></SettingsCard></SettingsSection></Card>
             </div>
-            <Card title="Activity timeline"><ActivityTimeline title="Activity"><ActivityItem actor="mv" actorName="Tuấn Đỗ" action="created this issue" time="2h ago" /><ActivityItem actor="ln" actorName="Lan Nguyen" action="commented" time="1h ago">Looks ready for final review.</ActivityItem></ActivityTimeline></Card>
+            <Card title="Activity timeline"><ActivityTimeline title="Activity"><ActivityItem actor="mv" actorName="Tuấn Đỗ" action="created this issue" time="2h ago" /><ActivityItem actor="ln" actorName="Lan Nguyễn" action="commented" time="1h ago">Looks ready for final review.</ActivityItem></ActivityTimeline></Card>
           </Section>
 
           <Section id="work" title="Work, diff and timeline">
             <div className="sg-grid">
               <Card title="Work session and approval"><div className="sg-stack">
-                <WorkSessionItem title="Draft Q1 launch email" subtitle="Checking recipient list" status="running" icon="server" active />
+                <WorkSessionItem title="Draft the client tax alert" subtitle="Checking recipient list" status="running" icon="server" active />
                 <WorkSessionTree items={[{ id: 'list', title: 'Check the 248 recipients', subtitle: 'Compared both lists', icon: 'server', children: [{ id: 'dedupe', title: 'Remove duplicates', subtitle: 'Reading recipients.csv', status: 'running', icon: 'server' }, { id: 'split', title: 'Split by plan', subtitle: '3 segments ready', unread: true, icon: 'server' }] }]} />
                 <RunStep title="Read audience segment" detail="248 contacts" status="done" duration="0.8s" />
                 <ApprovalCard title="Approve 248 recipients" summary="Excludes 12 unsubscribed contacts" onApprove={() => toast('Approved')} onReject={() => toast('Rejected')} />

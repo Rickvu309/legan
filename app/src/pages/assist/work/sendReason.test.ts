@@ -33,9 +33,9 @@ test('a failed upload is named before uploads in flight', () => {
 })
 
 test('a busy issue explains itself but never blocks opening it', () => {
-  const issue = { id: 'MKT-84' }
-  assert.deepEqual(sendReason({ busy: true, issue, remote: true }), { text: 'Legan is working on MKT-84. Open it to follow along.', blocked: false })
-  assert.deepEqual(sendReason({ busy: true, issue, waiting: { label: 'Waiting for a computer' } }), { text: 'MKT-84 is waiting for a computer. Open it to see what it needs.', blocked: false })
+  const issue = { id: 'ADV-84' }
+  assert.deepEqual(sendReason({ busy: true, issue, remote: true }), { text: 'Legan is working on ADV-84. Open it to follow along.', blocked: false })
+  assert.deepEqual(sendReason({ busy: true, issue, waiting: { label: 'Waiting for a computer' } }), { text: 'ADV-84 is waiting for a computer. Open it to see what it needs.', blocked: false })
 })
 
 test('ready to send, and a local chat, show nothing', () => {

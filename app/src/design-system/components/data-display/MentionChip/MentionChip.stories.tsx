@@ -32,11 +32,11 @@ const meta = {
   id: 'components-data-display-mentionchip',
   component: MentionChip,
   render: args => <Mention {...args} />,
-  args: { kind: 'person', avatarId: 'ln', label: 'Lan Nguyen', onClick: fn() },
+  args: { kind: 'person', avatarId: 'ln', label: 'Lan Nguyễn', onClick: fn() },
   argTypes: {
     kind: { control: 'inline-radio', options: ['person', 'issue', 'project', 'document'], description: 'What is mentioned.' },
     label: { control: 'text', description: "The name or title. For a person it defaults to the person's name." },
-    id: { control: 'text', description: 'Issue id, like MKT-1. Shown before the title.' },
+    id: { control: 'text', description: 'Issue id, like ADV-1. Shown before the title.' },
     avatarId: { control: 'text', description: 'Person id from the store (ln, mv, hp, tn, legan). Without it the chip shows @.' },
     onClick: { description: 'Makes the chip a button, for opening what it names.' },
     className: { table: { disable: true } },
@@ -50,10 +50,10 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {
   play: async ({ canvasElement, args }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: /Lan Nguyen/ }))
+    await userEvent.click(within(canvasElement).getByRole('button', { name: /Lan Nguyễn/ }))
     await expect(args.onClick).toHaveBeenCalled()
-    const card = await screen.findByRole('dialog', { name: 'Lan Nguyen' })
-    await expect(card).toHaveTextContent('Marketing lead')
+    const card = await screen.findByRole('dialog', { name: 'Lan Nguyễn' })
+    await expect(card).toHaveTextContent('Senior associate')
     await expect(within(card).getByRole('button')).toHaveTextContent('lan@kestrel.example')
     await userEvent.keyboard('{Escape}')
   },
@@ -62,8 +62,8 @@ export const Playground: Story = {
 export const InlineProse: Story = {
   render: () => (
     <p style={{ maxWidth: 440, fontSize: 14, lineHeight: '22px', color: 'var(--body)' }}>
-      <Mention avatarId="ln" kind="person" label="Lan Nguyen" /> asked for a final read of{' '}
-      <Mention kind="issue" id="MKT-1" label="Q1 launch email" /> before Friday.
+      <Mention avatarId="ln" kind="person" label="Lan Nguyễn" /> asked for a final read of{' '}
+      <Mention kind="issue" id="ADV-1" label="Tax alert email" /> before Friday.
       {' '}Check the subject line against <Mention kind="document" label="Brand voice" />.
     </p>
   ),

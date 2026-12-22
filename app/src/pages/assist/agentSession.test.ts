@@ -13,8 +13,8 @@ type StartArgs = Parameters<typeof liveTransport.start>[0]
 type OnEvent = Parameters<typeof liveTransport.subscribe>[1]
 
 const NOW = '2026-12-16T09:00:00.000Z'
-const REQUEST = 'MKT-24: Viết bản ghi nhớ\n\nLưu vào memo.md'
-const memo = () => createSession({ id: 'ses-1', issue: 'MKT-24', title: 'Viết bản ghi nhớ', now: NOW })
+const REQUEST = 'ADV-24: Viết bản ghi nhớ\n\nLưu vào memo.md'
+const memo = () => createSession({ id: 'ses-1', issue: 'ADV-24', title: 'Viết bản ghi nhớ', now: NOW })
 type AgentEvent = Parameters<typeof applyEvent>[2]
 type Deps = Parameters<typeof createRunner>[0]
 type Starts = Pick<AppState, 'pendingWork' | 'stoppedWork'>
@@ -203,9 +203,9 @@ test('the runner resumes the session for a follow-up, refuses a second live run 
   transport.emit('run-2', { type: 'stopped' })
   await box.runner.start('ses-1', { agent: 'codex' })
   assert.deepEqual(transport.calls, [
-    { taskId: 'MKT-24', agent: 'claude', prompt: REQUEST, sessionId: null },
-    { taskId: 'MKT-24', agent: 'claude', prompt: 'Thêm khuyến nghị', sessionId: 'session-42' },
-    { taskId: 'MKT-24', agent: 'codex', prompt: REQUEST + '\n\nThêm khuyến nghị', sessionId: null },
+    { taskId: 'ADV-24', agent: 'claude', prompt: REQUEST, sessionId: null },
+    { taskId: 'ADV-24', agent: 'claude', prompt: 'Thêm khuyến nghị', sessionId: 'session-42' },
+    { taskId: 'ADV-24', agent: 'codex', prompt: REQUEST + '\n\nThêm khuyến nghị', sessionId: null },
   ])
   assert.deepEqual(box.sessions[0]!.runs.map(r => [r.state, r.agent]), [['done', 'claude'], ['stopped', 'claude'], ['queued', 'codex']])
   assert.deepEqual(box.settled, [first, 'run-2'])
@@ -268,12 +268,12 @@ test('an issue in a project brings the project and the text of the documents Leg
 
 test('sources picked in the composer go with the request, and the message keeps its files and connection', async () => {
   const brief = sourcesBrief({
-    documents: [{ title: 'Brand voice guide', lines: ['# Voice', 'Plain, warm and direct.'] }],
+    documents: [{ title: 'House style guide', lines: ['# Voice', 'Plain, warm and direct.'] }],
     issues: [{ id: 'FIN-32', title: 'Follow up on invoice 1042', description: 'Lotus Hotels\nDue Jan 20' }],
   })
   assert.equal(brief, [
     'Documents to use. Their text is below; they are not in this folder.',
-    '- Brand voice guide\n  # Voice\n  Plain, warm and direct.',
+    '- House style guide\n  # Voice\n  Plain, warm and direct.',
     'Issues to use:',
     '- FIN-32: Follow up on invoice 1042\n  Lotus Hotels\n  Due Jan 20',
   ].join('\n'))

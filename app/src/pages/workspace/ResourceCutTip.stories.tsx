@@ -14,7 +14,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const LONG_DOC = 'Q1 launch brief for the regional partners, with the approved budget and the final send plan'
+const LONG_DOC = 'Tax alert brief for the regional partners, with the approved budget and the final send plan'
 const LONG_FILE = 'Quarterly revenue targets by region, channel and partner, final.xlsx'
 const addLongResources = () => update(s => ({
   documents: s.documents.map(d => d.id === 'q1-brief' ? { ...d, title: LONG_DOC } : d),
@@ -42,7 +42,7 @@ const tipAt = (width: number): Story => ({
       await userEvent.unhover(trigger)
       await waitFor(() => expect(frame.queryByRole('tooltip')).toBeNull())
     }
-    const whole = await frame.findByRole('button', { name: /^Customer list notes/ })
+    const whole = await frame.findByRole('button', { name: /^Client list notes/ })
     await userEvent.hover(whole)
     await new Promise(done => setTimeout(done, 900))
     await expect(frame.queryByRole('tooltip'), 'a whole title shows no tooltip').toBeNull()

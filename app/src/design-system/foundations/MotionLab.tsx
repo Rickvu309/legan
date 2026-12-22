@@ -211,9 +211,9 @@ export function PointerVsKeyboard() {
 export function LinearTechniques() {
   const [view, setView] = useState('list')
   const [rows, setRows] = useState<LabRow[]>([
-    { id: 'MKT-1', title: 'Draft the Q1 launch email' },
-    { id: 'MKT-82', title: 'Review the launch FAQ' },
-    { id: 'MKT-84', title: 'Prepare the audience survey' },
+    { id: 'ADV-1', title: 'Draft the client tax alert' },
+    { id: 'ADV-82', title: 'Review the client FAQ' },
+    { id: 'ADV-84', title: 'Clean up the client mailing list' },
     { id: 'FIN-32', title: 'Follow up on invoice 1042' },
   ])
   const seq = useRef(95)
@@ -236,7 +236,7 @@ export function LinearTechniques() {
 
   const insertRow = () => {
     const n = seq.current++
-    setRows(r => [{ id: `MKT-${n}`, title: `Draft newsletter ${n}` }, ...r.slice(0, 4)])
+    setRows(r => [{ id: `ADV-${n}`, title: `Draft newsletter ${n}` }, ...r.slice(0, 4)])
   }
   const shuffleRows = () => setRows(r => [...r.slice(1), r[0]!])
   const removeRow = () => setRows(r => r.filter((_, i) => i !== 1))

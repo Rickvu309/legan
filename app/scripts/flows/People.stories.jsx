@@ -12,7 +12,7 @@ export const TeamInvitation = {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Invite people' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite people' }))
     await expect(dialog.getByRole('checkbox', { name: 'Client work' })).toBeChecked()
-    await expect(dialog.getByRole('checkbox', { name: 'Marketing' })).not.toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Advisory' })).not.toBeChecked()
     await userEvent.click(dialog.getByRole('button', { name: /^Guest/ }))
     await expect(dialog.queryByRole('checkbox', { name: 'Client work' })).toBeNull()
     await userEvent.type(dialog.getByRole('textbox', { name: 'Email addresses' }), 'tariq@example.com')
@@ -30,23 +30,23 @@ export const ArchiveAndRestore = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     async function action(name) {
-      await userEvent.click(await c.findByRole('button', { name: 'More for Marketing' }))
+      await userEvent.click(await c.findByRole('button', { name: 'More for Advisory' }))
       await userEvent.click(await screen.findByRole('menuitem', { name }))
     }
     await action('Make private')
-    await expect(await c.findByRole('row', { name: /Marketing.*Private/ })).toBeVisible()
+    await expect(await c.findByRole('row', { name: /Advisory.*Private/ })).toBeVisible()
     await action('Archive team')
     await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
-    await waitFor(() => expect(c.queryByRole('link', { name: 'Marketing MKT' })).toBeNull())
+    await waitFor(() => expect(c.queryByRole('link', { name: 'Advisory ADV' })).toBeNull())
     navigate('/teams')
     await c.findByRole('table', { name: 'Teams' })
-    await expect(c.queryByRole('row', { name: /Marketing/ })).toBeNull()
+    await expect(c.queryByRole('row', { name: /Advisory/ })).toBeNull()
     navigate('/settings/teams')
     await userEvent.click(await c.findByRole('button', { name: 'Show teams: Active' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Archived' }))
     await action('Restore team')
     navigate('/teams')
-    await expect(await c.findByRole('row', { name: /Marketing.*Private/ })).toBeVisible()
+    await expect(await c.findByRole('row', { name: /Advisory.*Private/ })).toBeVisible()
   },
 }
 

@@ -10,7 +10,7 @@ export const PauseAndResume = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Legan' }))
     await expect(c.getByRole('button', { name: 'Test with a brief' })).toBeDisabled()
-    navigate('/issue/MKT-1')
+    navigate('/issue/ADV-1')
     await c.findByRole('button', { name: 'Add to favorites' })
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     navigate('/workbench')
@@ -28,13 +28,13 @@ export const RestrictTeam = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: /^Teams Legan/ }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Marketing' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Advisory' }))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Test with a brief' }))
     await userEvent.click(await c.findByRole('button', { name: 'Add to chat' }))
     await screen.findByRole('menuitemcheckbox', { name: /^FIN-32 / })
-    await expect(screen.queryByRole('menuitemcheckbox', { name: /^MKT-/ })).toBeNull()
-    await expect(screen.queryByRole('menuitemcheckbox', { name: 'Q1 launch brief' })).toBeNull()
+    await expect(screen.queryByRole('menuitemcheckbox', { name: /^ADV-/ })).toBeNull()
+    await expect(screen.queryByRole('menuitemcheckbox', { name: 'Tax alert brief' })).toBeNull()
     await userEvent.keyboard('{Escape}')
     navigate('/workbench/email')
     await expect(await c.findByText('Legan doesn’t have access to this team')).toBeVisible()
@@ -73,7 +73,7 @@ export const RecoverMailbox = {
 }
 
 export const RetryFailedOnly = {
-  ...page('/review/MKT-1'),
+  ...page('/review/ADV-1'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const click = async name => userEvent.click(await c.findByRole('button', { name }))
@@ -81,7 +81,7 @@ export const RetryFailedOnly = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Delays, then fails 12' }))
     await click('Request Lan’s review')
     await click('More')
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Review as Lan Nguyen' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Review as Lan Nguyễn' }))
     await click('Approve audience')
     await click('Reconnect Gmail')
     const dialog = within(await screen.findByRole('dialog', { name: 'Reconnect Gmail' }))

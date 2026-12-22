@@ -47,32 +47,32 @@ const SEED_LABEL_META: Record<string, LabelMeta> = {
   invoice: { description: 'Payment reminders and receipts', issues: 14, applied: 'Jan 14', created: 'Nov 2', order: 4 },
   report: { description: 'Weekly and monthly updates', issues: 11, applied: 'Jan 9', created: 'Nov 2', order: 5 },
   meeting: { description: 'Notes and follow-ups for clients', issues: 8, applied: 'Jan 14', created: 'Dec 1', order: 6 },
-  event: { description: 'Webinars and client events', issues: 6, applied: 'Jan 14', created: 'Dec 2', order: 7 },
+  event: { description: 'Briefings and client events', issues: 6, applied: 'Jan 14', created: 'Dec 2', order: 7 },
   budget: { description: 'Spending plans and approvals', issues: 5, applied: 'Jan 8', created: 'Dec 5', order: 8 },
 }
 
 const TEMPLATE_BODY = {
   'meeting-follow-up': 'Hi {{first name}},\n\nThanks for meeting on {{meeting day}}. I’ll share {{deliverable}} by {{due date}}. Could you send the names of the people joining the first session?\n\n{{sender}}',
   'invoice-reminder': 'Hi {{first name}},\n\nA quick reminder that invoice {{invoice number}} for {{amount}} is due on {{due date}}. Please let me know if anything is unclear.\n\n{{sender}}',
-  'launch-email': 'Hi {{first name}},\n\nWe’re launching {{project}} on {{launch date}}. Here is what changes for you and where to find more.\n\n{{sender}}',
+  'launch-email': 'Hi {{first name}},\n\nThe rules on {{topic}} change on {{effective date}}. Here is what it means for your company and what to prepare.\n\n{{sender}}',
   'weekly-update': 'Hi team,\n\nThis week on {{project}}: {{highlights}}. Next week we focus on {{next steps}}.\n\n{{sender}}',
   'client-request': 'A client asked for {{deliverable}} by {{due date}}.\n\nContext: {{notes}}',
-  'campaign-brief': 'Goal: {{goal}}\nAudience: {{audience}}\nLaunch date: {{launch date}}\n\n{{notes}}',
+  'campaign-brief': 'Client: {{client}}\nQuestion to answer: {{question}}\nDeliverable: {{deliverable}}\nDue: {{due date}}\n\n{{notes}}',
 }
 
 function seedTemplates(): IssueTemplate[] {
   return [
     { id: 'meeting-follow-up', type: 'draft', name: 'Meeting follow-up', subject: 'Next steps from our kickoff', body: TEMPLATE_BODY['meeting-follow-up'], team: 'cl', owner: 'mv', updated: 'Jan 10' },
     { id: 'invoice-reminder', type: 'draft', name: 'Invoice reminder', subject: 'Invoice {{invoice number}} is due {{due date}}', body: TEMPLATE_BODY['invoice-reminder'], team: 'fin', owner: 'hp', updated: 'Jan 6' },
-    { id: 'launch-email', type: 'draft', name: 'Launch email', subject: 'Introducing {{project}}', body: TEMPLATE_BODY['launch-email'], team: 'mkt', owner: 'ln', updated: 'Jan 12' },
+    { id: 'launch-email', type: 'draft', name: 'Client alert', subject: '{{topic}}: what to prepare by {{due date}}', body: TEMPLATE_BODY['launch-email'], team: 'mkt', owner: 'ln', updated: 'Jan 12' },
     { id: 'weekly-update', type: 'draft', name: 'Weekly project update', subject: 'Weekly update: {{project}}', body: TEMPLATE_BODY['weekly-update'], team: 'ops', owner: 'tn', updated: 'Dec 19' },
     { id: 'client-request', type: 'issue', name: 'Client request', subject: 'Client request: {{deliverable}}', body: TEMPLATE_BODY['client-request'], team: 'cl', owner: 'mv', updated: 'Dec 2' },
-    { id: 'campaign-brief', type: 'issue', name: 'Campaign brief', subject: 'Campaign brief: {{project}}', body: TEMPLATE_BODY['campaign-brief'], team: 'mkt', owner: 'ln', updated: 'Nov 28' },
+    { id: 'campaign-brief', type: 'issue', name: 'Engagement brief', subject: 'Engagement brief: {{client}}', body: TEMPLATE_BODY['campaign-brief'], team: 'mkt', owner: 'ln', updated: 'Nov 28' },
   ]
 }
 
 function seedAudit(): AuditEntry[] {
-  const issue = 'MKT-1'
+  const issue = 'ADV-1'
   return [
     { id: 'au1', date: 'Jan 15', time: '9:00 AM', actor: 'gmail', event: 'Accepted 248 messages', issue },
     { id: 'au2', date: 'Jan 15', time: '8:59 AM', actor: 'mv', event: 'Approved revision 2 and sent', issue },
@@ -148,7 +148,7 @@ const STARTER_LABELS: Record<string, string> = {
   invoice: 'Invoices, payments and receipts',
   report: 'Regular reports and summaries',
   meeting: 'Meetings, notes and follow-ups',
-  event: 'Events, webinars and visits',
+  event: 'Events, briefings and visits',
   budget: 'Spending plans and approvals',
 }
 

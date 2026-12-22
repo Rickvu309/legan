@@ -10,7 +10,7 @@ Type this first, before grep, cat or sed, to learn where something lives and wha
 Give it any one of:
   words seen on screen   "No results"           the file:line that draws them and the component around them
   a name                 IssueRow, followUp     where it is defined, then its card
-  a route                /issue/MKT-1           the route line, its area and the screen it draws
+  a route                /issue/ADV-1           the route line, its area and the screen it draws
   a story id             pages-inbox--inbox     the story, its siblings and what it renders
   a CSS class            .il-chip               its rules, the markup using it, the parity roles measuring it
   a token or value       --text-sm, 13px, #fff  what the token holds, which tokens hold the value, hand-written uses

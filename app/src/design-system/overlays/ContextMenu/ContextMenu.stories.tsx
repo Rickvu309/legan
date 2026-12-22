@@ -18,9 +18,9 @@ interface ContextMenuStoryArgs extends ContextMenuProps {
 }
 
 const ISSUES: StoryIssue[] = [
-  { id: 'MKT-12', title: 'Draft engagement letter for Halcyon', status: 'todo', priority: 'high' },
-  { id: 'MKT-14', title: 'Review intake answers from new client', status: 'in-progress', priority: 'medium' },
-  { id: 'MKT-17', title: 'Send fee estimate to Northwind', status: 'backlog', priority: 'low' },
+  { id: 'ADV-12', title: 'Draft engagement letter for Halcyon', status: 'todo', priority: 'high' },
+  { id: 'ADV-14', title: 'Review intake answers from new client', status: 'in-progress', priority: 'medium' },
+  { id: 'ADV-17', title: 'Send fee estimate to Northwind', status: 'backlog', priority: 'low' },
 ]
 
 const actions = (issue: StoryIssue, onSelect: (action: string) => void, setStatus: (id: string, status: string) => void): MenuItem[] => [
@@ -81,11 +81,11 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {
   play: async ({ canvasElement, args }) => {
-    const row = within(canvasElement).getByRole('listitem', { name: /MKT-14/ })
+    const row = within(canvasElement).getByRole('listitem', { name: /ADV-14/ })
     const r = row.getBoundingClientRect()
     fireEvent.contextMenu(row, { clientX: r.left + 120, clientY: r.top + 20 })
     await userEvent.click(await screen.findByRole('menuitem', { name: /Copy link/ }))
-    await expect(args.onSelect).toHaveBeenCalledWith('copy:MKT-14')
+    await expect(args.onSelect).toHaveBeenCalledWith('copy:ADV-14')
     await expect(screen.queryByRole('menuitem', { name: /Copy link/ })).toBeNull()
 
     fireEvent.contextMenu(row, { clientX: r.left + 40, clientY: r.top + 20 })

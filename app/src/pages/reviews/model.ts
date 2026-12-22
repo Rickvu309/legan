@@ -241,9 +241,9 @@ export function approveAudience(id: string) {
   commit(id, x => ({
     ...x, status: 'audience-approved',
     reviewers: x.reviewers.map(p => ({ ...p, decision: 'approved', at: time })),
-    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: 'Lan Nguyen approved the audience', sub: `Revision ${x.rev}, ${s.included} included, ${s.unsub} excluded`, time, who: 'ln' }],
+    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: 'Lan Nguyễn approved the audience', sub: `Revision ${x.rev}, ${s.included} included, ${s.unsub} excluded`, time, who: 'ln' }],
   }))
-  setIssue('MKT-92', { status: 'done' })
+  setIssue('ADV-92', { status: 'done' })
   activity(r.issue, 'ln', `approved the audience for revision ${r.rev}`, 'event', time)
   setAs('mv')
   toast('Audience approved')
@@ -309,7 +309,7 @@ export function approveAndSend(id: string) {
 
 function finishIssue(r: Review, text: string, line: string) {
   setIssue(r.issue, { status: 'done' })
-  if (r.issue === 'MKT-1') setIssue('MKT-93', { status: 'done' })
+  if (r.issue === 'ADV-1') setIssue('ADV-93', { status: 'done' })
   activity(r.issue, 'mv', text)
   notify(r, 'legan', line, `${r.issue} is marked done.`, 'Sent')
 }

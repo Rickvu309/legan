@@ -10,18 +10,18 @@ const column = (root, name) => [...root.querySelectorAll('.il-drop')].find(c => 
 export const BoardDropCompletesSubIssues = {
   ...page('/team/mkt/issues?view=board&tab=all'),
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(card(canvasElement, 'MKT-1')).toBeTruthy())
-    const from = card(canvasElement, 'MKT-1')
+    await waitFor(() => expect(card(canvasElement, 'ADV-1')).toBeTruthy())
+    const from = card(canvasElement, 'ADV-1')
     const to = column(canvasElement, 'Done')
     const dataTransfer = new DataTransfer()
     from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }))
     to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }))
     to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
     from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }))
-    navigate('/issue/MKT-1')
+    navigate('/issue/ADV-1')
     const c = within(canvasElement)
-    await expect(await c.findByText(/marked MKT-1 as Done/)).toBeVisible()
-    for (const id of ['MKT-92', 'MKT-93']) await expect(c.getByRole('button', { name: `${id} is Done. Toggle done` })).toBeVisible()
+    await expect(await c.findByText(/marked ADV-1 as Done/)).toBeVisible()
+    for (const id of ['ADV-92', 'ADV-93']) await expect(c.getByRole('button', { name: `${id} is Done. Toggle done` })).toBeVisible()
   },
 }
 
@@ -29,10 +29,10 @@ export const BoardModClickSelects = {
   ...page('/team/mkt/issues?view=board&tab=all'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const open = await c.findByRole('button', { name: /^MKT-82 / })
+    const open = await c.findByRole('button', { name: /^ADV-82 / })
     open.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
     await waitFor(() => expect(c.getByText('1 selected')).toBeVisible())
-    await expect(card(canvasElement, 'MKT-82')).toBeTruthy()
+    await expect(card(canvasElement, 'ADV-82')).toBeTruthy()
     await userEvent.keyboard('{Escape}')
   },
 }
@@ -51,20 +51,20 @@ export const IssueSubscriptionMatchesList = {
   ...page('/issues?tab=subscribed'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('checkbox', { name: 'Select MKT-93' })).toBeInTheDocument()
-    navigate('/issue/MKT-93')
+    await expect(await c.findByRole('checkbox', { name: 'Select ADV-93' })).toBeInTheDocument()
+    navigate('/issue/ADV-93')
     await expect(await c.findByRole('button', { name: 'Unsubscribe' })).toBeVisible()
   },
 }
 
 export const IssueFavoriteSyncsWithList = {
-  ...page('/issue/MKT-84'),
+  ...page('/issue/ADV-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Add to favorites' }))
     await expect(c.getByRole('button', { name: 'Remove from favorites' })).toBeVisible()
     navigate('/issues')
-    const row = (await c.findByRole('checkbox', { name: 'Select MKT-84' })).closest('[role=listitem]')
+    const row = (await c.findByRole('checkbox', { name: 'Select ADV-84' })).closest('[role=listitem]')
     await userEvent.pointer({ keys: '[MouseRight]', target: row })
     const item = await screen.findByRole('menuitem', { name: /Unfavorite/ })
     await waitFor(() => expect(item).toBeVisible())
@@ -76,7 +76,7 @@ export const ListShiftDOpensDueDate = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('checkbox', { name: 'Select MKT-1' })
+    await c.findByRole('checkbox', { name: 'Select ADV-1' })
     await userEvent.keyboard('j')
     await userEvent.keyboard('{Shift>}D{/Shift}')
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Due date' })).toBeVisible())
@@ -85,7 +85,7 @@ export const ListShiftDOpensDueDate = {
 }
 
 export const IssueShiftPOpensProject = {
-  ...page('/issue/MKT-84'),
+  ...page('/issue/ADV-84'),
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('textbox', { name: 'Title' })
     await userEvent.keyboard('{Shift>}P{/Shift}')
@@ -100,14 +100,14 @@ export const AssignIssuePrefillsAssignee = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Assign an issue' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
-    const assignee = dialog.getByRole('button', { name: /Lan Nguyen/ })
+    const assignee = dialog.getByRole('button', { name: /Lan Nguyễn/ })
     await waitFor(() => expect(assignee).toBeVisible())
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Create issue' })).toBeVisible())
   },
 }
 
 export const UndoWhileCreating = {
-  ...page('/issue/MKT-93'),
+  ...page('/issue/ADV-93'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Issue options' }))
@@ -118,10 +118,10 @@ export const UndoWhileCreating = {
     await userEvent.click(dialog.getByRole('button', { name: 'Delegate to Legan' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Check contract details')
     await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
-    await screen.findByText('MKT-94 created')
+    await screen.findByText('ADV-94 created')
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Get final approval')
-    navigate('/issue/MKT-94')
+    navigate('/issue/ADV-94')
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue('Check contract details'))
     await expect(c.queryByRole('link', { name: 'Open in Work' })).toBeNull()
   },
@@ -131,7 +131,7 @@ export const NewIssueStartsTask = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('checkbox', { name: 'Select MKT-1' })
+    await c.findByRole('checkbox', { name: 'Select ADV-1' })
     await userEvent.keyboard('c')
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Prepare client agenda')

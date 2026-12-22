@@ -28,7 +28,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const ROWS: [string, string, string, number][] = [['MKT-1', 'in-review', 'Draft the Q1 launch email', 0], ['MKT-92', 'in-progress', 'Confirm the 248 recipients', 1], ['MKT-93', 'todo', 'Get final approval', 1]]
+const ROWS: [string, string, string, number][] = [['ADV-1', 'in-review', 'Draft the client tax alert', 0], ['ADV-92', 'in-progress', 'Confirm the 248 recipients', 1], ['ADV-93', 'todo', 'Get final approval', 1]]
 function Rows() {
   return ROWS.map(([id, st, title, depth], i) => (
     <IssueRow key={id} id={id} title={title} status={st} priority="none" depth={depth} last={i === ROWS.length - 1}
@@ -44,7 +44,7 @@ export const Tinted: Story = {
       glyph={<StatusIcon status={status} />} tint={{ 'in-review': 'var(--review)', 'in-progress': 'var(--pending)', todo: 'var(--status-todo)', done: 'var(--accent)' }[status]} onToggle={fn()} />
   ))}</>,
 }
-export const PersonGroup: Story = { args: { label: 'Lan Nguyen', count: 2, glyph: <Avatar id="ln" size={16} />, open: true, onToggle: fn() } }
+export const PersonGroup: Story = { args: { label: 'Lan Nguyễn', count: 2, glyph: <Avatar id="ln" size={16} />, open: true, onToggle: fn() } }
 export const GroupWithRows: Story = {
   render: function Render(args) {
     const [open, setOpen] = useState(true)

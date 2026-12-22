@@ -50,7 +50,7 @@ export const SearchRunsOnEnter = {
 const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + actions.startWork({ issue }) })
 
 export const WorkSessionShowsIssueAnswer = {
-  ...issueSession('MKT-84'),
+  ...issueSession('ADV-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Session details' }))
@@ -58,7 +58,7 @@ export const WorkSessionShowsIssueAnswer = {
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 9000 })
     await expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
     const answer = canvasElement.querySelector('.as-ses-col .ses-response').textContent
-    await userEvent.click(details.getByRole('link', { name: /^Work item: MKT-84/ }))
+    await userEvent.click(details.getByRole('link', { name: /^Work item: ADV-84/ }))
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(card.getByText(answer)).toBeVisible()
     await expect(card.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
@@ -70,7 +70,7 @@ export const WorkStaysUntilMarkedDone = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const open = within(await c.findByRole('navigation', { name: 'Chats' }))
-    const brief = /^Tighten the Q1 launch brief/
+    const brief = /^Tighten the tax alert brief/
     open.getByRole('link', { name: brief }).focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as done' }))
@@ -98,7 +98,7 @@ export const WorkStaysUntilMarkedDone = {
 }
 
 export const WorkedForOpensTools = {
-  ...issueSession('MKT-84'),
+  ...issueSession('ADV-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const worked = await waitFor(() => c.getByRole('button', { name: /^Worked for/ }), { timeout: 9000 })
@@ -129,8 +129,8 @@ export const SessionHeaderMenu = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Rename chat' }))
     const name = dialog.getByRole('textbox', { name: 'Chat name' })
     await userEvent.clear(name)
-    await userEvent.type(name, 'Q1 launch email{Enter}')
-    await waitFor(() => expect(canvasElement.querySelector('.as-sess-name')).toHaveTextContent('Q1 launch email'))
+    await userEvent.type(name, 'Tax alert email{Enter}')
+    await waitFor(() => expect(canvasElement.querySelector('.as-sess-name')).toHaveTextContent('Tax alert email'))
     canvasElement.ownerDocument.activeElement?.blur()
     await userEvent.keyboard('{Shift>}R{/Shift}')
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Rename chat' })).toBeVisible())
@@ -166,11 +166,11 @@ export const WorkCStartsNewChat = {
 }
 
 export const WorkRunWaitsForReview = {
-  ...issueSession('MKT-84'),
+  ...issueSession('ADV-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByRole('button', { name: /^Worked for/ })).toBeVisible(), { timeout: 9000 })
-    navigate('/issue/MKT-84')
+    navigate('/issue/ADV-84')
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(card.getByText('finished')).toBeVisible()
     await expect(c.getAllByText('In Progress').length).toBeGreaterThan(0)
@@ -205,7 +205,7 @@ export const FavoriteAgent = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Add to favorites' }))
     navigate('/issues')
-    await c.findByRole('checkbox', { name: 'Select MKT-1' })
+    await c.findByRole('checkbox', { name: 'Select ADV-1' })
     await userEvent.click(c.getByRole('link', { name: 'Legan' }))
     await userEvent.click(await c.findByRole('button', { name: 'Remove from favorites' }))
     await expect(c.queryByRole('link', { name: 'Legan' })).toBeNull()
@@ -220,7 +220,7 @@ async function compose(canvasElement, tab) {
   await expect(dialog.getByRole('button', { name: 'Send' })).toBeDisabled()
   await userEvent.click(dialog.getByRole('button', { name: 'Add' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Context' }))
-  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Brand voice guide' }))
+  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'House style guide' }))
   await userEvent.upload(dialog.getByLabelText('Attach files'), new File([''], 'plan.txt'))
   await userEvent.type(dialog.getByRole('textbox'), 'Summarize this')
   return dialog
@@ -232,11 +232,11 @@ export const ChatKeepsContextInWork = {
     const dialog = await compose(canvasElement, 'Chat')
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
     const sources = async () => within(await screen.findByRole('group', { name: 'Chat sources' }))
-    await expect((await sources()).getByText('Brand voice guide')).toBeVisible()
+    await expect((await sources()).getByText('House style guide')).toBeVisible()
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
     await userEvent.click(screen.getByRole('link', { name: 'Open in Work' }))
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
-    await expect((await sources()).getByText('Brand voice guide')).toBeVisible()
+    await expect((await sources()).getByText('House style guide')).toBeVisible()
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
   },
 }
@@ -257,7 +257,7 @@ export const CodeUsesSelectedDocument = {
     await waitFor(() => expect(screen.getByText('Google Drive')).toBeVisible())
     await userEvent.click(await screen.findByRole('button', { name: 'Session details' }))
     const sources = within(await screen.findByRole('region', { name: 'Sources' }))
-    await userEvent.click(sources.getByRole('button', { name: /^Brand voice guide/ }))
+    await userEvent.click(sources.getByRole('button', { name: /^House style guide/ }))
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/document/brand-voice'))
   },
 }

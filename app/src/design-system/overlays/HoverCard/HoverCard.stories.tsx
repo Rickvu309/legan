@@ -34,15 +34,15 @@ export const Playground: Story = {
         <Stack gap={2}>
           <Inline gap={2}>
             <StatusIcon status="in-review" />
-            <Text variant="card-id" tone="muted">MKT-1</Text>
+            <Text variant="card-id" tone="muted">ADV-1</Text>
             <Badge size="sm" tone="neutral">In review</Badge>
           </Inline>
-          <Text size="sm" weight="medium" tone="heading">Draft the Q1 launch email</Text>
-          <Text size="xs" tone="muted">Announce the Q1 launch to 248 active customers on Jan 15.</Text>
+          <Text size="sm" weight="medium" tone="heading">Draft the client tax alert</Text>
+          <Text size="xs" tone="muted">Send the 2026 tax finalisation alert to 248 active clients on Jan 15.</Text>
         </Stack>
       }
     >
-      <Button href="./?path=/story/pages--issue" target="_top">MKT-1</Button>
+      <Button href="./?path=/story/pages--issue" target="_top">ADV-1</Button>
     </HoverCard>
   ),
 }
@@ -51,15 +51,15 @@ export const Dismiss: Story = {
   render: Playground.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const btn = c.getByRole('link', { name: 'MKT-1' })
+    const btn = c.getByRole('link', { name: 'ADV-1' })
     await userEvent.hover(btn)
     const body = within(document.body)
-    await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
+    await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the client tax alert')
     await userEvent.unhover(btn)
     await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
     await userEvent.tab()
     await expect(btn).toHaveFocus()
-    await waitFor(() => expect(btn).toHaveAccessibleDescription(/Draft the Q1 launch email/))
+    await waitFor(() => expect(btn).toHaveAccessibleDescription(/Draft the client tax alert/))
     await userEvent.keyboard('{Escape}')
     await expect(btn).toHaveFocus()
     await expect(btn).not.toHaveAttribute('aria-describedby')
@@ -68,8 +68,8 @@ export const Dismiss: Story = {
 }
 
 const ROWS = [
-  { id: 'MKT-1', title: 'Draft the Q1 launch email' },
-  { id: 'MKT-82', title: 'Review the launch FAQ' },
+  { id: 'ADV-1', title: 'Draft the client tax alert' },
+  { id: 'ADV-82', title: 'Review the client FAQ' },
   { id: 'FIN-32', title: 'Follow up on invoice 1042' },
 ]
 const frame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
@@ -95,12 +95,12 @@ export const MovingAlongAList: Story = {
     const body = within(document.body)
     const [first, second, third] = ROWS.map(r => c.getByRole('link', { name: r.id })) as [HTMLElement, HTMLElement, HTMLElement]
     await userEvent.hover(first)
-    await expect(await body.findByRole('tooltip', {}, { timeout: 1500 })).toHaveTextContent('Draft the Q1 launch email')
+    await expect(await body.findByRole('tooltip', {}, { timeout: 1500 })).toHaveTextContent('Draft the client tax alert')
     await userEvent.unhover(first)
     await userEvent.hover(second)
     await frame()
     await expect(body.getAllByRole('tooltip')).toHaveLength(1)
-    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the client FAQ')
     await expect(body.getByRole('tooltip')).toHaveAttribute('data-instant')
     await userEvent.unhover(second)
     await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
@@ -132,7 +132,7 @@ export const KeysMoveWithoutCards: Story = {
     await userEvent.tab()
     await expect(second).toHaveFocus()
     await frame()
-    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the client FAQ')
   },
 }
 
@@ -146,7 +146,7 @@ export const PressCloses: Story = {
     const [first, second] = ROWS.map(r => c.getByRole('link', { name: r.id })) as [HTMLElement, HTMLElement, HTMLElement]
     await userEvent.hover(first)
     await new Promise(ok => setTimeout(ok, 700))
-    await expect(body.getByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Draft the client tax alert')
     await userEvent.pointer({ keys: '[MouseLeft>]', target: first })
     await frame()
     await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
@@ -158,7 +158,7 @@ export const PressCloses: Story = {
     await new Promise(ok => setTimeout(ok, 300))
     await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
     await new Promise(ok => setTimeout(ok, 400))
-    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the client FAQ')
     await userEvent.unhover(second)
   },
 }
@@ -173,7 +173,7 @@ export const StillPointerOpensNothing: Story = {
   name: 'A trigger that moves under a still pointer opens nothing',
   render: Playground.render,
   play: async ({ canvasElement, args }) => {
-    const btn = within(canvasElement).getByRole('link', { name: 'MKT-1' })
+    const btn = within(canvasElement).getByRole('link', { name: 'ADV-1' })
     const body = within(document.body)
     at(btn, 'pointerover')
     at(btn, 'pointerenter')
@@ -181,7 +181,7 @@ export const StillPointerOpensNothing: Story = {
     await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
     const start = performance.now()
     at(btn, 'pointermove', 1)
-    await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
+    await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the client tax alert')
     await expect(performance.now() - start).toBeGreaterThanOrEqual(args.openDelay!)
     at(btn, 'pointerout')
     at(btn, 'pointerleave')
@@ -219,10 +219,10 @@ export const HandoffLeavesNoGhost: Story = {
     const body = within(document.body)
     const [first, second] = ROWS.map(r => c.getByRole('link', { name: r.id })) as [HTMLElement, HTMLElement, HTMLElement]
     await userEvent.hover(first)
-    await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email'), { timeout: 1500 })
+    await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent('Draft the client tax alert'), { timeout: 1500 })
     await userEvent.unhover(first)
     await userEvent.hover(second)
-    await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ'))
+    await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent('Review the client FAQ'))
     await expect(ghosts()).toEqual([])
     await userEvent.pointer({ keys: '[MouseLeft>]', target: second })
     await frame()

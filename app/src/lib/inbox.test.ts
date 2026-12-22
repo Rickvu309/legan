@@ -30,9 +30,9 @@ test('the unread count leaves out a row while it sleeps and counts it once it wa
 
 test('one issue is one thread: its newest event leads, older ones follow, and a note with no issue stands alone', () => {
   const inbox = [
-    { id: 'n3', issue: 'MKT-1', read: true },
+    { id: 'n3', issue: 'ADV-1', read: true },
     { id: 'n2', issue: 'FIN-32', read: false },
-    { id: 'n1', issue: 'MKT-1', read: false },
+    { id: 'n1', issue: 'ADV-1', read: false },
     { id: 's1', issue: null, read: false },
     { id: 's2', issue: null, read: false },
   ]
@@ -43,7 +43,7 @@ test('one issue is one thread: its newest event leads, older ones follow, and a 
 })
 
 test('the unread count counts issues, not events', () => {
-  const inbox = [{ id: 'a', issue: 'MKT-1', read: false }, { id: 'b', issue: 'MKT-1', read: false }, { id: 'c', issue: 'FIN-32', read: true }, { id: 'd', issue: null, read: false }]
+  const inbox = [{ id: 'a', issue: 'ADV-1', read: false }, { id: 'b', issue: 'ADV-1', read: false }, { id: 'c', issue: 'FIN-32', read: true }, { id: 'd', issue: null, read: false }]
   assert.equal(unreadCount(inbox, now.getTime()), 2)
 })
 

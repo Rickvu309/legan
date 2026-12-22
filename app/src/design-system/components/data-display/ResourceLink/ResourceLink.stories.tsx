@@ -119,8 +119,8 @@ export const Removable: Story = {
 }
 
 const PROJECT_DOCS = [
-  { id: 'brief', title: 'Q1 launch brief', icon: 'docRow' },
-  { id: 'notes', title: 'Customer list notes', icon: 'docRow' },
+  { id: 'brief', title: 'Tax alert brief', icon: 'docRow' },
+  { id: 'notes', title: 'Client list notes', icon: 'docRow' },
   { id: 'pr', title: 'PR #3545', icon: 'connection' },
 ]
 
@@ -133,11 +133,11 @@ export const Plain: Story = {
   ),
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const brief = c.getByRole('button', { name: 'Q1 launch brief' })
+    const brief = c.getByRole('button', { name: 'Tax alert brief' })
     await expect(brief.closest('.reslink')!.getBoundingClientRect().width).toBeGreaterThan(200)
     await userEvent.click(brief)
     await expect(args.onClick).toHaveBeenCalledWith('brief')
-    await userEvent.click(c.getByRole('button', { name: 'Remove Customer list notes' }))
+    await userEvent.click(c.getByRole('button', { name: 'Remove Client list notes' }))
     await expect(args.onRemove).toHaveBeenCalledWith('notes')
   },
 }
@@ -149,13 +149,13 @@ export const CutTitle: Story = {
   render: () => (
     <div style={{ display: 'grid', gap: 8, width: 220 }}>
       <ResourceLink title={LONG_TITLE} icon="docRow" onClick={() => {}} />
-      <ResourceLink title="Q1 launch brief" icon="docRow" onClick={() => {}} />
+      <ResourceLink title="Tax alert brief" icon="docRow" onClick={() => {}} />
     </div>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const long = c.getByRole('button', { name: LONG_TITLE })
-    const short = c.getByRole('button', { name: 'Q1 launch brief' })
+    const short = c.getByRole('button', { name: 'Tax alert brief' })
     await userEvent.hover(long)
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(LONG_TITLE), { timeout: 3000 })
     await userEvent.unhover(long)
@@ -262,7 +262,7 @@ function PhoneWidth({ width }: { width: number }) {
     <Stack gap={4} style={{ width }}>
       <div role="group" aria-label={`Plain rows at ${width}`} style={{ display: 'grid' }}>
         <ResourceLink variant="plain" icon="docRow" title={LONG_TITLE} onClick={noop} onRemove={noop} />
-        <ResourceLink variant="plain" icon="docRow" title="Q1 launch brief" onClick={noop} onRemove={noop} />
+        <ResourceLink variant="plain" icon="docRow" title="Tax alert brief" onClick={noop} onRemove={noop} />
         <ResourceLink variant="plain" icon="file" title={LONG_FILE} subtitle="2 KB" onClick={noop} onRemove={noop} />
       </div>
       <div role="group" aria-label={`Block pills at ${width}`} style={{ container: 'reslink / inline-size', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -328,7 +328,7 @@ export const PhoneNames: Story = {
     await wrapsWhole(plain, LONG_FILE, 'a plain file row at 300')
     await wrapsWhole(block, LONG_TITLE, 'a block pill at 300')
     await wrapsWhole(block, LONG_FILE, 'a block file pill at 300')
-    await expect(rowHeight(plain, 'Q1 launch brief'), 'a one-line plain row stays 32px').toBe(32)
+    await expect(rowHeight(plain, 'Tax alert brief'), 'a one-line plain row stays 32px').toBe(32)
     await expect(rowHeight(block, 'Brief'), 'a one-line block pill stays 28px').toBe(28)
     const chip = rowParts(chips, LONG_TITLE)
     await expect(isWhole(chip.title), 'a chip keeps its cut title').toBe(false)

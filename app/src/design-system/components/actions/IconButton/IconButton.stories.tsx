@@ -70,7 +70,7 @@ const meta = {
     const toggle = (event: ToggleEvent) => { update({ pressed: !args.pressed }); args.onClick(event) }
     if (parameters['favorite']) return (
       <Inline>
-        <Text>Q1 launch</Text>
+        <Text>Tax alert</Text>
         <ToggleButton {...args} onClick={toggle} />
       </Inline>
     )

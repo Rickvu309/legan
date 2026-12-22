@@ -28,8 +28,8 @@ export const Playground: Story = {}
 const copy: Record<CalloutTone, [string, string]> = {
   neutral: ['Context', 'Customers on the legacy plan get the launch email a day later.'],
   accent: ['Drafted by Legan', 'Review the subject line before Jan 15.'],
-  review: ['Approved', 'Lan Nguyen approved the audience list.'],
-  pending: ['Waiting on finance', 'The discount needs sign-off from Hai Pham.'],
+  review: ['Approved', 'Lan Nguyễn approved the audience list.'],
+  pending: ['Waiting on finance', 'The discount needs sign-off from Hải Phạm.'],
   error: ['Send failed', '3 addresses bounced. Fix them and try again.'],
 }
 

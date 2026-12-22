@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
@@ -10,6 +10,8 @@ export const BUDGETS = {
   signInStyles: { label: 'Sign-in styles', bytes: 35_000 },
   preloadedFonts: { label: 'Preloaded fonts', bytes: 110_000 },
 }
+
+export const DEMO_TITLE = 'Mekong Foods due diligence'
 
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i'))?.[1]
 const fileOf = href => href.split('/').pop()
@@ -84,6 +86,12 @@ export function unshared({ app, signIn }) {
   return []
 }
 
+export function demoRows(dir) {
+  return readdirSync(dir, { recursive: true })
+    .filter(name => /\.(js|html)$/.test(name) && readFileSync(join(dir, name), 'utf8').includes(DEMO_TITLE))
+    .map(name => `${name} holds demo rows from app/src/data/demo.ts, so customers would download them. Only app/src/areas.ts may import that file, and only outside the product build`)
+}
+
 export function report({ sizes, pages }, budgets = BUDGETS) {
   const kb = bytes => (bytes / 1000).toFixed(1) + ' kB'
   const row = (label, size, budget) => `${label.padEnd(36)} ${kb(size.raw).padStart(10)} ${kb(size.gzip).padStart(10)}${budget ? `   budget ${kb(budget.bytes)}` : ''}`
@@ -102,7 +110,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   }
   const measured = measure(dir)
   console.log(report(measured))
-  const failures = [...unshared(measured.files), ...overBudget(measured.sizes)]
+  const failures = [...unshared(measured.files), ...demoRows(dir), ...overBudget(measured.sizes)]
   if (failures.length) {
     console.error(`\n${failures.join('\n')}\nFind what grew with the table above. Raise a budget in app/scripts/check-bundle.mjs only on purpose, and say why in the PR.`)
     process.exit(1)

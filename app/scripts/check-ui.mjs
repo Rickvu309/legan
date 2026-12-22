@@ -15,13 +15,13 @@ if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency 
 const concurrency = Number(concurrencyArg)
 const file = resolve(positionals[0] || 'dist/index.html')
 const CORE_ROUTES = [
-  '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/MKT-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
+  '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/ADV-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
   '/projects', '/project/q1-launch', '/initiatives', '/initiative/q1-growth', '/views', '/automations', '/members', '/teams', '/team/mkt',
-  '/inbox', '/workbench', '/reviews', '/search?q=launch', '/settings', '/settings/account', '/settings/labels', '/settings/members',
+  '/inbox', '/workbench', '/reviews', '/search?q=tax', '/settings', '/settings/account', '/settings/labels', '/settings/members',
   '/team/cl/documents', '/team/cl/projects', '/workspace?tab=documents', '/documents?tab=shared', '/documents/recently-deleted', '/document/invoice-policy',
   '/project/q1-launch?tab=issues', '/project/q1-launch?tab=updates', '/view/launch-by-owner', '/view/waiting-on-me',
   '/automation/new', '/automation/weekly-launch-digest', '/person/ln', '/agent', '/workbench/run-mkt1',
-  '/review/MKT-1', '/review/MKT-1?view=compare', '/review/FIN-32', '/review/MKT-82',
+  '/review/ADV-1', '/review/ADV-1?view=compare', '/review/FIN-32', '/review/ADV-82',
   '/settings/preferences', '/settings/import', '/settings/import/map', '/settings/audit', '/settings/billing',
   '/settings/agents', '/settings/connections/gmail', '/settings/teams', '/settings/templates/new',
   '/design-system',
@@ -386,9 +386,9 @@ const TASKS = [
   ...ROUTES.map(route => ({ route, width: 1440, probe: true, edges: true })),
   ...DARK_ROUTES.map(route => ({ route, width: 1440, fresh: true, dark: true, edges: true })),
   { route: '/document/q1-brief', width: 1440, fresh: true, check: documentCheck },
-  ...['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']
+  ...['/issue/ADV-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowEditor })),
-  { route: '/issue/MKT-1', width: 320, fresh: true, check: narrowEditor },
+  { route: '/issue/ADV-1', width: 320, fresh: true, check: narrowEditor },
   ...['/settings/account', '/settings/labels', '/settings/teams', '/settings/members', '/settings/templates', '/members', '/teams', '/views', '/automations']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowTable })),
 ]

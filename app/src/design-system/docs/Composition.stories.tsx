@@ -20,7 +20,7 @@ export const Playground: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const layer = (name: RegExp) => userEvent.click(c.getByRole('tab', { name }))
-    const selected = () => c.getByRole('checkbox', { name: 'Select MKT-1' })
+    const selected = () => c.getByRole('checkbox', { name: 'Select ADV-1' })
     await expect(selected()).toBeChecked()
     await layer(/Atoms/)
     await userEvent.click(selected())
@@ -48,8 +48,8 @@ export const SharedSelection: Story = {
     const list = within(c.getByRole('region', { name: 'Issue list' }))
     const side = within(c.getByRole('complementary', { name: 'Selected issues' }))
     const all = list.getByRole('checkbox', { name: 'Select all issues' })
-    const pick = (number: number) => list.getByRole('checkbox', { name: 'Select MKT-' + number })
-    const remove = (number: number) => side.getByRole('button', { name: 'Remove MKT-' + number })
+    const pick = (number: number) => list.getByRole('checkbox', { name: 'Select ADV-' + number })
+    const remove = (number: number) => side.getByRole('button', { name: 'Remove ADV-' + number })
     const count = (number: number) => expect(side.getByRole('status')).toHaveTextContent(number + ' selected')
     await expect(all).toHaveAttribute('aria-checked', 'mixed')
     await count(2)
@@ -60,7 +60,7 @@ export const SharedSelection: Story = {
     await count(2)
     await withTestClipboard(async user => {
       await user.click(c.getByRole('button', { name: 'Copy selected IDs' }))
-      await expect(await navigator.clipboard.readText()).toBe('["MKT-2", "MKT-3"]')
+      await expect(await navigator.clipboard.readText()).toBe('["ADV-2", "ADV-3"]')
       await user.click(await screen.findByRole('button', { name: 'Dismiss notification' }))
       await user.click(all)
       await expect(all).toBeChecked()

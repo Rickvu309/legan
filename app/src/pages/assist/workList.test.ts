@@ -9,13 +9,13 @@ import type { AgentSession, SessionActivity, SessionRun } from '../../../../shar
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
 const at = (minutes: number) => new Date(Date.parse(NOW) + minutes * 60000).toISOString()
-const projects = [{ id: 'q1', name: 'Q1 launch' }]
+const projects = [{ id: 'q1', name: 'Tax alert' }]
 const base = (id: string, fields: Partial<AgentSession> = {}) => ({ ...createSession({ id, title: id, now: NOW }), ...fields })
 const running = (id: string, fields?: Partial<AgentSession>) => applyEvent(addRun(base(id, fields), id + '-r', { now: NOW }), id + '-r', { type: 'started' }, NOW)
 const finished = (id: string, fields?: Partial<AgentSession>) => applyEvent(running(id, fields), id + '-r', { type: 'done', text: 'Done it.' }, NOW)
 const asking = (id: string, fields?: Partial<AgentSession>) => addActivity(base(id, fields), { id: id + '-q', at: NOW, type: 'elicitation', body: 'Which date?' })
 const ids = (items: readonly { id: string }[]) => items.map(i => i.id)
-const two = [{ id: 'q1', name: 'Q1 launch' }, { id: 'q2', name: 'Q2 plan' }]
+const two = [{ id: 'q1', name: 'Tax alert' }, { id: 'q2', name: 'Q2 plan' }]
 const prompted = (id: string, minutes: number, fields?: Partial<AgentSession>) => addActivity(base(id, fields), { id: id + '-p', at: at(minutes), type: 'prompt', body: 'Hi' })
 
 test('open sessions group under their project, the rest follow, and only work marked done waits in Done', () => {
@@ -24,7 +24,7 @@ test('open sessions group under their project, the rest follow, and only work ma
     sessions: [running('a', { project: 'q1' }), asking('b', { document: 'doc-1' }), finished('c', { project: 'q1' }), finished('d', { doneAt: LATER })],
     chats: [{ id: 'chat', title: 'Ask', project: 'q1', live: '2 items left' }],
   })
-  assert.deepEqual(list.groups.map(g => [g.name, ids(g.items)]), [['Q1 launch', ['a', 'c', 'chat']]])
+  assert.deepEqual(list.groups.map(g => [g.name, ids(g.items)]), [['Tax alert', ['a', 'c', 'chat']]])
   assert.deepEqual(ids(list.loose), ['b'])
   assert.deepEqual(ids(list.done), ['d'])
   const [a, c, chat] = list.groups[0]!.items
@@ -119,17 +119,17 @@ test('archived work, and done work past the auto-archive time, show only in the 
 })
 
 test('a session on an issue carries the issue status', () => {
-  const list = workList({ sessions: [asking('a', { issue: 'MKT-1' })], issues: [{ id: 'MKT-1', status: 'in-progress' }] })
+  const list = workList({ sessions: [asking('a', { issue: 'ADV-1' })], issues: [{ id: 'ADV-1', status: 'in-progress' }] })
   assert.equal(list.loose[0]!.issueStatus, 'in-progress')
 })
 
 test('a session started without a title is named by its issue, then its first request, and can be found by that name', () => {
   const prompt = (id: string, body: string) => addActivity(base(id, { title: '' }), { id: id + '-p', at: NOW, type: 'prompt', body })
   const list = workList({
-    sessions: [base('on-issue', { title: ' ', issue: 'MKT-1' }), prompt('asked', 'Add a Next steps section\nwith three bullets'), base('bare', { title: '' })],
-    issues: [{ id: 'MKT-1', title: 'Q1 launch brief', status: 'todo' }],
+    sessions: [base('on-issue', { title: ' ', issue: 'ADV-1' }), prompt('asked', 'Add a Next steps section\nwith three bullets'), base('bare', { title: '' })],
+    issues: [{ id: 'ADV-1', title: 'Tax alert brief', status: 'todo' }],
   })
-  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Q1 launch brief', 'Untitled session'])
+  assert.deepEqual(list.loose.map(i => i.title).sort(), ['Add a Next steps section', 'Tax alert brief', 'Untitled session'])
   assert.deepEqual(ids(workList({ sessions: [prompt('asked', 'Add a Next steps section')], query: 'next steps' }).loose), ['asked'])
 })
 
@@ -207,13 +207,13 @@ test('a number that tells twins apart is part of the name, in brackets, not a hi
 })
 
 test('projects that share a name are told apart by team, then by date; a unique name gets no hint', () => {
-  const teams = [{ id: 'mkt', key: 'MKT' }, { id: 'fin', key: 'FIN' }]
+  const teams = [{ id: 'mkt', key: 'ADV' }, { id: 'fin', key: 'FIN' }]
   const named = [
-    { id: 'w1', name: 'Website', team: 'mkt' }, { id: 'w2', name: ' website ', team: 'fin' }, { id: 'solo', name: 'Q1 launch', team: 'mkt' },
+    { id: 'w1', name: 'Website', team: 'mkt' }, { id: 'w2', name: ' website ', team: 'fin' }, { id: 'solo', name: 'Tax alert', team: 'mkt' },
   ]
   const sessions = named.map(p => asking('s-' + p.id, { project: p.id }))
   const list = workList({ projects: named, teams, sessions })
-  assert.deepEqual(Object.fromEntries(list.groups.map(g => [g.id, g.hint])), { w1: 'MKT', w2: 'FIN', solo: null })
+  assert.deepEqual(Object.fromEntries(list.groups.map(g => [g.id, g.hint])), { w1: 'ADV', w2: 'FIN', solo: null })
   const twins = [{ id: 'a', name: 'Website', team: 'mkt', target: 'Jan 15' }, { id: 'b', name: 'Website', team: 'mkt', target: '2026-03-02T10:00:00.000Z' }]
   assert.deepEqual(labelsOf(twins, teams), { a: 'Website, Jan 15', b: 'Website, Mar 2' })
 })
@@ -230,7 +230,7 @@ test('same-name projects with no team and no dates still get labels of their own
 })
 
 test('same-name projects in one team with empty targets get labels of their own', () => {
-  const teams = [{ id: 'mkt', key: 'MKT' }]
+  const teams = [{ id: 'mkt', key: 'ADV' }]
   const made = [{ id: 'b', name: 'Website', team: 'mkt', target: '' }, { id: 'a', name: 'Website', team: 'mkt', target: '' }]
   assert.deepEqual(labelsOf(made, teams), { b: 'Website', a: 'Website (2)' })
   const sessions = made.map(p => asking('s-' + p.id, { project: p.id }))
@@ -249,7 +249,7 @@ test('twins are numbered in the order they were made, so a new twin never takes 
 })
 
 test('for any mix of same-name projects, every group in the list has its own label', () => {
-  const teams = [{ id: 'mkt', key: 'MKT' }, { id: 'fin', key: 'FIN' }]
+  const teams = [{ id: 'mkt', key: 'ADV' }, { id: 'fin', key: 'FIN' }]
   const pick = <T,>(seed: number, list: readonly T[]): T => list[seed % list.length]!
   for (let seed = 1; seed < 400; seed++) {
     let r = seed
@@ -257,10 +257,10 @@ test('for any mix of same-name projects, every group in the list has its own lab
     const count = 2 + next() % 6
     const projects = Array.from({ length: count }, (_, i) => ({
       id: 'p' + next() % 1000 + '-' + i,
-      name: pick(next(), ['Website', 'website ', 'Q1 launch']),
+      name: pick(next(), ['Website', 'website ', 'Tax alert']),
       team: pick(next(), [undefined, '', 'mkt', 'fin', 'ops']),
       target: pick(next(), [undefined, '', 'Jan 15', '2026-01-15T00:00:00.000Z', 'Mar 2']),
-      client: pick(next(), [undefined, '', 'Lotus Hotels', '2', 'MKT']),
+      client: pick(next(), [undefined, '', 'Lotus Hotels', '2', 'ADV']),
     }))
     const sessions = projects.map(p => asking('s-' + p.id, { project: p.id }))
     const groups = workList({ projects, teams, sessions }).groups

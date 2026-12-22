@@ -30,14 +30,14 @@ const crumbAt = (width: number): Story => ({
     const crumb = head.querySelector('.crumb')!
     const name = crumb.querySelector('.crumb-item:not(.crumb-parent) .ws-crumb-name')!
     const star = crumb.querySelector('.ws-crumb-acts button')!
-    await waitFor(() => expect(name.textContent).toBe('Q1 launch'))
+    await waitFor(() => expect(name.textContent).toBe('Tax alert'))
     await waitFor(() => {
       const need = textWidth(name)
       const has = box(name).width
       const gap = parseFloat(doc.defaultView!.getComputedStyle(crumb).columnGap) || 0
       const room = box(star).left - box(name).right - gap
       expect(need <= has + 1 || room < 1, 'the name needs ' + need.toFixed(1) + 'px and has ' + has.toFixed(1) + 'px, with ' + room.toFixed(1) + 'px free before the star').toBe(true)
-      expect(need, 'Q1 launch shows whole').toBeLessThanOrEqual(has + 1)
+      expect(need, 'Tax alert shows whole').toBeLessThanOrEqual(has + 1)
     }, { timeout: 3000 })
     await expect(box(crumb).right, 'the crumb ends inside the head').toBeLessThanOrEqual(box(head).right)
     await expect(box(star).left, 'the star sits after the name').toBeGreaterThanOrEqual(box(name).right)

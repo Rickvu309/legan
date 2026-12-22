@@ -58,10 +58,10 @@ export const InitiativeProjects = {
     await userEvent.click(await c.findByRole('button', { name: 'New initiative' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New initiative' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Name' }), 'January expansion')
-    await userEvent.click(dialog.getByRole('checkbox', { name: 'Q1 webinar' }))
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Client tax briefing' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Create initiative' }))
     await userEvent.click(await c.findByRole('tab', { name: 'Projects' }))
-    await expect(await c.findByText('Q1 webinar')).toBeVisible()
+    await expect(await c.findByText('Client tax briefing')).toBeVisible()
     await userEvent.click(await c.findByRole('button', { name: 'New project' }))
     const project = within(await screen.findByRole('dialog', { name: 'New project' }))
     await userEvent.type(project.getByRole('textbox', { name: 'Project name' }), 'Workshop')
@@ -69,7 +69,7 @@ export const InitiativeProjects = {
     await c.findByRole('tab', { name: 'Issues' })
     navigate('/initiative/january-expansion?tab=projects')
     await expect(await c.findByText('Workshop')).toBeVisible()
-    await expect(c.getByText('Q1 webinar')).toBeVisible()
+    await expect(c.getByText('Client tax briefing')).toBeVisible()
   },
 }
 
@@ -83,7 +83,7 @@ export const TeamDocument = {
     navigate('/team/cl/documents')
     await expect(await c.findByRole('link', { name: 'Statement of work' })).toBeVisible()
     navigate('/team/mkt/documents')
-    await c.findByRole('link', { name: 'Q1 launch brief' })
+    await c.findByRole('link', { name: 'Tax alert brief' })
     await expect(c.queryByRole('link', { name: 'Statement of work' })).toBeNull()
   },
 }
@@ -116,10 +116,10 @@ export const GroupedView = {
     await userEvent.click(dialog.getByRole('button', { name: 'Save view' }))
     navigate('/views')
     await userEvent.click(await c.findByText('Launch owners'))
-    const group = await c.findByRole('button', { name: /Lan Nguyen 4/ })
+    const group = await c.findByRole('button', { name: /Lan Nguyễn 5/ })
     await userEvent.click(group)
     await expect(group).toHaveAttribute('aria-expanded', 'false')
-    const faq = c.getByRole('button', { name: 'Review the launch FAQ' })
+    const faq = c.getByRole('button', { name: 'Review the client FAQ' })
     await expect(faq.closest('[inert]')).not.toBeNull()
     await userEvent.click(group)
     await expect(faq.closest('[inert]')).toBeNull()

@@ -44,7 +44,7 @@ export const Playground: Story = {
 export const Horizontal: Story = {
   args: { gap: 2, align: 'center', justify: 'between', wrap: true },
   render: args => <Inline {...args}>
-    <Text tone="heading" weight="medium">Q1 launch</Text>
+    <Text tone="heading" weight="medium">Tax alert</Text>
     <Badge tone="accent">In progress</Badge>
     <Text size="xs" tone="muted">8 issues</Text>
   </Inline>,

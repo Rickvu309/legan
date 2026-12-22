@@ -45,15 +45,15 @@ interface FullBoardProps {
 
 const LABELS: Record<ColumnId, string> = { triage: 'Triage', backlog: 'Backlog', todo: 'Todo', 'in-progress': 'In Progress', 'in-review': 'In Review', done: 'Done', canceled: 'Canceled' }
 const glyphFor = (id: ColumnId) => id === 'triage' ? <Icon name="railInbox" color="var(--pending)" /> : <StatusIcon status={id} />
-const q1 = <Chip icon="project">Q1 launch</Chip>
+const q1 = <Chip icon="project">Tax alert</Chip>
 const ISSUES: BoardIssue[] = [
-  { id: 'MKT-97', status: 'triage', title: 'Customer asked about pricing', footer: 'Created Jan 10' },
-  { id: 'MKT-96', status: 'backlog', assignee: 'ln', title: 'Plan the spring newsletter', footer: 'Created Jan 9' },
-  { id: 'MKT-84', status: 'todo', parent: 'Draft the Q1 launch email', assignee: 'mv', title: 'Prepare the audience survey', chips: <>{q1}<LabelChip id="audience" /></>, footer: 'Created Jan 7' },
-  { id: 'MKT-85', status: 'todo', assignee: 'hp', title: 'Prepare the webinar outline', chips: <><Chip icon="project">Q1 webinar</Chip><LabelChip id="event" /></>, footer: 'Created Jan 8' },
-  { id: 'MKT-82', status: 'in-progress', assignee: 'ln', title: 'Review the launch FAQ', chips: <>{q1}<LabelChip id="brief" /></>, footer: 'Created Jan 6' },
-  { id: 'MKT-1', status: 'in-review', parent: 'Q1 launch', assignee: 'mv', title: 'Draft the Q1 launch email', chips: <>{q1}<LabelChip id="email" /><Chip icon="draftDoc">Draft</Chip></>, footer: 'Created Jan 3' },
-  { id: 'MKT-90', status: 'done', assignee: 'mv', title: 'Pick the launch date', footer: 'Created Dec 28' },
+  { id: 'ADV-97', status: 'triage', title: 'Customer asked about pricing', footer: 'Created Jan 10' },
+  { id: 'ADV-96', status: 'backlog', assignee: 'ln', title: 'Plan the spring newsletter', footer: 'Created Jan 9' },
+  { id: 'ADV-84', status: 'todo', parent: 'Draft the client tax alert', assignee: 'mv', title: 'Clean up the client mailing list', chips: <>{q1}<LabelChip id="audience" /></>, footer: 'Created Jan 7' },
+  { id: 'ADV-85', status: 'todo', assignee: 'hp', title: 'Prepare the tax briefing slides', chips: <><Chip icon="project">Client tax briefing</Chip><LabelChip id="event" /></>, footer: 'Created Jan 8' },
+  { id: 'ADV-82', status: 'in-progress', assignee: 'ln', title: 'Review the client FAQ', chips: <>{q1}<LabelChip id="brief" /></>, footer: 'Created Jan 6' },
+  { id: 'ADV-1', status: 'in-review', parent: 'Tax alert', assignee: 'mv', title: 'Draft the client tax alert', chips: <>{q1}<LabelChip id="email" /><Chip icon="draftDoc">Draft</Chip></>, footer: 'Created Jan 3' },
+  { id: 'ADV-90', status: 'done', assignee: 'mv', title: 'Pick the launch date', footer: 'Created Dec 28' },
 ]
 
 function FullBoard({ args, initialHidden = ['triage', 'backlog', 'done', 'canceled'], onReveal }: FullBoardProps) {
@@ -68,7 +68,7 @@ function FullBoard({ args, initialHidden = ['triage', 'backlog', 'done', 'cancel
     args.onAdd?.(status)
     openDialog(close => <NewIssueDialog heading={'New issue in ' + LABELS[status]} close={close} onCreate={title => {
       const next = Math.max(...issues.map(i => Number(i.id.split('-')[1]))) + 1
-      const issue: BoardIssue = { id: 'MKT-' + next, status, title, footer: 'Created today' }
+      const issue: BoardIssue = { id: 'ADV-' + next, status, title, footer: 'Created today' }
       setIssues(list => [...list, issue])
       setSelected(issue.id)
       toast(`Created ${issue.id} in ${LABELS[status]}`)
@@ -149,8 +149,8 @@ export const CardRhythm: Story = {
     const todo = within(await within(canvasElement).findByRole('region', { name: 'Todo' }))
     const head = todo.getByRole('button', { name: 'Todo column options' }).closest('.board-col-head')!.getBoundingClientRect()
     const card = (name: string) => todo.getByRole('button', { name }).closest('.board-card')!.getBoundingClientRect()
-    const first = card('MKT-84 Prepare the audience survey')
-    const second = card('MKT-85 Prepare the webinar outline')
+    const first = card('ADV-84 Clean up the client mailing list')
+    const second = card('ADV-85 Prepare the tax briefing slides')
     const between = second.top - first.bottom
     await expect(between).toBe(8)
     await expect(Math.abs(first.top - head.bottom - between)).toBeLessThanOrEqual(0.5)
@@ -160,12 +160,12 @@ export const CardRhythm: Story = {
 }
 
 function SelectedDemo(args: BoardStoryArgs) {
-  const [selected, setSelected] = useState<string | null>('MKT-1')
+  const [selected, setSelected] = useState<string | null>('ADV-1')
   return (
     <Board>
       <BoardColumn title={args.title} count={2} glyph={<StatusIcon status="in-review" />} width={args.width}>
-        <BoardCard {...ISSUES[5]!} selected={selected === 'MKT-1'} onClick={() => setSelected(s => s === 'MKT-1' ? null : 'MKT-1')} />
-        <BoardCard id="MKT-92" parent="Draft the Q1 launch email" assignee="ln" status="in-review" title="Confirm the 248 recipients" dragging footer="Created Jan 4" />
+        <BoardCard {...ISSUES[5]!} selected={selected === 'ADV-1'} onClick={() => setSelected(s => s === 'ADV-1' ? null : 'ADV-1')} />
+        <BoardCard id="ADV-92" parent="Draft the client tax alert" assignee="ln" status="in-review" title="Confirm the 248 recipients" dragging footer="Created Jan 4" />
       </BoardColumn>
     </Board>
   )
@@ -181,7 +181,7 @@ function EmptyDemo(args: BoardStoryArgs) {
   const [cards, setCards] = useState<{ id: string, title: string }[]>([])
   const add = () => {
     args.onAdd?.('backlog')
-    openDialog(close => <NewIssueDialog heading="New issue in Backlog" close={close} onCreate={title => setCards(list => [...list, { id: 'MKT-' + (98 + list.length), title }])} />)
+    openDialog(close => <NewIssueDialog heading="New issue in Backlog" close={close} onCreate={title => setCards(list => [...list, { id: 'ADV-' + (98 + list.length), title }])} />)
   }
   return (
     <Board>
@@ -213,7 +213,7 @@ export const Interactive: Story = {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await expect(within(column('Todo')).getByText('3')).toBeVisible()
     await expect(within(column('Todo')).getAllByRole('article')).toHaveLength(3)
-    await expect(within(column('Todo')).getByRole('button', { name: 'MKT-98 Book the launch venue' })).toHaveAccessibleDescription('Selected')
+    await expect(within(column('Todo')).getByRole('button', { name: 'ADV-98 Book the launch venue' })).toHaveAccessibleDescription('Selected')
 
     await userEvent.click(c.getByRole('button', { name: 'In Review column options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide column' }))
@@ -226,7 +226,7 @@ export const Interactive: Story = {
     await expect(column('Done')).toBeInTheDocument()
     await expect(c.queryByRole('button', { name: /^Show column Done/ })).not.toBeInTheDocument()
 
-    const card = c.getByRole('button', { name: 'MKT-84 Prepare the audience survey' })
+    const card = c.getByRole('button', { name: 'ADV-84 Clean up the client mailing list' })
     card.focus()
     await userEvent.keyboard('{Enter}')
     await expect(card).toHaveAccessibleDescription('Selected')
@@ -243,7 +243,7 @@ export const CardActions: Story = {
     return (
       <Board>
         <BoardColumn title="Todo" count={1} glyph={<StatusIcon status="todo" />}>
-          <BoardCard id="MKT-84" title="Prepare the audience survey" selected={state === 'open'}
+          <BoardCard id="ADV-84" title="Clean up the client mailing list" selected={state === 'open'}
             footer={state === 'edit' ? 'Editing title' : state === 'open' ? 'Opened' : 'Created Jan 7'}
             onClick={() => { setState('open'); onOpen?.() }}
             glyph={<IconButton size="sm" icon="edit" label="Edit survey" onClick={() => { setState('edit'); onEdit?.() }} />} />
@@ -254,7 +254,7 @@ export const CardActions: Story = {
   play: async ({ args, canvasElement }) => {
     const c = within(canvasElement)
     const edit = c.getByRole('button', { name: 'Edit survey' })
-    const title = c.getByRole('button', { name: /MKT-84/ })
+    const title = c.getByRole('button', { name: /ADV-84/ })
     await userEvent.click(edit)
     await expect(args.onEdit).toHaveBeenCalledTimes(1)
     await expect(args.onOpen).not.toHaveBeenCalled()

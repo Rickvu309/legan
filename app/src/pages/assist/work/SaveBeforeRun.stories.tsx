@@ -30,7 +30,7 @@ const EDIT = ' Cups sold out by noon.'
 
 const note = (): Doc => ({
   id: DOC, title: 'Kiosk sales note', team: 'mkt', draft: false, issue: null, owner: getState().session.me, pinned: false, project: 'q1-launch',
-  visibility: 'Marketing', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan',
+  visibility: 'Advisory', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan',
   body: [
     { id: 'save-p0', type: 'p', text: 'A short note for the store leads.' },
     { id: 'save-p1', type: 'p', text: 'Revenue grew 12% in March.' },

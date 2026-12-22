@@ -120,7 +120,7 @@ export const ScheduleIssue: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const due = () => {
-      const issue = c.getByRole('checkbox', { name: 'Select MKT-1' }).closest<HTMLElement>('[role=listitem]')!
+      const issue = c.getByRole('checkbox', { name: 'Select ADV-1' }).closest<HTMLElement>('[role=listitem]')!
       return within(issue).getByRole('button', { name: /^Due date/ })
     }
     await userEvent.click(due())
@@ -139,7 +139,7 @@ export const FilterIssues: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const trigger = await c.findByRole('button', { name: 'Filter' })
-    const email = () => c.queryByRole('checkbox', { name: 'Select MKT-1' })
+    const email = () => c.queryByRole('checkbox', { name: 'Select ADV-1' })
     await userEvent.click(trigger)
     await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'labels{Enter}')
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Email/ }))
@@ -244,7 +244,7 @@ async function planIssue(canvasElement: HTMLElement) {
   await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Agent' }))
-  const current = await drawer.findByRole('button', { name: 'MKT-1 Plan the steps, chat history' })
+  const current = await drawer.findByRole('button', { name: 'ADV-1 Plan the steps, chat history' })
   await waitFor(() => expect(current).toBeVisible())
   await expect(drawer.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus()
   await waitFor(() => expect(drawer.getByRole('link', { name: 'Open in Work' })).toBeVisible())
@@ -253,10 +253,10 @@ async function planIssue(canvasElement: HTMLElement) {
 
 export const PlanIssue: Story = {
   name: 'Plan issue',
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   play: async ({ canvasElement }) => {
     const drawer = await planIssue(canvasElement)
-    await userEvent.click(drawer.getByRole('button', { name: 'MKT-1 Plan the steps, chat history' }))
+    await userEvent.click(drawer.getByRole('button', { name: 'ADV-1 Plan the steps, chat history' }))
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'New chat' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await expect(drawer.getByRole('button', { name: 'Chat options' })).toBeVisible()
@@ -265,7 +265,7 @@ export const PlanIssue: Story = {
 
 export const OpenChatInWork: Story = {
   name: 'Open chat in Work',
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const drawer = await planIssue(canvasElement)
@@ -275,14 +275,14 @@ export const OpenChatInWork: Story = {
     await expect(c.queryByRole('complementary', { name: 'Agent' })).toBeNull()
     await waitFor(() => expect(c.getByRole('button', { name: /^Worked for / })).toBeVisible())
     await expect(c.getAllByRole('button', { name: 'Copy message' })).toHaveLength(2)
-    await expect(c.getByRole('link', { name: 'MKT-92' })).toHaveAttribute('href', '#/issue/MKT-92')
-    await expect(c.getByRole('link', { name: 'MKT-93' })).toHaveAttribute('href', '#/issue/MKT-93')
+    await expect(c.getByRole('link', { name: 'ADV-92' })).toHaveAttribute('href', '#/issue/ADV-92')
+    await expect(c.getByRole('link', { name: 'ADV-93' })).toHaveAttribute('href', '#/issue/ADV-93')
   },
 }
 
 export const ContinueDraftInWork: Story = {
   name: 'Continue draft in Work',
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Agent' }))
@@ -290,29 +290,29 @@ export const ContinueDraftInWork: Story = {
     const prompt = 'Who owns this?'
     await userEvent.type(drawer.getByRole('textbox', { name: 'Ask Legan' }), prompt)
     await userEvent.click(drawer.getByRole('button', { name: 'Add to chat' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^ADV-92 / }))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
     const draft = await c.findByRole('textbox', { name: 'Message Legan' })
     await expect(draft).toHaveValue(prompt)
-    await expect(c.getByRole('button', { name: 'Remove MKT-1 Draft the Q1 launch email' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Remove ADV-1 Draft the client tax alert' })).toBeVisible()
     const sources = within(c.getByRole('group', { name: 'Chat sources' }))
-    await expect(sources.getByText('MKT-92')).toBeVisible()
-    await userEvent.click(sources.getByRole('button', { name: 'Remove MKT-92' }))
-    await expect(c.queryByRole('button', { name: 'Remove MKT-92' })).toBeNull()
+    await expect(sources.getByText('ADV-92')).toBeVisible()
+    await userEvent.click(sources.getByRole('button', { name: 'Remove ADV-92' }))
+    await expect(c.queryByRole('button', { name: 'Remove ADV-92' })).toBeNull()
     await expect(draft).toHaveValue(prompt)
   },
 }
 
 export const OpenIssueInWork: Story = {
   name: 'Open issue in Work',
-  ...page('/issue/MKT-84'),
+  ...page('/issue/ADV-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
-    await expect(await c.findByRole('button', { name: 'Remove MKT-84 Prepare the audience survey' })).toBeVisible()
+    await expect(await c.findByRole('button', { name: 'Remove ADV-84 Clean up the client mailing list' })).toBeVisible()
     await expect(getRoute().path).toBe('/workbench')
-    await expect(getState().agentSessions.some(s => s.issue === 'MKT-84')).toBe(false)
+    await expect(getState().agentSessions.some(s => s.issue === 'ADV-84')).toBe(false)
   },
 }

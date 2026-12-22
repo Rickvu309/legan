@@ -43,7 +43,7 @@ export const Projects: Story = {
   ...page('/projects'), name: 'All projects',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Q1 launch') })
+    await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Tax alert') })
     const menu = within(await screen.findByRole('menu'))
     await waitFor(() => expect(menu.getByRole('menuitem', { name: /Project lead/ })).toBeVisible())
     await waitFor(() => expect(menu.getByRole('menuitem', { name: /Remind me/ })).toBeVisible())
@@ -79,10 +79,10 @@ export const ProjectSections: Story = {
     const milestones = c.getByRole('button', { name: 'Milestones' })
     const list = within(c.getByRole('region', { name: 'Milestones' }))
     await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
-    await expect(list.getByText('Brief and budget')).toBeVisible()
+    await expect(list.getByText('Research and brief')).toBeVisible()
     await userEvent.click(milestones)
     await expect(milestones).toHaveAttribute('aria-expanded', 'false')
-    await expect(list.queryByText('Brief and budget')).toBeNull()
+    await expect(list.queryByText('Research and brief')).toBeNull()
   },
 }
 const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
@@ -221,11 +221,11 @@ export const ProjectUpdateGoneDocument: Story = {
     const c = within(canvasElement)
     const post = (await c.findByText('Old notes moved into the brief.')).closest<HTMLElement>('.ws-titem')!
     const chips = [...post.querySelectorAll('.ws-lchip')]
-    await expect(chips.map(chip => chip.textContent.trim())).toEqual(['Document not found', 'Q1 launch brief'])
+    await expect(chips.map(chip => chip.textContent.trim())).toEqual(['Document not found', 'Tax alert brief'])
     await expect(chips[0]!.querySelector('a')).toBeNull()
     await expect(getComputedStyle(chips[0]!.querySelector('.ico path')!).stroke).toBe(getComputedStyle(chips[0]!).color)
     await expect(getComputedStyle(chips[1]!.querySelector('.ico path')!).stroke).not.toBe(getComputedStyle(chips[1]!).color)
-    await expect(within(post).getByRole('link', { name: 'Q1 launch brief' })).toBeVisible()
+    await expect(within(post).getByRole('link', { name: 'Tax alert brief' })).toBeVisible()
     await userEvent.click(c.getByRole('radio', { name: 'Comment' }))
     await c.findByRole('textbox', { name: 'Comment' })
   },
@@ -238,18 +238,18 @@ export const ProjectUpdateDraftRemovesGoneDocument: Story = {
     const composer = within(await c.findByRole('region', { name: 'New update' }))
     const remove = await composer.findByRole('button', { name: 'Remove Document not found' })
     await expect(remove).toBeVisible()
-    const brief = composer.getByRole('link', { name: 'Q1 launch brief' })
+    const brief = composer.getByRole('link', { name: 'Tax alert brief' })
     brief.focus()
     await waitFor(() => expect(document.activeElement, 'focus starts on the next chip').toBe(brief))
     await userEvent.tab({ shift: true })
     await expect(document.activeElement, 'Shift+Tab reaches the gone chip remove button').toBe(remove)
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(composer.queryByText('Document not found')).toBeNull())
-    await expect(document.activeElement, 'focus moves to the next chip').toBe(composer.getByRole('link', { name: 'Q1 launch brief' }))
+    await expect(document.activeElement, 'focus moves to the next chip').toBe(composer.getByRole('link', { name: 'Tax alert brief' }))
     await userEvent.tab()
-    await expect(document.activeElement, 'Tab reaches the live chip remove button').toBe(composer.getByRole('button', { name: 'Remove Q1 launch brief' }))
+    await expect(document.activeElement, 'Tab reaches the live chip remove button').toBe(composer.getByRole('button', { name: 'Remove Tax alert brief' }))
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(composer.queryByRole('link', { name: 'Q1 launch brief' })).toBeNull())
+    await waitFor(() => expect(composer.queryByRole('link', { name: 'Tax alert brief' })).toBeNull())
     await expect(document.activeElement, 'focus moves to the update field').toBe(composer.getAllByRole('textbox', { name: 'Update line' }).at(-1))
     await userEvent.click(c.getByRole('radio', { name: 'Comment' }))
     await c.findByRole('textbox', { name: 'Comment' })
@@ -285,14 +285,14 @@ export const DeleteProjectUndo: Story = {
   ...page('/projects', { setup: () => addProjectFiles() }), name: 'Delete project, Undo',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Q1 launch') })
+    await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Tax alert') })
     const menu = within(await screen.findByRole('menu'))
     await waitFor(() => expect(menu.getByRole('menuitem', { name: /^Delete/ })).toBeVisible())
     await userEvent.click(menu.getByRole('menuitem', { name: /^Delete/ }))
-    await waitFor(() => expect(c.queryByText('Q1 launch')).toBeNull())
-    await waitFor(() => expect(screen.getByText('Q1 launch deleted with 2 files')).toBeVisible())
+    await waitFor(() => expect(c.queryByText('Tax alert')).toBeNull())
+    await waitFor(() => expect(screen.getByText('Tax alert deleted with 2 files')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    await c.findByText('Q1 launch')
+    await c.findByText('Tax alert')
   },
 }
 const glyphEdge = (node: Node, index: number) => {

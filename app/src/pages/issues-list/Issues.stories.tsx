@@ -36,7 +36,7 @@ export const ChildrenAcrossGroups: Story = {
   ...page('/team/mkt/issues'),
   name: 'Team issues, children in other groups',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="MKT-91"]')).not.toBeNull())
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="ADV-91"]')).not.toBeNull())
     const rows = [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')]
     const ids = rows.map(row => row.dataset['id'])
     await expect(ids.length).toBe(new Set(ids).size)
@@ -155,10 +155,10 @@ export const InsightsPicks: Story = {
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
   },
 }
-export const Issue: Story = { ...page('/issue/MKT-1'), name: 'Issue detail' }
+export const Issue: Story = { ...page('/issue/ADV-1'), name: 'Issue detail' }
 
 export const IssueReactions: Story = {
-  ...page('/issue/MKT-1'),
+  ...page('/issue/ADV-1'),
   name: 'Issue reactions and comment options',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -167,7 +167,7 @@ export const IssueReactions: Story = {
     await userEvent.click(await screen.findByRole('button', { name: 'React with 🎉' }))
     const chip = await c.findByRole('button', { name: /^🎉 1/ })
     await expect(chip).toHaveAttribute('aria-pressed', 'true')
-    const comment = within(c.getByRole('article', { name: 'Comment by Lan Nguyen' }))
+    const comment = within(c.getByRole('article', { name: 'Comment by Lan Nguyễn' }))
     await userEvent.click(comment.getByRole('button', { name: 'Comment options' }))
     const fromComment = await screen.findByRole('menuitem', { name: 'New issue from comment…' })
     await waitFor(() => expect(fromComment).toBeVisible())
@@ -180,7 +180,7 @@ export const IssueFromList: Story = {
   name: 'Issue opened from a list',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Review the client FAQ' }))
     const pager = () => c.getByRole('group', { name: 'Issues in this list' })
     await waitFor(() => expect(pager()).toHaveTextContent(/^\d+ \/ \d+/))
     const at = Number(pager().textContent!.split(' / ')[0])
@@ -319,7 +319,7 @@ export const DeclineFromTriage: Story = {
 }
 
 export const IssueSession: Story = {
-  ...page('/issue/MKT-84', { setup: () => { actions.startWork!({ issue: 'MKT-84' }) } }),
+  ...page('/issue/ADV-84', { setup: () => { actions.startWork!({ issue: 'ADV-84' }) } }),
   name: 'Issue delegated to Legan',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -339,11 +339,11 @@ export const IssueSession: Story = {
 }
 
 export const IssueMention: Story = {
-  ...page('/issue/MKT-84', {
+  ...page('/issue/ADV-84', {
     setup: () => {
       const ask = { id: 'act-ask', kind: 'comment' as const, who: 'mv', text: '@Legan draft five survey questions', time: '9:00 AM', replies: [] }
-      update(s => ({ activity: { ...s.activity, 'MKT-84': [...(s.activity['MKT-84'] || []), ask] } }))
-      actions.startWork!({ issue: 'MKT-84', prompt: 'draft five survey questions' })
+      update(s => ({ activity: { ...s.activity, 'ADV-84': [...(s.activity['ADV-84'] || []), ask] } }))
+      actions.startWork!({ issue: 'ADV-84', prompt: 'draft five survey questions' })
     },
   }),
   name: 'Issue asked @Legan in a comment',
@@ -381,7 +381,7 @@ export const IssueNoComputer: Story = {
 const askedOnSurvey = () => {
   const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60000).toISOString()
   update(s => ({ agentSessions: [...s.agentSessions, {
-    id: 'survey-ask', issue: 'MKT-84', document: null, project: 'q1-launch', title: 'Prepare the audience survey', creator: 'mv', agent: 'claude', sessionId: null, plan: null, createdAt: at(10),
+    id: 'survey-ask', issue: 'ADV-84', document: null, project: 'q1-launch', title: 'Clean up the client mailing list', creator: 'mv', agent: 'claude', sessionId: null, plan: null, createdAt: at(10),
     runs: [{ id: 'run-survey', state: 'done', startedAt: at(10), endedAt: at(8), agent: 'claude' }],
     activities: [
       { id: 'run-survey-ask', runId: 'run-survey', at: at(10), type: 'prompt', body: 'Draft five survey questions.' },
@@ -407,13 +407,13 @@ export const NeedsInputEverywhere: Story = {
       await waitFor(() => expect(items()).toHaveLength(0))
       navigate(path)
       const asked = await waitFor(() => {
-        const found = items().find(el => el.dataset['id'] === 'MKT-84')
+        const found = items().find(el => el.dataset['id'] === 'ADV-84')
         expect(found, path).toBeTruthy()
         return found
       })
       await expect(await within(asked!).findByText(STATE_LABEL.awaitingInput), path).toBeVisible()
       await expect(asked!.querySelector('.il-needs-input .wsess-item-lead .wsess-dot.is-input'), path + ' session mark').toBeTruthy()
-      const others = items().filter(el => el.dataset['id'] !== 'MKT-84')
+      const others = items().filter(el => el.dataset['id'] !== 'ADV-84')
       await expect(others.length, path).toBeGreaterThan(0)
       for (const el of others) await expect(within(el).queryByText(STATE_LABEL.awaitingInput), path + ' ' + el.dataset['id']).toBeNull()
       const owner = (el: HTMLElement) => el.querySelector('.issue-owner')?.getBoundingClientRect().right
@@ -592,7 +592,7 @@ export const OneViewDialog: Story = {
     const issues = await viewDialog(await c.findByRole('button', { name: 'New view' }), { show: true })
     await expect(issues.dialog.getByRole('button', { name: 'Save view' })).toBeDisabled()
     await userEvent.type(issues.dialog.getByRole('textbox', { name: /Name/ }), 'Launch work')
-    await pickFilter(issues.bar, 'Project', /^Q1 launch/)
+    await pickFilter(issues.bar, 'Project', /^Tax alert/)
     await waitFor(() => expect(issues.dialog.getByRole('group', { name: 'Project filter' })).toBeVisible())
     await userEvent.click(issues.dialog.getByRole('button', { name: 'Save view' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New view' })).toBeNull())
@@ -698,7 +698,7 @@ export const InsightsNarrow: Story = {
     expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(side.getBoundingClientRect().right)
     await userEvent.click(c.getByRole('button', { name: 'Insights' }))
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
-    await expect(c.getByText('Review the launch FAQ')).toBeVisible()
+    await expect(c.getByText('Review the client FAQ')).toBeVisible()
   },
 }
 const hideCompleted = () => update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList?.prefs, 'team:mkt': { ...s.issuesList?.prefs?.['team:mkt'], completed: 'none' } as IssueListPrefs } } }))
@@ -714,7 +714,7 @@ export const HiddenCountOnDisplay: Story = {
     await userEvent.hover(display)
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('2 issues hidden by display options')
     await userEvent.unhover(display)
-    update(st => ({ issues: st.issues.map(i => i.id === 'MKT-84' ? { ...i, status: 'done' } : i) }))
+    update(st => ({ issues: st.issues.map(i => i.id === 'ADV-84' ? { ...i, status: 'done' } : i) }))
     await c.findByRole('button', { name: 'Display options, 3 hidden' })
     await userEvent.click(c.getByRole('button', { name: 'Display options, 3 hidden' }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Display options' })).toBeVisible())
