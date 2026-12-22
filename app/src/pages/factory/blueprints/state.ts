@@ -89,5 +89,5 @@ export function changedSentence({ textChanged, moved }: BlueprintState, approved
 
 export function freezesSentence(linked: readonly LinkedRequirement[]): string {
   const keys = linked.flatMap(r => (r.record ? [r.record.key] : []))
-  return `Freezes this blueprint and ${keys.length > 3 ? `its ${keys.length} requirements` : listWords(keys)} as they are now.`
+  return `Freezes ${listWords(['this blueprint', ...(keys.length > 3 ? [`its ${keys.length} requirements`] : keys)])} as they are now.`
 }

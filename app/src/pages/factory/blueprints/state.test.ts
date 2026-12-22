@@ -69,4 +69,6 @@ test('approve sends the marks of the blueprint and of every requirement on the p
   const { linked } = blueprintState(b, [one], [])
   assert.deepEqual(marksOf(b, linked), { b: markOf(b), r1: markOf(one) })
   assert.equal(freezesSentence(linked), 'Freezes this blueprint and REQ-1 as they are now.')
+  const two = blueprintState(draft({ requirements: ['r1', 'r2'] }), [one, requirement(2)], [])
+  assert.equal(freezesSentence(two.linked), 'Freezes this blueprint, REQ-1 and REQ-2 as they are now.')
 })
