@@ -1,4 +1,4 @@
-import type { Blueprint, Criterion, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import type { Blueprint, Criterion, CriterionVerdict, GuidanceNote, Requirement, SpecProposal, SpecRevisionContent, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 
 export const FILE_REFUSALS = [
   'file_too_large',
@@ -95,6 +95,16 @@ export interface RequestOptions {
 
 export interface ReadOptions {
   signal?: AbortSignal | undefined
+}
+
+export type ReviewRequest = WithRequestId & {
+  after: string | null
+  decision: WorkReview['decision']
+  acceptUnproved: boolean
+  note: string
+  criteria: CriterionVerdict[]
+  change?: Pick<SpecProposal, 'kind' | 'of' | 'title' | 'body' | 'criteria' | 'why'>
+  lesson?: string
 }
 
 export interface UploadOptions {
@@ -220,6 +230,7 @@ export function createApi({
     files: {
       upload,
       downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
+      read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       text: (fileId: string, options?: ReadOptions) => request<Fields>('GET', `/files/${segment(fileId)}/text`, options),
     },
     machines: {
@@ -254,8 +265,8 @@ export function createApi({
       createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: needsRequestId(input) })).workOrder,
       changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${segment(id)}/${change}`, { json: needsRequestId(input) })).workOrder,
       moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${segment(id)}/pins`, { json: needsRequestId(input) })).workOrder,
-      reviewAttempt: async (id: string, input: WithRequestId) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${segment(id)}/review`, { json: needsRequestId(input) })).review,
-      decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${segment(id)}/${decision}`, { json: needsRequestId(input) })).proposal,
+      reviewAttempt: async (id: string, input: ReviewRequest) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${segment(id)}/review`, { json: needsRequestId(input) })).review,
+      decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId & { mark?: string }) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${segment(id)}/${decision}`, { json: needsRequestId(input) })).proposal,
       decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${segment(id)}/${decision}`, { json: needsRequestId(input) })).note,
     },
     channels: {
