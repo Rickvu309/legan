@@ -38,8 +38,8 @@ const traced = (name: string, { key, revision, title }: TracedRevision): string 
 export const publicBlocks = (body: readonly Block[]): Block[] => body.filter(block => block.type !== 'issue' && block.type !== 'doc')
 
 export function pullRequestTitle(order: { key: string; title: string }): string {
-  const end = ` (${order.key})`
-  return inert(cut(order.title.replace(/\s+/g, ' ').trim(), MAX_TITLE - end.length)) + end
+  const title = `${order.key} ${order.title.replace(/\s+/g, ' ').trim()}`
+  return inert(cut(title, MAX_TITLE))
 }
 
 export function pullRequestBody(facts: PullRequestFacts): string {

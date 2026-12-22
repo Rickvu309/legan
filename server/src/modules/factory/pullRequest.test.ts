@@ -19,7 +19,7 @@ const facts = (extra: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
 })
 
 test('the pull request says what was asked, what it was built from, each verdict and each check as recorded', () => {
-  assert.equal(pullRequestTitle(facts().order), 'Nhắc khách hàng trước hạn (WO-4)')
+  assert.equal(pullRequestTitle(facts().order), 'WO-4 Nhắc khách hàng trước hạn')
   assert.equal(pullRequestBody(facts()), `Gửi một email nhắc trước ba ngày.
 
 **Out of scope:** SMS reminders
