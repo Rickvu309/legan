@@ -384,3 +384,126 @@ test('an input with the longest name a folder allows comes down', async t => {
   assert.deepEqual([run.status, backend.events(run.id).at(-1).error], ['done', undefined])
   assert.equal(readFileSync(join(home.tasks, 'long-1', name), 'utf8'), 'long\n')
 })
+
+const sentAt = (backend, run) => backend.log.filter(l => l.route === 'artifact' && l.runId === run.id).map(l => l.at)
+const exitedAt = (home, folder) => Number(readFileSync(join(home.tasks, folder, '.exited'), 'utf8'))
+
+test('files go up as soon as Claude Code reports its result, and done still waits for it to exit', async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[linger]', folder: 'linger-1' })
+  await backend.settled(run.id)
+  assert.equal(run.status, 'done')
+  assert.deepEqual(run.uploads.map(u => u.path), ['late-1.md'])
+  assert.equal(run.uploads[0].hint, run.uploads[0].sha256)
+  assert.deepEqual(backend.events(run.id).at(-1).files, [run.uploads[0].fileId])
+  const exited = exitedAt(home, 'linger-1')
+  assert.ok(sentAt(backend, run)[0] < exited, 'the file went up before the agent exited')
+  assert.ok(backend.log.find(l => l.route === 'event' && l.runId === run.id && l.type === 'done').at >= exited, 'done waited for the exit')
+})
+
+test('a file whose text streams while it is written goes up only after the result, with live pieces on or off', async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  for (const [folder, streams] of [['live-on', ['textDelta', 'writeDelta']], ['live-off', undefined]]) {
+    const run = backend.queueRun({ prompt: '[streamed] [pause]', folder, ...(streams && { streams }) })
+    await backend.settled(run.id)
+    assert.equal(run.status, 'done')
+    assert.equal(types(backend.events(run.id)).includes('writeDelta'), !!streams)
+    assert.deepEqual(run.uploads.map(u => u.path), ['report.md'])
+    assert.ok(sentAt(backend, run)[0] >= Number(readFileSync(join(home.tasks, folder, '.result'), 'utf8')), 'nothing went up before the result')
+    assert.deepEqual(backend.events(run.id).at(-1).files, [run.uploads[0].fileId])
+  }
+})
+
+test('Codex sends its files after it exits', async t => {
+  const { backend, home, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ agent: 'codex', prompt: '[linger]', folder: 'linger-codex' })
+  await backend.settled(run.id)
+  assert.equal(run.status, 'done')
+  assert.deepEqual(run.uploads.map(u => u.path), ['late-1.md'])
+  assert.ok(sentAt(backend, run)[0] >= exitedAt(home, 'linger-codex'))
+})
+
+test('a file changed after the result goes up again, and done lists only its final bytes', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[linger-rewrite]', folder: 'rewrite-1' })
+  await backend.settled(run.id)
+  assert.equal(run.status, 'done')
+  assert.deepEqual(run.uploads.map(u => u.path), ['late-1.md', 'late-1.md'])
+  const { files } = backend.events(run.id).at(-1)
+  assert.deepEqual(files, [run.uploads[1].fileId])
+  assert.equal(backend.files.get(files[0]).bytes.toString(), '# Late, final\n')
+})
+
+test('a file the agent deleted, or left behind when it was stopped, never leaves the computer', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[scratch]', folder: 'scratch-1' })
+  await backend.settled(run.id)
+  assert.equal(run.status, 'done')
+  assert.deepEqual(run.uploads.map(u => u.path), ['answer.md'])
+  const stopped = backend.queueRun({ prompt: '[write-and-wait]', folder: 'scratch-2' })
+  await started(backend, stopped.id)
+  await sleep(1500)
+  backend.askStop(stopped.id)
+  await backend.settled(stopped.id)
+  assert.equal(stopped.status, 'stopped')
+  assert.deepEqual(stopped.uploads, [])
+})
+
+test('after a stop or a lost lease while files go up, no more files are sent', async t => {
+  const { backend, start } = await setup(t, { backend: { transferMs: 400 } })
+  const { runner } = start()
+  const requests = () => backend.log.filter(l => l.route === 'POST /api/runner/runs/:/artifacts').length
+  for (const end of ['stop', 'lease']) {
+    const before = requests()
+    const run = backend.queueRun({ prompt: '[linger-many]', folder: `many-${end}` })
+    await backend.until(() => backend.transfers.artifact.now === 4, 10000, 'four files on their way')
+    if (end === 'stop') backend.askStop(run.id)
+    else backend.loseLease(run.id)
+    await eventually(() => !runner.runs.has(run.id), 'the run to end')
+    await sleep(600)
+    assert.ok(run.uploads.length <= 4, `${run.uploads.length} files were taken`)
+    const sent = requests() - before
+    if (end === 'stop') assert.deepEqual([run.status, sent], ['stopped', 4])
+    else assert.ok(sent <= 8, `${sent} requests: the refused ones tell the runner to give up`)
+    await sleep(600)
+    assert.equal(requests() - before, sent)
+  }
+})
+
+test('a result file that cannot be read at the exit fails the run', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[linger-lock]', folder: 'lock-1' })
+  await backend.settled(run.id)
+  assert.equal(run.status, 'failed')
+  assert.match(backend.events(run.id).at(-1).error, /Couldn't send the result files: EACCES/)
+})
+
+test('closing the runner while files go up leaves the run for the next start to report, not as a failed upload', async t => {
+  const { backend, home, start } = await setup(t, { backend: { transferMs: 1500 } })
+  const { runner } = start()
+  const run = backend.queueRun({ prompt: '[many]', folder: 'close-1' })
+  await backend.until(() => backend.transfers.artifact.now > 0, 10000, 'a file on its way')
+  await eventually(() => home.readState().runs[run.id]?.state === 'uploading', 'the run to be uploading')
+  await runner.close()
+  await sleep(100)
+  assert.equal(home.readState().runs[run.id].state, 'uploading')
+})
+
+test('a file cut off on its way is sent again, and done lists it', async t => {
+  for (const [agent, cutUploads] of [['claude', 1], ['claude', 2], ['codex', 1]]) {
+    const { backend, start } = await setup(t, { backend: { cutUploads } })
+    start()
+    const run = backend.queueRun({ agent, prompt: '[linger]', folder: 'cut-1' })
+    await backend.settled(run.id)
+    assert.equal(run.status, 'done', backend.events(run.id).at(-1).error)
+    assert.equal(backend.log.filter(l => l.route === 'POST /api/runner/runs/:/artifacts').length, cutUploads + 1)
+    assert.deepEqual(run.uploads.map(u => u.path), ['late-1.md'])
+    assert.deepEqual(backend.events(run.id).at(-1).files, [run.uploads[0].fileId])
+  }
+})

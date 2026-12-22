@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -27,13 +27,7 @@ export const promised = input => SHA.test(input?.sha256) && Number.isSafeInteger
 export async function holds(path, { sha, size }) {
   const found = await stat(path).catch(() => null)
   if (!found?.isFile() || found.size !== size) return false
-  const hash = createHash('sha256')
-  try {
-    for await (const chunk of createReadStream(path)) hash.update(chunk)
-  } catch {
-    return false
-  }
-  return hash.digest('hex') === sha
+  return (await hashFile(path).catch(() => null)) === sha
 }
 
 export async function writeInput(body, target, expected) {
@@ -58,9 +52,16 @@ export const MAX_FILE = 50 * 1024 * 1024
 const MAX_FILES = 200
 const MAX_DEPTH = 4
 
-export async function changedFiles(dir, known = {}) {
-  const changed = []
-  const skipped = []
+const RACY_MS = 2000
+
+const statKey = stat => ({ size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino })
+const sameStat = (a, b) => !!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.ino === b.ino
+const touchedAt = stat => Math.max(stat.mtimeMs, stat.ctimeMs)
+const trusted = (entry, stat) => sameStat(entry, stat) && touchedAt(stat) < entry.hashedAt - RACY_MS
+const unlessGone = error => { if (error.code !== 'ENOENT') throw error; return null }
+
+async function listFiles(dir) {
+  const found = []
   let seen = 0
   async function walk(path, depth) {
     const entries = await readdir(path, { withFileTypes: true }).catch(() => [])
@@ -70,15 +71,41 @@ export async function changedFiles(dir, known = {}) {
       if (entry.isDirectory() && depth < MAX_DEPTH) await walk(full, depth + 1)
       if (!entry.isFile()) continue
       seen++
-      const name = relative(dir, full).split(sep).join('/')
-      if ((await stat(full)).size > MAX_FILE) { skipped.push(name); continue }
-      const bytes = await readFile(full)
-      const sha = sha256(bytes)
-      if (known[name] !== sha) changed.push({ path: name, bytes, sha })
+      const stats = await stat(full).catch(unlessGone)
+      if (stats) found.push({ path: relative(dir, full).split(sep).join('/'), full, stat: stats })
     }
   }
   await walk(dir, 0)
-  return { changed, skipped }
+  return found
+}
+
+async function hashFile(full) {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(full)) hash.update(chunk)
+  return hash.digest('hex')
+}
+
+async function shaOf(file, cache) {
+  const entry = cache[file.path]
+  if (trusted(entry, file.stat)) return entry.sha
+  const hashedAt = Date.now()
+  const sha = await hashFile(file.full)
+  cache[file.path] = { ...statKey(file.stat), sha, hashedAt }
+  return sha
+}
+
+export async function changedFiles(dir, known = {}, cache = {}) {
+  const changed = []
+  const skipped = []
+  const next = {}
+  for (const file of await listFiles(dir)) {
+    if (file.stat.size > MAX_FILE) { skipped.push(file.path); continue }
+    const sha = await shaOf(file, cache).catch(unlessGone)
+    if (sha === null) continue
+    next[file.path] = cache[file.path]
+    if (known[file.path] !== sha) changed.push({ path: file.path, full: file.full, size: file.stat.size, sha })
+  }
+  return { changed, skipped, cache: next }
 }
 
 export async function inOrder(items, limit, work, signal) {
