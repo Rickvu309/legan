@@ -2,9 +2,9 @@ import { Button } from '../../../design-system/index.ts'
 import type { OpenEdit } from './slideEdits.ts'
 import './EditNotice.css'
 
-type NoticeProps = { entry: OpenEdit; gone: boolean; moved?: boolean; noun: 'text' | 'chart'; onSave: () => void; onClose: () => void }
+type NoticeProps = { entry: Pick<OpenEdit, 'status' | 'reason'>; gone?: boolean; moved?: boolean; noun?: 'text' | 'chart'; onSave: () => void; onClose: () => void }
 
-export function EditNotice({ entry, gone, moved = false, noun, onSave, onClose }: NoticeProps) {
+export function EditNotice({ entry, gone = false, moved = false, noun = 'text', onSave, onClose }: NoticeProps) {
   if (entry.status !== 'changed' && entry.status !== 'failed') return null
   if (gone || moved) {
     return (

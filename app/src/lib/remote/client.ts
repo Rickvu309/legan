@@ -144,6 +144,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const idleWaiters = new Set<() => void>()
   const revWaiters = new Set<RevWaiter>()
   const unsaved = new Map<string, { collection: string; id: string }>()
+  const refusedListeners = new Set<(m: Mutation, reason?: string) => void>()
   const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
   const pins = new Map<string, Pin>()
@@ -707,7 +708,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return
     }
     const benign = entry.m.op === 'delete' && GONE.includes(outcome.reason ?? '')
-    if (!benign) log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
+    if (benign) return
+    log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
+    for (const fn of [...refusedListeners]) fn(entry.m, outcome.reason)
   }
 
   function readByRuns({ m, rebuild }: PendingEntry): boolean {
@@ -789,6 +792,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       for (const e of batch) {
         dropPending(e)
         markDirty(e.key)
+        for (const fn of [...refusedListeners]) fn(e.m)
       }
     } else {
       if (queued()) void flush()
@@ -1230,6 +1234,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     onHeld(fn: (collection: string, id: string, edited: boolean) => void) {
       heldListeners.add(fn)
       return () => heldListeners.delete(fn)
+    },
+    onRefused(fn: (m: Mutation, reason?: string) => void) {
+      refusedListeners.add(fn)
+      return () => void refusedListeners.delete(fn)
     },
     reached(collection: string, id: string, rev: number): Promise<void> {
       if (revOf(collection, id) >= rev) return Promise.resolve()

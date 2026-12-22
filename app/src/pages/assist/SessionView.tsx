@@ -32,7 +32,7 @@ import './session.css'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { ActivityFile, AgentSession, PlanItem, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
-type Run = SessionRun & { sending?: true; unconfirmed?: true; requestedMachine?: string }
+type Run = SessionRun & { sending?: true; elsewhere?: true; unconfirmed?: true; requestedMachine?: string }
 
 type Activity = SessionActivity & { discard?: (() => void) | undefined }
 
@@ -290,7 +290,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done' })
+const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done', folded: a.action!.folded })
 
 function Waiting({ waiting, stated }: { waiting: Waiting; stated: boolean }) {
   return (
@@ -351,6 +351,19 @@ function endLine(run: Run, last: Shown | undefined) {
 
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
 
+function keepFocus(button: HTMLElement) {
+  const thread = button.closest<HTMLElement>('.ses-thread')
+  const place = button.closest('.as-sess, .ap, .ses-card, .ses-threaded')
+  requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return
+    const box = place?.querySelector<HTMLElement>('textarea:not(:disabled)')
+    if (box) return box.focus({ preventScroll: true })
+    if (!thread) return
+    thread.tabIndex = -1
+    thread.focus({ preventScroll: true })
+  })
+}
+
 function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; className?: string }) {
   return (
     <div className={'ses-end ' + className} data-end={kind}>
@@ -366,7 +379,7 @@ function RunEnd({ kind, run, a, onAgain, refused, className = '' }: { kind: EndK
       )}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
-          {onAgain && <Button size="sm" onClick={onAgain}>{againLabel(kind, run, a)}</Button>}
+          {onAgain && <Button size="sm" onClick={e => { keepFocus(e.currentTarget); onAgain() }}>{againLabel(kind, run, a)}</Button>}
           {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open {COMPUTERS_LABEL}</a>}
         </div>
@@ -417,7 +430,7 @@ function useRunSaid(now: RunSaid): RunSaid {
 }
 
 function runLine(run: Run, now: Shown['action'], computer: string | null, checking: string | null): Line {
-  if (run.sending) return { text: 'Sending…' }
+  if (run.sending) return { text: run.elsewhere ? 'Sending in another tab…' : 'Sending…' }
   if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
   if (checking) return { text: waitingForComputer(checking) }
   if (run.state === 'queued' || run.unconfirmed) return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }

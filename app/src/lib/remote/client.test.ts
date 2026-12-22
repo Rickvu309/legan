@@ -1603,6 +1603,32 @@ test('an open document whose body another writer changes while its title save is
   assert.deepEqual(seen, { [order(false)]: kept, [order(true)]: kept })
 })
 
+test('a change the server refuses is told once with its data and reason, alone or with its whole batch, and one it takes is not', async () => {
+  const server = strictDocs()
+  const sync = slowSync(server)
+  const tab = await docTab(server, saveRoute(server), sync.fetch, [{ id: 'd', title: 'Plan', body: ['A'] }])
+  const told: unknown[] = []
+  const off = tab.client.onRefused((m, reason) => told.push([m.op, m.collection, m.id, m.data?.['title'], reason]))
+  tab.edit('d', { title: 'Taken' })
+  await settled(tab.client)
+  assert.deepEqual(told, [])
+  sync.gate.refuse = 'too_large'
+  tab.edit('d', { title: 'Too long' })
+  await settled(tab.client)
+  sync.gate.status = 413
+  tab.edit('d', { title: 'Far too long' })
+  await settled(tab.client)
+  const both = [['patch', 'documents', 'd', 'Too long', 'too_large'], ['patch', 'documents', 'd', 'Far too long', undefined]]
+  assert.deepEqual(told, both)
+  assert.equal(server.records.get('documents/d').data.title, 'Taken')
+  off()
+  sync.gate.refuse = 'too_large'
+  tab.edit('d', { title: 'Nobody listens' })
+  await settled(tab.client)
+  assert.deepEqual(told, both)
+  tab.client.stop()
+})
+
 test('a held body saves with no conflict when another writer changed only other fields while one or two title saves were answered', async () => {
   const seen: Record<string, unknown> = {}
   for (const ownWrites of [1, 2]) {

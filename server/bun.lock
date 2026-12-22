@@ -315,7 +315,7 @@
 
     "jszip": ["jszip@3.10.2", "", { "dependencies": { "lie": "~3.3.0", "pako": "~1.0.2", "readable-stream": "~2.3.6", "setimmediate": "^1.0.5" } }, "sha512-3l+rb15IOWtUhU0H5MFqES/T6Kh7abYwjosBey/vD6hDt8zoEffkSC5Ws5SGtgVw3gBx2NEbhTeSW1+kWkpyTQ=="],
 
-    "legan-deck-engine": ["legan-deck-engine@./vendor/legan-deck-engine.tgz", { "dependencies": { "@napi-rs/canvas": "1.2.1" } }, "sha512-MWF19m3DWmUPRGIs0t6C2o1TynUmWEpO1JO7Z/Vy7fBXQLY14o1dfLszBg9+inTQ6IETXfCSgaIYjB27U1u7zw=="],
+    "legan-deck-engine": ["legan-deck-engine@./vendor/legan-deck-engine.tgz", { "dependencies": { "@napi-rs/canvas": "1.2.1" } }, "sha512-hKiPZg7tELpPZ3WQv+THUVGtcrx3sDtKl69uuTq4os/Oq708n2xY4dSXfbLHLmlOMhxLGtlmxJiLCMkWHdoj1A=="],
 
     "lie": ["lie@3.3.0", "", { "dependencies": { "immediate": "~3.0.5" } }, "sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ=="],
 

@@ -418,7 +418,7 @@ test('with the deck engine off, a run that asks for slides gets no deck tools', 
   }
 })
 
-test('after the engine is turned off, a deck it made still opens and downloads, and Legan is told it can’t change it', async () => {
+test('after the engine is turned off, a deck it made still opens, downloads and can be edited by hand, and Legan is told it can’t change it', async () => {
   const run = await s.start('Make slides', { sessionId: 'ses-back' })
   const spec = await s.claim()
   await s.title(toolsOf(spec), 'Made before')
@@ -428,6 +428,9 @@ test('after the engine is turned off, a deck it made still opens and downloads, 
   try {
     assert.equal((await s.painted(`/api/documents/deck-${run.id}/slides`)).slides[0]?.title, 'Made before')
     for (const format of ['', '?format=pdf']) assert.equal((await s.get(`/api/documents/deck-${run.id}/export${format}`)).status, 200)
+    const title = (await slidesOf(`deck-${run.id}`)).slides[0]?.texts?.find(text => text.title)
+    assert.ok(title)
+    assert.equal((await edit(`deck-${run.id}`, { kind: 'text', node: title.node, was: title.text, text: 'Changed by hand' })).body.status, 'saved')
     await s.start('Change the title', { sessionId: 'ses-back', documentId: `deck-${run.id}` })
     const next = await s.claim()
     assert.equal(next.tools, undefined)

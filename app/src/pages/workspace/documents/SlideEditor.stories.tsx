@@ -103,6 +103,30 @@ export const EditText: Story = {
   },
 }
 
+function hoverAsAttribute() {
+  const copies = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule instanceof CSSStyleRule && rule.selectorText.includes(':hover'))
+  const style = document.createElement('style')
+  style.textContent = copies.map(rule => rule.cssText.replaceAll(':hover', '[data-hovered]')).join('\n')
+  document.head.append(style)
+  return () => style.remove()
+}
+
+export const Pointing: Story = {
+  ...editPage('edit-pointing'),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, second)
+    const title = await canvas.findByRole('button', { name: /^Edit title: / })
+    const restore = hoverAsAttribute()
+    title.dataset['hovered'] = ''
+    title.style.transition = 'none'
+    await expect(getComputedStyle(title).outlineStyle, 'the text under the pointer is framed').toBe('solid')
+    await expect(getComputedStyle(title).backgroundColor, 'and stays readable').toBe('rgba(0, 0, 0, 0)')
+    restore()
+    delete title.dataset['hovered']
+    title.style.transition = ''
+  },
+}
+
 export const Keyboard: Story = {
   ...editPage('edit-keyboard'),
   play: async ({ canvasElement }) => {

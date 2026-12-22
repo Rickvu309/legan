@@ -115,8 +115,9 @@ function sessionItem(s: AgentSession, issues: readonly IssueRef[], agentRuns: Ag
   }
 }
 
-function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt, unsent }: Start, decks: Decks | null): WorkItem {
+function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt, unsent: kept, elsewhere }: Start, decks: Decks | null): WorkItem {
   const input = started as StartInput
+  const unsent = kept && !elsewhere
   return {
     id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled chat',
     subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : unsent ? 'Not sent' : 'Sending…',

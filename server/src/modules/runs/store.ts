@@ -4,13 +4,14 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, ComputerAgent, MachineChange, MachineRef, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Computer as SharedComputer, PullRequest, QueuedCause, Stored, WorkEvidence, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { PROMPT_BREAK, buildPrompt, type PromptMessage } from './prompt.ts'
 import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
+import { fitSession, SESSION_BYTES } from './fit.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, workResult, type BuildSpec } from './work.ts'
 
@@ -164,6 +165,8 @@ const FOLDS_KEPT = 200
 const DELTAS = new Set(['textDelta', 'writeDelta'])
 const HELD_AFTER_MS = 40_000
 const CONFIRM_MS = 1000
+const RUNS_WHEN_SHORT = 20
+const REPAIR_FROM_BYTES = 20_000
 const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
@@ -636,6 +639,7 @@ export type Store = {
   sweepReasons(): Promise<number>
   sweepSaving(): Promise<number>
   sweepStreamed(): Promise<number>
+  repairSessions(): Promise<number>
   kept(accountId: AccountId, runId: RunId): Promise<void>
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
   accountEnded(ended: AccountEnded): Promise<void>
@@ -792,10 +796,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
        on conflict (account_id, session_id) do update set activities = excluded.activities, runs = excluded.runs, plan = excluded.plan, agent_session_id = excluded.agent_session_id`,
       [row.account_id, row.session_id, JSON.stringify(activities), JSON.stringify(runs), JSON.stringify(plan), agentSessionId],
     )
-    const [result] = await records.mutate(row.account_id, ORIGIN, [
-      { mutationId: `runs:${row.id}:s${rev}`, collection: SESSIONS_COLLECTION, id: row.session_id, op: 'patch', data: { activities, runs, plan, sessionId: agentSessionId, folder: row.folder } },
-    ], { tx })
-    if (result && result.status === 'refused') logFor(row).warn('runs.session_record_refused', { sessionId: row.session_id, reason: result.reason })
+    const write = async (mutationId: string, data: Pick<AgentSession, 'activities' | 'runs' | 'plan'>) => {
+      const [result] = await records.mutate(row.account_id, ORIGIN, [
+        { mutationId, collection: SESSIONS_COLLECTION, id: row.session_id, op: 'patch', data: { ...data, sessionId: agentSessionId, folder: row.folder } },
+      ], { tx })
+      if (result?.status !== 'refused') return null
+      logFor(row).warn('runs.session_record_refused', { sessionId: row.session_id, reason: result.reason })
+      return result.reason
+    }
+    const refused = await write(`runs:${row.id}:s${rev}`, { activities: fitSession(activities), runs, plan })
+    if (refused === 'too_large') await write(`runs:${row.id}:s${rev}:short`, { activities: fitSession(activities, SESSION_BYTES / 10), runs: runs.slice(-RUNS_WHEN_SHORT), plan: null })
   }
 
   async function show(tx: Tx, row: RunRow, session: boolean) {
@@ -1522,6 +1532,30 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
   }
 
+  async function repairSessions(): Promise<number> {
+    const { rows } = await db.query<{ account_id: AccountId; session_id: string; id: RunId }>(
+      `select s.account_id, s.session_id, r.id from runs_sessions s
+         join lateral (select id from runs_runs where account_id = s.account_id and session_id = s.session_id order by n desc limit 1) r on true
+       where pg_column_size(s.activities) > $1 and octet_length(s.activities::text) > $2`,
+      [REPAIR_FROM_BYTES, SESSION_BYTES],
+    )
+    let repaired = 0
+    for (const { account_id, session_id, id } of rows) {
+      const fixed = await db.tx(async tx => {
+        const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 for update`, [id])
+        const record = await records.get(account_id, SESSIONS_COLLECTION, session_id, { tx })
+        if (!row || !record?.data || record.deleted) return false
+        const shown = (record.data as Stored<AgentSession>).runs.at(-1)
+        if (shown?.id === row.id && shown.state === row.state) return false
+        await show(tx, row, true)
+        logFor(row).info('runs.session_repaired', { sessionId: session_id, shown: shown?.state ?? null })
+        return true
+      })
+      if (fixed) repaired++
+    }
+    return repaired
+  }
+
   async function sweepStreamed(): Promise<number> {
     return sweepOne(
       `select ${COLUMNS} from runs_runs where streamed and state in ('done', 'failed', 'stopped', 'waiting_input') order by ended_at limit 1 for update skip locked`,
@@ -1600,6 +1634,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     sweepReasons,
     sweepSaving,
     sweepStreamed,
+    repairSessions,
     kept,
     computerChanged,
     accountEnded,
