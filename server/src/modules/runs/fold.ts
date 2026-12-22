@@ -26,6 +26,11 @@ function planOf(value: unknown): PlanItem[] | null {
   return value.flatMap(item => (item && typeof item === 'object' ? [{ text: str((item as PlanItem).text), state: str((item as PlanItem).state) || 'pending' }] : []))
 }
 
+function linesOf(text: string): string {
+  const n = text.trimEnd() ? text.trimEnd().split('\n').length : 0
+  return n === 1 ? '1 line' : `${n} lines`
+}
+
 export const STOPPED_BODY = 'Stopped before finishing.'
 export const LOST_BODY = 'Legan stopped hearing from this computer. It may have done part of the work.'
 
@@ -44,6 +49,7 @@ export type LostContact = { at: string; computer: string | null }
 export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[], lost: LostContact | null = null): Folded {
   const activities: Activity[] = []
   const indexById = new Map<string, number>()
+  const written = new Map<string, string>()
   let plan: PlanItem[] | null | undefined
   let ended = false
   const push = (item: Activity) => {
@@ -75,7 +81,22 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
       }
     } else if (event.type === 'text') {
       const text = str(data['text'])
-      if (text.trim()) push({ id: `${runId}:t${event.seq}`, runId, at, type: 'thought', body: text })
+      const idx = data['id'] ? indexById.get(`${runId}:${str(data['id'])}`) : undefined
+      const growing = idx === undefined ? undefined : activities[idx]
+      if (idx !== undefined && growing?.type === 'thought') activities[idx] = { ...growing, body: text }
+      else if (text.trim()) push({ id: data['id'] ? `${runId}:${str(data['id'])}` : `${runId}:t${event.seq}`, runId, at, type: 'thought', body: text })
+    } else if (event.type === 'textDelta') {
+      const id = `${runId}:${str(data['id'])}`
+      const idx = indexById.get(id)
+      const growing = idx === undefined ? undefined : activities[idx]
+      if (idx === undefined) push({ id, runId, at, type: 'thought', body: str(data['text']) })
+      else if (growing?.type === 'thought') activities[idx] = { ...growing, body: (growing.body ?? '') + str(data['text']) }
+    } else if (event.type === 'writeDelta') {
+      const id = `${runId}:${str(data['id'])}`
+      const idx = indexById.get(id)
+      const writing = idx === undefined ? undefined : activities[idx]
+      written.set(id, (written.get(id) ?? '') + str(data['text']))
+      if (idx !== undefined && writing?.action?.state === 'active') activities[idx] = { ...writing, action: { ...writing.action, detail: linesOf(written.get(id) ?? '') } }
     } else if (event.type === 'plan') {
       plan = planOf(data['items'])
     } else if (event.type === 'done') {
