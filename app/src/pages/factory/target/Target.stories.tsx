@@ -53,7 +53,7 @@ function OrderSide({ order: shown, fixed }: { order: WorkOrder; fixed: boolean }
   const target = useTarget(shown)
   return (
     <aside style={{ display: 'grid', gap: 12 }}>
-      <Button kind="primary" icon="isCode" disabled={!target.ready}>Build</Button>
+      <Button kind="primary" disabled={!target.ready}>Build</Button>
       <TargetNote target={target} />
       <Rows order={shown} fixed={fixed} />
     </aside>
