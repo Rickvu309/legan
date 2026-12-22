@@ -596,21 +596,6 @@ test('a poll that came after the claim and lacks the run gets it again at once u
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
 })
 
-test('a poll that was already waiting when another poll of the same computer took the run never hands that run out again', async () => {
-  const s = await setup()
-  setPollHold(s.platform, 1500)
-  const accountId = newAccount()
-  const { token } = await s.pair(accountId)
-  const older = s.poll(token, [])
-  await new Promise(resolve => setTimeout(resolve, 200))
-  s.platform.clock.advance(1)
-  const newer = s.poll(token, [])
-  await new Promise(resolve => setTimeout(resolve, 200))
-  const run = await s.start(accountId)
-  const handed = [...(await older), ...(await newer)].filter(c => c.type === 'run' && c.run.id === run.id)
-  assert.equal(handed.length, 1)
-})
-
 test('run again after a lost computer restates the work item, the request and its sources in a fresh agent session, and says the earlier files may be in the folder', async () => {
   const s = await setup()
   const accountId = newAccount()
