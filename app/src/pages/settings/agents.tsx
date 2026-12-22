@@ -35,7 +35,7 @@ export function Agents() {
           <SettingsRow href={access ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
             {access && <><Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go /></>}
           </SettingsRow>
-          <SettingsRow href={hrefTo('/settings/agents/computer')} icon="computer" label={COMPUTERS_LABEL} description="Where Legan runs sessions with Claude Code or Codex.">
+          <SettingsRow href={hrefTo('/settings/agents/computer')} icon="computer" label={COMPUTERS_LABEL} description="Where Legan works, using Claude Code or Codex.">
             <Val>{synced ? (list.length ? `${online} of ${list.length} online` : 'None yet') : computer.name || 'Not connected'}</Val><Go />
           </SettingsRow>
           {access && <MenuRow icon="people" label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}

@@ -90,7 +90,7 @@ export const DocumentWorkTwoThreads = opened(changedTwice, 'Document work, chang
   const pop = await details()
   await waitFor(() => expect(threadLinks(pop)).toHaveLength(2))
   await expect(threadLinks(pop).map(a => a.getAttribute('href')!.split('/').at(-1))).toEqual(['ses-second', 'ses-first'])
-  await waitFor(() => expect(pop.getByText('Threads')).toBeVisible())
+  await waitFor(() => expect(pop.getByText('Chats')).toBeVisible())
 })
 
 export const DocumentWorkIssue = opened(withIssue, 'Document work, with an issue', async () => {
